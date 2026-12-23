@@ -1,0 +1,177 @@
+/* KPI 条里的评分卡 */
+.scorecard__tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.scorecard__asof {
+  color: var(--text-3);
+}
+.scorecard__band {
+  font-family: var(--font-ui);
+  font-size: 0.55em;
+  letter-spacing: 0.04em;
+}
+/* 没有分数时不用大号数字的样子：一眼看出是没有结论，不是 0 */
+.scorecard__none {
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: 0.7em;
+}
+.scorecard__status {
+  flex: 1 1 100%;
+  color: var(--warn);
+}
+.scorecard__preview {
+  color: var(--text-3);
+}
+.scorecard__conflict {
+  flex: 1 1 100%;
+  padding-left: 0.5rem;
+  border-left: 2px solid var(--warn);
+  color: var(--text-2);
+}
+.scorecard__open {
+  margin-top: 0.2rem;
+}
+
+/* 「口径与局限」抽屉：因子表有六列，需要比默认抽屉更宽 */
+.drawer:has(.scorecard) .drawer__panel {
+  width: min(60rem, 100%);
+}
+.scorecard {
+  display: grid;
+  gap: 1.25rem;
+}
+.scorecard__sec {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.scorecard__h {
+  font-size: 1rem;
+  font-weight: 650;
+}
+.scorecard__notes {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  list-style: none;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  border-left: 3px solid var(--warn);
+}
+.scorecard__hint {
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+
+.scorecard__facts {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+.scorecard__fact {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.scorecard__fact dt {
+  color: var(--text-3);
+}
+.scorecard__fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.scorecard__chart {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+.scorecard__plot {
+  position: relative;
+  padding-right: 3rem;
+}
+.scorecard__plot svg {
+  display: block;
+  width: 100%;
+  height: 9rem;
+  background: var(--bg-sunken);
+}
+.scorecard__line,
+.scorecard__dot,
+.scorecard__zero {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.scorecard__line {
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.scorecard__dot {
+  stroke: var(--text);
+  stroke-linecap: round;
+  stroke-width: 5;
+}
+.scorecard__zero {
+  stroke: var(--line-strong);
+  stroke-dasharray: 3 3;
+}
+.scorecard__tick {
+  position: absolute;
+  right: 0;
+  color: var(--text-3);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.scorecard__tick--top {
+  top: 0;
+}
+.scorecard__tick--mid {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.scorecard__tick--bottom {
+  bottom: 0;
+}
+.scorecard__caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.2rem 1rem;
+  padding-right: 3rem;
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+
+.scorecard__top {
+  display: grid;
+  gap: 0.15rem;
+  max-width: 24rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scorecard__top li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.scorecard__family {
+  margin-left: 0.5rem;
+  color: var(--text-3);
+  font-size: 0.85em;
+}
+.scorecard__proxy {
+  margin-left: 0.5rem;
+}
+
+@media (max-width: 760px) {
+  .scorecard__fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

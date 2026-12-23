@@ -26,9 +26,12 @@ export function isPending({ state }: AnyView): boolean {
   return state.envelope === null && (state.status === "idle" || state.status === "loading");
 }
 
-function missingNotice(side: SourceSide, { state }: AnyView): SideNotice {
+function missingNotice(side: SourceSide, { state }: AnyView, replaying: boolean): SideNotice {
   const name = SIDE_TEXT[side];
   const only = `当前只显示${SIDE_TEXT[OTHER[side]]}。`;
+  if (state.status === "no_data" && replaying) {
+    return { side, text: `${name}在该时刻没有快照，${only}`, retry: false };
+  }
   if (state.status === "no_data") {
     return { side, text: `${name}暂无数据：计算节点还没有推送过，${only}`, retry: false };
   }
@@ -54,13 +57,14 @@ export function staleSide(views: SideViews): SourceSide | null {
 /**
  * 要在卡片正文上方说明的事：哪一侧缺数据、哪一侧单独过期。两侧都没有数据时由整张卡的占位说明。
  * 还在加载的一侧只在标题栏标「加载中」：两块几乎同时到，正文里闪一行说明会把内容顶得跳一下。
+ * replaying 为真时页面正在显示某个历史时刻：缺数据说的是那个时刻没有，不是「还没推送」。
  */
-export function sideNotices(views: SideViews, staleHint: string): readonly SideNotice[] {
+export function sideNotices(views: SideViews, staleHint: string, replaying: boolean): readonly SideNotice[] {
   const stale = staleSide(views);
   return SIDES.flatMap((side): SideNotice[] => {
     const view = views[side];
     if (isPending(view)) return [];
-    if (view.state.envelope === null) return [missingNotice(side, view)];
+    if (view.state.envelope === null) return [missingNotice(side, view, replaying)];
     if (side !== stale) return [];
     const age = fmtAge(view.nowMs - view.state.envelope.generated_ms);
     return [{ side, text: `${SIDE_TEXT[side]}数据过期（最后更新于 ${age}），${staleHint}`, retry: false }];

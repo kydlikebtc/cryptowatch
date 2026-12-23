@@ -8,6 +8,9 @@
 ARG PYTHON_VERSION=3.13
 # 与生成 uv.lock 的本机 uv 版本一致；升级 uv 时两边一起改。
 ARG UV_VERSION=0.6.16
+# 只给管理后台的构建阶段用；与 Dockerfile.web 保持一致。
+ARG NODE_VERSION=22
+ARG PNPM_VERSION=10.4.1
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
@@ -40,6 +43,22 @@ COPY services ./services
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
+# ---------------------------------------------------------------- 管理后台的静态产物（P4）
+# 单独构建、只进这个镜像：公网那边的 web 镜像里没有它。
+FROM node:${NODE_VERSION}-bookworm-slim AS admin-web
+
+ARG PNPM_VERSION
+ENV CI=true
+RUN npm install --global "pnpm@${PNPM_VERSION}"
+
+WORKDIR /repo/web
+
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY web/ ./
+RUN pnpm exec vite build --config admin/vite.config.ts
+
 # ---------------------------------------------------------------- 运行阶段
 FROM python:${PYTHON_VERSION}-slim-bookworm AS runtime
 
@@ -51,12 +70,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
-# 非 root 运行；/data 与 /backup 预先建好并归属 app，命名卷首次挂载时会继承这个属主。
+# 非 root 运行；/data、/backup、/archive、/exchange 预先建好并归属 app，命名卷首次挂载时会继承这个属主。
 RUN groupadd --gid "${APP_GID}" app \
     && useradd --uid "${APP_UID}" --gid app --no-create-home --shell /usr/sbin/nologin app \
-    && install -d -o app -g app /data /backup
+    && install -d -o app -g app /data /backup /archive /exchange
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
+COPY --from=admin-web /repo/web/dist-admin /srv/admin
 COPY --chmod=0755 ops/backup.sh /usr/local/bin/backup.sh
 COPY --chmod=0755 ops/market-healthcheck.py /usr/local/bin/market-healthcheck.py
 COPY --chmod=0755 ops/chain-healthcheck.py /usr/local/bin/chain-healthcheck.py

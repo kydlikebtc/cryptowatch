@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { CEX_VENUES, CexVenueSchema, Pct100, UnavailableItemSchema } from "./chainBase.ts";
-import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, PositiveInt, PositiveNumber } from "./primitives.ts";
+import { CEX_VENUES, CexVenueSchema, UnavailableItemSchema } from "./chainBase.ts";
+import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, Pct100, PositiveInt, PositiveNumber } from "./primitives.ts";
 
 /**
  * cex_positions 块（`cex_positions-1.0`，cadence 300s）：CEX 估算层，全部由公开聚合数据推算，

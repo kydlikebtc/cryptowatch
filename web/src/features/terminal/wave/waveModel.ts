@@ -65,14 +65,14 @@ export function waveLevels(range: WaveRange, price: number | null): readonly Wav
   return rows.map((row) => ({ ...row, distPct: distPct(row.price, price) }));
 }
 
-/** 助推因子的读数：z 值 / 分位 / 倍数，按因子各自的口径写；不可用时没有读数。 */
+/** 助推因子的读数：z 值 / 分位 / 倍数 / 百分点，按因子各自的口径写；不可用时没有读数。 */
 export function boosterValue(booster: Booster): string {
   const { value } = booster;
   if (!booster.available || value === null) return DASH;
   if (booster.id === "O_dvol_pct") return `${value.toFixed(0)} 分位`;
   if (booster.id === "V_mkt24h") return `${value.toFixed(2)} × 均值`;
   if (booster.id === "F_spot_perp24") return `Δz ${fmtSigned(value, 2)}`;
-  if (booster.id === "E_btc_qqq") return fmtSigned(value, 2);
+  if (booster.id === "E_btc_qqq") return `${fmtSigned(value, 1)} 个百分点`;
   return `z ${fmtSigned(value, 2)}`;
 }
 

@@ -15,7 +15,8 @@ export type BlockEvent = z.infer<typeof BlockEventSchema>;
 
 const PingEventSchema = z.object({ ts_ms: z.number().int().nonnegative() });
 
-export type StreamStatus = "connecting" | "open" | "reconnecting" | "closed" | "unsupported";
+/** `paused` 不由通道自己给出：历史回放期间主动停掉实时推送时由回放那一层给。 */
+export type StreamStatus = "connecting" | "open" | "reconnecting" | "closed" | "unsupported" | "paused";
 
 export interface BackoffConfig {
   readonly baseMs: number;

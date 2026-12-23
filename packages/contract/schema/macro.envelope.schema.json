@@ -4,6 +4,16 @@
       "additionalProperties": false,
       "description": "macro 块 payload。",
       "properties": {
+        "events": {
+          "default": [],
+          "description": "未来 45 天内的事件，按 ts_ms 升序，最多 12 条；日历不可用为空",
+          "items": {
+            "$ref": "#/$defs/MacroEvent"
+          },
+          "maxItems": 12,
+          "title": "Events",
+          "type": "array"
+        },
         "items": {
           "description": "固定条目集合，顺序即展示顺序",
           "items": {
@@ -14,9 +24,97 @@
         }
       },
       "required": [
-        "items"
+        "items",
+        "events"
       ],
       "title": "MacroBlock",
+      "type": "object"
+    },
+    "MacroEvent": {
+      "additionalProperties": false,
+      "description": "经济日历上的一个未来事件（只有日程，没有预期值与实际值）。",
+      "properties": {
+        "id": {
+          "description": "稳定标识，如 \"fomc-2027-01-27\"",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "importance": {
+          "enum": [
+            "high",
+            "med"
+          ],
+          "title": "Importance",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "fomc",
+            "cpi",
+            "nfp",
+            "ppi",
+            "gdp",
+            "pce"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "source": {
+          "description": "来源机构名",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "tentative": {
+          "description": "官方尚未确认的暂定日期",
+          "title": "Tentative",
+          "type": "boolean"
+        },
+        "title": {
+          "description": "中文标题",
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "ts_ms": {
+          "description": "公布 / 声明时刻",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        },
+        "verified": {
+          "description": "本轮在线核对过官方日程；false = 来自兜底表",
+          "title": "Verified",
+          "type": "boolean"
+        },
+        "verified_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次核对的时刻；从未核对为 null",
+          "title": "Verified Ms"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "ts_ms",
+        "importance",
+        "tentative",
+        "verified",
+        "verified_ms",
+        "source"
+      ],
+      "title": "MacroEvent",
       "type": "object"
     },
     "MacroItem": {
@@ -36,6 +134,19 @@
           ],
           "description": "数据源给出的数据时刻",
           "title": "As Of Ms"
+        },
+        "attribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "许可要求的署名，页面原样显示",
+          "title": "Attribution"
         },
         "available": {
           "description": "本期是否已接入且本轮取到了数据",
@@ -60,6 +171,38 @@
           "title": "Id",
           "type": "string"
         },
+        "kv": {
+          "default": [],
+          "description": "附加明细：[[键, 值], ...]，都是已格式化的字符串",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Kv",
+          "type": "array"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "口径小字，页面原样显示",
+          "title": "Note"
+        },
         "reason": {
           "anyOf": [
             {
@@ -83,6 +226,12 @@
           ],
           "description": "数据来源名，如 \"DefiLlama\"",
           "title": "Source"
+        },
+        "stale": {
+          "default": false,
+          "description": "true = 本轮没拉到新数据，value 是上次的值",
+          "title": "Stale",
+          "type": "boolean"
         },
         "title": {
           "description": "中文标题",
@@ -124,13 +273,17 @@
         "unit",
         "change_7d_pct",
         "as_of_ms",
-        "source"
+        "source",
+        "kv",
+        "note",
+        "attribution",
+        "stale"
       ],
       "title": "MacroItem",
       "type": "object"
     }
   },
-  "$id": "macro-1.0/envelope",
+  "$id": "macro-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -176,6 +329,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "macro 块信封（macro-1.0）",
+  "title": "macro 块信封（macro-1.1）",
   "type": "object"
 }

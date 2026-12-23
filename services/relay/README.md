@@ -1,12 +1,14 @@
 # relay（中继）
 
-公开只读 API + SSE、带签名的写入口、订阅码与会话、管理 CLI。接口以 `docs/03-P0-实现规格.md` 第 5 节与
-`docs/04-P1-实现规格.md` 第 4、5 节（实时价通道、六个新块）为准，本文件只记录规格没写到的实现细节。
+公开只读 API + SSE、带签名的写入口、订阅码与会话、管理 CLI，以及 P4 的块归档、快照回放与管理后台。
+接口以 `docs/03-P0-实现规格.md` 第 5 节、`docs/04-P1-实现规格.md` 第 4、5 节（实时价通道、六个新块）与
+`docs/07-P4-实现规格.md` 第 1.5、10、11 节为准，本文件只记录规格没写到的实现细节。
 
 ## 运行
 
 ```bash
-# 两个应用同进程（共享块存储与 SSE 广播）；密钥缺失会直接退出，退出码 2
+# 公开应用、写入口（设了 RELAY_ADMIN_TOKEN 时再加管理后台）同进程，共享块存储与 SSE 广播；
+# 密钥缺失会直接退出，退出码 2
 RELAY_CODE_PEPPER=... RELAY_INGEST_SECRET=... uv run python -m relay serve
 
 # 管理命令（只需要 RELAY_DB_URL、RELAY_CODE_PEPPER、RELAY_CODE_PREFIX，要和服务用同一套）
@@ -21,7 +23,7 @@ uv run python -m relay admin sessions kick <id>
 - `codes create` 的标准输出**只有明文订阅码，每行一个**（之后无法找回）；日志走标准错误，不含明文。
 - 退出码：0 成功；1 目标不存在 / 数据库或端口出错；2 用法或配置错误。
 - `relay.public:app` 与 `relay.ingest:app` 也可以单独交给 uvicorn，但分开两个进程时不共享内存，
-  写入口收到的块公开应用看不到（直到重启从盘加载）。正式运行请用 `serve`。
+  写入口收到的块公开应用看不到（直到重启从盘加载），也没有归档、回放与管理后台。正式运行请用 `serve`。
 
 ## 环境变量
 
@@ -63,7 +65,27 @@ uv run python -m relay admin sessions kick <id>
 | `RELAY_PRICE_MAX_SYMBOLS` | `16` | 内存里最多保存多少个标的的最新价 |
 | `RELAY_PRICE_LOG_INTERVAL_S` | `60` | 实时价汇总日志（`price_ingest_summary`）的最小间隔；逐条只记 debug |
 
-`RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 为空、仍是 `CHANGE_ME…` 占位值或不足 32 个字符时启动即报错。
+P4 新增（规格 `07` 第 14 节）：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `RELAY_ARCHIVE_ENABLED` | `true` | 关掉后不归档，也没有回放接口 |
+| `RELAY_ARCHIVE_DB_URL` | `sqlite:///data/relay_archive.db` | 不能与 `RELAY_DB_URL` 相同；相对路径相对进程的工作目录，容器里要写成数据卷里的绝对路径 |
+| `RELAY_ARCHIVE_BLOCKS` | 空（全部） | 逗号分隔的块名，只归档这些 |
+| `RELAY_ARCHIVE_STEP_OVERRIDES` | `panorama=300` | `块名=秒数`，逗号分隔：这个块最密多久存一份。设成空串等于没设置；要取消限频写 `panorama=1` |
+| `RELAY_ARCHIVE_MAX_BODY_BYTES` | `1048576` | 单块超过这个体积就不归档（计数并告警） |
+| `RELAY_ARCHIVE_FULL_DAYS` / `_MID_DAYS` / `_MAX_DAYS` | `7` / `30` / `365` | 全留 → 中档 → 粗档 → 删除；必须一档比一档长 |
+| `RELAY_ARCHIVE_MID_STEP_S` / `_COARSE_STEP_S` | `300` / `3600` | 中档、粗档各隔多久留一份 |
+| `RELAY_HISTORY_ENABLED` | `true` | 关掉后照常归档，只是没有回放接口 |
+| `RELAY_HISTORY_MAX_DAYS` / `RELAY_HISTORY_RATE_PER_MIN` | `30` / `600` | 订阅用户可回看的天数；每个会话每分钟的请求上限 |
+| `RELAY_ADMIN_TOKEN` | 不设置 | 管理后台口令。**不启用就完全不要设置这个变量**，设成空串会启动报错 |
+| `RELAY_ADMIN_HOST` / `RELAY_ADMIN_PORT` | `127.0.0.1` / `8082` | 管理后台自己的监听地址，不许经公网反代 |
+| `RELAY_ADMIN_ALLOW_IPS` | 空（只接受回环来源） | 逗号分隔的 IP / CIDR，只看直连对端。一旦填写就以填的为准，回环地址也要自己写进去 |
+| `RELAY_ADMIN_STATIC_DIR` | 空 | 管理后台的前端产物目录；不设只有接口 |
+| `RELAY_ADMIN_SESSION_TTL_S` | `43200` | 管理会话时长；会话只在内存里，重启即失效 |
+
+`RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 为空、仍是 `CHANGE_ME…` 占位值或不足 32 个字符时启动即报错；
+`RELAY_ADMIN_TOKEN` 设了就按同样的标准检查。
 
 ## 规格之外的约定
 
@@ -92,7 +114,9 @@ uv run python -m relay admin sessions kick <id>
   过期或被吊销的订阅码，其会话在下次请求时被删除。
 - **静态托管**：`/api/*` 与带扩展名的路径不存在时返回 404，其余回退到 `index.html`（`Cache-Control: no-cache`）。
 - **客户端 IP**：uvicorn 的 `proxy_headers` 被关闭，由本服务按 `RELAY_TRUSTED_PROXIES` 从右往左解析 XFF。
-- **进程退出**：SIGINT 优雅退出码 0；SIGTERM 优雅关闭后以 143 结束（uvicorn 的信号重放行为）。
+- **进程退出**：SIGINT 优雅退出码 0；SIGTERM 优雅关闭、收尾之后以 143 结束（收尾完再把信号重放一次）。
+  在途请求最多等 3 秒，到点后还开着的事件流由服务端正常结束（日志 `response_cut_at_shutdown`）。
+  收尾见下面「P4：装配与停机」。
 
 ## P1：六个新块与实时价通道
 
@@ -115,6 +139,23 @@ uv run python -m relay admin sessions kick <id>
   （大小写不敏感，按大写匹配）；还没有该标的的价格 503 `no_data`；有则 200 返回 `PriceTick`，`Cache-Control: no-store`。
   接口不判断价格新旧，由前端按 `ts_ms` 显示「价格延迟」。
 
+## P4：装配与停机
+
+- **接线都在 `relay/serve.py` 的 `assemble`**：按配置构造归档（`relay.archive.build`）与管理后台（`relay.admin.build`），
+  把两者的观察者挂到写入口，把回放路由传给公开应用。两者都关掉时就是原来的两个服务。
+  任何一个端口绑不上，整个进程都退出（和原来两个端口时一样）。
+- **管理路由只在管理端口上**：公开应用与写入口没有任何 `/admin` 路由。公开端口托管了前端时，访问 `/admin…`
+  得到的是主站首页（前端路由回退），不是管理后台。
+- **归档不影响写入口**：归档库打不开、写不进、很慢都只丢归档并记日志，回放接口返回 503 `archive_unavailable`。
+  只有 `RELAY_ARCHIVE_DB_URL` 不是合法的数据库地址时才拒绝启动（退出码 2）。
+- **回放接口**：`GET /api/history/index` 与 `GET /api/history/{name}?at=<毫秒>`，都要登录。错误码：`bad_at`(400)、
+  `out_of_range`(403)、`unknown_block`(404)、`no_snapshot`(404)、`rate_limited`(429，带 `Retry-After`)、`archive_unavailable`(503)。
+  允许回看的下限随时间前移，所以 `index` 给出的起点比下限晚 10 分钟并取整到分钟：页面拿到范围后停留一会儿再取最左端不会被拒。
+- **停机顺序**：全部服务停下（≤3 秒）→ 「块已接受」的通知送完（≤5 秒）→ 管理后台写完（≤5 秒）→ 归档落完（≤10 秒）→ 关登录库。
+  平时整个过程不到 1 秒，有页面开着时约 3 秒；括号里是库卡死时的上限，合计约 23 秒，
+  容器的停止宽限期要比它长，否则最坏情况下会被强杀。每一步的结果看日志 `serve_cleaning_up`、
+  `block_notify_drain_timeout`、`admin_closed`、`archive_closed`（带计数与 `clean`）、`serve_stopped`。
+
 ## 未核实项
 
 - 反向代理（Caddy）是否原样透传 `Host` 头：Origin 同源检查依赖它。
@@ -124,6 +165,9 @@ uv run python -m relay admin sessions kick <id>
 - 实时价通道只做了进程内（ASGI）测试，含发布器 `publish.Publisher.publish_price` 的对接；没有和真实的 market 服务联调。
 - 经 Caddy 反代时每秒一条的 `event: price` 是否被缓冲没有实测（响应已带 `X-Accel-Buffering: no`，Caddy 对 SSE 默认即时刷新）。
 
+- 归档的实际体量要上线后用 7 天真实数据量出来；`panorama` 块的限频还没有用真实数据试过。
+- 经容器端口转发进来的连接在管理后台看到的来源地址没有实测，部署时确认后再填 `RELAY_ADMIN_ALLOW_IPS`。
+
 ## 测试
 
 ```bash
@@ -131,4 +175,5 @@ uv run pytest services/relay --no-cov      # 只跑本包
 uv run pytest                              # 全仓 + 覆盖率门槛
 ```
 
-`test_serve.py` 里有一个真的绑定本地端口的用例；环境不允许监听端口时它会自动跳过。
+`test_serve.py` 与 `test_serve_process.py` 里各有一个真的绑定本地端口的用例；环境不允许监听端口时会自动跳过。
+后者起一个真实进程（用 127.0.0.1 的 20000–20099 端口），验证带着打开的事件流收到 SIGTERM 时归档照样落完。

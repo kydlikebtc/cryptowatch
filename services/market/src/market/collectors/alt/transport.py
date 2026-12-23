@@ -14,14 +14,21 @@ import httpx
 
 from common.clock import Clock
 from market.config import Settings
-from netkit import HealthTracker, HttpClient, RetryPolicy, TokenBucket, build_async_client
+from netkit import (
+    HealthTracker,
+    HttpClient,
+    RenewingClient,
+    RetryPolicy,
+    TokenBucket,
+    build_async_client,
+)
 
 __all__ = ["PostJsonClient", "Sleep", "build_http"]
 
 Sleep = Callable[[float], Awaitable[None]]
 
 
-class PostJsonClient(httpx.AsyncClient):
+class PostJsonClient(RenewingClient):
     """`get()` 实际发 POST 的客户端：查询参数改作 JSON 请求体（只读查询型的 POST 接口用）。"""
 
     async def get(

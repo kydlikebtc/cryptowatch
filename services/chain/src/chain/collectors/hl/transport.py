@@ -17,12 +17,18 @@ from typing import Any, Final
 
 import httpx
 
-from chain.collectors.http_client import RenewingClient
 from chain.config import Settings
 from chain.domain import BUDGET_CATEGORIES, SRC_HL_INFO, SourceHealth
 from chain.ports import HlBudget
 from common.clock import Clock
-from netkit import DEFAULT_GROUP, HealthTracker, HttpClient, RetryPolicy, TokenBucket
+from netkit import (
+    DEFAULT_GROUP,
+    HealthTracker,
+    HttpClient,
+    RenewingClient,
+    RetryPolicy,
+    TokenBucket,
+)
 
 __all__ = ["BudgetGate", "InfoHealth", "PostJsonClient", "build_info_http"]
 

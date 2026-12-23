@@ -38,13 +38,19 @@ from chain.collectors.cex.okx import OkxRest
 from chain.collectors.cex.okx_api import OKX_URL, ContractSizes, OkxApi
 from chain.collectors.cex.rest_base import CexRestBase, RestDeps
 from chain.collectors.cex.ws_transport import WsConfig, WsConnect, websockets_connect
-from chain.collectors.http_client import build_async_client
 from chain.config import Settings
 from chain.domain import CEX_REST_SOURCES, CexVenue
 from chain.rules import CexRules
 from chain.rules.panorama import BigRules
 from common.clock import Clock
-from netkit import DEFAULT_GROUP, HealthTracker, HttpClient, RetryPolicy, TokenBucket
+from netkit import (
+    DEFAULT_GROUP,
+    HealthTracker,
+    HttpClient,
+    RetryPolicy,
+    TokenBucket,
+    build_async_client,
+)
 
 __all__ = ["OKX_WS_AUX_SOURCE", "QUOTE", "Wiring", "build_big_stream", "build_rest"]
 

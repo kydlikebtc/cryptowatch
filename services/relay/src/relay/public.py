@@ -2,6 +2,9 @@
 
 `create_public_app(runtime)` 是工厂；模块属性 `app` 惰性地用进程级默认运行时创建，
 供 `uvicorn relay.public:app` 使用（正式运行请用 `python -m relay serve`，两个应用才共享内存）。
+
+历史快照回放的路由（P4 规格第 11 节）由 `relay.serve` 当参数传进来：归档包的路由要用这里的
+会话校验，本模块不能反过来导入它。
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
@@ -258,8 +261,11 @@ def _mount_static(app: FastAPI, runtime: Runtime) -> None:
     _log.info("static_mounted", dir=str(static_dir))
 
 
-def create_public_app(runtime: Runtime) -> FastAPI:
+def create_public_app(runtime: Runtime, history: APIRouter | None = None) -> FastAPI:
     """
+    Args:
+        history: 回放接口的路由；不给就没有 `/api/history/*`。
+
     Raises:
         RuntimeError: `RELAY_STATIC_DIR` 已设置但不是目录。
     """
@@ -277,7 +283,9 @@ def create_public_app(runtime: Runtime) -> FastAPI:
     app.add_api_route("/api/price", get_price, methods=["GET"])
     app.add_api_route("/api/stream", stream, methods=["GET"])
     app.add_api_route("/healthz", healthz, methods=["GET"])
-    _mount_static(app, runtime)
+    if history is not None:
+        app.include_router(history)
+    _mount_static(app, runtime)  # 必须最后：里面有 /api/{rest:path} 兜底与整站静态托管
     return app
 
 

@@ -17,4 +17,6 @@ export * from "./hlPositions.ts";
 export * from "./cexPositions.ts";
 export * from "./liqEst.ts";
 export * from "./panorama.ts";
+export * from "./score.ts";
+export * from "./sentinelStats.ts";
 export * from "./envelope.ts";

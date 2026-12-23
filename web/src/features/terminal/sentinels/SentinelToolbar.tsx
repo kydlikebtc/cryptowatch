@@ -1,3 +1,4 @@
+import { usePrefs } from "../../../app/prefsContext.ts";
 import type { CatCount, SentinelCat } from "../../../contract/index.ts";
 import { DIR_FILTERS } from "./sentinelModel.ts";
 import type { DirFilter } from "./sentinelModel.ts";
@@ -63,13 +64,23 @@ function Switch({
   label,
   title,
   state,
+  disabled,
 }: {
   readonly label: string;
   readonly title: string;
   readonly state: AlertSwitch;
+  readonly disabled: boolean;
 }) {
   return (
-    <button type="button" className="swt" role="switch" aria-checked={state.on} title={title} onClick={state.toggle}>
+    <button
+      type="button"
+      className="swt"
+      role="switch"
+      aria-checked={state.on}
+      title={title}
+      disabled={disabled}
+      onClick={state.toggle}
+    >
       <span className="swt__knob" aria-hidden="true" />
       {label}
     </button>
@@ -83,20 +94,25 @@ export interface AlertSwitchesProps {
   readonly minSeverityText: string;
 }
 
-/** 新事件提醒的两个开关，默认都关。 */
+/** 新事件提醒的两个开关，默认都关；历史回放期间停用并写明原因。 */
 export function AlertSwitches({ sound, notify, minSeverityText }: AlertSwitchesProps) {
+  const { alertsLocked } = usePrefs();
+  const disabled = alertsLocked !== null;
   return (
     <div className="sfeed__alerts" role="group" aria-label="新事件提醒">
       <Switch
         label="提示音"
         title={`「${minSeverityText}」及以上的新事件到达时响一声。浏览器要求先在页面上点过一次才能出声。`}
         state={sound}
+        disabled={disabled}
       />
       <Switch
         label="浏览器通知"
         title={`「${minSeverityText}」及以上的新事件到达时弹系统通知。打开时浏览器会询问是否允许。`}
         state={notify}
+        disabled={disabled}
       />
+      {alertsLocked === null ? null : <span className="sfeed__locked tone-na">{alertsLocked}</span>}
     </div>
   );
 }

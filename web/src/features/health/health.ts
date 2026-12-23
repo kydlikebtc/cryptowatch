@@ -41,6 +41,8 @@ export interface HealthInput {
    * （变旧是因为页面之前没在拉，不是服务端停更）。
    */
   readonly settling?: { readonly squeeze: boolean; readonly core: boolean };
+  /** 各块最后一次被确认的时刻（见 confirmedMsOf）；没给就按信封的生成时刻。 */
+  readonly confirmedMs?: { readonly squeeze: number | null; readonly core: number | null };
 }
 
 const BLOCK_LABEL = { squeeze: "妖币雷达", core: "系统状态" } as const;
@@ -48,11 +50,12 @@ const LEVEL_RANK: Readonly<Record<AlertLevel, number>> = { danger: 0, warn: 1, i
 
 function ageAlert(
   envelope: SqueezeEnvelope | CoreEnvelope,
+  confirmedMs: number,
   label: string,
   nowMs: number,
   factors: HealthFactors,
 ): HealthAlert | null {
-  const level = ageLevel(envelope.generated_ms, envelope.cadence_s, nowMs, factors);
+  const level = ageLevel(confirmedMs, envelope.cadence_s, nowMs, factors);
   if (level === "fresh") return null;
   const stale = level === "stale";
   const every = Math.round(envelope.cadence_s / 60);
@@ -61,7 +64,7 @@ function ageAlert(
     kind: "age",
     level: stale ? "danger" : "warn",
     title: `${label} · ${stale ? "数据过期" : "数据延迟"}`,
-    detail: `最后更新于 ${fmtAge(nowMs - envelope.generated_ms)}（正常每 ${every} 分钟更新一次）${
+    detail: `最后更新于 ${fmtAge(nowMs - confirmedMs)}（正常每 ${every} 分钟更新一次）${
       stale ? "，当前数值可能已失真，请勿据此判断。" : "。"
     }`,
   };
@@ -104,9 +107,13 @@ export function buildHealthAlerts(input: HealthInput, factors: HealthFactors): r
     title: "公告",
     detail: text,
   }));
+  const ageOf = (envelope: SqueezeEnvelope | CoreEnvelope | null, id: "squeeze" | "core"): HealthAlert | null => {
+    if (envelope === null || settling?.[id] === true) return null;
+    return ageAlert(envelope, input.confirmedMs?.[id] ?? envelope.generated_ms, BLOCK_LABEL[id], nowMs, factors);
+  };
   const alerts: readonly (HealthAlert | null)[] = [
-    squeeze && settling?.squeeze !== true ? ageAlert(squeeze, BLOCK_LABEL.squeeze, nowMs, factors) : null,
-    core && settling?.core !== true ? ageAlert(core, BLOCK_LABEL.core, nowMs, factors) : null,
+    ageOf(squeeze, "squeeze"),
+    ageOf(core, "core"),
     core ? sourceAlert(core, nowMs) : null,
     ...notices,
   ];

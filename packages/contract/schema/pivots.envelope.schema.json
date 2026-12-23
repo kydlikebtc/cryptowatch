@@ -1,5 +1,37 @@
 {
   "$defs": {
+    "ComboHit": {
+      "additionalProperties": false,
+      "description": "当前这根 K 线命中的一个已激活组合。",
+      "properties": {
+        "combo_id": {
+          "description": "如 \"X2+X5+X8\"",
+          "minLength": 1,
+          "title": "Combo Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "high",
+            "low"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "combo_id",
+        "label",
+        "kind"
+      ],
+      "title": "ComboHit",
+      "type": "object"
+    },
     "PendingPivot": {
       "additionalProperties": false,
       "description": "当前未确认的极值（候选拐点）。",
@@ -214,13 +246,369 @@
       "title": "PivotsBlock",
       "type": "object"
     },
+    "SuspectCombos": {
+      "additionalProperties": false,
+      "description": "组合库摘要（每周一重估）。",
+      "properties": {
+        "active": {
+          "description": "已激活的组合数（两个方向合计）",
+          "minimum": 0,
+          "title": "Active",
+          "type": "integer"
+        },
+        "active_hits": {
+          "items": {
+            "$ref": "#/$defs/ComboHit"
+          },
+          "maxItems": 5,
+          "title": "Active Hits",
+          "type": "array"
+        },
+        "next_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "下一次重估时刻",
+          "title": "Next Ms"
+        },
+        "reestimated_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次重估时刻；从未重估为 null",
+          "title": "Reestimated Ms"
+        },
+        "rows_done": {
+          "description": "其中已决的行数",
+          "minimum": 0,
+          "title": "Rows Done",
+          "type": "integer"
+        },
+        "rows_total": {
+          "description": "样本行数（创新高 / 新低的 4H K 线）",
+          "minimum": 0,
+          "title": "Rows Total",
+          "type": "integer"
+        },
+        "total": {
+          "description": "参与重估的组合数（两个方向合计）",
+          "minimum": 0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "active",
+        "total",
+        "rows_total",
+        "rows_done",
+        "reestimated_ms",
+        "next_ms",
+        "active_hits"
+      ],
+      "title": "SuspectCombos",
+      "type": "object"
+    },
+    "SuspectFeature": {
+      "additionalProperties": false,
+      "description": "模型里的一个条件在当前这根 4H K 线上的取值。",
+      "properties": {
+        "hit": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "是否成立；null = 数据不可用（不是未命中）",
+          "title": "Hit"
+        },
+        "id": {
+          "description": "条件编号，如 \"X2\"",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "用来比较的读数；不可用为 null",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "hit",
+        "value"
+      ],
+      "title": "SuspectFeature",
+      "type": "object"
+    },
+    "SuspectModel": {
+      "additionalProperties": false,
+      "description": "一个疑似拐点模型的当前得分与历史精度。",
+      "properties": {
+        "ci_high_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Wilson 95% 上界",
+          "title": "Ci High Pct"
+        },
+        "ci_low_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Wilson 95% 下界",
+          "title": "Ci Low Pct"
+        },
+        "features": {
+          "items": {
+            "$ref": "#/$defs/SuspectFeature"
+          },
+          "title": "Features",
+          "type": "array"
+        },
+        "fired": {
+          "description": "score ≥ threshold",
+          "title": "Fired",
+          "type": "boolean"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "in_sample": {
+          "description": "true = 样本外不足 30 次，这里给的是样本内数字",
+          "title": "In Sample",
+          "type": "boolean"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "high",
+                "low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前评估的是见顶还是见底；这根 K 线没创新高 / 新低（门槛不成立）为 null",
+          "title": "Kind"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "lift": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "精度 ÷ 样本行基准率（base_rate_rows_pct）",
+          "title": "Lift"
+        },
+        "n": {
+          "description": "触发且已决的次数",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "precision_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "历史统计：过去 n 次触发里命中的占比",
+          "title": "Precision Pct"
+        },
+        "sample_tag": {
+          "enum": [
+            "insufficient",
+            "low_confidence",
+            "ok"
+          ],
+          "title": "Sample Tag",
+          "type": "string"
+        },
+        "score": {
+          "description": "命中条件的分值之和，封顶 100",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Score",
+          "type": "integer"
+        },
+        "threshold": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Threshold",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "kind",
+        "score",
+        "threshold",
+        "fired",
+        "features",
+        "precision_pct",
+        "n",
+        "ci_low_pct",
+        "ci_high_pct",
+        "lift",
+        "sample_tag",
+        "in_sample"
+      ],
+      "title": "SuspectModel",
+      "type": "object"
+    },
     "Suspected": {
       "additionalProperties": false,
-      "description": "疑似拐点模型的占位：P2 恒为 `{available: false, reason: \"第 5 期\"}`。",
+      "description": "疑似拐点（提前预警）。总览写「x / 4 个模型触发」，不合成一个总概率。\n\n`available=false` 时只有 `reason` 有意义，其余键取默认值（与 1.0 相同）。",
       "properties": {
+        "as_of_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "所依据的 4H K 线的收盘时刻",
+          "title": "As Of Ms"
+        },
         "available": {
           "title": "Available",
           "type": "boolean"
+        },
+        "base_rate_all_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "全部 4H K 线里的命中率",
+          "title": "Base Rate All Pct"
+        },
+        "base_rate_rows_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "样本行（已创新高 / 新低）里的命中率；提升倍数对照它",
+          "title": "Base Rate Rows Pct"
+        },
+        "combos": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SuspectCombos"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "不可用时为 null"
+        },
+        "fired_high": {
+          "default": 0,
+          "description": "当前触发「疑似见顶」的模型数",
+          "minimum": 0,
+          "title": "Fired High",
+          "type": "integer"
+        },
+        "fired_low": {
+          "default": 0,
+          "description": "当前触发「疑似见底」的模型数",
+          "minimum": 0,
+          "title": "Fired Low",
+          "type": "integer"
+        },
+        "models": {
+          "default": [],
+          "description": "可用时固定 4 个，顺序同 SUSPECT_MODEL_IDS；不可用时为空",
+          "items": {
+            "$ref": "#/$defs/SuspectModel"
+          },
+          "title": "Models",
+          "type": "array"
         },
         "reason": {
           "anyOf": [
@@ -232,17 +620,38 @@
             }
           ],
           "title": "Reason"
+        },
+        "rule_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "疑似拐点规则文件版本",
+          "title": "Rule Version"
         }
       },
       "required": [
         "available",
-        "reason"
+        "reason",
+        "as_of_ms",
+        "rule_version",
+        "base_rate_all_pct",
+        "base_rate_rows_pct",
+        "fired_high",
+        "fired_low",
+        "models",
+        "combos"
       ],
       "title": "Suspected",
       "type": "object"
     }
   },
-  "$id": "pivots-1.0/envelope",
+  "$id": "pivots-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -288,6 +697,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "pivots 块信封（pivots-1.0）",
+  "title": "pivots 块信封（pivots-1.1）",
   "type": "object"
 }

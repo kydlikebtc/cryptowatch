@@ -10,6 +10,8 @@
 # 它另外以只读方式挂 market 的数据卷（只读 1 分钟 K 线与强平桶，从不写入）。
 # relay 没有任何 ports 映射；它还用 RELAY_INGEST_ALLOW_IPS 只放行 squeeze 与 market 的固定地址，
 # 用 RELAY_TRUSTED_PROXIES 只信任 caddy 传来的 X-Forwarded-For。
+# 例外（P4）：管理后台的端口发布到宿主机，但只绑 127.0.0.1，经 SSH 隧道访问；反代里没有到它的转发。
+# P4 另加一个不随 up 启动的 research（长历史回补与离线统计），只接 egress，拿不到任何密钥。
 
 name: crypto-desk
 
@@ -54,15 +56,47 @@ services:
       RELAY_PUBLIC_PORT: ${RELAY_PUBLIC_PORT:-8080}
       RELAY_INGEST_PORT: ${RELAY_INGEST_PORT:-8081}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # 管理后台（P4）。口令故意不写取值：ops/.env 里没有这一行，容器里就没有这个变量，管理应用不启动；
+      # 写成 ${…:-} 会传进空串，而中继把「设了但是空的」当成漏填，拒绝启动。
+      RELAY_ADMIN_TOKEN:
+      # 只绑容器回环的话，宿主机发布的端口转发不进来；来源白名单（下一行）留空时只接受回环来源，等于谁都进不来。
+      RELAY_ADMIN_HOST: 0.0.0.0
+      RELAY_ADMIN_ALLOW_IPS: ${RELAY_ADMIN_ALLOW_IPS:-}
+      RELAY_ADMIN_PORT: ${RELAY_ADMIN_PORT:-8082}
+      RELAY_ADMIN_SESSION_TTL_S: ${RELAY_ADMIN_SESSION_TTL_S:-43200}
+      # 镜像里的静态产物（ops/docker/Dockerfile.python 的 admin-web 阶段）。
+      RELAY_ADMIN_STATIC_DIR: /srv/admin
+      # 快照归档（P4）：单独的库、单独的卷，体量大、可丢失，默认不进备份。
+      RELAY_ARCHIVE_DB_URL: sqlite:////archive/relay_archive.db
+      RELAY_ARCHIVE_ENABLED: ${RELAY_ARCHIVE_ENABLED:-true}
+      RELAY_ARCHIVE_BLOCKS: ${RELAY_ARCHIVE_BLOCKS:-}
+      RELAY_ARCHIVE_STEP_OVERRIDES: ${RELAY_ARCHIVE_STEP_OVERRIDES:-panorama=300}
+      RELAY_ARCHIVE_MAX_BODY_BYTES: ${RELAY_ARCHIVE_MAX_BODY_BYTES:-1048576}
+      RELAY_ARCHIVE_FULL_DAYS: ${RELAY_ARCHIVE_FULL_DAYS:-7}
+      RELAY_ARCHIVE_MID_DAYS: ${RELAY_ARCHIVE_MID_DAYS:-30}
+      RELAY_ARCHIVE_MID_STEP_S: ${RELAY_ARCHIVE_MID_STEP_S:-300}
+      RELAY_ARCHIVE_COARSE_STEP_S: ${RELAY_ARCHIVE_COARSE_STEP_S:-3600}
+      RELAY_ARCHIVE_MAX_DAYS: ${RELAY_ARCHIVE_MAX_DAYS:-365}
+      # 快照回放接口（P4）：挂在公开应用上，要登录。
+      RELAY_HISTORY_ENABLED: ${RELAY_HISTORY_ENABLED:-true}
+      RELAY_HISTORY_MAX_DAYS: ${RELAY_HISTORY_MAX_DAYS:-30}
+      RELAY_HISTORY_RATE_PER_MIN: ${RELAY_HISTORY_RATE_PER_MIN:-600}
     # 只声明、不映射：两个端口都只在容器网络里可达。
     expose:
       - ${RELAY_PUBLIC_PORT:-8080}
       - ${RELAY_INGEST_PORT:-8081}
+    # 只有管理端口发布到宿主机，且固定绑回环地址；要从别的机器访问就走 SSH 隧道，不要改成 0.0.0.0。
+    ports:
+      - 127.0.0.1:${RELAY_ADMIN_PUBLISH_PORT:-8082}:${RELAY_ADMIN_PORT:-8082}
     networks:
       edge: {}
       ingest: {}
     volumes:
       - relay_data:/data
+      - relay_archive:/archive
+    # 停机时依次：等在途请求（3 秒）、送完「块已接受」的通知（5 秒）、管理后台写完（5 秒）、归档落完（10 秒）。
+    # 默认的 10 秒不够，会在归档收尾之前被强杀。
+    stop_grace_period: 30s
     healthcheck:
       test:
         - CMD
@@ -130,12 +164,27 @@ services:
       # 推送的默认最低严重度：info / warn / alert；留空按 warn。
       NOTIFY_MIN_SEVERITY: ${NOTIFY_MIN_SEVERITY:-warn}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # 因子、评分与宏观数据（P4）。MARKET_P4_ENABLED=false 时行为与 P2 相同。
+      MARKET_P4_ENABLED: ${MARKET_P4_ENABLED:-true}
+      MARKET_SCORER_LIVE: ${MARKET_SCORER_LIVE:-scorer_v0_1}
+      MARKET_SCORER_SHADOW: ${MARKET_SCORER_SHADOW:-}
+      # 规则文件覆盖目录，是容器里的路径；留空用镜像自带的规则。
+      MARKET_P4_RULES_DIR: ${MARKET_P4_RULES_DIR:-}
+      MARKET_P4_PANEL_SETTLE_S: ${MARKET_P4_PANEL_SETTLE_S:-120}
+      MARKET_LSRATIO_INTERVAL_S: ${MARKET_LSRATIO_INTERVAL_S:-300}
+      MARKET_CALENDAR_INTERVAL_S: ${MARKET_CALENDAR_INTERVAL_S:-86400}
+      # 这里是单横线：留空表示一个宏观来源都不启用，不能被默认值顶掉。
+      MARKET_MACRO_SOURCES: ${MARKET_MACRO_SOURCES-qqq,bitview,bea,fed}
+      # 运维联系方式：只发给要求自报联系方式的官方数据源；由部署者填在 ops/.env 里。
+      MARKET_HTTP_CONTACT: ${MARKET_HTTP_CONTACT:-}
     networks:
       ingest:
         ipv4_address: ${MARKET_INGEST_IP:-172.30.20.21}
       egress: {}
     volumes:
       - market_data:/data
+      # 与 research 交换 JSON Lines 文件的目录（长历史导出、长回放产物、面板），两边都能读写。
+      - p4_exchange:/exchange
     # 没有 HTTP 端口可探：看服务写的状态文件里「上次成功采集」与「上次成功发布」的时刻。
     # 任一超过 MARKET_HEALTH_MAX_AGE_S 即判为不健康（库文件在被写不等于还在产出数据）。
     healthcheck:
@@ -262,6 +311,9 @@ services:
       BACKUP_DIR: /backup
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:?请在 ops/.env 里设置 BACKUP_KEEP_DAYS}
       BACKUP_SQLITE_TIMEOUT_MS: ${BACKUP_SQLITE_TIMEOUT_MS:?请在 ops/.env 里设置 BACKUP_SQLITE_TIMEOUT_MS}
+      # 快照归档库（P4）：默认不备份；设成 1 时每七天备份一次。研究库可重建，从不备份。
+      BACKUP_ARCHIVE: ${BACKUP_ARCHIVE:-0}
+      RELAY_ARCHIVE_DB_PATH: /data/archive/relay_archive.db
     volumes:
       - relay_data:/data/relay
       - squeeze_data:/data/squeeze
@@ -269,6 +321,33 @@ services:
       - chain_data:/data/chain
       # 默认写进命名卷；把 BACKUP_TARGET 设成宿主机绝对路径（属主需为 10001）可直接落到宿主目录。
       - ${BACKUP_TARGET:-backup_data}:/backup
+      - relay_archive:/data/archive
+    healthcheck:
+      disable: true
+
+  # 长历史研究库（P4）：回补、重算面板、因子与事件研究、定权。一次性任务，不随 up 启动，跑完即退：
+  #   docker compose -f ops/compose.yml run --rm research                          # 看各序列的覆盖范围
+  #   docker compose -f ops/compose.yml run --rm research python -m research backfill --source all
+  # 与 market 共用出口 IP：回补限速见 RESEARCH_BACKFILL_RATE_SHARE，能单独配代理就填 RESEARCH_HTTP_PROXY。
+  # 不读行情库与中继库，只经 /exchange 与 market 交换文件；没有任何密钥。
+  research:
+    <<: *python
+    profiles: ["tools"]
+    restart: "no"
+    command: ["python", "-m", "research", "status"]
+    environment:
+      RESEARCH_DB_URL: sqlite:////data/research.db
+      RESEARCH_DATA_DIR: /data/research
+      RESEARCH_FROM: ${RESEARCH_FROM:-2020-01-01}
+      RESEARCH_SYMBOL: ${RESEARCH_SYMBOL:-BTC}
+      RESEARCH_HTTP_PROXY: ${RESEARCH_HTTP_PROXY:-}
+      RESEARCH_BACKFILL_RATE_SHARE: ${RESEARCH_BACKFILL_RATE_SHARE:-0.2}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      egress: {}
+    volumes:
+      - research_data:/data
+      - p4_exchange:/exchange
     healthcheck:
       disable: true
 
@@ -290,5 +369,8 @@ volumes:
   market_data: {}
   chain_data: {}
   backup_data: {}
+  relay_archive: {}
+  research_data: {}
+  p4_exchange: {}
   caddy_data: {}
   caddy_config: {}

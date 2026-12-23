@@ -4,6 +4,7 @@ import { useNow } from "../../../app/hooks.ts";
 import { StateView } from "../../../components/StateView.tsx";
 import { APP_CONFIG } from "../../../config.ts";
 import type { SentinelCat, SentinelEvent } from "../../../contract/index.ts";
+import { SentinelStatsHost } from "../../sentinel-stats/SentinelStatsHost.tsx";
 import { MarketChainPanel } from "../MarketChainPanel.tsx";
 import { mergeSentinels } from "./mergeSentinels.ts";
 import type { MergedSentinels } from "./mergeSentinels.ts";
@@ -26,10 +27,10 @@ interface EventListProps {
   readonly feed: MergedSentinels;
   readonly shown: readonly SentinelEvent[];
   readonly fresh: ReadonlySet<string>;
+  readonly nowMs: number;
 }
 
-function EventList({ feed, shown, fresh }: EventListProps) {
-  const nowMs = useNow(APP_CONFIG.health.tickMs);
+function EventList({ feed, shown, fresh, nowMs }: EventListProps) {
   const names = new Map(feed.counts_24h.map((count) => [count.cat, count.name]));
   if (feed.events.length === 0) {
     return <StateView kind="empty" title="还没有哨兵事件" detail="规则触发后会出现在这里，最新的排最前。" />;
@@ -55,9 +56,10 @@ function FeedBody({ feed }: { readonly feed: MergedSentinels }) {
   const fresh = useSentinelWatch(alerts.fire);
   const [offCats, setOffCats] = useState<ReadonlySet<SentinelCat>>(new Set());
   const [dir, setDir] = useState<DirFilter>("all");
+  const nowMs = useNow(APP_CONFIG.health.tickMs);
   const shown = filterEvents(feed.events, offCats, dir);
   return (
-    <div className="sfeed">
+    <SentinelStatsHost className="sfeed" nowMs={nowMs}>
       <div className="sfeed__bar">
         <CatFilter
           counts={feed.counts_24h}
@@ -79,8 +81,8 @@ function FeedBody({ feed }: { readonly feed: MergedSentinels }) {
           {alerts.message}
         </p>
       )}
-      <EventList feed={feed} shown={shown} fresh={fresh} />
-    </div>
+      <EventList feed={feed} shown={shown} fresh={fresh} nowMs={nowMs} />
+    </SentinelStatsHost>
   );
 }
 

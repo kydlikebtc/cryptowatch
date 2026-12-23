@@ -1,18 +1,27 @@
-"""中继配置：全部来自 `RELAY_*` 环境变量（规格第 8 节）。
+"""中继配置：全部来自 `RELAY_*` 环境变量（P0 规格第 8 节、P4 规格第 14 节）。
 
 密钥类变量（`RELAY_CODE_PEPPER`、`RELAY_INGEST_SECRET`）没有默认值；缺失、为空、
 仍是 `.env.example` 的占位值（`CHANGE_ME…`）或不足 32 个字符时启动即报错。
 管理 CLI 只需要 `AdminSettings`（数据库 + 订阅码相关），不要求写入口密钥。
+`RELAY_ADMIN_TOKEN`（管理后台口令）可以不设，设了就按同样的标准检查。
 """
 
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 from pathlib import Path
 from typing import Annotated, Any, Final
 
-from pydantic import BeforeValidator, Field, SecretStr, ValidationError, field_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from common.logging import get_logger
@@ -24,6 +33,15 @@ ENV_PREFIX: Final = "RELAY_"
 CODE_PREFIX_PATTERN: Final = re.compile(r"^[A-Z0-9]{1,12}$")
 _MIN_SECRET_CHARS: Final = 32
 _PLACEHOLDER_PREFIX: Final = "CHANGE_ME"
+_ADMIN_TOKEN_ENV: Final = f"{ENV_PREFIX}ADMIN_TOKEN"
+_BLOCK_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+_SECONDS_PATTERN: Final = re.compile(r"^[0-9]{1,9}$")
+# 归档分档必须一档比一档疏：后一项不能小于前一项。
+_ARCHIVE_FLOORS: Final = {
+    "archive_mid_days": "archive_full_days",
+    "archive_max_days": "archive_mid_days",
+    "archive_coarse_step_s": "archive_mid_step_s",
+}
 _DEFAULT_CSP: Final = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
@@ -65,7 +83,32 @@ def _check_secret(value: SecretStr) -> SecretStr:
     return value
 
 
+def _check_block_names(names: tuple[str, ...]) -> tuple[str, ...]:
+    """只查格式、不查契约注册表：可以先为还没上线的块配好归档规则。"""
+    for name in names:
+        if not _BLOCK_NAME_PATTERN.fullmatch(name):
+            raise ValueError(f"不是合法的块名: {name!r}")
+    if len(set(names)) != len(names):
+        raise ValueError("有重复的块名")
+    return names
+
+
+def _split_steps(value: Any) -> Any:
+    """`panorama=300,market=60` → `(("panorama", 300), ("market", 60))`。"""
+    if not isinstance(value, str):
+        return value
+    pairs: tuple[tuple[str, int], ...] = ()
+    for item in _split_comma(value):
+        name, _, step = (part.strip() for part in item.partition("="))
+        if not _SECONDS_PATTERN.fullmatch(step):
+            raise ValueError(f"格式应为「块名=秒数」: {item!r}")
+        pairs = (*pairs, (name, int(step)))
+    return pairs
+
+
 NetworkList = Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split_comma)]
+BlockNames = Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split_comma)]
+BlockSteps = Annotated[tuple[tuple[str, int], ...], NoDecode, BeforeValidator(_split_steps)]
 Port = Annotated[int, Field(ge=1, le=65535)]
 PositiveInt = Annotated[int, Field(gt=0)]
 
@@ -153,15 +196,91 @@ class Settings(AdminSettings):
     hsts_max_age_s: Annotated[int, Field(ge=0)] = 31_536_000
     csp: str = _DEFAULT_CSP
 
+    # 管理后台（P4 规格第 10 节）：`admin_token` 不设就不启动管理应用。
+    admin_token: SecretStr | None = Field(default=None, description="管理口令")
+    admin_host: str = "127.0.0.1"
+    admin_port: Port = 8082
+    admin_static_dir: Path | None = None
+    admin_session_ttl_s: PositiveInt = 43_200
+    admin_allow_ips: NetworkList = Field(default=(), description="空 = 只接受回环来源")
+
+    # 块归档与抽稀（P4 规格第 11 节）。
+    archive_enabled: bool = True
+    archive_db_url: str = "sqlite:///data/relay_archive.db"
+    archive_blocks: BlockNames = Field(default=(), description="只归档这些块；空 = 全部")
+    archive_step_overrides: BlockSteps = Field(
+        default=(("panorama", 300),),
+        description="（块名, 秒）：全留档里这个块最密多久存一份；用 dict() 转成映射再查",
+    )
+    archive_max_body_bytes: PositiveInt = Field(
+        default=1024 * 1024, description="单块信封超过这个体积就不归档"
+    )
+    archive_full_days: PositiveInt = 7
+    archive_mid_days: PositiveInt = 30
+    archive_mid_step_s: PositiveInt = 300
+    archive_coarse_step_s: PositiveInt = 3600
+    archive_max_days: PositiveInt = 365
+
+    # 快照回放接口（P4 规格第 11 节）。
+    history_enabled: bool = True
+    history_max_days: PositiveInt = Field(default=30, description="订阅用户可回看的天数")
+    # 终端页换一次时刻最多取十几块：约够每秒走一格、一直走下去。
+    history_rate_per_min: PositiveInt = Field(default=600, description="每个会话每分钟的请求上限")
+
     @field_validator("ingest_secret", mode="after")
     @classmethod
     def _ingest_secret_is_strong(cls, value: SecretStr) -> SecretStr:
         return _check_secret(value)
 
-    @field_validator("ingest_allow_ips", "trusted_proxies", mode="after")
+    @field_validator("admin_token", mode="after")
+    @classmethod
+    def _admin_token_is_strong(cls, value: SecretStr | None) -> SecretStr | None:
+        return None if value is None else _check_secret(value)
+
+    @field_validator("ingest_allow_ips", "trusted_proxies", "admin_allow_ips", mode="after")
     @classmethod
     def _networks_valid(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         return _check_networks(value)
+
+    @field_validator("archive_db_url", mode="after")
+    @classmethod
+    def _archive_db_is_separate(cls, value: str, info: ValidationInfo) -> str:
+        if value == info.data.get("db_url"):
+            raise ValueError("不能与 RELAY_DB_URL 相同：归档库体量大、可丢失，要和登录库分开")
+        return value
+
+    @field_validator("archive_blocks", mode="after")
+    @classmethod
+    def _archive_blocks_valid(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _check_block_names(value)
+
+    @field_validator("archive_step_overrides", mode="after")
+    @classmethod
+    def _archive_steps_valid(
+        cls, value: tuple[tuple[str, int], ...]
+    ) -> tuple[tuple[str, int], ...]:
+        _check_block_names(tuple(name for name, _ in value))
+        if any(step <= 0 for _, step in value):
+            raise ValueError("秒数必须大于 0")
+        return value
+
+    @field_validator("archive_mid_days", "archive_max_days", "archive_coarse_step_s", mode="after")
+    @classmethod
+    def _archive_tiers_ordered(cls, value: int, info: ValidationInfo) -> int:
+        floor_field = _ARCHIVE_FLOORS[str(info.field_name)]
+        floor = info.data.get(floor_field)
+        if floor is not None and value < floor:
+            raise ValueError(f"不能小于 {ENV_PREFIX}{floor_field.upper()}（{floor}）")
+        return value
+
+
+def _reject_empty_admin_token() -> None:
+    """`env_ignore_empty` 会把空串当成没设置；管理口令例外。
+
+    写了变量却是空的，多半是漏填：要报错，不能悄悄不启用管理后台。
+    """
+    if any(k.upper() == _ADMIN_TOKEN_ENV and v == "" for k, v in os.environ.items()):
+        raise ConfigError(f"配置错误: {_ADMIN_TOKEN_ENV}（不能为空；不启用管理后台就不要设置它）")
 
 
 def _describe(exc: ValidationError) -> str:
@@ -183,6 +302,7 @@ def load_settings() -> Settings:
         settings = Settings()  # 必填项由环境变量提供
     except ValidationError as exc:
         raise ConfigError(_describe(exc)) from exc
+    _reject_empty_admin_token()
     return settings
 
 

@@ -7,8 +7,8 @@ export interface KpiCellProps {
   readonly sub: ReactNode;
   /** 标签右侧的小标记。 */
   readonly tag?: ReactNode;
-  /** 顶部色条：看多 / 看空 / 占位。 */
-  readonly accent?: "up" | "down" | "soon";
+  /** 顶部色条：看多 / 看空。 */
+  readonly accent?: "up" | "down";
   readonly title?: string;
 }
 

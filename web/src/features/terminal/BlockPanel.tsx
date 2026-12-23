@@ -4,25 +4,27 @@ import { useServices } from "../../app/servicesContext.ts";
 import { Panel } from "../../components/Panel.tsx";
 import { StateView } from "../../components/StateView.tsx";
 import type { EnvelopeByBlock, TerminalBlockName } from "../../contract/index.ts";
+import { confirmedMsOf } from "../../data/blockStore.ts";
 import { fmtAge, fmtTime } from "../../lib/format.ts";
+import { useReplaying } from "../replay/replayContext.ts";
 import { TERMINAL_BLOCK_LABEL, useBlockView } from "./blockMeta.ts";
 import type { BlockView } from "./blockMeta.ts";
 
 const LEVEL_TEXT = { delayed: "数据延迟", stale: "数据过期" } as const;
 
-/** 卡片标题右侧：更新时间，以及延迟 / 过期 / 刷新失败的标记。 */
+/** 卡片标题右侧：内容的生成时刻，以及延迟 / 过期 / 刷新失败的标记。 */
 export function BlockFreshness<N extends TerminalBlockName>({ view }: { readonly view: BlockView<N> }) {
   const { state, level, nowMs } = view;
   const envelope = state.envelope;
   if (envelope === null) return null;
-  const age = fmtAge(nowMs - envelope.generated_ms);
+  const confirmed = fmtAge(nowMs - (confirmedMsOf(state) ?? envelope.generated_ms));
   return (
     <span className="fresh">
       {level !== null && level !== "fresh" ? (
         <span
           className={`fresh__tag fresh__tag--${level}`}
           role="status"
-          title={`最后更新于 ${age}，正常每 ${envelope.cadence_s} 秒更新一次`}
+          title={`最后更新于 ${confirmed}，正常每 ${envelope.cadence_s} 秒更新一次`}
         >
           {LEVEL_TEXT[level]}
         </span>
@@ -32,7 +34,7 @@ export function BlockFreshness<N extends TerminalBlockName>({ view }: { readonly
           刷新失败
         </span>
       ) : null}
-      <span className="fresh__time num" title={`生成于 ${age}`}>
+      <span className="fresh__time num" title={`生成于 ${fmtAge(nowMs - envelope.generated_ms)}`}>
         {fmtTime(envelope.generated_ms)}
       </span>
     </span>
@@ -42,8 +44,18 @@ export function BlockFreshness<N extends TerminalBlockName>({ view }: { readonly
 /** 块还没有数据时卡片正文的占位：无数据 / 出错（带重试）/ 加载中。 */
 export function EmptyBody<N extends TerminalBlockName>({ name, view }: { readonly name: N; readonly view: BlockView<N> }) {
   const { blockStore } = useServices();
+  const replaying = useReplaying();
   const { state } = view;
   const label = TERMINAL_BLOCK_LABEL[name];
+  if (state.status === "no_data" && replaying) {
+    return (
+      <StateView
+        kind="no_data"
+        title="该时刻没有快照"
+        detail={`归档里没有这个时刻的${label}数据：当时可能还没有上线，或计算节点停着。`}
+      />
+    );
+  }
   if (state.status === "no_data") {
     return (
       <StateView

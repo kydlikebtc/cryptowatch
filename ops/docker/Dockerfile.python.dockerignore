@@ -6,6 +6,8 @@
 !.python-version
 !packages
 !services
+# 管理后台的前端源码（P4，admin-web 构建阶段用）。要排在下面的排除项之前：后写的规则优先，放到最后会把 web/.env 放进来。
+!web
 !ops
 ops/*
 !ops/backup.sh
@@ -17,3 +19,9 @@ ops/*
 **/.venv
 **/.env
 **/.env.*
+**/node_modules
+web/dist
+web/dist-admin
+web/coverage
+web/playwright-report
+web/test-results

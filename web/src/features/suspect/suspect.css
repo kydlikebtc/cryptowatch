@@ -1,0 +1,110 @@
+/* 疑似拐点 · 四模型视图（拐点卡下半部） */
+.susp {
+  display: grid;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--line);
+  font-size: 0.9rem;
+}
+.susp p {
+  margin: 0;
+}
+.susp__overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+}
+.susp__asof,
+.susp__base,
+.susp__compare {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.susp__base,
+.susp__history {
+  font-variant-numeric: tabular-nums;
+}
+.susp__models {
+  display: grid;
+  /* 最多两列：四个模型排成 2×2，不留落单的一张；放不下两列时退成一列 */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(15rem, calc(50% - 0.3rem))), 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.susp__model {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.susp__model--fired {
+  border-color: var(--accent);
+}
+.susp__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.45rem;
+}
+.susp__id {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.susp__score {
+  color: var(--text-2);
+}
+.susp__features,
+.susp__hits {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.susp__feature {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  gap: 0 0.3rem;
+  color: var(--text-2);
+}
+.susp__feature--hit {
+  color: var(--text);
+  font-weight: 600;
+}
+/* 数据不可用、未评估：斜体弱化，和「不成立」分得开 */
+.susp__feature--na {
+  color: var(--text-3);
+  font-style: italic;
+}
+.susp__status {
+  color: var(--text-3);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+.susp__history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.4rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
+}
+.susp__history--insufficient {
+  color: var(--text-3);
+}
+.susp__combos {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--text-2);
+}
+.susp__note {
+  color: var(--text-3);
+  font-size: 0.8rem;
+}

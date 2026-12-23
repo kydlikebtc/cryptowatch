@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-import { Pct100 } from "./chainBase.ts";
-import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, PositiveInt, PositiveNumber } from "./primitives.ts";
+import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, Pct100, PositiveInt, PositiveNumber } from "./primitives.ts";
 
 /**
  * panorama 块（`panorama-1.0`，cadence 60s）：主战区全景图。与 packages/contract 的 panorama.py 一一对应。

@@ -1,0 +1,41 @@
+{
+ "retCode": 0,
+ "retMsg": "OK",
+ "result": {
+  "list": [
+   {
+    "symbol": "BTCUSDT",
+    "buyRatio": "0.6398",
+    "sellRatio": "0.3602",
+    "timestamp": "1709265600000"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "buyRatio": "0.6417",
+    "sellRatio": "0.3583",
+    "timestamp": "1709262000000"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "buyRatio": "0.6369",
+    "sellRatio": "0.3631",
+    "timestamp": "1709258400000"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "buyRatio": "0.6371",
+    "sellRatio": "0.3629",
+    "timestamp": "1709254800000"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "buyRatio": "0.6323",
+    "sellRatio": "0.3677",
+    "timestamp": "1709251200000"
+   }
+  ],
+  "nextPageCursor": ""
+ },
+ "retExtInfo": {},
+ "time": 1798017394855
+}

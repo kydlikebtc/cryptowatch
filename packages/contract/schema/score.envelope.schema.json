@@ -1,0 +1,844 @@
+{
+  "$defs": {
+    "Disclosure": {
+      "additionalProperties": false,
+      "description": "口径与局限：页面抽屉的全部内容都来自这里。",
+      "properties": {
+        "holdout_checked": {
+          "title": "Holdout Checked",
+          "type": "boolean"
+        },
+        "hypotheses_tested": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "定权时检验过的假设个数；没有回测为 null",
+          "title": "Hypotheses Tested"
+        },
+        "ic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DisclosureIc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "没有留出集结果为 null"
+        },
+        "live_days": {
+          "minimum": 0,
+          "title": "Live Days",
+          "type": "integer"
+        },
+        "live_since_ms": {
+          "description": "线上版本第一次落库的时刻",
+          "minimum": 0,
+          "title": "Live Since Ms",
+          "type": "integer"
+        },
+        "notes": {
+          "description": "固定披露句，逐句原样显示",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Notes",
+          "type": "array"
+        },
+        "sample": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DisclosureSample"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "先验等权版为 null"
+        }
+      },
+      "required": [
+        "sample",
+        "ic",
+        "hypotheses_tested",
+        "holdout_checked",
+        "live_since_ms",
+        "live_days",
+        "notes"
+      ],
+      "title": "Disclosure",
+      "type": "object"
+    },
+    "DisclosureIc": {
+      "additionalProperties": false,
+      "description": "留出集上的秩相关。",
+      "properties": {
+        "n_eff": {
+          "minimum": 0,
+          "title": "N Eff",
+          "type": "integer"
+        },
+        "t_adj": {
+          "description": "Newey–West 调整后的 t 值",
+          "title": "T Adj",
+          "type": "number"
+        },
+        "value": {
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Value",
+          "type": "number"
+        },
+        "window_h": {
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_h",
+        "value",
+        "t_adj",
+        "n_eff"
+      ],
+      "title": "DisclosureIc",
+      "type": "object"
+    },
+    "DisclosureSample": {
+      "additionalProperties": false,
+      "description": "权重所依据的样本。",
+      "properties": {
+        "n_bars": {
+          "description": "正式格数",
+          "minimum": 0,
+          "title": "N Bars",
+          "type": "integer"
+        },
+        "n_eff": {
+          "description": "有效样本数（扣除窗口重叠）",
+          "minimum": 0,
+          "title": "N Eff",
+          "type": "integer"
+        },
+        "span_days": {
+          "minimum": 0,
+          "title": "Span Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "span_days",
+        "n_bars",
+        "n_eff"
+      ],
+      "title": "DisclosureSample",
+      "type": "object"
+    },
+    "FactorRow": {
+      "additionalProperties": false,
+      "description": "因子表的一行（线上版本的权重与得分）。",
+      "properties": {
+        "as_of_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "用到的最新一项输入的可得时刻",
+          "title": "As Of Ms"
+        },
+        "baseline_n": {
+          "description": "标准化基线的样本数",
+          "minimum": 0,
+          "title": "Baseline N",
+          "type": "integer"
+        },
+        "cat": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "类别取值；数值因子为 null",
+          "title": "Cat"
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "description": "占比，0-1 的小数（不是百分数）",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "取值窗口里有数据的占比",
+          "title": "Coverage"
+        },
+        "family": {
+          "enum": [
+            "F",
+            "P",
+            "O",
+            "V",
+            "S",
+            "E"
+          ],
+          "title": "Family",
+          "type": "string"
+        },
+        "history_class": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ],
+          "title": "History Class",
+          "type": "string"
+        },
+        "id": {
+          "description": "如 \"F_zspot_24h\"",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "layer": {
+          "enum": [
+            "core",
+            "satellite",
+            "watch"
+          ],
+          "title": "Layer",
+          "type": "string"
+        },
+        "norm": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "标准化到 [-1, 1]",
+          "title": "Norm"
+        },
+        "parity": {
+          "enum": [
+            "same",
+            "proxy"
+          ],
+          "title": "Parity",
+          "type": "string"
+        },
+        "points": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "得分；不计分、缺数据或许可未清时为 null，不是 0",
+          "title": "Points"
+        },
+        "raw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "原始读数，单位见 raw_unit；类别因子与缺数据为 null",
+          "title": "Raw"
+        },
+        "raw_unit": {
+          "description": "z / btc / share（0–1）/ pct / pp（百分点）/ ratio / x（倍数）/ pctile（0–100）/ atr / points / sign（[-1, 1]）/ category",
+          "minLength": 1,
+          "title": "Raw Unit",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_data",
+                "low_coverage",
+                "stale_input",
+                "short_baseline",
+                "zero_dispersion",
+                "disabled",
+                "not_connected"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "raw 或 norm（类别因子为 cat）为 null 时必填；short_baseline 显示「积累中」",
+          "title": "Reason"
+        },
+        "seed_share": {
+          "description": "基线里来自长历史回灌的占比",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Seed Share",
+          "type": "number"
+        },
+        "sign": {
+          "description": "计分方向；不计分的因子为先验方向，可为 0",
+          "enum": [
+            1,
+            -1,
+            0
+          ],
+          "title": "Sign",
+          "type": "integer"
+        },
+        "weight": {
+          "description": "0 表示只观察不计分",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Weight",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "family",
+        "label",
+        "layer",
+        "history_class",
+        "parity",
+        "raw",
+        "raw_unit",
+        "norm",
+        "cat",
+        "coverage",
+        "reason",
+        "as_of_ms",
+        "weight",
+        "sign",
+        "points",
+        "baseline_n",
+        "seed_share"
+      ],
+      "title": "FactorRow",
+      "type": "object"
+    },
+    "ScoreBlock": {
+      "additionalProperties": false,
+      "description": "score 块 payload。",
+      "properties": {
+        "as_of_ms": {
+          "description": "live / shadow / factors 对应的正式格时刻",
+          "minimum": 0,
+          "title": "As Of Ms",
+          "type": "integer"
+        },
+        "disclosure": {
+          "$ref": "#/$defs/Disclosure"
+        },
+        "factor_set_version": {
+          "minLength": 1,
+          "title": "Factor Set Version",
+          "type": "string"
+        },
+        "factors": {
+          "description": "因子集全部因子，顺序同规则文件",
+          "items": {
+            "$ref": "#/$defs/FactorRow"
+          },
+          "title": "Factors",
+          "type": "array"
+        },
+        "history": {
+          "description": "线上版本近 30 日正式值，按 ts_ms 升序",
+          "items": {
+            "$ref": "#/$defs/ScorePoint"
+          },
+          "maxItems": 180,
+          "title": "History",
+          "type": "array"
+        },
+        "live": {
+          "$ref": "#/$defs/ScoreView"
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScorePreview"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近整点正好是正式格时为 null"
+        },
+        "range_30d": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScoreRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "还没有历史为 null"
+        },
+        "shadow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScoreView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "没有影子版本为 null"
+        },
+        "symbol": {
+          "description": "标的 base 币种代号，大写，如 \"BTC\"",
+          "pattern": "^[A-Z0-9]{1,20}$",
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "symbol",
+        "as_of_ms",
+        "factor_set_version",
+        "live",
+        "shadow",
+        "preview",
+        "history",
+        "range_30d",
+        "factors",
+        "disclosure"
+      ],
+      "title": "ScoreBlock",
+      "type": "object"
+    },
+    "ScoreConflict": {
+      "additionalProperties": false,
+      "description": "拥挤冲突提示：方向与资金费率的极端分位同向。只提示，不改分数。",
+      "properties": {
+        "active": {
+          "title": "Active",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "中文一句话；active=false 时为 null",
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "active",
+        "reason"
+      ],
+      "title": "ScoreConflict",
+      "type": "object"
+    },
+    "ScorePoint": {
+      "additionalProperties": false,
+      "description": "历史曲线上的一点（正式格）。分数为 null 的格不下发，曲线留缺口。",
+      "properties": {
+        "band": {
+          "enum": [
+            "strong_bear",
+            "bear",
+            "neutral",
+            "bull",
+            "strong_bull"
+          ],
+          "title": "Band",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Score",
+          "type": "integer"
+        },
+        "ts_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ts_ms",
+        "score",
+        "band"
+      ],
+      "title": "ScorePoint",
+      "type": "object"
+    },
+    "ScorePreview": {
+      "additionalProperties": false,
+      "description": "线上版本的小时预览：最近一个非正式整点的读数，不落库、不进统计。",
+      "properties": {
+        "as_of_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "As Of Ms",
+          "type": "integer"
+        },
+        "band": {
+          "anyOf": [
+            {
+              "enum": [
+                "strong_bear",
+                "bear",
+                "neutral",
+                "bull",
+                "strong_bull"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Band"
+        },
+        "coverage": {
+          "description": "占比，0-1 的小数（不是百分数）",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Coverage",
+          "type": "number"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": -100,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        }
+      },
+      "required": [
+        "as_of_ms",
+        "score",
+        "band",
+        "coverage"
+      ],
+      "title": "ScorePreview",
+      "type": "object"
+    },
+    "ScoreRange": {
+      "additionalProperties": false,
+      "description": "线上版本近 30 日正式分数的分布。",
+      "properties": {
+        "max": {
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Max",
+          "type": "integer"
+        },
+        "min": {
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Min",
+          "type": "integer"
+        },
+        "p10": {
+          "description": "第 10 百分位（线性插值）",
+          "title": "P10",
+          "type": "number"
+        },
+        "p90": {
+          "description": "第 90 百分位（线性插值）",
+          "title": "P90",
+          "type": "number"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "p10",
+        "p90"
+      ],
+      "title": "ScoreRange",
+      "type": "object"
+    },
+    "ScoreView": {
+      "additionalProperties": false,
+      "description": "一个评分版本在正式格上的结果。线上与影子版本同一结构，互不影响。",
+      "properties": {
+        "band": {
+          "anyOf": [
+            {
+              "enum": [
+                "strong_bear",
+                "bear",
+                "neutral",
+                "bull",
+                "strong_bull"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Band"
+        },
+        "band_label": {
+          "description": "分档中文名；分数为 null 时为「数据不足」",
+          "minLength": 1,
+          "title": "Band Label",
+          "type": "string"
+        },
+        "config_hash": {
+          "description": "规则文件规范 JSON 的 sha256 前 12 位",
+          "pattern": "^[0-9a-f]{12}$",
+          "title": "Config Hash",
+          "type": "string"
+        },
+        "conflict": {
+          "$ref": "#/$defs/ScoreConflict"
+        },
+        "core_coverage": {
+          "description": "核心层里有数据的权重 ÷ 核心层权重；只展示",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Core Coverage",
+          "type": "number"
+        },
+        "coverage": {
+          "description": "有数据的因子权重 ÷ 100",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Coverage",
+          "type": "number"
+        },
+        "n_total": {
+          "description": "权重大于 0 的因子数",
+          "minimum": 0,
+          "title": "N Total",
+          "type": "integer"
+        },
+        "n_used": {
+          "description": "参与计分的因子数",
+          "minimum": 0,
+          "title": "N Used",
+          "type": "integer"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": -100,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        },
+        "scorer_version": {
+          "minLength": 1,
+          "title": "Scorer Version",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "experimental",
+            "calibrated"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "top": {
+          "description": "按 |points| 降序，最多 5 条",
+          "items": {
+            "$ref": "#/$defs/TopFactor"
+          },
+          "maxItems": 5,
+          "title": "Top",
+          "type": "array"
+        },
+        "trained": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrainedSpan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "先验等权版为 null"
+        }
+      },
+      "required": [
+        "scorer_version",
+        "config_hash",
+        "status",
+        "score",
+        "band",
+        "band_label",
+        "coverage",
+        "core_coverage",
+        "n_used",
+        "n_total",
+        "top",
+        "conflict",
+        "trained"
+      ],
+      "title": "ScoreView",
+      "type": "object"
+    },
+    "TopFactor": {
+      "additionalProperties": false,
+      "description": "贡献最大的一个因子。",
+      "properties": {
+        "factor_id": {
+          "minLength": 1,
+          "title": "Factor Id",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "points": {
+          "description": "得分，范围 ±该因子的权重；正为偏多",
+          "title": "Points",
+          "type": "number"
+        }
+      },
+      "required": [
+        "factor_id",
+        "label",
+        "points"
+      ],
+      "title": "TopFactor",
+      "type": "object"
+    },
+    "TrainedSpan": {
+      "additionalProperties": false,
+      "description": "回测定权的训练区间。",
+      "properties": {
+        "from_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "From Ms",
+          "type": "integer"
+        },
+        "run_id": {
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "to_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "To Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from_ms",
+        "to_ms",
+        "run_id"
+      ],
+      "title": "TrainedSpan",
+      "type": "object"
+    }
+  },
+  "$id": "score-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/ScoreBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "score 块信封（score-1.0）",
+  "type": "object"
+}

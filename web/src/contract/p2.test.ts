@@ -52,7 +52,7 @@ describe("P2 新块 · 夹具内容", () => {
     expect(cadence_s).toBe(900);
     expect(payload.levels.map((l) => l.level)).toEqual([...PIVOT_LEVELS]);
     expect(payload.levels.map((l) => l.confirmed.length)).toEqual([5, 4, 2]);
-    expect(payload.suspected).toEqual({ available: false, reason: "第 5 期" });
+    expect(payload.suspected).toMatchObject({ available: false, reason: "第 5 期", models: [], combos: null });
   });
 
   it("sentinels：事件按时间降序，六个类别的 24h 计数齐全", () => {

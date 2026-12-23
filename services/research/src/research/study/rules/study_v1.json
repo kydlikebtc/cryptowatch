@@ -1,0 +1,14 @@
+{
+  "rule_version": "study-v1",
+  "label": { "venue": "binance", "market": "perp", "min_coverage_pct": 90 },
+  "fdr_q": 0.1,
+  "min_n_eff_test": 30,
+  "min_month_n": 60,
+  "min_bucket_n": 30,
+  "min_cut_n": 30,
+  "min_corr_n": 180,
+  "cluster_rho": 0.7,
+  "regime_ma_days": 55,
+  "full_cycle_days": 1460,
+  "one_sided_share_pct": 70
+}

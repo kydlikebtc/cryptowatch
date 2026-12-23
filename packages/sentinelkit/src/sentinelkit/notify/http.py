@@ -21,6 +21,7 @@ from typing import Any, Final
 
 import httpx
 
+from netkit import RenewingClient
 from sentinelkit.notify.settings import HttpClientSettings
 from sentinelkit.notify.types import SendResult
 
@@ -52,7 +53,8 @@ _RETRYABLE_STATUS: Final = frozenset({408, 425, 429})
 _SERVER_ERROR_MIN: Final = 500
 _GATEWAY_TIMEOUT: Final = 504
 _CONNECT_SHARE: Final = 0.5
-"""连接阶段最多占单次请求时限的比例：连不上要先于总时限报出来，才分得清「没发出去」。"""
+"""连接阶段（含等连接池名额）最多占单次请求时限的比例：连不上要先于总时限报出来，才分得清
+「没发出去」，也才轮得到客户端换连接池。"""
 _NEVER_SENT: Final = (
     httpx.ConnectError,
     httpx.ConnectTimeout,
@@ -139,9 +141,10 @@ def guard_logs(secrets: Sequence[str]) -> Callable[[], None]:
 
 def build_client(settings: HttpClientSettings, timeout_s: float) -> httpx.AsyncClient:
     """一个渠道独占的 HTTP 客户端：走 `settings.http_proxy`、不读环境里的代理、不跟随重定向。"""
-    return httpx.AsyncClient(
+    waiting_s = timeout_s * _CONNECT_SHARE
+    return RenewingClient(
         proxy=settings.http_proxy,
-        timeout=httpx.Timeout(timeout_s, connect=timeout_s * _CONNECT_SHARE),
+        timeout=httpx.Timeout(timeout_s, connect=waiting_s, pool=waiting_s),
         headers={"User-Agent": settings.http_user_agent},
         trust_env=False,
         follow_redirects=False,

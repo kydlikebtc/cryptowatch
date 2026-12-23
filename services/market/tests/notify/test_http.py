@@ -208,7 +208,7 @@ async def test_build_client_uses_the_configured_proxy_and_ignores_env(
     built = build_client(settings, 7.0)
     try:
         # 连接阶段只给一半时限：连不上要先于总时限报出来，才分得清「没发出去」
-        assert built.timeout == httpx.Timeout(7.0, connect=3.5)
+        assert built.timeout == httpx.Timeout(7.0, connect=3.5, pool=3.5)
         assert built.trust_env is False
         assert built.follow_redirects is False
         assert built.headers["user-agent"] == settings.http_user_agent

@@ -1,9 +1,10 @@
 import { useNow } from "../../../app/hooks.ts";
 import { Pct } from "../../../components/Num.tsx";
 import { APP_CONFIG } from "../../../config.ts";
-import type { PendingPivot, PivotLevel, PivotPoint, Suspected } from "../../../contract/index.ts";
+import type { PendingPivot, PivotLevel, PivotPoint } from "../../../contract/index.ts";
 import { fmtAge, fmtDateTime, fmtRatio } from "../../../lib/format.ts";
 import { ACCUMULATING, fmtLevel } from "../../../lib/formatMarket.ts";
+import { SuspectView } from "../../suspect/SuspectView.tsx";
 import { BlockPanel } from "../BlockPanel.tsx";
 import { KIND_TEXT, LEVEL_TEXT, TIMEFRAME_TEXT, confirmedLatestFirst, pendingProgress } from "./pivotsModel.ts";
 
@@ -87,22 +88,7 @@ function LevelView({ level, nowMs }: { readonly level: PivotLevel; readonly nowM
   );
 }
 
-/** 疑似拐点（提前预警）模型还没做：明确标出期次，而不是留一块空白。 */
-function SuspectedRow({ suspected }: { readonly suspected: Suspected }) {
-  return (
-    <p className="pvs__suspected" data-testid="pivot-suspected">
-      <span>疑似拐点（提前预警）</span>
-      {suspected.available ? (
-        <span className="ptag">已启用</span>
-      ) : (
-        <span className="ptag ptag--soon">{suspected.reason ?? "暂不可用"}</span>
-      )}
-      {suspected.available ? null : <span className="tone-na">本期只给已确认的拐点与未确认极值的进度。</span>}
-    </p>
-  );
-}
-
-/** 三级拐点卡：小 / 中 / 大三个级别的已确认拐点与未确认极值。订阅 pivots 块。 */
+/** 三级拐点卡：小 / 中 / 大三个级别的已确认拐点与未确认极值，下半部是疑似拐点。订阅 pivots 块。 */
 export function PivotsCard() {
   const nowMs = useNow(APP_CONFIG.health.tickMs);
   return (
@@ -121,7 +107,7 @@ export function PivotsCard() {
               <LevelView key={level.level} level={level} nowMs={nowMs} />
             ))}
           </div>
-          <SuspectedRow suspected={block.suspected} />
+          <SuspectView suspected={block.suspected} />
         </div>
       )}
     </BlockPanel>

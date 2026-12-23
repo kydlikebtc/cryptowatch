@@ -34,6 +34,8 @@ from contract.options import OptionsBlock
 from contract.panorama import PanoramaBlock
 from contract.pivots import PivotsBlock
 from contract.range import RangeBlock
+from contract.score import ScoreBlock
+from contract.sentinel_stats import SentinelStatsBlock
 from contract.sentinels import SentinelsBlock
 from contract.squeeze import SqueezeBlock
 from contract.structure import StructureBlock
@@ -88,9 +90,9 @@ BLOCK_SPECS: Final[Mapping[str, BlockSpec]] = _specs(
     BlockSpec("structure", "structure-1.0", StructureBlock, BlockEnvelope[StructureBlock], 60),
     BlockSpec("options", "options-1.0", OptionsBlock, BlockEnvelope[OptionsBlock], 300),
     BlockSpec("ladder", "ladder-1.1", LadderBlock, BlockEnvelope[LadderBlock], 60),
-    BlockSpec("macro", "macro-1.0", MacroBlock, BlockEnvelope[MacroBlock], 3600),
+    BlockSpec("macro", "macro-1.1", MacroBlock, BlockEnvelope[MacroBlock], 3600),
     BlockSpec("range", "range-1.0", RangeBlock, BlockEnvelope[RangeBlock], 60),
-    BlockSpec("pivots", "pivots-1.0", PivotsBlock, BlockEnvelope[PivotsBlock], 900),
+    BlockSpec("pivots", "pivots-1.1", PivotsBlock, BlockEnvelope[PivotsBlock], 900),
     BlockSpec("sentinels", "sentinels-1.0", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60),
     BlockSpec(
         "hl_positions", "hl_positions-1.0", HlPositionsBlock, BlockEnvelope[HlPositionsBlock], 60
@@ -105,6 +107,14 @@ BLOCK_SPECS: Final[Mapping[str, BlockSpec]] = _specs(
     BlockSpec("chain_ladder", "chain_ladder-1.0", LadderBlock, BlockEnvelope[LadderBlock], 60),
     BlockSpec(
         "chain_sentinels", "chain_sentinels-1.0", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60
+    ),
+    BlockSpec("score", "score-1.0", ScoreBlock, BlockEnvelope[ScoreBlock], 3600),
+    BlockSpec(
+        "sentinel_stats",
+        "sentinel_stats-1.0",
+        SentinelStatsBlock,
+        BlockEnvelope[SentinelStatsBlock],
+        900,
     ),
 )  # fmt: skip
 

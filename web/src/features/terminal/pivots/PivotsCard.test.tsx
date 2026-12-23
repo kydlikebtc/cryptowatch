@@ -2,7 +2,7 @@ import { within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { PivotLevel } from "../../../contract/index.ts";
-import { blockFixture } from "../../../test/fixtures.ts";
+import { blockFixture, p4Fixture } from "../../../test/fixtures.ts";
 import { panel, renderTerminal } from "../../../test/terminal.tsx";
 import { confirmedLatestFirst, pendingProgress } from "./pivotsModel.ts";
 
@@ -84,7 +84,7 @@ describe("终端页 · 三级拐点", () => {
     expect(when).toHaveAttribute("title", "极值所在那根 4H K 线的开盘时刻，不是极值出现的时刻");
   });
 
-  it("疑似拐点还没做：标出期次，不留空白", async () => {
+  it("疑似拐点不可用：给出服务端的原因，不留空白", async () => {
     await renderTerminal();
     const row = within(panel("三级拐点")).getByTestId("pivot-suspected");
     expect(row).toHaveTextContent("疑似拐点（提前预警）");
@@ -99,16 +99,19 @@ describe("终端页 · 三级拐点", () => {
     expect(small).toHaveTextContent("暂无未确认的极值");
   });
 
-  it("疑似拐点可用但本页还不展示细节 / 没给原因时的兜底", async () => {
-    const view = await renderTerminal({
-      pivots: { ...pivots, payload: { ...pivots.payload, suspected: { available: false, reason: null } } },
-    });
+  it("疑似拐点不可用又没给原因时的兜底", async () => {
+    const suspected = { ...pivots.payload.suspected, available: false, reason: null };
+    await renderTerminal({ pivots: { ...pivots, payload: { ...pivots.payload, suspected } } });
     expect(within(panel("三级拐点")).getByTestId("pivot-suspected")).toHaveTextContent("暂不可用");
-    view.unmount();
-    await renderTerminal({
-      pivots: { ...pivots, payload: { ...pivots.payload, suspected: { available: true, reason: null } } },
-    });
-    expect(within(panel("三级拐点")).getByTestId("pivot-suspected")).toHaveTextContent("已启用");
+  });
+
+  it("疑似拐点可用：三级拐点照旧，下面接四模型视图", async () => {
+    await renderTerminal({ pivots: p4Fixture("pivots") });
+    const card = panel("三级拐点");
+    expect(within(card).getAllByRole("list", { name: "已确认拐点" })).toHaveLength(3);
+    const view = within(card).getByRole("region", { name: "疑似拐点" });
+    expect(view).toHaveTextContent("1 / 4 个模型触发");
+    expect(within(view).getAllByTestId("suspect-model")).toHaveLength(4);
   });
 
   it("pivots 块暂无数据 / 延迟", async () => {

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { HlPositionsBlock, LiqMagnet } from "../../../contract/index.ts";
 import { fmtAge, fmtPct, fmtUsdM } from "../../../lib/format.ts";
 import { fmtLevel, fmtSigned } from "../../../lib/formatMarket.ts";
+import { useReplaying } from "../../replay/replayContext.ts";
 import { useBlockView } from "../../terminal/blockMeta.ts";
 import type { BlockView } from "../../terminal/blockMeta.ts";
 import { DirMark } from "../../terminal/DirMark.tsx";
@@ -19,8 +20,12 @@ function coverageText(block: HlPositionsBlock): string {
 }
 
 /** 块还没到时的一句话原因。 */
-function emptyText(view: BlockView<"hl_positions">): { readonly value: string; readonly sub: string } {
+function emptyText(
+  view: BlockView<"hl_positions">,
+  replaying: boolean,
+): { readonly value: string; readonly sub: string } {
   const { status, error } = view.state;
+  if (status === "no_data" && replaying) return { value: "暂无数据", sub: "该时刻没有快照" };
   if (status === "no_data") return { value: "暂无数据", sub: "链上持仓服务还没有推送" };
   if (status === "error") return { value: "加载失败", sub: error ?? "未知错误" };
   return { value: "加载中", sub: "正在加载 HL 持仓层" };
@@ -79,8 +84,9 @@ function MagnetSub({ magnet, block }: { readonly magnet: LiqMagnet; readonly blo
  */
 export function HlMagnetKpi() {
   const view = useBlockView("hl_positions");
+  const replaying = useReplaying();
   const block = view.payload;
-  if (block === null) return <Why {...emptyText(view)} />;
+  if (block === null) return <Why {...emptyText(view, replaying)} />;
   const magnet = block.liq_map?.magnet ?? null;
   if (magnet === null) {
     const reason = block.coverage.state !== "census" && block.liq_map === null ? "本轮没有算出" : null;

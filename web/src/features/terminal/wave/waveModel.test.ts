@@ -60,9 +60,10 @@ describe("boosterValue · 助推因子读数", () => {
     expect(boosterValue(byId("V_mkt24h"))).toBe("1.17 × 均值");
   });
 
-  it("不可用的因子没有读数；以后接入时按带符号小数写", () => {
+  it("不可用的因子没有读数；纳指联动是两边 7 日涨幅的差，单位是百分点", () => {
     expect(boosterValue(byId("E_btc_qqq"))).toBe("—");
-    expect(boosterValue({ ...byId("E_btc_qqq"), available: true, value: 0.42 })).toBe("+0.42");
+    expect(boosterValue({ ...byId("E_btc_qqq"), available: true, value: 3.24 })).toBe("+3.2 个百分点");
+    expect(boosterValue({ ...byId("E_btc_qqq"), available: true, value: -0.42 })).toBe("−0.4 个百分点");
     // 标了可用却没有数值的坏数据：不编造。
     expect(boosterValue({ ...byId("V_mkt24h"), value: null })).toBe("—");
   });

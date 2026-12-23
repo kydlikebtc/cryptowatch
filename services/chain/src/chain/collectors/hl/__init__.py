@@ -19,14 +19,13 @@ from chain.collectors.hl.probe import run_checks
 from chain.collectors.hl.stream import DEFAULT_WS_URL, HlWsStream
 from chain.collectors.hl.transport import InfoHealth, build_info_http
 from chain.collectors.hl.ws_transport import WsConfig, websockets_connect
-from chain.collectors.http_client import build_async_client
 from chain.config import Settings
 from chain.domain import SRC_HL_LEADERBOARD, SmokeResult
 from chain.ports import HlBudget, HlInfoSource, HlLeaderboardSource, HlStream
 from chain.rules import load_chain_rules
 from chain.rules.hl_universe import WeightRules
 from common.clock import Clock
-from netkit import HealthTracker, RetryPolicy
+from netkit import HealthTracker, RetryPolicy, build_async_client
 
 __all__ = ["build_info_source", "build_leaderboard_source", "build_stream", "smoke"]
 

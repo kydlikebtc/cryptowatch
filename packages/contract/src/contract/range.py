@@ -198,7 +198,9 @@ class Booster(FrozenModel):
 
     id: BoosterId
     label: str = Field(min_length=1, description="中文名")
-    value: float | None = Field(description="z 值 / 分位（0–100）/ 倍数，见各因子口径")
+    value: float | None = Field(
+        description="z 值 / 分位（0–100）/ 倍数 / 百分点（仅 E_btc_qqq），见各因子口径"
+    )
     available: bool
     reading: str = Field(description="一句解读或不可用原因（中文）")
 

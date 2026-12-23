@@ -12,6 +12,7 @@ import respx
 from pydantic import SecretStr
 
 from contract import SentinelEvent
+from netkit import RenewingClient
 from sentinelkit import CHANNEL_NAMES, EngineCfg
 from sentinelkit.notify.channels import CHANNEL_ENV, build_channel, build_channels
 from sentinelkit.notify.feishu import feishu_payload, feishu_result, feishu_sign
@@ -63,7 +64,8 @@ async def test_client_ignores_env_proxy_and_uses_the_given_agent(
 ) -> None:
     monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy.invalid:1")
     client = build_client(FakeSettings(), 8.0)
-    assert client.timeout == httpx.Timeout(8.0, connect=4.0)
+    assert client.timeout == httpx.Timeout(8.0, connect=4.0, pool=4.0)
+    assert isinstance(client, RenewingClient)  # 走代理也不会因为漏光连接池而永远推不出去
     assert (client.trust_env, client.follow_redirects) == (False, False)
     assert client.headers["user-agent"] == "kit-test/0.1"
     await client.aclose()

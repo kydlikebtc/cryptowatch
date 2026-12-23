@@ -21,5 +21,7 @@ export const NonNegNumber = z.number().min(0);
 export const PositiveNumber = z.number().positive();
 /** 0–100 的整数分。 */
 export const Score = z.int().min(0).max(100);
+/** 0–100 的百分数。 */
+export const Pct100 = z.number().min(0).max(100);
 /** UTC Unix 毫秒。 */
 export const EpochMs = NonNegInt;

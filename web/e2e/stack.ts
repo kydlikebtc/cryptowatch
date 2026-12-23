@@ -8,11 +8,12 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { e2ePorts } from "./ports.ts";
+import type { E2ePorts } from "./ports.ts";
 
 /**
  * 端到端用的本地栈：真实的中继进程（托管 web/dist）+ 管理 CLI 现场发码 + 夹具回放
  * （`squeeze replay` 灌 P0 的两个块，`market replay` 灌终端页的九个块与实时价）。
- * 数据（两个 SQLite、块文件、日志）都在系统临时目录，结束时整目录删除；
+ * 数据（各服务的 SQLite、块归档、块文件、日志）都在系统临时目录，结束时整目录删除；
  * 密钥与订阅码在启动时随机生成，只存在于进程环境变量里，不落盘到仓库。
  */
 const execFileAsync = promisify(execFile);
@@ -47,7 +48,7 @@ export interface Stack {
   readonly stop: () => Promise<void>;
 }
 
-function pythonBin(): string {
+export function pythonBin(): string {
   const bin = process.env["E2E_PYTHON"] ?? path.join(REPO_ROOT, ".venv", "bin", "python");
   if (!existsSync(bin)) {
     throw new Error(`找不到 Python 解释器 ${bin}：先在仓库根执行 uv sync（或设 E2E_PYTHON）`);
@@ -62,8 +63,7 @@ function productionCsp(): string {
   return match[1];
 }
 
-function buildEnv(workDir: string): StackEnv {
-  const { publicPort, ingestPort } = e2ePorts();
+function buildEnv(workDir: string, { publicPort, ingestPort }: E2ePorts): StackEnv {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
@@ -77,6 +77,8 @@ function buildEnv(workDir: string): StackEnv {
     RELAY_CODE_PREFIX: "E2E",
     RELAY_DB_URL: `sqlite:///${path.join(workDir, "relay.db")}`,
     RELAY_DATA_DIR: path.join(workDir, "relay"),
+    // 不设的话块归档会写到仓库的 data/ 下。
+    RELAY_ARCHIVE_DB_URL: `sqlite:///${path.join(workDir, "relay_archive.db")}`,
     RELAY_STATIC_DIR: DIST_DIR,
     RELAY_COOKIE_SECURE: "false",
     RELAY_EVICTION_POLICY: "least_recently_active",
@@ -265,12 +267,13 @@ export async function fixturesWithExtraSentinel(
   return { dir, remove };
 }
 
-export async function startStack(): Promise<Stack> {
+/** 起一套本地栈；`ports` 让个别用例文件另起一套自己的，不影响共用的那套。 */
+export async function startStack(ports: E2ePorts = e2ePorts()): Promise<Stack> {
   if (!existsSync(path.join(DIST_DIR, "index.html"))) {
     throw new Error("找不到 web/dist/index.html：先执行 pnpm build（make e2e 会自动构建）");
   }
   const workDir = await mkdtemp(path.join(tmpdir(), "crypto-desk-e2e-"));
-  const env = buildEnv(workDir);
+  const env = buildEnv(workDir, ports);
   const logFile = path.join(workDir, "relay.log");
   const logFd = openSync(logFile, "a");
   const relay = spawn(pythonBin(), ["-m", "relay", "serve"], {

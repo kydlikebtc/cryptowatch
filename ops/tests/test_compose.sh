@@ -344,7 +344,7 @@ check_not "缺少 RELAY_INGEST_SECRET 时拒绝解析" \
 # 模板里的每个 MARKET_* 变量都必须真的被 compose 用到，避免模板与 compose 漂移。
 missing=""
 for name in $(grep -oE '^#? ?MARKET_[A-Z0-9_]+=' "${OPS_DIR}/.env.example" | tr -d '# =' | sort -u); do
-  if ! grep -q "\${${name}[:}]" "${OPS_DIR}/compose.yml"; then missing="${missing} ${name}"; fi
+  if ! grep -q "\${${name}[:}-]" "${OPS_DIR}/compose.yml"; then missing="${missing} ${name}"; fi
 done
 check "模板里的 MARKET_* 变量都被 compose 引用（未引用：${missing:-无}）" test -z "${missing}"
 

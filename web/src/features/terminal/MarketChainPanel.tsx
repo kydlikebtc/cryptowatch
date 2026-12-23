@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useServices } from "../../app/servicesContext.ts";
 import { Panel } from "../../components/Panel.tsx";
 import type { EnvelopeByBlock, TerminalBlockName } from "../../contract/index.ts";
+import { useReplaying } from "../replay/replayContext.ts";
 import { BlockFreshness, EmptyBody } from "./BlockPanel.tsx";
 import { useBlockView } from "./blockMeta.ts";
 import { SIDE_TEXT, allStale, isPending, leadSide, sideNotices, staleSide } from "./sides.ts";
@@ -77,6 +78,7 @@ export function MarketChainPanel<M extends TerminalBlockName, C extends Terminal
 ) {
   const { market, chain, title, className, merge, staleHint, note, children } = props;
   const { blockStore } = useServices();
+  const replaying = useReplaying();
   const marketView = useBlockView(market);
   const chainView = useBlockView(chain);
   const views: SideViews = { market: marketView, chain: chainView };
@@ -96,7 +98,7 @@ export function MarketChainPanel<M extends TerminalBlockName, C extends Terminal
       ) : (
         <>
           <Notices
-            notices={sideNotices(views, staleHint)}
+            notices={sideNotices(views, staleHint, replaying)}
             onRetry={(side) => {
               void blockStore.refresh(side === "market" ? market : chain);
             }}

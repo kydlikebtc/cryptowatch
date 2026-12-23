@@ -77,7 +77,10 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     PivotLevel: ["level", "timeframe", "unit_usd", "n", "confirmed", "pending"],
     PivotPoint: ["kind", "price", "extreme_ms", "confirmed_ms", "swing_pct", "swing_atr"],
     PendingPivot: ["kind", "price", "ms", "retrace_atr", "need_atr"],
-    Suspected: ["available", "reason"],
+    Suspected: [
+        "available", "reason", "as_of_ms", "rule_version", "base_rate_all_pct",
+        "base_rate_rows_pct", "fired_high", "fired_low", "models", "combos",
+    ],
     SentinelsBlock: ["events", "counts_24h", "rule_version"],
     SentinelEvent: [
         "id", "ts_ms", "cat", "rule_id", "rule_version", "dir", "severity", "price", "title",
@@ -86,6 +89,9 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     CatCount: ["cat", "name", "n"],
 }  # fmt: skip
 
+PIVOTS_1_1_DEFAULTED = set(SPEC_FIELDS[Suspected]) - {"available", "reason"}
+"""pivots-1.1 为兼容 1.0 payload 而带默认值的键（只在 Suspected 上；序列化时恒输出）。"""
+
 BUILDERS = {
     "range": build_range_block,
     "pivots": build_pivots_block,
@@ -93,7 +99,7 @@ BUILDERS = {
 }
 EXPECTED_SPECS = {
     "range": ("range-1.0", 60),
-    "pivots": ("pivots-1.0", 900),
+    "pivots": ("pivots-1.1", 900),
     "sentinels": ("sentinels-1.0", 60),
 }
 
@@ -114,7 +120,8 @@ def envelopes(fixtures_dir: Path) -> dict[str, BlockEnvelope[Any]]:
 @pytest.mark.parametrize("model", list(SPEC_FIELDS), ids=lambda m: m.__name__)
 def test_field_sets_are_locked_and_every_key_is_required(model: type[BaseModel]) -> None:
     assert list(model.model_fields) == SPEC_FIELDS[model]
-    assert all(f.is_required() for f in model.model_fields.values())
+    optional = {name for name, f in model.model_fields.items() if not f.is_required()}
+    assert optional == (PIVOTS_1_1_DEFAULTED if model is Suspected else set())
 
 
 @pytest.mark.parametrize("block", list(EXPECTED_SPECS))

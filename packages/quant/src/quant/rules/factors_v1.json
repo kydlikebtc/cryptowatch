@@ -1,0 +1,368 @@
+{
+  "factor_set_version": "factors-v1",
+  "note": "因子集第 1 版：定义、参数、标准化与先验方向全部是自定基线，未经回测。改动任何一个因子的定义或参数，都要把它的 version 加 1。",
+  "factors": [
+    {
+      "id": "F_zperp_24h", "family": "F", "version": 1, "label": "永续净买 24h", "fn": "flow_booster",
+      "params": {"metric": "p2.booster.F_zperp_24h"},
+      "norm": {"method": "z_given"},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z"
+    },
+    {
+      "id": "F_zperp_7d", "family": "F", "version": 1, "label": "永续净买 7日", "fn": "flow_booster",
+      "params": {"metric": "p2.booster.F_zperp_7d"},
+      "norm": {"method": "z_given"},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z"
+    },
+    {
+      "id": "F_zspot_24h", "family": "F", "version": 1, "label": "现货净买 24h", "fn": "flow_net_z",
+      "params": {"venue": "binance", "market": "spot", "window_h": 24, "base_days": 30, "min_base_days": 20, "min_coverage": 0.9},
+      "norm": {"method": "z_given"},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z",
+      "note": "算法与参数同 P2 的 F_zperp_24h，只换成币安现货"
+    },
+    {
+      "id": "F_zspot_4h", "family": "F", "version": 1, "label": "现货净买 4h", "fn": "flow_net_sum",
+      "params": {"venue": "binance", "market": "spot", "window_h": 4, "min_coverage": 0.9},
+      "norm": {"method": "robust_z", "window_d": 30, "min_n": 15, "same_slot": true},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "btc",
+      "note": "基线只取同一正式钟点的样本"
+    },
+    {
+      "id": "F_spot_perp24", "family": "F", "version": 1, "label": "现货强于永续 24h", "fn": "flow_booster",
+      "params": {"metric": "p2.booster.F_spot_perp24"},
+      "norm": {"method": "z_given"},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z"
+    },
+    {
+      "id": "F_taker_ratio_4h", "family": "F", "version": 1, "label": "主动买占比 4h", "fn": "flow_taker_ratio",
+      "params": {"venue": "binance", "market": "perp", "window_h": 4, "min_coverage": 0.9},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "share"
+    },
+    {
+      "id": "F_cb_premium", "family": "F", "version": 1, "label": "Coinbase 溢价", "fn": "flow_cb_premium",
+      "params": {"venue": "coinbase", "ref_venue": "binance", "tf": "15m", "window_min": 60, "min_coverage": 0.9},
+      "norm": {"method": "robust_z", "window_d": 30, "min_n": 90},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "pct",
+      "note": "Coinbase 以 USD 计价、币安以 USDT 计价，差值含 USDT 折溢价"
+    },
+    {
+      "id": "F_cvd_px_gap", "family": "F", "version": 1, "label": "净买与价格背离 24h", "fn": "flow_cvd_price_gap",
+      "params": {"venue": "binance", "market": "perp", "window_h": 24, "base_days": 30, "min_base_days": 20, "min_coverage": 0.9},
+      "norm": {"method": "linear_clip", "scale": 3.0},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z"
+    },
+    {
+      "id": "F_spot_share_24h", "family": "F", "version": 1, "label": "现货成交占比 24h", "fn": "flow_spot_share",
+      "params": {"venue": "binance", "window_h": 24, "min_coverage": 0.9},
+      "norm": {"method": "pctile", "window_d": 30, "min_n": 90},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "share"
+    },
+    {
+      "id": "P_basis_z30", "family": "P", "version": 1, "label": "基差 30日 z", "fn": "basis_z",
+      "params": {"venue": "binance", "perp_market": "mark", "spot_market": "spot", "history_metric": "basis_pct:binance", "base_days": 30, "min_coverage": 0.9},
+      "norm": {"method": "z_given"},
+      "history_class": "A", "prior_sign": -1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z",
+      "note": "线上每 5 分钟抽样、长历史用 15 分钟收盘，均值与标准差的抽样密度不同"
+    },
+    {
+      "id": "P_basis_chg_4h", "family": "P", "version": 1, "label": "基差变化 4h", "fn": "basis_change",
+      "params": {"venue": "binance", "perp_market": "mark", "spot_market": "spot", "history_metric": "basis_pct:binance", "base_days": 30, "min_coverage": 0.9, "change_h": 4},
+      "norm": {"method": "linear_clip", "scale": 3.0},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z"
+    },
+    {
+      "id": "P_funding_8h", "family": "P", "version": 1, "label": "资金费率（加权）", "fn": "funding_weighted",
+      "params": {"venues": ["binance", "bybit", "okx", "hyperliquid"], "oi_side_factor": {"binance": 1.0, "bybit": 1.0, "okx": 1.0, "hyperliquid": 1.0}, "max_age_h": 8, "tol_min": 60, "min_coverage": 0.25},
+      "norm": {"method": "pctile", "window_d": 365, "min_n": 1095},
+      "history_class": "A", "prior_sign": -1, "seedable": true, "enabled": true, "parity": "proxy", "raw_unit": "pct",
+      "note": "长历史是已结算费率，线上是当前预测费率；长历史缺多数场所的 OI，改为等权平均"
+    },
+    {
+      "id": "P_funding_chg_24h", "family": "P", "version": 1, "label": "费率变化 24h", "fn": "funding_weighted_change",
+      "params": {"venues": ["binance", "bybit", "okx", "hyperliquid"], "oi_side_factor": {"binance": 1.0, "bybit": 1.0, "okx": 1.0, "hyperliquid": 1.0}, "max_age_h": 8, "tol_min": 60, "min_coverage": 0.25, "change_h": 24},
+      "norm": {"method": "pctile", "window_d": 365, "min_n": 1095},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "proxy", "raw_unit": "pp",
+      "note": "长历史是已结算费率，线上是当前预测费率"
+    },
+    {
+      "id": "P_funding_disp", "family": "P", "version": 1, "label": "费率跨所极差", "fn": "funding_dispersion",
+      "params": {"venues": ["binance", "bybit", "okx", "hyperliquid"], "max_age_h": 8, "min_venues": 2},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "proxy", "raw_unit": "pp",
+      "note": "长历史是已结算费率，线上是当前预测费率"
+    },
+    {
+      "id": "P_oi_chg_4h", "family": "P", "version": 1, "label": "OI 变化 4h", "fn": "oi_change",
+      "params": {"oi_venue": "bybit", "change_h": 4, "tol_min": 10},
+      "norm": {"method": "robust_z", "window_d": 30, "min_n": 90},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "pct",
+      "note": "只用 Bybit 单所 OI，线上与长历史同口径"
+    },
+    {
+      "id": "P_oi_chg_24h", "family": "P", "version": 1, "label": "OI 变化 24h", "fn": "oi_change",
+      "params": {"oi_venue": "bybit", "change_h": 24, "tol_min": 10},
+      "norm": {"method": "robust_z", "window_d": 30, "min_n": 90},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "pct",
+      "note": "只用 Bybit 单所 OI，线上与长历史同口径"
+    },
+    {
+      "id": "P_oi_px_quadrant", "family": "P", "version": 1, "label": "价仓四象限 4h", "fn": "oi_px_quadrant",
+      "params": {"oi_venue": "bybit", "px_venue": "binance", "px_market": "perp", "window_h": 4, "tol_min": 10, "flat_oi_base": 0.0, "min_coverage": 0.9},
+      "norm": {"method": "category"},
+      "history_class": "B", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "category",
+      "categories": ["open_long", "close_long", "open_short", "close_short", "unknown"],
+      "note": "只用 Bybit 单所 OI，线上与长历史同口径；判定规则同 P1 的逐小时归因"
+    },
+    {
+      "id": "P_oi_to_vol", "family": "P", "version": 1, "label": "OI ÷ 24h 成交额", "fn": "oi_to_volume",
+      "params": {"oi_venue": "bybit", "vol_venue": "binance", "vol_market": "perp", "window_h": 24, "tol_min": 10, "min_coverage": 0.9},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "x",
+      "note": "只用 Bybit 单所 OI，线上与长历史同口径"
+    },
+    {
+      "id": "P_ls_top_pos", "family": "P", "version": 1, "label": "大户持仓多空比", "fn": "ls_ratio",
+      "params": {"metric": "ls.top_pos:binance", "max_age_min": 15},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "ratio"
+    },
+    {
+      "id": "P_ls_global", "family": "P", "version": 1, "label": "全体账户多空比", "fn": "ls_ratio",
+      "params": {"metric": "ls.global_acct:binance", "max_age_min": 15},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "ratio"
+    },
+    {
+      "id": "P_ls_div", "family": "P", "version": 1, "label": "大户 ÷ 全体多空比", "fn": "ls_ratio_div",
+      "params": {"num_metric": "ls.top_pos:binance", "den_metric": "ls.global_acct:binance", "max_age_min": 15},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "ratio"
+    },
+    {
+      "id": "P_liq_imb_1h", "family": "P", "version": 1, "label": "强平多空失衡 1h", "fn": "liq_imbalance",
+      "params": {"venues": ["binance", "bybit"], "window_h": 1, "min_coverage": 0.9},
+      "norm": {"method": "linear_clip", "scale": 1.0},
+      "history_class": "C", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "sign",
+      "note": "各所强平推送是抽样快照，数值是下限估计"
+    },
+    {
+      "id": "P_trap_net", "family": "P", "version": 1, "label": "被套仓位净偏向", "fn": "trap_net_share",
+      "params": {"metric": "p2.trap.net_share"},
+      "norm": {"method": "linear_clip", "scale": 0.05},
+      "history_class": "B", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "share",
+      "note": "取自 P2 结构引擎；长历史只能靠长回放得到"
+    },
+    {
+      "id": "O_dvol_pct", "family": "O", "version": 1, "label": "DVOL 1年分位", "fn": "option_booster",
+      "params": {"metric": "p2.booster.O_dvol_pct"},
+      "norm": {"method": "pct_given"},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "pctile"
+    },
+    {
+      "id": "O_dvol_chg_24h", "family": "O", "version": 1, "label": "DVOL 变化 24h", "fn": "dvol_change",
+      "params": {"metric": "dvol", "change_h": 24, "max_age_min": 120},
+      "norm": {"method": "robust_z", "window_d": 90, "min_n": 270},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "points"
+    },
+    {
+      "id": "O_rv_iv", "family": "O", "version": 1, "label": "已实现 ÷ 隐含波动", "fn": "rv_iv_ratio",
+      "params": {"venue": "binance", "market": "perp", "rv_h": 168, "annual_hours": 8760, "metric": "dvol", "max_age_min": 120, "min_coverage": 0.9},
+      "norm": {"method": "pctile", "window_d": 365, "min_n": 1095},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "ratio"
+    },
+    {
+      "id": "O_maxpain_pull", "family": "O", "version": 1, "label": "最大痛点吸引", "fn": "option_point",
+      "params": {"metric": "opt.maxpain_pull", "max_age_min": 15},
+      "norm": {"method": "linear_clip", "scale": 1.0},
+      "history_class": "C", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "sign"
+    },
+    {
+      "id": "O_flip_dist_atr", "family": "O", "version": 1, "label": "距 Gamma 翻转价", "fn": "flip_dist_atr",
+      "params": {"metric": "opt.gamma_flip", "max_age_min": 15, "venue": "binance", "market": "perp", "atr_tf": "4h", "atr_period": 14, "atr_warmup_bars": 140},
+      "norm": {"method": "linear_clip", "scale": 3.0},
+      "history_class": "C", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "atr"
+    },
+    {
+      "id": "O_gex_norm", "family": "O", "version": 1, "label": "净 GEX（归一）", "fn": "gex_norm",
+      "params": {"metric": "opt.gex_usd", "max_age_min": 15, "base_days": 30, "min_base_days": 15},
+      "norm": {"method": "linear_clip", "scale": 3.0},
+      "history_class": "C", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "x"
+    },
+    {
+      "id": "O_skew_25d_7d", "family": "O", "version": 1, "label": "25Δ 偏度 7日", "fn": "option_point",
+      "params": {"metric": "opt.skew_25d_7d", "max_age_min": 15},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "C", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "points"
+    },
+    {
+      "id": "O_pc_ratio_oi", "family": "O", "version": 1, "label": "持仓 P/C", "fn": "option_point",
+      "params": {"metric": "opt.pc_ratio_oi", "max_age_min": 15},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "C", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "ratio"
+    },
+    {
+      "id": "V_mkt24h", "family": "V", "version": 1, "label": "全市场量能 24h", "fn": "vol_booster",
+      "params": {"metric": "p2.booster.V_mkt24h"},
+      "norm": {"method": "log_ratio", "cap": 3.0},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "x"
+    },
+    {
+      "id": "V_atr_pct_4h", "family": "V", "version": 1, "label": "4H ATR ÷ 价格", "fn": "vol_atr_pct",
+      "params": {"venue": "binance", "market": "perp", "atr_tf": "4h", "atr_period": 14, "atr_warmup_bars": 140},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "pct"
+    },
+    {
+      "id": "V_rv_ratio", "family": "V", "version": 1, "label": "波动 24h ÷ 7日", "fn": "vol_rv_ratio",
+      "params": {"venue": "binance", "market": "perp", "short_h": 24, "long_h": 168, "min_coverage": 0.9},
+      "norm": {"method": "log_ratio", "cap": 3.0},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "x"
+    },
+    {
+      "id": "V_vol_rel_4h", "family": "V", "version": 1, "label": "相对量能 4h", "fn": "vol_volume_rel",
+      "params": {"venue": "binance", "market": "perp", "window_h": 4, "base_days": 30, "min_base_days": 20, "min_coverage": 0.9},
+      "norm": {"method": "log_ratio", "cap": 3.0},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "x"
+    },
+    {
+      "id": "V_range_compress", "family": "V", "version": 1, "label": "24h 振幅 ÷ ATR", "fn": "vol_range_compress",
+      "params": {"venue": "binance", "market": "perp", "window_h": 24, "min_coverage": 0.9, "atr_tf": "4h", "atr_period": 14, "atr_warmup_bars": 140},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "atr"
+    },
+    {
+      "id": "V_liq_burst", "family": "V", "version": 1, "label": "强平放量 1h", "fn": "vol_liq_burst",
+      "params": {"venues": ["binance", "bybit"], "window_h": 1, "base_days": 7, "min_base_days": 3, "min_coverage": 0.9},
+      "norm": {"method": "log_ratio", "cap": 3.0},
+      "history_class": "C", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "x",
+      "note": "各所强平推送是抽样快照，数值是下限估计"
+    },
+    {
+      "id": "S_ma55_dist", "family": "S", "version": 1, "label": "距日线 MA55", "fn": "ma_distance",
+      "params": {"venue": "binance", "market": "perp", "tf": "1d", "period": 55},
+      "norm": {"method": "linear_clip", "scale": 20.0},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "pct"
+    },
+    {
+      "id": "S_mom_24h", "family": "S", "version": 1, "label": "动量 24h", "fn": "momentum_atr",
+      "params": {"venue": "binance", "market": "perp", "window_h": 24, "atr_tf": "1h", "atr_period": 14, "atr_warmup_bars": 140},
+      "norm": {"method": "linear_clip", "scale": 3.0},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z"
+    },
+    {
+      "id": "S_mom_7d", "family": "S", "version": 1, "label": "动量 7日", "fn": "momentum_atr",
+      "params": {"venue": "binance", "market": "perp", "window_h": 168, "atr_tf": "4h", "atr_period": 14, "atr_warmup_bars": 140},
+      "norm": {"method": "linear_clip", "scale": 3.0},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "z"
+    },
+    {
+      "id": "S_va_pos", "family": "S", "version": 1, "label": "上周价值区位置", "fn": "value_area_pos",
+      "params": {"venue": "binance", "market": "perp", "tf": "15m", "bin_usd": 25.0, "value_area_pct": 70.0, "min_coverage": 0.98},
+      "norm": {"method": "category"},
+      "history_class": "B", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "proxy", "raw_unit": "category",
+      "categories": ["above", "inside", "below"],
+      "note": "成交量分布用 15 分钟条近似，页面的价值区用 1 分钟条"
+    },
+    {
+      "id": "S_naked_poc_pull", "family": "S", "version": 1, "label": "裸 POC 吸引", "fn": "naked_poc_pull",
+      "params": {"venue": "binance", "market": "perp", "tf": "15m", "lookback_days": 30, "lookback_weeks": 12, "day_bin_usd": 10.0, "week_bin_usd": 25.0, "reach_atr": 8.0, "min_coverage": 0.98, "atr_tf": "4h", "atr_period": 14, "atr_warmup_bars": 140},
+      "norm": {"method": "linear_clip", "scale": 1.0},
+      "history_class": "B", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "proxy", "raw_unit": "sign",
+      "note": "成交量分布用 15 分钟条近似；只看日、周两级，不看月"
+    },
+    {
+      "id": "S_range_pos_4h", "family": "S", "version": 1, "label": "4H 箱内位置", "fn": "structure_point",
+      "params": {"metric": "p2.range4h.pos_pct"},
+      "norm": {"method": "pct_given"},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "pctile",
+      "note": "取自 P2 结构引擎；长历史只能靠长回放得到"
+    },
+    {
+      "id": "S_box_age_rel", "family": "S", "version": 1, "label": "4H 箱龄 ÷ 中位", "fn": "structure_point",
+      "params": {"metric": "p2.range4h.age_rel"},
+      "norm": {"method": "log_ratio", "cap": 3.0},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "x",
+      "note": "取自 P2 结构引擎；长历史只能靠长回放得到"
+    },
+    {
+      "id": "S_pivot_leg", "family": "S", "version": 1, "label": "中级拐点回撤进度", "fn": "structure_point",
+      "params": {"metric": "p2.pivot.mid.leg"},
+      "norm": {"method": "linear_clip", "scale": 1.0},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "sign",
+      "note": "取自 P2 结构引擎；长历史只能靠长回放得到"
+    },
+    {
+      "id": "S_div_active", "family": "S", "version": 1, "label": "未过期背离方向", "fn": "structure_point",
+      "params": {"metric": "p2.div.active_dir"},
+      "norm": {"method": "linear_clip", "scale": 1.0},
+      "history_class": "B", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "sign",
+      "note": "取自 P2 结构引擎；长历史只能靠长回放得到"
+    },
+    {
+      "id": "S_breakout_state", "family": "S", "version": 1, "label": "4H 破位状态", "fn": "structure_category",
+      "params": {"metric": "p2.breakout4h.state"},
+      "norm": {"method": "category"},
+      "history_class": "B", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "category",
+      "categories": [
+        "none", "up.hot.golden.active", "up.hot.golden.failed", "up.hot.normal.active",
+        "up.hot.normal.failed", "up.warm.golden.active", "up.warm.golden.failed",
+        "up.warm.normal.active", "up.warm.normal.failed", "up.thin.golden.active",
+        "up.thin.golden.failed", "up.thin.normal.active", "up.thin.normal.failed",
+        "up.na.golden.active", "up.na.golden.failed", "up.na.normal.active",
+        "up.na.normal.failed", "down.hot.golden.active", "down.hot.golden.failed",
+        "down.hot.normal.active", "down.hot.normal.failed", "down.warm.golden.active",
+        "down.warm.golden.failed", "down.warm.normal.active", "down.warm.normal.failed",
+        "down.thin.golden.active", "down.thin.golden.failed", "down.thin.normal.active",
+        "down.thin.normal.failed", "down.na.golden.active", "down.na.golden.failed",
+        "down.na.normal.active", "down.na.normal.failed"
+      ],
+      "note": "取自 P2 结构引擎；长历史只能靠长回放得到"
+    },
+    {
+      "id": "S_wave_phase", "family": "S", "version": 1, "label": "波段阶段", "fn": "structure_category",
+      "params": {"metric": "p2.wave.phase"},
+      "norm": {"method": "category"},
+      "history_class": "B", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "category",
+      "categories": ["none", "forming", "mature", "breakout", "expansion", "target", "failed"],
+      "note": "取自 P2 结构引擎；长历史只能靠长回放得到"
+    },
+    {
+      "id": "E_stable_chg_7d", "family": "E", "version": 1, "label": "稳定币市值 7日", "fn": "stable_cap_change",
+      "params": {"metric": "stable_cap_usd", "change_d": 7, "max_age_h": 48},
+      "norm": {"method": "robust_z", "window_d": 365, "min_n": 1095},
+      "history_class": "A", "prior_sign": 1, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "pct",
+      "license_cleared": false,
+      "note": "数据源的商用许可未清，评分按缺失处理"
+    },
+    {
+      "id": "E_btc_qqq", "family": "E", "version": 1, "label": "BTC 相对纳指 7日", "fn": "btc_minus_qqq",
+      "params": {"venue": "binance", "market": "perp", "qqq_metrics": ["qqq_px:binance", "qqq_px:bybit"], "window_h": 168, "max_age_h": 2},
+      "norm": {"method": "robust_z", "window_d": 90, "min_n": 270},
+      "history_class": "B", "prior_sign": 1, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "pp",
+      "note": "纳指用 QQQUSDT 永续代理，非官方行情"
+    },
+    {
+      "id": "E_onchain_nrpl", "family": "E", "version": 1, "label": "链上净实现盈亏", "fn": "onchain_scaled",
+      "params": {"metric": "onchain.nrpl_usd", "base_days": 90, "min_base_days": 45, "max_age_h": 36},
+      "norm": {"method": "linear_clip", "scale": 3.0},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "x",
+      "note": "历史深度未核实"
+    },
+    {
+      "id": "E_onchain_cdd", "family": "E", "version": 1, "label": "链上 CDD", "fn": "onchain_level",
+      "params": {"metric": "onchain.cdd", "max_age_h": 36},
+      "norm": {"method": "pctile", "window_d": 90, "min_n": 270},
+      "history_class": "A", "prior_sign": 0, "seedable": true, "enabled": true, "parity": "same", "raw_unit": "points",
+      "note": "历史深度未核实"
+    },
+    {
+      "id": "E_event_window", "family": "E", "version": 1, "label": "宏观事件窗口", "fn": "event_window",
+      "params": {"metric": "cal.next_high_ms", "pre_h": 24, "post_h": 4, "max_age_h": 48},
+      "norm": {"method": "category"},
+      "history_class": "C", "prior_sign": 0, "seedable": false, "enabled": true, "parity": "same", "raw_unit": "category",
+      "categories": ["none", "pre_24h", "post_4h"]
+    }
+  ]
+}

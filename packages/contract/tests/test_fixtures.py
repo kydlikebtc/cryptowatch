@@ -63,8 +63,10 @@ def test_write_fixtures_and_main(tmp_path: Path, fixtures_dir: Path) -> None:
         *(f"{block}.envelope.json" for block in BLOCK_SPECS),
         "price.tick.json",
     }
+    assert {p.parent.name for p in written} == {"a", "p4"}
     for path in written:
-        assert path.read_bytes() == (fixtures_dir / path.name).read_bytes()
+        relative = path.relative_to(tmp_path / "a")
+        assert path.read_bytes() == (fixtures_dir / relative).read_bytes()
     assert main(["--out", str(tmp_path / "b")]) == 0
     blocker = tmp_path / "file"
     blocker.write_text("x", encoding="utf-8")

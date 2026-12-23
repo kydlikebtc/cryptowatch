@@ -13,6 +13,8 @@ import { PanoramaBlockSchema } from "./panorama.ts";
 import { PivotsBlockSchema } from "./pivots.ts";
 import { EpochMs, NonEmptyString, PositiveInt } from "./primitives.ts";
 import { RangeBlockSchema } from "./range.ts";
+import { ScoreBlockSchema } from "./score.ts";
+import { SentinelStatsBlockSchema } from "./sentinelStats.ts";
 import { SentinelsBlockSchema } from "./sentinels.ts";
 import { SqueezeBlockSchema } from "./squeeze.ts";
 import { StructureBlockSchema } from "./structure.ts";
@@ -39,6 +41,8 @@ export const SUPPORTED_SCHEMA_MAJORS = {
   panorama: [1],
   chain_ladder: [1],
   chain_sentinels: [1],
+  score: [1],
+  sentinel_stats: [1],
 } as const;
 
 const SCHEMA_VERSION_PATTERN = /^([a-z][a-z0-9_]*)-(\d+)\.(\d+)$/;
@@ -71,6 +75,8 @@ export const MacroEnvelopeSchema = envelopeSchema(MacroBlockSchema);
 export const RangeEnvelopeSchema = envelopeSchema(RangeBlockSchema);
 export const PivotsEnvelopeSchema = envelopeSchema(PivotsBlockSchema);
 export const SentinelsEnvelopeSchema = envelopeSchema(SentinelsBlockSchema);
+export const ScoreEnvelopeSchema = envelopeSchema(ScoreBlockSchema);
+export const SentinelStatsEnvelopeSchema = envelopeSchema(SentinelStatsBlockSchema);
 
 export const HlPositionsEnvelopeSchema = envelopeSchema(HlPositionsBlockSchema);
 export const CexPositionsEnvelopeSchema = envelopeSchema(CexPositionsBlockSchema);
@@ -97,10 +103,13 @@ export type LiqEstEnvelope = z.infer<typeof LiqEstEnvelopeSchema>;
 export type PanoramaEnvelope = z.infer<typeof PanoramaEnvelopeSchema>;
 export type ChainLadderEnvelope = z.infer<typeof ChainLadderEnvelopeSchema>;
 export type ChainSentinelsEnvelope = z.infer<typeof ChainSentinelsEnvelopeSchema>;
+export type ScoreEnvelope = z.infer<typeof ScoreEnvelopeSchema>;
+export type SentinelStatsEnvelope = z.infer<typeof SentinelStatsEnvelopeSchema>;
 
 /** BTC 终端页用到的块（P1 的六个 + P2 的结构引擎与哨兵三个 + P3 链上持仓层六个）。 */
 export const TERMINAL_BLOCK_NAMES = [
   "market",
+  "score", // P4：KPI 条里的评分卡
   "derivatives",
   "structure",
   "options",
@@ -108,6 +117,7 @@ export const TERMINAL_BLOCK_NAMES = [
   "macro",
   "range",
   "pivots",
+  "sentinel_stats", // P4：哨兵流的历史统计徽标与体检抽屉
   "sentinels",
   "hl_positions",
   "cex_positions",
@@ -117,6 +127,9 @@ export const TERMINAL_BLOCK_NAMES = [
   "chain_sentinels",
 ] as const;
 export type TerminalBlockName = (typeof TERMINAL_BLOCK_NAMES)[number];
+
+/** P4 新增的块（都已在 TERMINAL_BLOCK_NAMES 里）。计算节点没升级时它们没有数据，只影响各自的卡片。 */
+export const P4_BLOCK_NAMES = ["score", "sentinel_stats"] as const satisfies readonly TerminalBlockName[];
 
 export const BLOCK_NAMES = ["squeeze", "core", ...TERMINAL_BLOCK_NAMES] as const;
 export type BlockName = (typeof BLOCK_NAMES)[number];
@@ -139,6 +152,8 @@ export interface EnvelopeByBlock {
   readonly panorama: PanoramaEnvelope;
   readonly chain_ladder: ChainLadderEnvelope;
   readonly chain_sentinels: ChainSentinelsEnvelope;
+  readonly score: ScoreEnvelope;
+  readonly sentinel_stats: SentinelStatsEnvelope;
 }
 
 /** 信封共有的字段（不关心 payload 时用）。 */
@@ -162,6 +177,8 @@ export const ENVELOPE_SCHEMAS = {
   panorama: PanoramaEnvelopeSchema,
   chain_ladder: ChainLadderEnvelopeSchema,
   chain_sentinels: ChainSentinelsEnvelopeSchema,
+  score: ScoreEnvelopeSchema,
+  sentinel_stats: SentinelStatsEnvelopeSchema,
 } as const;
 
 const SCHEMAS = ENVELOPE_SCHEMAS;

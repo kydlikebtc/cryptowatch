@@ -8,6 +8,11 @@ MARKET_OPTIONS_INTERVAL_S, MARKET_MACRO_INTERVAL_S`，
 P2 规格第 8 节新增推送配置：`NOTIFY_TELEGRAM_BOT_TOKEN, NOTIFY_TELEGRAM_CHAT_ID,
 NOTIFY_FEISHU_WEBHOOK, NOTIFY_FEISHU_SECRET, NOTIFY_WECOM_WEBHOOK, NOTIFY_MIN_SEVERITY`。
 令牌与 webhook 都是密钥（`SecretStr`），未配置即该渠道禁用；任何日志里都不许出现它们的取值。
+
+P4 规格第 14 节新增：`MARKET_P4_ENABLED, MARKET_SCORER_LIVE, MARKET_SCORER_SHADOW,
+MARKET_P4_RULES_DIR, MARKET_P4_PANEL_SETTLE_S, MARKET_LSRATIO_INTERVAL_S,
+MARKET_CALENDAR_INTERVAL_S, MARKET_MACRO_SOURCES, MARKET_HTTP_CONTACT`。
+联系方式由部署者填写，按密钥对待：不进仓库、不进日志。
 """
 
 from __future__ import annotations
@@ -15,10 +20,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     SecretStr,
@@ -26,15 +32,37 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from common.logging import get_logger
 
-__all__ = ["DEFAULT_VENUE_LIMITS", "ConfigError", "Settings", "VenueLimit", "load_settings"]
+__all__ = [
+    "DEFAULT_VENUE_LIMITS",
+    "ConfigError",
+    "MacroSourceName",
+    "Settings",
+    "VenueLimit",
+    "load_settings",
+]
 
 _log = get_logger(__name__)
 _PLACEHOLDER_PREFIX: Final = "CHANGE_ME"
 _MS_PER_S: Final = 1000
+_HOUR_S: Final = 3600
+
+MacroSourceName = Literal["qqq", "bitview", "bea", "fed", "bls"]
+"""可启用的宏观来源；`bls` 只有同时配置了 `MARKET_HTTP_CONTACT` 才会真的发请求。"""
+
+
+def _split_comma(value: Any) -> Any:
+    """逗号分隔的字符串 → 元组（去空白、去空项）；其余类型原样交给 pydantic 校验。"""
+    if isinstance(value, str):
+        return tuple(item.strip() for item in value.split(",") if item.strip())
+    return value
+
+
+MacroSourceNames = Annotated[tuple[MacroSourceName, ...], NoDecode, BeforeValidator(_split_comma)]
+ScorerName = Annotated[str, Field(pattern=r"^scorer_[a-z0-9_]{1,40}$")]
 
 
 class ConfigError(Exception):
@@ -230,6 +258,43 @@ class Settings(BaseSettings):
         30.0, validation_alias="MARKET_WS_RECONNECT_MAX_S", description="重连退避的上限"
     )
 
+    # ------------------------------------------------------------ P4 规格第 14 节
+    p4_enabled: bool = Field(
+        True, validation_alias="MARKET_P4_ENABLED", description="关掉后行为与 P2 相同"
+    )
+    scorer_live: ScorerName = Field(
+        "scorer_v0_1", validation_alias="MARKET_SCORER_LIVE", description="线上评分的规则文件名"
+    )
+    scorer_shadow: ScorerName | None = Field(
+        None,
+        validation_alias="MARKET_SCORER_SHADOW",
+        description="影子评分的规则文件名；空表示没有影子版本",
+    )
+    p4_rules_dir: Path | None = Field(
+        None,
+        validation_alias="MARKET_P4_RULES_DIR",
+        description="覆盖包内 P4 规则文件的目录；给了就只读这个目录，缺文件则停用依赖它的部分",
+    )
+    p4_panel_settle_s: Annotated[int, Field(ge=0, lt=_HOUR_S)] = Field(
+        120, validation_alias="MARKET_P4_PANEL_SETTLE_S", description="整点后多久跑因子面板"
+    )
+    lsratio_interval_s: Annotated[int, Field(gt=0)] = Field(
+        300, validation_alias="MARKET_LSRATIO_INTERVAL_S", description="多空比的采集周期"
+    )
+    calendar_interval_s: Annotated[int, Field(gt=0)] = Field(
+        86_400, validation_alias="MARKET_CALENDAR_INTERVAL_S", description="宏观日历的采集周期"
+    )
+    macro_sources: MacroSourceNames = Field(
+        ("qqq", "bitview", "bea", "fed"),
+        validation_alias="MARKET_MACRO_SOURCES",
+        description="启用的宏观来源，逗号分隔；留空表示一个都不启用",
+    )
+    http_contact: SecretStr | None = Field(
+        None,
+        validation_alias="MARKET_HTTP_CONTACT",
+        description="运维联系方式，只用于要求自报联系方式的官方数据源；由部署者填写",
+    )
+
     @field_validator("relay_ingest_secret", mode="after")
     @classmethod
     def _reject_placeholder(cls, value: SecretStr) -> SecretStr:
@@ -252,6 +317,24 @@ class Settings(BaseSettings):
             raise ValueError("仍是 .env.example 里的占位值；不用该渠道就留空")
         return value
 
+    @field_validator("http_contact", mode="after")
+    @classmethod
+    def _reject_contact_placeholder(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and value.get_secret_value().strip().upper().startswith(
+            _PLACEHOLDER_PREFIX
+        ):
+            raise ValueError("仍是 .env.example 里的占位值；没有联系方式就留空")
+        return value
+
+    @field_validator("macro_sources", mode="after")
+    @classmethod
+    def _unique_macro_sources(
+        cls, value: tuple[MacroSourceName, ...]
+    ) -> tuple[MacroSourceName, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("宏观来源不能重复")
+        return value
+
     @field_validator("notify_feishu_webhook", "notify_wecom_webhook", mode="after")
     @classmethod
     def _webhook_is_https(cls, value: SecretStr | None) -> SecretStr | None:
@@ -271,6 +354,9 @@ class Settings(BaseSettings):
         "notify_feishu_webhook",
         "notify_feishu_secret",
         "notify_wecom_webhook",
+        "scorer_shadow",
+        "p4_rules_dir",
+        "http_contact",
         mode="before",
     )
     @classmethod
@@ -285,6 +371,12 @@ class Settings(BaseSettings):
             )
         if self.notify_feishu_secret is not None and self.notify_feishu_webhook is None:
             raise ValueError("配置了 NOTIFY_FEISHU_SECRET 就必须配置 NOTIFY_FEISHU_WEBHOOK")
+        return self
+
+    @model_validator(mode="after")
+    def _shadow_differs_from_live(self) -> Self:
+        if self.scorer_shadow is not None and self.scorer_shadow == self.scorer_live:
+            raise ValueError("MARKET_SCORER_SHADOW 不能与 MARKET_SCORER_LIVE 相同")
         return self
 
     def notify_channels(self) -> tuple[Literal["telegram", "feishu", "wecom"], ...]:
@@ -335,5 +427,10 @@ def load_settings() -> Settings:
         proxy=settings.http_proxy is not None,
         notify_channels=list(settings.notify_channels()),
         notify_min_severity=settings.notify_min_severity,
+        p4_enabled=settings.p4_enabled,
+        scorer_live=settings.scorer_live,
+        scorer_shadow=settings.scorer_shadow,
+        macro_sources=list(settings.macro_sources),
+        http_contact=settings.http_contact is not None,
     )
     return settings

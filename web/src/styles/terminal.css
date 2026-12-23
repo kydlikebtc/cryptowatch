@@ -56,17 +56,6 @@
 .kpi--down {
   border-top-color: var(--down);
 }
-.kpi--soon {
-  background: var(--bg-sunken);
-  border-top: 2px dashed var(--line-strong);
-}
-.kpi__soon {
-  color: var(--text-3);
-  font-family: var(--font-ui);
-  font-size: 0.6em;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-}
 .kpis__status {
   padding: 0.35rem 0.85rem;
   background: var(--bg-raise);

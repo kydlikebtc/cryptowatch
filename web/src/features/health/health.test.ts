@@ -65,6 +65,14 @@ describe("buildHealthAlerts", () => {
     expect(alerts[0]!.level).toBe("danger");
   });
 
+  it("内容早、但最近还确认过（历史回放）：按确认时刻算，不报延迟", () => {
+    const nowMs = T0 + 2000 * 1000;
+    const input = { squeeze, core, nowMs, confirmedMs: { squeeze: nowMs - 1000, core: nowMs - 1000 * 1000 } };
+    const age = buildHealthAlerts(input, FACTORS).filter((a) => a.kind === "age");
+    expect(age.map((a) => a.title)).toEqual(["系统状态 · 数据延迟"]);
+    expect(age[0]!.detail).toContain("16 分钟前");
+  });
+
   it("块尚未加载时不报年龄告警", () => {
     expect(buildHealthAlerts({ squeeze: null, core: null, nowMs: T0 }, FACTORS)).toEqual([]);
   });

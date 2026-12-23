@@ -28,6 +28,7 @@ from netkit.errors import (
 from netkit.health import HealthTracker, SourceHealth
 from netkit.policy import DEFAULT_SYMBOL_ERROR_STATUSES, HttpSettings, RetryPolicy
 from netkit.ratelimit import TokenBucket
+from netkit.renewing import RenewingClient
 
 __all__ = [
     "DEFAULT_SYMBOL_ERROR_STATUSES",
@@ -348,7 +349,7 @@ def _to_error(failure: _Failure, path: str, attempts: int, summary: str) -> Coll
 def build_async_client(
     *, proxy: str | None, timeout_s: float, max_connections: int, user_agent: str
 ) -> httpx.AsyncClient:
-    """创建 httpx 异步客户端。
+    """创建 httpx 异步客户端；连接池名额漏光时会自己换新（见 `netkit.renewing`）。
 
     Args:
         proxy: 出站代理，支持 `http://` 与 `socks5://`；None 为直连。
@@ -356,7 +357,7 @@ def build_async_client(
         max_connections: 连接池上限（同时也是保活连接上限）。
         user_agent: `User-Agent` 头。
     """
-    return httpx.AsyncClient(
+    return RenewingClient(
         proxy=proxy,
         timeout=httpx.Timeout(timeout_s),
         limits=httpx.Limits(

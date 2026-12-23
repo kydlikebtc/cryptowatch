@@ -4,11 +4,10 @@ import {
   AddrIdSchema,
   AddrShortSchema,
   ChainEventIdSchema,
-  Pct100,
   PositionSideSchema,
 } from "./chainBase.ts";
 import { DataHealthSchema } from "./core.ts";
-import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, PositiveInt, PositiveNumber } from "./primitives.ts";
+import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, Pct100, PositiveInt, PositiveNumber } from "./primitives.ts";
 
 /**
  * hl_positions 块（`hl_positions-1.0`，cadence 60s）：Hyperliquid 逐户持仓层，全部是**实测**。

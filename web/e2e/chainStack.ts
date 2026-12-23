@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process";
-import path from "node:path";
 import { promisify } from "node:util";
 
 import { e2ePorts } from "./ports.ts";
 import type { E2ePorts } from "./ports.ts";
-import { FIXTURES_DIR, REPO_ROOT, startStack } from "./stack.ts";
+import { FIXTURES_DIR, REPO_ROOT, pythonBin, startStack } from "./stack.ts";
 import type { Stack, StackEnv } from "./stack.ts";
 
 /**
@@ -26,20 +25,8 @@ export function chainBaseUrl(): string {
 }
 
 /** 起一套独立的中继并灌好行情侧的块；链上侧的块由用例自己推。 */
-export async function startChainStack(): Promise<Stack> {
-  const ports = chainPorts();
-  const before = { E2E_PUBLIC_PORT: process.env["E2E_PUBLIC_PORT"], E2E_INGEST_PORT: process.env["E2E_INGEST_PORT"] };
-  // startStack 从环境变量读端口：借用它的这一小段时间里换成自己的，之后还原，不影响共用栈。
-  process.env["E2E_PUBLIC_PORT"] = String(ports.publicPort);
-  process.env["E2E_INGEST_PORT"] = String(ports.ingestPort);
-  try {
-    return await startStack();
-  } finally {
-    for (const [key, value] of Object.entries(before)) {
-      if (value === undefined) Reflect.deleteProperty(process.env, key);
-      else process.env[key] = value;
-    }
-  }
+export function startChainStack(): Promise<Stack> {
+  return startStack(chainPorts());
 }
 
 export interface ChainReplayOptions {
@@ -54,9 +41,8 @@ export interface ChainReplayOptions {
 /** 回放链上服务的六个块（`python -m chain replay`，不连任何数据源）。 */
 export async function replayChain(env: StackEnv, options: ChainReplayOptions = {}): Promise<void> {
   const { ageS = 0, keepTimes = false, fixturesDir = FIXTURES_DIR } = options;
-  const python = process.env["E2E_PYTHON"] ?? path.join(REPO_ROOT, ".venv", "bin", "python");
   await execFileAsync(
-    python,
+    pythonBin(),
     [
       "-m", "chain", "replay", "--fixtures", fixturesDir, "--age-s", String(ageS),
       ...(keepTimes ? ["--keep-times"] : []),

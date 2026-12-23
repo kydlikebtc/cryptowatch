@@ -1,0 +1,5 @@
+{
+  "rule_version": "suspect-task-v1",
+  "panel_wait_min": 65,
+  "bars_per_cycle": 60
+}

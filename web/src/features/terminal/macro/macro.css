@@ -1,0 +1,58 @@
+/* 宏观卡 · 明细、口径与署名、经济日历。条目本身的样式在 styles/terminal-cards.css */
+.macro__kv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.macro__kv > div {
+  display: flex;
+  gap: 0.35rem;
+}
+.macro__kv dt {
+  color: var(--text-3);
+}
+.macro__kv dd {
+  margin: 0;
+}
+.macro__fine {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.macrocal {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.macrocal__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.05rem 0.6rem;
+  font-size: 0.85rem;
+}
+.macrocal__name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-2);
+}
+/* 时刻与倒计时各自不拆开；条目很窄时两段之间折行。 */
+.macrocal__when {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  min-width: 0;
+  color: var(--text-3);
+}
+.macrocal__when > span {
+  white-space: nowrap;
+}

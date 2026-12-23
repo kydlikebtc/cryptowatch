@@ -1,0 +1,118 @@
+/* 回放横幅：始终贴在最上方，提醒看到的不是实时数据。 */
+.replay {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+  padding: 0.45rem var(--pad);
+  background: color-mix(in srgb, var(--info) 14%, var(--bg-raise));
+  border-bottom: 2px solid var(--info);
+  font-size: 0.92rem;
+}
+/* 两条都吸顶会叠在一起：回放时让顶栏随页面滚走。 */
+.replay ~ .app .topbar {
+  position: static;
+}
+
+.replay__head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem 1rem;
+}
+.replay__banner {
+  margin: 0;
+  color: var(--text-2);
+}
+.replay__banner strong {
+  color: var(--info);
+}
+
+.replay__controls {
+  display: flex;
+  flex: 1 1 24rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  min-width: 0;
+}
+.replay__slider {
+  flex: 1 1 10rem;
+  min-width: 8rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--info);
+}
+.replay__step {
+  height: 1.5rem;
+}
+.replay__target {
+  color: var(--info);
+}
+
+.replay__foot {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  color: var(--text-2);
+  font-size: 0.92em;
+}
+.replay__status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.replay__failed {
+  color: var(--warn);
+}
+.replay__details summary {
+  cursor: pointer;
+}
+.replay__details[open] {
+  flex-basis: 100%;
+}
+.replay__table {
+  margin-top: 0.35rem;
+  border-collapse: collapse;
+}
+.replay__table th,
+.replay__table td {
+  padding: 0.1rem 1rem 0.1rem 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+/*
+ * 窄屏上整条会折成好几行，全部吸顶要挡住半个屏幕：只让说明与「回到实时」留在顶上，
+ * 滑块与明细随页面滚走。外层不生成盒子，里面的说明才能一直吸在整页的顶部。
+ */
+@media (max-width: 760px) {
+  .replay {
+    display: contents;
+  }
+  .replay__head,
+  .replay__controls,
+  .replay__foot {
+    padding: 0.4rem var(--pad);
+    background: color-mix(in srgb, var(--info) 14%, var(--bg-raise));
+    font-size: 0.92rem;
+  }
+  .replay__head {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    justify-content: space-between;
+    border-bottom: 2px solid var(--info);
+  }
+  .replay__controls,
+  .replay__foot {
+    flex: none;
+  }
+  .replay__foot {
+    border-bottom: 1px solid var(--line);
+  }
+}

@@ -1,0 +1,210 @@
+import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import type { ScoreBlock, ScoreView } from "../../contract/index.ts";
+import { ApiError } from "../../data/http.ts";
+import { blockFixture } from "../../test/fixtures.ts";
+import { fakeServices, renderWithApp } from "../../test/render.tsx";
+import type { FakeOptions } from "../../test/render.tsx";
+import { ScoreKpi } from "./ScoreKpi.tsx";
+
+const envelope = blockFixture("score");
+const block = envelope.payload;
+const NO_SCORE: Partial<ScoreView> = { score: null, band: null, band_label: "数据不足", coverage: 0.49, top: [] };
+
+function withPayload(patch: Partial<ScoreBlock>): FakeOptions {
+  return { score: { ...envelope, payload: { ...block, ...patch } } };
+}
+
+function withLive(patch: Partial<ScoreView>, more: Partial<ScoreBlock> = {}): FakeOptions {
+  return withPayload({ live: { ...block.live, ...patch }, ...more });
+}
+
+/** 渲染评分卡；块先拉好（页面订阅了它之后的样子）。 */
+async function renderKpi(options: FakeOptions = {}) {
+  const services = fakeServices({ nowMs: envelope.generated_ms + 60_000, ...options });
+  await act(async () => {
+    await services.blockStore.refresh("score");
+  });
+  const view = renderWithApp(<ScoreKpi />, { services });
+  return { ...view, services, card: screen.getByRole("group", { name: "综合评分" }) };
+}
+
+async function openDrawer(options: FakeOptions = {}) {
+  const user = userEvent.setup();
+  const view = await renderKpi(options);
+  const button = within(view.card).getByRole("button", { name: "口径与局限" });
+  await user.click(button);
+  return { ...view, user, button, dialog: screen.getByRole("dialog", { name: "综合评分：口径与局限" }) };
+}
+
+describe("评分卡", () => {
+  it("分数、分档、状态、覆盖率、近 30 日区间与小时预览都在卡上", async () => {
+    const { card } = await renderKpi();
+    expect(card).toHaveTextContent("+38");
+    expect(card).toHaveTextContent("偏多");
+    expect(card).toHaveTextContent("实验评分 · 先验等权 · 未经回测");
+    expect(card).toHaveTextContent("覆盖率 92%");
+    expect(card).toHaveTextContent("核心层 95%");
+    const range = block.range_30d!;
+    expect(card).toHaveTextContent(new RegExp(`近 30 日 .?${Math.abs(range.min)} 至 .?${Math.abs(range.max)}`));
+    expect(card).toHaveTextContent("小时预览");
+    expect(card).toHaveTextContent("+41 偏多");
+  });
+
+  it("没有分数时显示「数据不足」与覆盖率，不出现 0 分", async () => {
+    const { card } = await renderKpi(withLive(NO_SCORE, { range_30d: null, history: [], preview: null }));
+    expect(card.querySelector(".kpi__value")).toHaveTextContent(/^数据不足$/);
+    expect(card).toHaveTextContent("覆盖率 49%");
+    expect(card).toHaveTextContent("近 30 日 还没有正式分数");
+  });
+
+  it("正式格上没有小时预览；预览自己数据不足时照实写", async () => {
+    const first = await renderKpi(withPayload({ preview: null }));
+    expect(first.card).not.toHaveTextContent("小时预览");
+    first.unmount();
+    const preview = { as_of_ms: block.preview!.as_of_ms, score: null, band: null, coverage: 0.3 };
+    const { card } = await renderKpi(withPayload({ preview }));
+    expect(card).toHaveTextContent(/小时预览 .* 数据不足/);
+  });
+
+  it("拥挤冲突只作提示，原句显示", async () => {
+    const reason = "分档偏多，而资金费率（加权）处在历史第 95 百分位（≥ 90）：多头一侧偏拥挤";
+    const { card } = await renderKpi(withLive({ conflict: { active: true, reason } }));
+    expect(within(card).getByRole("note")).toHaveTextContent(`拥挤提示：${reason}`);
+    expect(card).toHaveTextContent("+38");
+  });
+
+  it("延迟与过期看得出来", async () => {
+    const at = (minutes: number) => ({ nowMs: envelope.generated_ms + minutes * 60_000 });
+    const delayed = await renderKpi(at(100));
+    expect(within(delayed.card).getByRole("status")).toHaveTextContent("数据延迟");
+    delayed.unmount();
+    const { card } = await renderKpi(at(200));
+    expect(within(card).getByRole("status")).toHaveTextContent("数据过期");
+  });
+
+  it("手里有旧数据、刷新失败：数据照常显示并打标", async () => {
+    const { services, card } = await renderKpi();
+    services.replies.score = new ApiError(500, "server_error", "服务器错误");
+    await act(async () => {
+      await services.blockStore.refresh("score");
+    });
+    expect(card).toHaveTextContent("+38");
+    expect(within(card).getByRole("status")).toHaveTextContent("刷新失败");
+  });
+});
+
+describe("评分卡没有数据时", () => {
+  it("服务端还没有这个块", async () => {
+    const { card } = await renderKpi({ score: null });
+    expect(card).toHaveTextContent("暂无数据");
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("加载失败可以重试", async () => {
+    const user = userEvent.setup();
+    const { card, services } = await renderKpi({ score: new ApiError(500, "server_error", "服务器错误") });
+    expect(card).toHaveTextContent("加载失败");
+    services.replies.score = { status: "ok", envelope, etag: '"x"' };
+    await user.click(within(card).getByRole("button", { name: "重试" }));
+    expect(await screen.findByText(/^\+38/)).toBeVisible();
+  });
+
+  it("还没拉到时是加载中", () => {
+    renderWithApp(<ScoreKpi />);
+    expect(screen.getByRole("group", { name: "综合评分" })).toHaveTextContent("正在加载评分");
+  });
+});
+
+describe("口径与局限抽屉", () => {
+  it("披露句逐句原样；版本、哈希、因子集与上线天数齐全", async () => {
+    const { dialog } = await openDrawer();
+    const notes = within(dialog).getByRole("region", { name: "请先读这几句" });
+    expect(within(notes).getAllByRole("listitem").map((item) => item.textContent)).toEqual(block.disclosure.notes);
+    const about = within(dialog).getByRole("region", { name: "版本与依据" });
+    for (const text of [
+      "scorer_v0_1", block.live.config_hash, "factors-v1", "42 天", "实验评分 · 先验等权 · 未经回测",
+      "没有回测样本", "没有做过回测", "未核对",
+    ]) {
+      expect(about).toHaveTextContent(text);
+    }
+  });
+
+  it("回测定权版：样本、留出集 IC、检验过的假设数", async () => {
+    const trained = { from_ms: Date.UTC(2023, 0, 1), to_ms: Date.UTC(2026, 5, 30), run_id: "fit-x" };
+    const options = withLive({ status: "calibrated", trained }, {
+      disclosure: {
+        ...block.disclosure,
+        sample: { span_days: 1276, n_bars: 7656, n_eff: 1276 },
+        ic: { window_h: 24, value: 0.041, t_adj: 2.13, n_eff: 60 },
+        hypotheses_tested: 90,
+        holdout_checked: true,
+      },
+    });
+    const { dialog } = await openDrawer(options);
+    const about = within(dialog).getByRole("region", { name: "版本与依据" });
+    expect(about).toHaveTextContent("1,276 天 · 7,656 个正式格 · 有效样本 1,276");
+    expect(about).toHaveTextContent("24 小时窗口 +0.041（t 2.13，N_eff 60）");
+    expect(about).toHaveTextContent("90 个");
+    expect(about).toHaveTextContent("已核对");
+    expect(about).toHaveTextContent("fit-x");
+  });
+
+  it("每个因子都有一行：原始值、标准化、得分、级别、基线与缺数据原因", async () => {
+    const { dialog } = await openDrawer();
+    const scored = within(dialog).getByRole("table", { name: "计分因子" });
+    const watch = within(dialog).getByRole("table", { name: "只观察、不计分" });
+    expect(within(scored).getAllByRole("row")).toHaveLength(1 + 19);
+    expect(within(watch).getAllByRole("row")).toHaveLength(1 + block.factors.length - 19);
+    const spot = within(scored).getByRole("row", { name: /^现货净买 24h/ });
+    expect(spot).toHaveTextContent("+10 / 10");
+    expect(spot).toHaveTextContent("核心 · A");
+    const funding = within(scored).getByRole("row", { name: /^资金费率/ });
+    expect(funding).toHaveTextContent("历史口径不同");
+    expect(funding).toHaveTextContent("2,190（回灌 83%）");
+    expect(within(scored).getByRole("row", { name: /^稳定币市值/ })).toHaveTextContent("许可未确认，不计");
+    const missing = block.factors.filter((row) => row.reason === "not_connected").length;
+    expect(within(dialog).getAllByText("数据源未接入")).toHaveLength(missing);
+  });
+
+  it("影子版本单独一节，写明不影响线上分数；没有影子就没有这一节", async () => {
+    const first = await openDrawer();
+    const shadow = within(first.dialog).getByRole("region", { name: "影子版本" });
+    expect(shadow).toHaveTextContent("scorer_v1_0");
+    expect(shadow).toHaveTextContent("+18 偏多");
+    expect(shadow).toHaveTextContent("不影响线上分数");
+    first.unmount();
+    const { dialog } = await openDrawer(withPayload({ shadow: null }));
+    expect(within(dialog).queryByRole("region", { name: "影子版本" })).toBeNull();
+  });
+
+  it("曲线给出文字说明；没有历史时说明原因", async () => {
+    const first = await openDrawer();
+    const label = within(first.dialog).getByRole("img", { name: /近 30 日正式分数/ }).getAttribute("aria-label");
+    expect(label).toContain("180 个正式格");
+    expect(first.dialog).toHaveTextContent("第 10–90 百分位");
+    first.unmount();
+    const { dialog } = await openDrawer(withPayload({ history: [], range_30d: null }));
+    expect(within(dialog).queryByRole("img")).toBeNull();
+    expect(dialog).toHaveTextContent("还没有正式分数");
+  });
+
+  it("没有非零得分时不留空表", async () => {
+    const { dialog } = await openDrawer(withLive(NO_SCORE));
+    expect(within(dialog).getByRole("region", { name: "贡献最大的因子" })).toHaveTextContent("没有非零得分");
+  });
+
+  it("按 Esc 关闭，焦点回到打开它的按钮", async () => {
+    const { user, button } = await openDrawer();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it("不用「预测」「准确率」「胜率保证」一类说法", async () => {
+    await openDrawer();
+    expect(document.body.textContent).not.toMatch(/预测(?!费率)|准确率|胜率保证/);
+  });
+});

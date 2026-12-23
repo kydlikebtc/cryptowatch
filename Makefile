@@ -70,6 +70,11 @@ test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_compose.sh
 	bash ops/tests/test_env_templates.sh
 	bash ops/tests/test_makefile.sh
+	bash ops/tests/test_p4_backup.sh
+	bash ops/tests/test_p4_compose.sh
+	bash ops/tests/test_p4_env.sh
+	bash ops/tests/test_p4_makefile.sh
+	bash ops/tests/test_seed_p4.sh
 
 # ---------------------------------------------------------------- 静态检查
 lint: lint-py lint-web lint-ops ## 跑全部静态检查
@@ -93,6 +98,15 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/tests/test_compose.sh
 	bash -n ops/tests/test_env_templates.sh
 	bash -n ops/tests/test_makefile.sh
+	bash -n ops/tests/p4_lib.sh
+	bash -n ops/tests/test_p4_backup.sh
+	bash -n ops/tests/test_p4_compose.sh
+	bash -n ops/tests/test_p4_env.sh
+	bash -n ops/tests/test_p4_makefile.sh
+	bash -n ops/tests/test_seed_p4.sh
+	$(UV) run ruff check ops/seed-p4.py
+	$(UV) run ruff format --check ops/seed-p4.py
+	$(UV) run mypy --strict ops/seed-p4.py
 	$(UV) run ruff check ops/market-healthcheck.py
 	$(UV) run ruff format --check ops/market-healthcheck.py
 	$(UV) run mypy --strict ops/market-healthcheck.py
@@ -230,3 +244,107 @@ build-web: ## 构建前端静态产物到 web/dist
 schema: ## 重新导出 JSON Schema 与契约样例夹具
 	$(UV) run python -m contract.export
 	$(UV) run python -m contract.samples
+
+# ---------------------------------------------------------------- 因子、评分与长历史研究（P4）
+# 参数一律写在命令行上：make research-panel P4_TO=2026-12-01 P4_PANEL=a1
+#   P4_SOURCE  回补来源名，默认 all        P4_FROM / P4_TO  起止时刻，UTC，YYYY-MM-DD（P4_FROM 不给取 RESEARCH_FROM）
+#   P4_PANEL   面板标识                    P4_VERSION       新评分规则的版本名，如 scorer_v1_0
+#   P4_STUDY   factors（默认）或 events    P4_WINDOWS       统计窗口小时数，逗号分隔，不给用命令自己的默认值
+#   P4_EVENTS  线上导出的事件文件          P4_SPLIT_BY      按哪个因子的三分位切分事件
+#   P4_BARS    `research export bars` 的导出目录            P4_OUT   输出目录或文件
+#   P4_FILE    `research export panel --seedable` 的导出文件（旁边要有它的说明文件）
+P4_SOURCE ?= all
+P4_FROM ?=
+P4_TO ?=
+P4_PANEL ?=
+P4_VERSION ?=
+P4_STUDY ?= factors
+P4_WINDOWS ?=
+P4_EVENTS ?=
+P4_SPLIT_BY ?=
+P4_BARS ?=
+P4_OUT ?=
+P4_FILE ?=
+# `make research ARGS="…"` 与 `make market-p4 ARGS="…"` 原样转给命令行（按空格拆开，路径里不要带空格）。
+ARGS ?=
+
+RESEARCH = $(WITH_ENV) $(UV) run python -m research
+MARKET_P4 = $(WITH_ENV) $(UV) run python -m market.p4
+# $(call need,变量名…,用法)：有一个没给就打印用法并以 2 退出，不执行命令。
+need = @test -n "$(if $(strip $(foreach name,$(1),$(if $(strip $($(name))),,x))),,ok)" || { echo '用法：$(2)' >&2; exit 2; }
+ADMIN_CONFIG := admin/vite.config.ts
+
+.PHONY: research market-p4 research-backfill research-status research-panel research-study research-fit \
+	long-replay p4-export p4-import-baseline seed-p4 \
+	dev-admin build-admin test-admin lint-admin e2e-admin
+
+research: $(ENV_FILE) ## 研究命令的通用入口：make research ARGS="export bars --to 2026-12-01 --out data/exchange/bars"
+	$(call need,ARGS,make research ARGS="<python -m research 的参数>"，如 ARGS="import p2 data/exchange/p2")
+	$(RESEARCH) $(ARGS)
+
+market-p4: $(ENV_FILE) ## 行情侧离线命令的通用入口：make market-p4 ARGS="replay-diff --bars … --out …"
+	$(call need,ARGS,make market-p4 ARGS="<python -m market.p4 的参数>")
+	$(MARKET_P4) $(ARGS)
+
+research-backfill: $(ENV_FILE) ## 回补长历史到研究库（会访问外网；可中断，重跑接着补）
+	$(RESEARCH) backfill --source "$(P4_SOURCE)"$(if $(P4_FROM), --from "$(P4_FROM)")$(if $(P4_TO), --to "$(P4_TO)")
+
+research-status: $(ENV_FILE) ## 研究库里各序列的覆盖范围与缺口
+	$(RESEARCH) status
+
+research-panel: $(ENV_FILE) ## 用研究库重算长历史因子面板（P4_TO 必填）
+	$(call need,P4_TO,make research-panel P4_TO=YYYY-MM-DD [P4_FROM=YYYY-MM-DD] [P4_PANEL=面板标识])
+	$(RESEARCH) panel build$(if $(P4_FROM), --from "$(P4_FROM)") --to "$(P4_TO)"$(if $(P4_PANEL), --panel "$(P4_PANEL)")
+
+# 故意不提供打开留出集的开关：每次开封都会登记并写在报告首页，要看就自己敲完整命令。
+# 事件研究也要求面板：留出集按面板的区间切；不给面板就按事件自己的首末时刻切，会用到因子研究还封着的那一段。
+research-study: $(ENV_FILE) ## 因子研究（P4_PANEL 必填）；P4_STUDY=events 做哨兵事件研究
+	$(call need,P4_PANEL,make research-study P4_PANEL=面板标识 [P4_STUDY=events] [P4_WINDOWS=小时数])
+ifeq ($(P4_STUDY),events)
+	$(RESEARCH) study events$(if $(P4_EVENTS), --events "$(P4_EVENTS)")$(if $(P4_WINDOWS), --windows "$(P4_WINDOWS)")$(if $(P4_SPLIT_BY), --split-by "$(P4_SPLIT_BY)") --panel "$(P4_PANEL)"
+else ifeq ($(P4_STUDY),factors)
+	$(RESEARCH) study factors --panel "$(P4_PANEL)"$(if $(P4_WINDOWS), --windows "$(P4_WINDOWS)")
+else
+	@echo 'P4_STUDY 只能是 factors 或 events，当前为 $(P4_STUDY)' >&2; exit 2
+endif
+
+research-fit: $(ENV_FILE) ## 定权：由面板拟合出一份新的评分规则（P4_PANEL、P4_VERSION 必填）
+	$(call need,P4_PANEL P4_VERSION,make research-fit P4_PANEL=面板标识 P4_VERSION=scorer_v1_0)
+	$(RESEARCH) fit scorer --panel "$(P4_PANEL)" --version "$(P4_VERSION)"
+
+long-replay: $(ENV_FILE) ## 用研究库导出的长历史回放结构引擎与哨兵（P4_BARS、P4_OUT 必填；不发布、不推送）
+	$(call need,P4_BARS P4_OUT,make long-replay P4_BARS=导出目录 P4_OUT=产物目录)
+	$(MARKET_P4) long-replay --bars "$(P4_BARS)" --out "$(P4_OUT)"
+
+p4-export: $(ENV_FILE) ## 导出线上因子面板给研究库（P4_FROM、P4_TO、P4_OUT 必填）
+	$(call need,P4_FROM P4_TO P4_OUT,make p4-export P4_FROM=YYYY-MM-DD P4_TO=YYYY-MM-DD P4_OUT=输出文件.jsonl)
+	$(MARKET_P4) export-panel --from "$(P4_FROM)" --to "$(P4_TO)" --out "$(P4_OUT)"
+
+p4-import-baseline: $(ENV_FILE) ## 把研究库算好的标准化基线回灌进行情库（P4_FILE 必填；只填空格）
+	$(call need,P4_FILE,make p4-import-baseline P4_FILE=导出文件.jsonl)
+	$(MARKET_P4) import-baseline --file "$(P4_FILE)"
+
+seed-p4: $(ENV_FILE) ## 把 P4 的四个块（score、sentinel_stats、pivots、macro）的样例灌进本地中继（需先起中继）
+	$(WITH_ENV) $(UV) run python ops/seed-p4.py --fixtures $(FIXTURES_DIR)
+
+# 管理后台的页面：接口由中继提供（$(ENV_FILE) 里要有 RELAY_ADMIN_TOKEN，先 `make dev-relay`）。
+# 改过 RELAY_ADMIN_PORT 时用 VITE_ADMIN_TARGET=http://127.0.0.1:<端口> 指过去。
+dev-admin: ## 起管理后台的开发服务器（http://localhost:5174/admin/）
+	$(PNPM) -C $(WEB_DIR) exec vite --config $(ADMIN_CONFIG)
+
+build-admin: ## 构建管理后台到 web/dist-admin
+	$(PNPM) -C $(WEB_DIR) exec vite build --config $(ADMIN_CONFIG)
+
+test-admin: ## 管理后台的 vitest（含覆盖率门槛）
+	$(PNPM) -C $(WEB_DIR) exec vitest run --config $(ADMIN_CONFIG) --coverage
+
+lint-admin: ## 管理后台的 tsc + eslint
+	$(PNPM) -C $(WEB_DIR) exec tsc -b admin
+	$(PNPM) -C $(WEB_DIR) exec eslint admin --max-warnings 0
+
+e2e-admin: build-admin ## 管理后台的 Playwright 用例（自行拉起后台，用完即删）
+	$(if $(E2E_BROWSER_CHANNEL),E2E_BROWSER_CHANNEL=$(E2E_BROWSER_CHANNEL) )$(PNPM) -C $(WEB_DIR) exec playwright test --config admin/playwright.config.ts
+
+# 聚合目标在这里追加依赖，不改上面那两行。
+test: test-admin
+lint: lint-admin

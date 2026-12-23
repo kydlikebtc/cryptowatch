@@ -44,6 +44,7 @@ from netkit.http import (
 )
 from netkit.ratelimit import TokenBucket
 from netkit.redact import describe_error, redact_userinfo
+from netkit.renewing import RenewingClient
 
 __all__ = [
     "DEFAULT_GROUP",
@@ -62,6 +63,7 @@ __all__ = [
     "JsonCheck",
     "Params",
     "RateLimitedError",
+    "RenewingClient",
     "ResponseFormatError",
     "RetryPolicy",
     "RetryableResponseError",

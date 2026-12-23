@@ -25,6 +25,8 @@ pnpm e2e          # Playwright 端到端（需要先 pnpm build；仓库根的 m
 - 需要仓库根已执行 `uv sync`（用 `../.venv/bin/python`，可用 `E2E_PYTHON` 覆盖）。
 - 浏览器：`pnpm exec playwright install chromium`，或 `E2E_BROWSER_CHANNEL=chrome pnpm e2e` 使用本机 Chrome。
 - 端口冲突时设 `E2E_PUBLIC_PORT` / `E2E_INGEST_PORT`。
+- P4 的用例（`terminal-p4.spec.ts`、`replay.spec.ts`）自带一套中继（`e2e/p4Stack.ts`，端口 = 上面两个端口各加 20），
+  评分、体检与疑似拐点的可用态由 `e2e/publish_p4.py` 推送，不改变其它用例看到的数据。
 - 中继在测试里下发的是 `../ops/Caddyfile` 里的内容安全策略，用例断言控制台没有 CSP 拦截。
 - 「数据延迟 / 过期」用 `python -m squeeze replay --age-s <秒>` 推送生成时刻倒退的信封来构造。
 - 终端页的九个块（含 P2 的 `range / pivots / sentinels`）由 `python -m market replay` 从契约样例回放。
@@ -42,18 +44,25 @@ SSE 每秒推一条围绕夹具价随机游走的 `price` 事件，`GET /api/pri
 哨兵流会定时冒出新事件（标题带「（模拟）」，`mock/mockSentinels.ts`）：默认每 20 秒一条，
 `MOCK_SENTINEL_S=<秒>` 可调，设 0 关闭；只在默认场景下生效。新事件经 SSE 的 `block` 事件通知页面去拉。
 
+P4 的 `score / sentinel_stats` 两个块与历史回放接口也有假数据（`mock/mockP4.ts`、`mock/mockHistory.ts`）：可回看 7 天，
+价格随时刻起伏；这两个块从 2 天前才有快照，往更早走能看到「该时刻没有快照」。回放时 `MOCK_SCENARIO=no_data`
+对应归档是空的，`error` 对应归档不可用。
+
 ## 目录
 
 ```
 src/contract/    手写 zod schema（与 packages/contract 的 JSON Schema 有防漂移测试）
 src/data/        http（401 统一处理）、fetchBlock（ETag）、blockStore、SSE、同步调度、登录、
-                 price（实时价：store + /api/price 兜底轮询）
+                 price（实时价：store + /api/price 兜底轮询）、
+                 history / replayStore / replaySource / snapshotCache（历史快照接口、回放数据源与它的缓存）
 src/app/         服务注入、会话、偏好、路由；pageScope.ts 定义每个页面用到哪些块
 src/features/    health（延迟 / 过期 / 数据源告警；按页面汇总）、squeeze（KPI、总榜、双所、排行、归因、规则）、
                  terminal（KPI 条、衍生品四卡、结构、期权、宏观；ladder/ 是价格梯度图，
                  layout.ts 为选桶、截断与排布的纯函数，chart.ts 为自绘 SVG 的几何计算；
                  range/ 箱体卡、wave/ 波段状态灯与历程抽屉、pivots/ 三级拐点、
-                 sentinels/ 哨兵流与提示音 / 浏览器通知）
+                 sentinels/ 哨兵流与提示音 / 浏览器通知）、
+                 score（评分卡与「口径与局限」抽屉）、suspect（疑似拐点四模型）、
+                 sentinel-stats（哨兵徽标与体检抽屉）、replay（回放入口、横幅与时刻控制）
 src/components/  通用组件（徽标、面板、标签页、状态占位、顶栏、页脚、抽屉）
 src/styles/      设计令牌与样式（tokens.css 开头有设计语言说明）
 mock/            开发用假中继（只在 vite serve 时加载）
@@ -108,16 +117,16 @@ mock/            开发用假中继（只在 vite serve 时加载）
 
 ### BTC 终端页（P2）
 
-- 订阅范围（`src/app/pageScope.ts`）：妖币页只同步 `squeeze / core`，终端页只同步终端的九个块；登录页什么都不拉。
+- 订阅范围（`src/app/pageScope.ts`）：妖币页只同步 `squeeze / core`，终端页只同步终端自己的块；登录页什么都不拉。
   切换页面时只换轮询的块，SSE 连接不重连；回到一个页面时立刻补拉一次（有 ETag）。别的页面的 `block` 事件直接忽略。
-  顶部告警条也只汇总当前页面的块：妖币页看 `core` 里的数据源与公告，终端页看 `market` 块的数据源健康与九个块的延迟 / 过期。
+  顶部告警条也只汇总当前页面的块：妖币页看 `core` 里的数据源与公告，终端页看 `market` 块的数据源健康与终端各块的延迟 / 过期。
 - 箱体卡（`range/`）：位置百分比与「价值区上方 / 内 / 下方、探出上下沿」由前端用实时价对照箱体价位现算，
   实时价不可用时退回块里生成时刻的读数；探出箱体超过 `terminal.range.overflowPct` 的部分贴边显示。
   没有箱体时显示已等待时长、前箱体与它的破位跟踪。「持续时间对比历史」的样本数不足时只写样本数，不下结论。
 - 波段状态灯（`wave/`）：六个阶段只点亮当前一个，没有阶段（`phase = null`）时全部不亮，文字用数据里给的阶段说明与提示。
   助推因子 `available = false` 的画虚线框、标「不可用」并写出原因。「波段历程」抽屉按时间倒序列出已结束的阶段。
 - 三级拐点（`pivots/`）：已确认拐点按确认时间倒序；未确认极值的进度条 = 已回撤 ÷ 需要的 ATR 倍数。
-  疑似拐点（提前预警）本期只显示数据里给的期数说明。
+  疑似拐点（提前预警）见文末 P4 一节；块里没有它时只显示数据里给的说明。
 - 哨兵流（`sentinels/`）：只显示数据里的最近 40 条；类别 / 方向筛选只影响显示，不影响提醒。
   事件的标题、明细与上下文行全部按纯文本渲染。第一次拿到数据时的事件不算「新」，之后出现的新 id 高亮
   `terminal.sentinels.highlightMs`（60 秒）。
@@ -161,3 +170,32 @@ mock/            开发用假中继（只在 vite serve 时加载）
 - 端到端只用本机 Chrome（`E2E_BROWSER_CHANNEL=chrome`）跑过；Playwright 自带的 Chromium 需要先安装对应版本。
 - 登录限速的 429 响应体规格未给出，前端只按状态码判断。
 - `content_hash` 前端不重算校验（只当作 ETag 与变更标识使用）。
+
+## BTC 终端页（P4）：评分、疑似拐点、哨兵体检与历史回放
+
+接口约定见 `../docs/07-P4-实现规格.md` 第 12、13 节。终端页的订阅范围多了 `score` 与 `sentinel_stats` 两个块。
+
+- 评分卡（`score/`，KPI 条里的一格）：分数、分档、覆盖率与版本状态全部取自块里的字段，前端不重算分数。
+  「口径与局限」抽屉把披露句放在最前面，后面是版本与训练 / 留出集结果、近 30 日曲线（纵轴固定 −100…100，缺格处断开）、
+  因子表与影子版本。取不到的因子写原因，不写 0。
+- 疑似拐点（`suspect/`，在三级拐点卡里）：四个模型并行显示，只数触发了几个，不合成一个总概率。
+  历史精度必须和 95% 区间、样本数、基准率、样本内外一起出现；不如基准时直说；样本不足时只有样本数。
+  没评估、没有数据时得分不写 0（`scoreView`）；基准率写明方向与分母。
+- 哨兵徽标（`sentinel-stats/`）：按规则、方向、严重度与规则版本对上统计才显示，对不上时什么都不画
+  （没有统计与样本不足是两回事）。徽标只看线上近 30 日；抽屉里线上与回放分两栏，不合并。
+  抽屉由列表外的 `SentinelStatsHost` 画，只有一份：触发它的事件被挤出列表时不会跟着消失。
+- 历史回放（`replay/`）：地址带 `?at=<UTC 毫秒>` 就是回放，能收藏、能转发，浏览器后退即退出。
+  `ReplayProvider` 在路由之内、会话之外把数据服务整个换掉，卡片不知道自己在回放。
+  - 显示的是当时页面上的内容，不是按当前规则重算；时钟也换成那个时刻，数据年龄按当时算。
+  - 卡片标题与价格上的时刻是内容真正生成的时刻，延迟 / 过期按中继最后一次收到它的时刻判断（块状态里的 `confirmedMs`，
+    取用走 `confirmedMsOf`）。7 天以前的快照每 5 分钟只留一份，内容会比正在看的时刻早几分钟，横幅会说明是哪些块、早到什么时候。
+  - 当时没有快照的块逐一写明，不拿别的时刻的内容顶替；「快照明细」列出每个块实际用的是哪一份。
+  - 连点「前一格 / 后一格」与拖动滑块都是停手 250 毫秒后才读取；看过的时刻、以及推得出仍是同一份快照的时刻不再请求
+    （`data/snapshotCache.ts`，每块留 24 份）。可回看的范围每 5 分钟重读一次，因为最早的时刻一直在往后推。
+  - 回放期间不发实时接口的请求，也没有提示音与浏览器通知：两个开关停用并写明原因，用户存下的偏好不变。
+  - 横幅时间统一用北京时间；本机不在这个时区时，横幅另外写出对应的本机时刻（卡片内的时刻按本机时区）。
+
+未核实：
+
+- 只用契约样例与真实中继联调过，没有接过行情服务实际发布的 `score / sentinel_stats` 块。
+- 端到端只在本机 Chrome 里跑过；Playwright 自带的 Chromium、Safari、Firefox 与真机未测。

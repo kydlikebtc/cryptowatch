@@ -97,10 +97,11 @@ describe("终端页 · KPI 条", () => {
     expect(within(kpi("BTC 现价")).getByTestId("live-price")).toHaveTextContent("98,001.00");
   });
 
-  it("Scorer 是占位卡，注明期次", async () => {
+  it("KPI 条里没有占位卡：评分与 HL 清算磁力都已接入", async () => {
     await renderTerminal();
-    expect(kpi("Scorer 综合评分")).toHaveTextContent("第 3–4 期");
-    expect(kpi("Scorer 综合评分")).toHaveTextContent("规划中");
+    expect(kpi("综合评分")).toBeInTheDocument();
+    expect(kpi("HL 清算磁力")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "关键指标" })).not.toHaveTextContent("规划中");
   });
 
   it("没有痛点磁吸时不显示该卡；空值显示「—」而不是 0", async () => {
@@ -426,7 +427,7 @@ describe("终端页 · 结构 / 期权 / 宏观", () => {
         ? { ...item, available: false, value: null, change_7d_pct: null, reason: "DefiLlama 请求超时" }
         : item,
     );
-    await renderTerminal({ macro: { ...macro, payload: { items } } });
+    await renderTerminal({ macro: { ...macro, payload: { ...macro.payload, items } } });
     const first = within(panel("宏观")).getAllByRole("listitem")[0]!;
     expect(first).toHaveTextContent("暂不可用");
     expect(first).toHaveTextContent("DefiLlama 请求超时");

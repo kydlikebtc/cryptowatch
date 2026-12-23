@@ -18,9 +18,6 @@ export const AddrIdSchema = z.string().regex(/^[0-9a-f]{12}$/);
 export const AddrShortSchema = z.string().regex(/^0x[0-9a-f]{4}…[0-9a-f]{4}$/);
 export const ChainEventIdSchema = z.string().regex(/^[0-9a-f]{12}:\d+$/);
 
-/** 0–100 的百分数。 */
-export const Pct100 = z.number().min(0).max(100);
-
 /** 一个「未接入 / 不可用」的条目：显示原因，不留空洞。 */
 export const UnavailableItemSchema = z.object({
   /** 如 "defi_liq"、"cex_account_level"、"venue_disabled:okx"、"venue_stale:okx"（数据断更）。 */

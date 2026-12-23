@@ -14,6 +14,7 @@ from common.clock import Clock
 from common.logging import get_logger
 from contract import BlockEnvelope, OptionsBlock, build_envelope
 from market.domain import HtfInterval, LastPrice, SourceHealth
+from market.p4.link import P4Link
 from market.ports import Store
 from market.rules import MarketRules
 from market.runtime.barcache import BarCache
@@ -112,6 +113,7 @@ class Service:
         status_path: 运行状态文件（探活读它）；None 表示不写。
         p2: P2 的管家（结构引擎、哨兵、推送）；None 表示不接 P2，行为与 P1 完全一致。
         p2_wait: True 时每轮都等状态重建做完再计算（`once` 模式：只跑一轮，等不到下一轮）。
+        p4: P4 的唯一接入点；缺省不接 P4，行为与 P2 完全一致。
     """
 
     sources: Sources
@@ -132,6 +134,7 @@ class Service:
     state: CycleState = field(default_factory=CycleState)
     p2: P2Service | None = None
     p2_wait: bool = False
+    p4: P4Link = field(default_factory=P4Link)
     _bars: BarCache | None = None
     _htf_primed: bool = False
 
@@ -170,7 +173,7 @@ class Service:
         health = gather_health(
             self.sources,
             collected.errors,
-            self.extra_health(),
+            (*self.extra_health(), *self.p4.health()),
             error_chars=self.tuning.error_chars,
         )
         macro_venue = None if self.sources.macro is None else str(self.sources.macro.venue)
@@ -226,7 +229,10 @@ class Service:
         generated_ms = self.clock.now_ms()
         return tuple(
             build_envelope(
-                name, payload, generated_ms=generated_ms, cadence_s=self.cadences.for_block(name)
+                name,
+                payload,
+                generated_ms=generated_ms,
+                cadence_s=self.p4.cadence_s(name, self.cadences.for_block(name)),
             )
             for name, payload in blocks.items()
         )
@@ -311,7 +317,9 @@ class Service:
         started_s = self.monotonic()
         deadline_s = started_s + self.cadences.main_s * self.tuning.cycle_budget_ratio
         plan = self._plan(now_ms)
-        collected = await collect_round(self.sources, self.store, self.clock, plan, self.tuning)
+        collected = await self.p4.alongside(
+            collect_round(self.sources, self.store, self.clock, plan, self.tuning), now_ms
+        )
         if self.p2 is not None:
             self._htf_primed = self._htf_primed or not collected.failed(PRIMARY_VENUE)
             await self.p2.prepare(now_ms, wait=self.p2_wait)
@@ -319,8 +327,9 @@ class Service:
         result = await asyncio.to_thread(compute_blocks, self._reader(now_ms), request)
         if self.p2 is not None and result.p2 is not None:
             self.p2.notify(result.p2.new_events)  # 只入队，不等发送
-        sent = self._to_publish(result, now_ms)
+        sent = await self.p4.augment(now_ms, self._to_publish(result, now_ms), result.p2)
         published = await self._publish(self._envelopes(sent), started_s)
+        self.p4.after_publish(published)
         self.state = self._next_state(plan, collected, result, now_ms)
         if collected.any_ok:
             self.state = replace(self.state, collected_ms=now_ms)
