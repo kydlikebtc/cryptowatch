@@ -17,23 +17,28 @@ import pytest
 from netkit import build_async_client
 
 _TUNNEL_OK = b"HTTP/1.1 200 Connection established\r\n\r\n"
-_REPLY = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+_REPLY = b"HTTP/1.1 200 OK\r\nSet-Cookie: sid=abc\r\nContent-Length: 2\r\n\r\n{}"
 _URL = "https://exchange.test/data"
 _PROXY = "http://proxy.test:8080"
 _LIMIT = 2
 
 
 class _Network:
-    """断网时 TLS 握手超时；`sockets` 是还没关闭的连接数。"""
+    """断网时 TLS 握手超时；`sockets` 是还没关闭的连接数，`sent` 是发出去的原始字节。"""
 
     down = True
     sockets = 0
     gate: asyncio.Event | None = None
+    handshake_hangs = False
+
+    def __init__(self) -> None:
+        self.sent: list[bytes] = []
 
 
 class _Stream(httpcore.AsyncNetworkStream):
     def __init__(self, network: _Network, reply: bytes) -> None:
         self._network, self._reply = network, reply
+        self._open = True
         network.sockets += 1
 
     async def read(self, *_args: Any, **_kwargs: Any) -> bytes:
@@ -41,13 +46,16 @@ class _Stream(httpcore.AsyncNetworkStream):
             await self._network.gate.wait()  # 响应迟迟不来：这个请求一直在途
         return self._reply
 
-    async def write(self, *_args: Any, **_kwargs: Any) -> None:
-        return None
+    async def write(self, buffer: bytes, *_args: Any, **_kwargs: Any) -> None:
+        self._network.sent.append(buffer)
 
     async def aclose(self) -> None:
-        self._network.sockets -= 1
+        self._network.sockets -= int(self._open)  # 可能被关两次：关池一次，请求被取消又一次
+        self._open = False
 
     async def start_tls(self, *_args: Any, **_kwargs: Any) -> httpcore.AsyncNetworkStream:
+        if self._network.handshake_hangs:
+            await asyncio.Event().wait()
         if self._network.down:
             raise httpcore.ConnectTimeout("tls")
         self._reply = _REPLY
@@ -79,10 +87,14 @@ async def _fetch(client: httpx.AsyncClient) -> str:
         return type(exc).__name__
 
 
-def _options(timeout_s: float = 0.05) -> dict[str, Any]:
+def _options(timeout_s: float = 0.05, limit: int = _LIMIT) -> dict[str, Any]:
     return {
-        "proxy": _PROXY, "timeout_s": timeout_s, "max_connections": _LIMIT, "user_agent": "t/0",
+        "proxy": _PROXY, "timeout_s": timeout_s, "max_connections": limit, "user_agent": "t/0",
     }  # fmt: skip
+
+
+def _replacements(caplog: pytest.LogCaptureFixture) -> int:
+    return sum("http_pool_replaced" in record.getMessage() for record in caplog.records)
 
 
 async def test_plain_httpx_never_recovers_from_leaked_slots(network: _Network) -> None:
@@ -96,45 +108,81 @@ async def test_plain_httpx_never_recovers_from_leaked_slots(network: _Network) -
     await client.aclose()
 
 
-async def test_leaked_slots_are_released_by_replacing_the_pool(
+async def test_an_outage_never_exhausts_the_pool(
     network: _Network, caplog: pytest.LogCaptureFixture
 ) -> None:
-    client = build_async_client(**_options())
+    client = build_async_client(**_options(limit=4))
     with caplog.at_level("WARNING"):
         outage = [await _fetch(client) for _ in range(6)]
-    # 名额漏光后换一次池，之后的请求又能真正出网；断网多久都是这样循环，不会越漏越多。
-    assert outage == (["ConnectTimeout"] * _LIMIT + ["PoolTimeout"]) * 2
+    # 漏到一半就换池：断网多久都轮不到 PoolTimeout，漏掉的连接也随旧池关掉。
+    assert outage == ["ConnectTimeout"] * 6
     assert network.sockets == 0
-    assert sum("http_pool_replaced" in record.getMessage() for record in caplog.records) == 2
+    assert _replacements(caplog) == 3
     network.down = False
-    assert [await _fetch(client) for _ in range(3)] == ["200"] * 3
+    assert await asyncio.gather(*(_fetch(client) for _ in range(4))) == ["200"] * 4
     await client.aclose()
     assert network.sockets == 0
 
 
-async def test_concurrent_pool_timeouts_replace_the_pool_once(
+async def test_a_partly_leaked_pool_is_replaced_before_it_runs_dry(
     network: _Network, caplog: pytest.LogCaptureFixture
 ) -> None:
-    client = build_async_client(**_options())
-    for _ in range(_LIMIT):
-        await _fetch(client)
-    network.down = False
+    """只漏一部分时剩下的名额还能轮转，等不到 PoolTimeout，吞吐却一直上不去。"""
+    client = build_async_client(**_options(limit=5))
     with caplog.at_level("WARNING"):
-        assert (
-            await asyncio.gather(*(_fetch(client) for _ in range(_LIMIT)))
-            == ["PoolTimeout"] * _LIMIT
-        )
-    assert sum("http_pool_replaced" in record.getMessage() for record in caplog.records) == 1
+        assert await _fetch(client) == "ConnectTimeout"
+        assert (network.sockets, _replacements(caplog)) == (1, 0)  # 偶发一次：不值得换
+        assert await _fetch(client) == "ConnectTimeout"
+    assert (network.sockets, _replacements(caplog)) == (0, 1)
+    await client.aclose()
+
+
+async def test_cancelled_handshakes_count_as_leaks(
+    network: _Network, caplog: pytest.LogCaptureFixture
+) -> None:
+    """外层时限比取连接超时短时，请求总是先被取消，等不到 PoolTimeout。"""
+    network.handshake_hangs = True
+    client = build_async_client(**_options(timeout_s=60))
+    with caplog.at_level("WARNING"):
+        for _ in range(3):
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(client.get(_URL), timeout=0.01)
+    assert (network.sockets, _replacements(caplog)) == (0, 3)
+    network.handshake_hangs = network.down = False
+    assert await _fetch(client) == "200"
+    await client.aclose()
+
+
+async def test_concurrent_failures_replace_the_pool_once(
+    network: _Network, caplog: pytest.LogCaptureFixture
+) -> None:
+    network.down = False
+    network.gate = asyncio.Event()
+    client = build_async_client(**_options())
+    slow = [asyncio.create_task(client.get(_URL, timeout=httpx.Timeout(5))) for _ in range(_LIMIT)]
+    await asyncio.sleep(0.01)
+    with caplog.at_level("WARNING"):
+        queued = await asyncio.gather(*(_fetch(client) for _ in range(3)))
+    assert queued == ["PoolTimeout"] * 3
+    assert _replacements(caplog) == 1
+    network.gate.set()
+    await asyncio.gather(*slow)
     assert await _fetch(client) == "200"
     await client.aclose()
 
 
 async def test_streaming_requests_recover_too(network: _Network) -> None:
     client = build_async_client(**{**_options(), "max_connections": 1})
-    assert [await _fetch(client), await _fetch(client)] == ["ConnectTimeout", "PoolTimeout"]
+
+    async def read_stream() -> bytes:
+        async with client.stream("GET", _URL) as response:
+            return await response.aread()
+
+    for _ in range(3):
+        with pytest.raises(httpx.ConnectTimeout):
+            await read_stream()
     network.down = False
-    async with client.stream("GET", _URL) as response:
-        assert await response.aread() == b"{}"
+    assert await read_stream() == b"{}"
     await client.aclose()
 
 
@@ -150,7 +198,7 @@ async def test_requests_in_flight_survive_the_replacement(
     with caplog.at_level("WARNING"):
         assert await _fetch(client) == "PoolTimeout"
     assert network.sockets == _LIMIT  # 旧池还开着
-    assert sum("http_pool_replaced" in record.getMessage() for record in caplog.records) == 1
+    assert _replacements(caplog) == 1
 
     network.gate.set()
     assert [response.status_code for response in await asyncio.gather(*slow)] == [200] * _LIMIT
@@ -177,6 +225,45 @@ async def test_closing_closes_the_current_pool() -> None:
     await client.aclose()
     with pytest.raises(RuntimeError, match="closed"):
         await client.get(_URL)
+
+
+async def test_a_queued_request_does_not_revive_a_closed_client(network: _Network) -> None:
+    network.down = False
+    network.gate = asyncio.Event()
+    client = build_async_client(**_options())
+    slow = [asyncio.create_task(client.get(_URL, timeout=httpx.Timeout(5))) for _ in range(_LIMIT)]
+    await asyncio.sleep(0.01)
+    queued = asyncio.create_task(_fetch(client))
+    await asyncio.sleep(0.01)
+    await client.aclose()
+    assert await queued == "PoolTimeout"  # 关闭之后才轮到它超时：不许再换出一个新池
+    for task in slow:
+        task.cancel()
+    await asyncio.gather(*slow, return_exceptions=True)
+    network.gate = None
+    with pytest.raises(RuntimeError, match="closed"):
+        await client.get(_URL)
+    assert network.sockets == 0
+
+
+async def test_leaving_the_context_closes_the_pool(network: _Network) -> None:
+    network.down = False
+    async with build_async_client(**_options()) as client:
+        assert await _fetch(client) == "200"
+        assert network.sockets == 1
+    assert network.sockets == 0
+    with pytest.raises(RuntimeError, match="closed"):
+        await client.get(_URL)
+
+
+async def test_cookies_are_sent_back_like_plain_httpx(network: _Network) -> None:
+    network.down = False
+    client = build_async_client(**_options())
+    await client.get(_URL)
+    network.sent.clear()
+    await client.get(_URL)
+    assert b"sid=abc" in b"".join(network.sent)
+    await client.aclose()
 
 
 def test_no_service_uses_a_client_that_can_run_dry() -> None:
