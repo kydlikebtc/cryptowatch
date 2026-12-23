@@ -1,0 +1,83 @@
+"""四所 REST 采集器的可调参数：主机、报价币、分页大小、币安权重折算。
+
+全部带默认值；默认值的依据见同目录 `README_rest.md` 的端点核实表。运行时一般不需要改，
+测试与冒烟脚本通过 `dataclasses.replace` 覆盖个别字段（如把分页调小以回放录制的小夹具）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+__all__ = ["DEFAULT_REST_OPTIONS", "CexRestOptions"]
+
+
+@dataclass(frozen=True, slots=True)
+class CexRestOptions:
+    """REST 采集器参数（不可变）。
+
+    Attributes:
+        *_url: 各所公开行情主机（不含路径）。
+        linear_quote: 线性永续与币安 / Bybit / OKX 现货的报价币；按 1:1 视作美元。
+        coinbase_quote: Coinbase 现货的报价币。
+        binance_spot_kline_page: 币安现货 K 线每页根数（官方上限 1000，权重恒为 2）。
+        binance_perp_kline_page: 币安 U 本位 K 线每页根数（官方上限 1500；≤1000 权重 5，
+            >1000 权重 10）。
+        binance_depth_limit: 币安现货订单簿每侧档数（官方上限 5000 对应权重 250）。
+        binance_default_funding_interval_h: `fundingInfo` 未列出该合约时采用的结算间隔。
+        binance_*_weight_per_token: 一个限流令牌折合多少币安权重。限流器按「请求当量 / 秒」计
+            （`Settings.limit_for("binance")`），请求消耗 = 权重 ÷ 该值；取值保证
+            `rps × 60 × 该值` 不超过官方每分钟权重上限的一半（现货 6000、合约 2400）。
+        bybit_kline_page: Bybit K 线每页根数（官方上限 1000）。
+        bybit_retryable_codes: Bybit HTTP 200 但需要稍后重试的业务码（10006 = 触发频率限制）。
+        okx_candle_page: OKX `history-candles` 每页根数（官方上限 100）。
+        okx_retryable_codes: OKX HTTP 200 但需要稍后重试的业务码（50011 = 限流）。
+        coinbase_candle_page: Coinbase K 线每次请求的最大根数（官方上限 300，超出整个请求被拒）。
+        coinbase_book_level: Coinbase 订单簿层级（2 = 按价位聚合的完整订单簿）。
+        kline_close_grace_ms: K 线收盘后再等多久才取它（毫秒）。收盘只能按本机时钟判断，
+            留这点余量覆盖本机时钟偏快与交易所结算延迟；本机时钟误差更大时调大。
+    """
+
+    binance_spot_url: str = "https://api.binance.com"
+    binance_fapi_url: str = "https://fapi.binance.com"
+    binance_dapi_url: str = "https://dapi.binance.com"
+    bybit_url: str = "https://api.bybit.com"
+    okx_url: str = "https://www.okx.com"
+    coinbase_url: str = "https://api.exchange.coinbase.com"
+    linear_quote: str = "USDT"
+    coinbase_quote: str = "USD"
+    binance_spot_kline_page: int = 1000
+    binance_perp_kline_page: int = 1000
+    binance_depth_limit: int = 5000
+    binance_default_funding_interval_h: float = 8.0
+    binance_spot_weight_per_token: float = 5.0
+    binance_fapi_weight_per_token: float = 2.0
+    binance_dapi_weight_per_token: float = 2.0
+    bybit_kline_page: int = 1000
+    bybit_retryable_codes: tuple[str, ...] = ("10006",)
+    okx_candle_page: int = 100
+    okx_retryable_codes: tuple[str, ...] = ("50011",)
+    coinbase_candle_page: int = 300
+    coinbase_book_level: int = 2
+    kline_close_grace_ms: int = 3_000
+
+    def __post_init__(self) -> None:
+        positives = {
+            "binance_spot_kline_page": self.binance_spot_kline_page,
+            "binance_perp_kline_page": self.binance_perp_kline_page,
+            "binance_depth_limit": self.binance_depth_limit,
+            "binance_default_funding_interval_h": self.binance_default_funding_interval_h,
+            "binance_spot_weight_per_token": self.binance_spot_weight_per_token,
+            "binance_fapi_weight_per_token": self.binance_fapi_weight_per_token,
+            "binance_dapi_weight_per_token": self.binance_dapi_weight_per_token,
+            "bybit_kline_page": self.bybit_kline_page,
+            "okx_candle_page": self.okx_candle_page,
+            "coinbase_candle_page": self.coinbase_candle_page,
+        }
+        bad = sorted(name for name, value in positives.items() if value <= 0)
+        if bad:
+            raise ValueError(f"以下参数必须为正数: {', '.join(bad)}")
+        if self.kline_close_grace_ms < 0:
+            raise ValueError("kline_close_grace_ms 不能为负")
+
+
+DEFAULT_REST_OPTIONS = CexRestOptions()

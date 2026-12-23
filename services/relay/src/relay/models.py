@@ -1,0 +1,69 @@
+"""中继的领域模型（不可变）。时间字段一律是 UTC 毫秒整数。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class CodeStatus(StrEnum):
+    """订阅码在库里的状态；「已过期」不落库，由 `expires_at` 与当前时间推出。"""
+
+    ACTIVE = "active"
+    REVOKED = "revoked"
+
+
+class LoginResult(StrEnum):
+    """一次登录尝试的结果，写入 `login_audit.result`。"""
+
+    SUCCESS = "success"
+    INVALID_CODE = "invalid_code"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+    RATE_LIMITED = "rate_limited"
+
+
+class EvictionPolicy(StrEnum):
+    """设备超限时踢哪一台。"""
+
+    LEAST_RECENTLY_ACTIVE = "least_recently_active"
+    OLDEST_LOGIN = "oldest_login"
+
+
+@dataclass(frozen=True, slots=True)
+class SubscriptionCode:
+    id: int
+    code_hash: str
+    label: str
+    expires_at: int
+    max_devices: int
+    status: CodeStatus
+    note: str | None
+    created_at: int
+
+    def is_expired(self, now_ms: int) -> bool:
+        return now_ms >= self.expires_at
+
+    def is_usable(self, now_ms: int) -> bool:
+        return self.status is CodeStatus.ACTIVE and not self.is_expired(now_ms)
+
+
+@dataclass(frozen=True, slots=True)
+class Session:
+    id: int
+    code_id: int
+    token_hash: str
+    created_at: int
+    last_seen_at: int
+    user_agent: str
+    ip: str
+
+
+@dataclass(frozen=True, slots=True)
+class LoginAuditEntry:
+    id: int
+    code_id: int | None
+    ip: str
+    user_agent: str
+    result: LoginResult
+    at: int

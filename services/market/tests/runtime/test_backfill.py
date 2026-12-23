@@ -1,0 +1,249 @@
+"""回补：分片、补齐、断点续传（已有的不重拉）、失败与放弃、被打断、进度日志。"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import pytest
+
+from market.runtime.backfill import BackfillKeeper, BackfillReport, chunk_windows, run_backfill
+from market.runtime.testing import FakeFullVenue, FakeOiVenue, FakePerpVenue, ManualClock
+from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS, Tuning, floor_minute
+from market.storage import StorageError
+from market.storage.repo import MarketRepo
+
+TUNING = Tuning(backfill_chunk_min=360, backfill_max_failures=2)
+CHUNK = 360 * MINUTE_MS
+
+
+def test_chunk_windows_are_aligned_and_newest_first() -> None:
+    assert chunk_windows(100, 1000, 300) == ((900, 1000), (600, 900), (300, 600), (100, 300))
+    assert chunk_windows(0, 900, 300) == ((600, 900), (300, 600), (0, 300))
+    assert chunk_windows(500, 500, 300) == ()
+
+
+async def test_backfill_fills_every_kline_series(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    binance, bybit = FakeFullVenue("binance", clock), FakePerpVenue("bybit", clock)
+    coinm = FakeOiVenue("binance_coinm", clock)  # 没有 K 线能力：不参与
+    with caplog.at_level(logging.INFO):
+        report = await run_backfill(
+            [binance, coinm, bybit], repo, "BTC", days=1, clock=clock, tuning=TUNING
+        )
+
+    end = floor_minute(clock.now_ms())
+    assert report.complete
+    assert report.series == 3
+    assert report.failed == 0
+    assert report.bars == 3 * 1440
+    for venue, market in (("binance", "spot"), ("binance", "perp"), ("bybit", "perp")):
+        assert repo.count_bars_1m(venue, market, "BTC", end - DAY_MS, end) == 1440  # type: ignore[arg-type]
+    progress = [r.ctx for r in caplog.records if r.getMessage() == "backfill_progress"]  # type: ignore[attr-defined]
+    assert len(progress) == report.chunks == 15  # 每个序列 5 片（首尾两片不满）
+    assert progress[4]["pct"] == 100.0
+    assert progress[0]["done"] == 1
+    assert "backfill_done" in caplog.text
+
+
+async def test_rerun_skips_complete_chunks_and_only_fills_the_hole(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    bybit = FakePerpVenue("bybit", clock)
+    await run_backfill([bybit], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+    fetched_first = len(bybit.called("fetch_klines_1m"))
+    bybit.calls.clear()
+
+    again = await run_backfill([bybit], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+    assert again.skipped == again.chunks == fetched_first
+    assert again.fetched == 0
+    assert bybit.calls == []  # 重启后不重复回补已有数据
+
+    end = floor_minute(clock.now_ms())
+    hole_start = (end - 10 * HOUR_MS) // CHUNK * CHUNK
+    with repo._db._engine.begin() as conn:  # 人为挖一个洞
+        from sqlalchemy import text
+
+        conn.execute(
+            text("DELETE FROM bars_1m WHERE open_ms >= :lo AND open_ms < :hi"),
+            {"lo": hole_start + 5 * MINUTE_MS, "hi": hole_start + 9 * MINUTE_MS},
+        )
+    patched = await run_backfill([bybit], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+    assert patched.fetched == 1
+    assert patched.complete
+    assert bybit.called("fetch_klines_1m") == [
+        ("fetch_klines_1m", "perp", hole_start, hole_start + CHUNK)
+    ]
+    assert repo.count_bars_1m("bybit", "perp", "BTC", end - DAY_MS, end) == 1440
+
+
+async def test_interrupted_backfill_resumes_where_it_stopped(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    stop = asyncio.Event()
+
+    class StopsAfterTwo(FakePerpVenue):
+        async def fetch_klines_1m(self, market, symbol, start_ms, end_ms):  # type: ignore[no-untyped-def]
+            bars = await super().fetch_klines_1m(market, symbol, start_ms, end_ms)
+            if len(self.called("fetch_klines_1m")) == 2:
+                stop.set()
+            return bars
+
+    bybit = StopsAfterTwo("bybit", clock)
+    okx = FakePerpVenue("okx", clock)
+    first = await run_backfill(
+        [bybit, okx], repo, "BTC", days=1, clock=clock, tuning=TUNING, stop=stop
+    )
+    assert first.stopped
+    assert not first.complete
+    assert first.fetched == 2
+    assert okx.calls == []
+
+    bybit.calls.clear()
+    second = await run_backfill([bybit, okx], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+    assert second.complete
+    assert second.skipped == 2
+    assert len(bybit.called("fetch_klines_1m")) == 3  # 只补剩下的三片
+    end = floor_minute(clock.now_ms())
+    assert repo.count_bars_1m("okx", "perp", "BTC", end - DAY_MS, end) == 1440
+
+
+async def test_failing_chunks_do_not_stop_other_series_and_bad_series_is_abandoned(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    bybit, okx = FakePerpVenue("bybit", clock), FakePerpVenue("okx", clock)
+    bybit.fail = {"fetch_klines_1m"}
+    report = await run_backfill([bybit, okx], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+
+    assert not report.complete
+    assert len(bybit.called("fetch_klines_1m")) == 2  # 连续失败 2 片后放弃该序列
+    assert report.failed == 5
+    assert report.fetched == 5
+    assert "backfill_series_abandoned" in caplog.text
+    end = floor_minute(clock.now_ms())
+    assert repo.count_bars_1m("okx", "perp", "BTC", end - DAY_MS, end) == 1440
+
+
+async def test_storage_read_failure_is_a_failed_chunk_not_an_exception(
+    repo: MarketRepo, clock: ManualClock, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    """R-2 / R-7：`run_backfill` 约定不抛异常——查条数时库出错（磁盘满、IO 错误）也只算该片失败。"""
+    bybit, okx = FakePerpVenue("bybit", clock), FakePerpVenue("okx", clock)
+    original = repo.count_bars_1m
+    calls = {"n": 0}
+
+    def flaky(*args: object) -> int:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise StorageError("disk I/O error")
+        return original(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(repo, "count_bars_1m", flaky)
+    report = await run_backfill([bybit, okx], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+
+    assert report.failed == 1
+    assert not report.complete
+    assert report.fetched == 9  # 其余分片与另一个序列照常补
+    assert "backfill_chunk_failed" in caplog.text
+
+
+async def test_storage_write_failure_is_a_failed_chunk_too(
+    repo: MarketRepo, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_bars: object) -> int:
+        raise StorageError("database is locked")
+
+    monkeypatch.setattr(repo, "upsert_bars_1m", broken)
+    report = await run_backfill(
+        [FakePerpVenue("bybit", clock)], repo, "BTC", days=1, clock=clock, tuning=TUNING
+    )
+    assert report.failed == 5  # 连续失败 2 片后放弃，其余 3 片也计为失败
+    assert report.fetched == 0
+
+
+async def test_keeper_reruns_periodically_and_reports_unfinished_backfill_in_health(
+    clock: ManualClock,
+) -> None:
+    """R-2：回补不再是「启动时一次，失败就算了」——周期性重跑，没补齐时健康里看得到原因。"""
+    stop = asyncio.Event()
+    outcomes: list[BackfillReport | Exception] = [
+        BackfillReport(series=2, chunks=4, failed=3),
+        RuntimeError("意外"),
+        BackfillReport(series=2, chunks=4, fetched=3),
+    ]
+    seen: list[tuple[bool, str | None]] = []
+
+    async def run() -> BackfillReport:
+        outcome = outcomes[len(seen)]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    keeper = BackfillKeeper(run, clock, interval_s=0.001)
+    assert keeper.health() == ()  # 还没跑过：不报
+
+    async def watch() -> None:
+        while len(seen) < 3:
+            await keeper.run_once()
+            health = keeper.health()
+            seen.append((not health, health[0].error if health else None))
+        stop.set()
+
+    await asyncio.wait_for(watch(), timeout=2)
+    assert seen[0] == (False, "回补未完成：3 个分片失败，稍后自动重试")
+    assert seen[1] == (False, "回补异常中止：RuntimeError，稍后自动重试")
+    assert seen[2] == (True, None)
+
+
+async def test_keeper_loop_survives_a_crash_and_stops_on_event(clock: ManualClock) -> None:
+    stop = asyncio.Event()
+    runs = 0
+
+    async def run() -> BackfillReport:
+        nonlocal runs
+        runs += 1
+        if runs == 1:
+            raise StorageError("boom")
+        if runs == 3:
+            stop.set()
+        return BackfillReport()
+
+    keeper = BackfillKeeper(run, clock, interval_s=0.001)
+    await asyncio.wait_for(keeper.run_forever(stop), timeout=2)
+    assert runs == 3
+    assert keeper.health() == ()
+
+
+async def test_keeper_health_keeps_the_last_good_time(clock: ManualClock) -> None:
+    reports = [BackfillReport(), BackfillReport(failed=1)]
+
+    async def run() -> BackfillReport:
+        return reports.pop(0)
+
+    keeper = BackfillKeeper(run, clock, interval_s=1)
+    await keeper.run_once()
+    good_ms = clock.now_ms()
+    clock.advance(HOUR_MS)
+    await keeper.run_once()
+    (health,) = keeper.health()
+    assert (health.source, health.ok, health.last_ok_ms) == ("market.backfill", False, good_ms)
+
+
+async def test_keeper_knows_when_its_first_pass_is_over(clock: ManualClock) -> None:
+    outcomes: list[BackfillReport | Exception] = [RuntimeError("网络断了"), BackfillReport()]
+
+    async def run() -> BackfillReport:
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    keeper = BackfillKeeper(run, clock, interval_s=1)
+    seen = [keeper.first_pass_done]  # 还没跑过：库里可能有没补上的缺口
+    await keeper.run_once()
+    seen.append(keeper.first_pass_done)  # 失败也算跑完：不能让等它的人一直等下去
+    await keeper.run_once()
+    seen.append(keeper.first_pass_done)
+    assert seen == [False, True, True]

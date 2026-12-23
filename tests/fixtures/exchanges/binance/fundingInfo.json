@@ -1,0 +1,50 @@
+[
+ {
+  "symbol": "BTCDOMUSDT",
+  "adjustedFundingRateCap": "0.03000000",
+  "adjustedFundingRateFloor": "-0.03000000",
+  "fundingIntervalHours": 8,
+  "disclaimer": false,
+  "updateTime": 1696841455613
+ },
+ {
+  "symbol": "1000PEPEUSDT",
+  "adjustedFundingRateCap": "0.02000000",
+  "adjustedFundingRateFloor": "-0.02000000",
+  "fundingIntervalHours": 8,
+  "disclaimer": false,
+  "updateTime": 1697703241715
+ },
+ {
+  "symbol": "TSLAUSDT",
+  "adjustedFundingRateCap": "0.02000000",
+  "adjustedFundingRateFloor": "-0.02000000",
+  "fundingIntervalHours": 8,
+  "disclaimer": false,
+  "updateTime": 1769775454495
+ },
+ {
+  "symbol": "OUSDT",
+  "adjustedFundingRateCap": "0.02000000",
+  "adjustedFundingRateFloor": "-0.02000000",
+  "fundingIntervalHours": 1,
+  "disclaimer": false,
+  "updateTime": 1797638640984
+ },
+ {
+  "symbol": "BTCUSDC",
+  "adjustedFundingRateCap": "0.00300",
+  "adjustedFundingRateFloor": "-0.00300",
+  "fundingIntervalHours": 8,
+  "disclaimer": true,
+  "updateTime": null
+ },
+ {
+  "symbol": "BTCUSDT",
+  "adjustedFundingRateCap": "0.00300",
+  "adjustedFundingRateFloor": "-0.00300",
+  "fundingIntervalHours": 8,
+  "disclaimer": true,
+  "updateTime": null
+ }
+]

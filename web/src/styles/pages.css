@@ -1,0 +1,101 @@
+/* ---------- 登录页 ---------- */
+.login {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 2rem var(--pad);
+  --grid: color-mix(in srgb, var(--line) 55%, transparent);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 2.5rem 2.5rem;
+  background-position: center;
+}
+.login__card {
+  width: min(100%, 27rem);
+  padding: 1.75rem 1.75rem 1.5rem;
+  background: var(--bg-raise);
+  border: 1px solid var(--line-strong);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+}
+.login__brand {
+  color: var(--text-3);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.login__title {
+  margin-top: 0.2rem;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+.login__lead {
+  color: var(--text-2);
+}
+.login__notice {
+  margin-top: 1rem;
+  padding: 0.5rem 0.7rem;
+  background: color-mix(in srgb, var(--info) 10%, transparent);
+  border-left: 3px solid var(--info);
+  color: var(--text);
+  font-size: 0.92rem;
+}
+.login__form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+.login__label {
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+.login__inputrow {
+  display: flex;
+  gap: 0.25rem;
+}
+.login__input {
+  flex: 1;
+  min-width: 0;
+  height: 2.6rem;
+  font-size: 1.1rem;
+  letter-spacing: 0.06em;
+}
+.login__input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.login__error {
+  color: var(--danger);
+  font-size: 0.92rem;
+}
+.login__submit {
+  min-height: 2.6rem;
+  margin-top: 0.4rem;
+  font-size: 1rem;
+}
+.login__tips {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 1.4rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 0.86rem;
+}
+.login__tips li {
+  position: relative;
+  padding-left: 0.9rem;
+}
+.login__tips li::before {
+  content: "·";
+  position: absolute;
+  left: 0.2rem;
+  font-weight: 700;
+}
+
+/* 未登录时的整页状态（验证会话、连不上服务器）与登录页一样居中 */
+.app > .state--page {
+  flex: 1;
+  align-content: center;
+  margin: var(--pad);
+}

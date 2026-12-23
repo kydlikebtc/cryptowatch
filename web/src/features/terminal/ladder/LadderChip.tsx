@@ -1,0 +1,133 @@
+import type { ReactNode } from "react";
+
+import type { LadderItem } from "../../../contract/index.ts";
+import { fmtAge, fmtDateTime, fmtUsdM } from "../../../lib/format.ts";
+import { fmtLevel } from "../../../lib/formatMarket.ts";
+import { dirText } from "../dir.ts";
+import { DirMark } from "../DirMark.tsx";
+import type { LadderEntry } from "./layout.ts";
+
+const SIDE_TEXT: Readonly<Record<LadderItem["side"], string>> = {
+  support: "支撑",
+  resistance: "阻力",
+  neutral: "中性",
+};
+/** 已确认拐点的类别 id（与服务端结构规则里的类别一致）：它的时刻是确认时刻，不是极值出现的时刻。 */
+const PIVOT_CAT = "pivot";
+
+const STRENGTH_TEXT: Readonly<Record<LadderItem["strength"], string>> = { high: "强", med: "中" };
+
+export interface ChipHandlers {
+  readonly onHover: (id: string | null) => void;
+  readonly onToggle: (id: string) => void;
+}
+
+export interface LadderChipProps extends ChipHandlers {
+  readonly entry: LadderEntry;
+  /** 类别在 categories 里的序号，决定色标。 */
+  readonly catIndex: number;
+  readonly catName: string;
+  readonly open: boolean;
+  /** 用来算已发生条目「距今多久」。 */
+  readonly nowMs: number;
+}
+
+/** 读屏用的完整描述；已发生的条目带上方向与距今多久。 */
+function chipLabel(item: LadderItem, catName: string, nowMs: number): string {
+  const parts = [item.label, fmtLevel(item.price), catName, SIDE_TEXT[item.side]];
+  if (item.dir !== null) parts.push(dirText(item.dir, "bias"));
+  if (item.time_ms !== null) parts.push(fmtAge(nowMs - item.time_ms));
+  return parts.join("，");
+}
+
+/** 梯度图上的一个条目。悬停 / 聚焦显示明细，点击固定（触屏用）。 */
+export function LadderChip({ entry, catIndex, catName, open, nowMs, onHover, onToggle }: LadderChipProps) {
+  const { id, item } = entry;
+  return (
+    <button
+      type="button"
+      className={`lchip lchip--${item.side} lchip--${item.strength} lcat--${catIndex}${open ? " is-open" : ""}`}
+      aria-expanded={open}
+      aria-label={chipLabel(item, catName, nowMs)}
+      onMouseEnter={() => {
+        onHover(id);
+      }}
+      onMouseLeave={() => {
+        onHover(null);
+      }}
+      onFocus={() => {
+        onHover(id);
+      }}
+      onBlur={() => {
+        onHover(null);
+      }}
+      onClick={() => {
+        onToggle(id);
+      }}
+    >
+      <span className="lchip__mark" aria-hidden="true" />
+      {item.dir === null ? null : <DirMark dir={item.dir} />}
+      <span className="lchip__label">{item.label}</span>
+      <span className="lchip__px num">{fmtLevel(item.price)}</span>
+      {item.amount_m === null ? null : <span className="lchip__amt num">{fmtUsdM(item.amount_m)}</span>}
+      {item.time_ms === null ? null : <span className="lchip__age">{fmtAge(nowMs - item.time_ms)}</span>}
+    </button>
+  );
+}
+
+function DetailRow({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+export interface LadderDetailProps {
+  readonly item: LadderItem;
+  readonly catName: string;
+  readonly nowMs: number;
+}
+
+/** 条目明细：价位、类别、性质、（已发生的）发生时间与方向，以及服务端给的键值对。 */
+export function LadderDetail({ item, catName, nowMs }: LadderDetailProps) {
+  return (
+    <div className="ldetail" role="tooltip">
+      <div className="ldetail__head">
+        <strong>{item.label}</strong>
+        <span className="num">{fmtLevel(item.price)}</span>
+      </div>
+      <dl className="ldetail__kv">
+        <DetailRow label="类别">
+          {catName}
+          {item.detail ? ` · ${item.detail}` : ""}
+        </DetailRow>
+        <DetailRow label="性质">
+          {SIDE_TEXT[item.side]} · 强度{STRENGTH_TEXT[item.strength]} · 优先级 {item.priority}
+        </DetailRow>
+        {item.time_ms === null ? null : (
+          <DetailRow label={item.cat === PIVOT_CAT ? "确认时间" : "发生时间"}>
+            <span className="num">{fmtDateTime(item.time_ms)}</span> · {fmtAge(nowMs - item.time_ms)}
+          </DetailRow>
+        )}
+        {item.dir === null ? null : (
+          <DetailRow label="方向">
+            {dirText(item.dir, "bias")}
+            {item.dir === 0 ? "" : ` / ${dirText(item.dir, "move")}`}
+          </DetailRow>
+        )}
+        {item.amount_m === null ? null : (
+          <DetailRow label="名义金额">
+            <span className="num">{fmtUsdM(item.amount_m)}</span>
+          </DetailRow>
+        )}
+        {item.kv.map(([key, value]) => (
+          <DetailRow key={key} label={key}>
+            {value}
+          </DetailRow>
+        ))}
+      </dl>
+    </div>
+  );
+}

@@ -1,0 +1,18 @@
+# Dockerfile.python 专用的忽略清单（BuildKit 会优先读取与 Dockerfile 同名的 .dockerignore）。
+# 白名单写法：先全部忽略，再放行构建真正需要的文件，密钥与数据目录不会进入构建上下文。
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!packages
+!services
+!ops
+ops/*
+!ops/backup.sh
+!ops/market-healthcheck.py
+**/__pycache__
+**/*.pyc
+**/tests
+**/.venv
+**/.env
+**/.env.*

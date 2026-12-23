@@ -1,0 +1,372 @@
+/* ---------- 价格梯度图 ---------- */
+.ladder {
+  display: grid;
+  gap: 0.6rem;
+}
+.ladder__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+.ladder__meta {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+
+/* 类别色：按 categories 里的顺序取色，与因子色共用一组色板 */
+.lcat--0 {
+  --cat: var(--f3);
+}
+.lcat--1 {
+  --cat: var(--f4);
+}
+.lcat--2 {
+  --cat: var(--f6);
+}
+.lcat--3 {
+  --cat: var(--f2);
+}
+.lcat--4 {
+  --cat: var(--f5);
+}
+.lcat--5 {
+  --cat: var(--f1);
+}
+.lcat--6 {
+  --cat: var(--f7);
+}
+.lcat--7 {
+  --cat: var(--f8);
+}
+
+.lcats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+}
+/* 一侧（未发生 / 已发生）的一组开关 */
+.lcats__side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+.lcats__sidelabel {
+  color: var(--text-3);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+}
+.ladder__view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem 0.6rem;
+  margin-left: auto;
+}
+/* 两态按钮（显示全部）：按下时用品牌色标出 */
+.btn--toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.lcats__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.9rem;
+  padding: 0.1rem 0.55rem;
+  background: color-mix(in srgb, var(--cat, var(--text-3)) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cat, var(--text-3)) 55%, var(--line));
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.lcats__btn[aria-pressed="false"] {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--line-strong);
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.lcats__btn[aria-pressed="false"] .lchip__mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--text-3);
+}
+.lcats__count {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+.ladder__grid {
+  min-width: 0;
+}
+.ladder__cols,
+.lrow--bucket {
+  display: grid;
+  grid-template-columns: 6.8rem minmax(0, 1fr);
+  gap: 0 0.6rem;
+}
+.ladder__cols--past,
+.ladder__rows--past .lrow--bucket {
+  grid-template-columns: minmax(0, 0.8fr) 6.8rem minmax(0, 1.2fr);
+}
+.ladder__cols {
+  padding: 0 0 0.3rem;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.ladder__cols > :first-child {
+  text-align: right;
+}
+.ladder__cols--past > :first-child {
+  text-align: left;
+}
+.ladder__cols--past > :nth-child(2) {
+  text-align: right;
+}
+.ladder__empty {
+  padding: 1.5rem 0;
+  text-align: center;
+}
+
+.lrow--bucket {
+  align-items: start;
+  padding: 0.28rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.lrow--bucket:hover {
+  background: var(--bg-hover);
+}
+.lrow__axis {
+  display: grid;
+  justify-items: end;
+  padding-right: 0.6rem;
+  border-right: 2px solid var(--line-strong);
+  line-height: 1.25;
+}
+.lrow--above .lrow__axis {
+  border-right-color: color-mix(in srgb, var(--down) 55%, var(--line-strong));
+}
+.lrow--below .lrow__axis {
+  border-right-color: color-mix(in srgb, var(--up) 55%, var(--line-strong));
+}
+.lrow__px {
+  font-weight: 600;
+}
+.lrow__dist {
+  font-size: 0.82rem;
+}
+.lrow__here {
+  color: var(--accent);
+  font-weight: 600;
+}
+.lrow__cell {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.lrow__cell--past {
+  justify-content: flex-end;
+}
+.lrow__more {
+  padding: 0 0.35em;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-3);
+  font-family: var(--font-num);
+  font-size: 0.8rem;
+}
+
+.lrow--price {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.15rem 0;
+  padding: 0.3rem 0.6rem;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-raise));
+  border-block: 1px solid var(--accent);
+}
+.lrow--price-delayed {
+  background: color-mix(in srgb, var(--warn) 12%, var(--bg-raise));
+  border-color: var(--warn);
+}
+.lrow__now {
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.lrow--price-delayed .lrow__now {
+  color: var(--warn);
+}
+.lrow__nowpx {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.lrow--price .ptag {
+  margin-left: auto;
+}
+.lrow--gap {
+  padding: 0.1rem 0 0.1rem 7.4rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+.ladder__rows--past .lrow--gap {
+  padding-left: 0;
+  text-align: center;
+}
+
+/* 条目 */
+.lchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  min-height: 1.65rem;
+  padding: 0.05rem 0.45rem;
+  background: var(--bg-raise);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.lchip:hover,
+.lchip.is-open {
+  border-color: var(--cat, var(--accent));
+  background: color-mix(in srgb, var(--cat, var(--accent)) 10%, var(--bg-raise));
+}
+.lchip--high {
+  font-weight: 650;
+  border-color: color-mix(in srgb, var(--cat, var(--text-3)) 60%, var(--line-strong));
+}
+.lchip--med {
+  color: var(--text-2);
+}
+.lchip__mark {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--cat, var(--text-3));
+}
+.lchip--support .lchip__mark {
+  border-radius: 50%;
+}
+.lchip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lchip__px {
+  color: var(--text-2);
+  font-size: 0.92em;
+  font-weight: 400;
+}
+.lchip__amt,
+.lchip__age {
+  color: var(--text-3);
+  font-size: 0.86em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.lchip .dirmark {
+  font-size: 0.72em;
+}
+
+/* 明细浮层：挂在所在单元格下方，宽度不超过单元格，窄屏不会溢出 */
+.ldetail {
+  position: absolute;
+  top: calc(100% + 0.2rem);
+  left: 0;
+  z-index: 6;
+  width: min(100%, 24rem);
+  padding: 0.5rem 0.65rem;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 0.88rem;
+  pointer-events: none;
+}
+.ldetail__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--line);
+}
+.ldetail__kv {
+  display: grid;
+  gap: 0.15rem;
+  margin-top: 0.3rem;
+}
+.ldetail__kv > div {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.ldetail__kv dt {
+  color: var(--text-3);
+}
+.ldetail__kv dd {
+  color: var(--text);
+}
+
+@media (max-width: 760px) {
+  .ladder__cols,
+  .lrow--bucket {
+    grid-template-columns: 5.4rem minmax(0, 1fr);
+    gap: 0 0.45rem;
+  }
+  /* 三列时两侧都窄：价位列收紧，条目只留名称（价位在中间一列，金额与距今在明细里） */
+  .ladder__cols--past,
+  .ladder__rows--past .lrow--bucket {
+    grid-template-columns: minmax(0, 0.85fr) 4.6rem minmax(0, 1.15fr);
+    gap: 0 0.35rem;
+  }
+  .ladder__rows--past .lchip__px,
+  .ladder__rows--past .lchip__age,
+  .ladder__cols--past .ladder__colsub {
+    display: none;
+  }
+  .ladder__rows--past .lrow__px {
+    font-size: 0.92rem;
+  }
+  .ladder__rows--past .lrow--gap {
+    padding-left: 0;
+  }
+  /* 三列时单元格只有一百来像素，明细的键列就占去大半：改成相对整行定位、占满行宽 */
+  .ladder__rows--past .lrow--bucket {
+    position: relative;
+  }
+  .ladder__rows--past .lrow__cell {
+    position: static;
+  }
+  .ladder__rows--past .ldetail {
+    right: 0;
+    width: auto;
+  }
+  .ladder__view {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .lrow__axis {
+    padding-right: 0.4rem;
+  }
+  .lrow--gap {
+    padding-left: 5.85rem;
+  }
+  .lchip__amt {
+    display: none;
+  }
+}

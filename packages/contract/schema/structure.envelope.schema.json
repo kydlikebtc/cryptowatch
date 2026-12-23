@@ -1,0 +1,243 @@
+{
+  "$defs": {
+    "NakedPoc": {
+      "additionalProperties": false,
+      "description": "裸 POC：某个历史周期的 POC，此后价格从未触及（任何 1m 条的 [low, high] 都没覆盖它）。",
+      "properties": {
+        "age_periods": {
+          "description": "距今多少个周期：上一个完整周期为 1",
+          "minimum": 1,
+          "title": "Age Periods",
+          "type": "integer"
+        },
+        "period": {
+          "enum": [
+            "month",
+            "week",
+            "day"
+          ],
+          "title": "Period",
+          "type": "string"
+        },
+        "period_start_ms": {
+          "description": "该历史周期的起点",
+          "minimum": 0,
+          "title": "Period Start Ms",
+          "type": "integer"
+        },
+        "price": {
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        }
+      },
+      "required": [
+        "period",
+        "period_start_ms",
+        "price",
+        "age_periods"
+      ],
+      "title": "NakedPoc",
+      "type": "object"
+    },
+    "StructureBlock": {
+      "additionalProperties": false,
+      "description": "structure 块 payload。",
+      "properties": {
+        "naked_pocs": {
+          "description": "回看日 30 / 周 12 / 月 6 个周期；按 period（月、周、日）再按 age_periods 升序",
+          "items": {
+            "$ref": "#/$defs/NakedPoc"
+          },
+          "title": "Naked Pocs",
+          "type": "array"
+        },
+        "venues_used": {
+          "description": "本轮实际参与合成成交量的永续场所，如 [\"binance\", \"bybit\", \"okx\"]；缺的不在内",
+          "items": {
+            "type": "string"
+          },
+          "title": "Venues Used",
+          "type": "array"
+        },
+        "vp": {
+          "$ref": "#/$defs/VpSet"
+        }
+      },
+      "required": [
+        "vp",
+        "naked_pocs",
+        "venues_used"
+      ],
+      "title": "StructureBlock",
+      "type": "object"
+    },
+    "VpLevels": {
+      "additionalProperties": false,
+      "description": "一个周期的成交量分布三线。",
+      "properties": {
+        "bin_usd": {
+          "description": "档宽，美元：日 10、周 25、月 50",
+          "exclusiveMinimum": 0,
+          "title": "Bin Usd",
+          "type": "number"
+        },
+        "poc": {
+          "description": "成交量最大的价格档的下沿价（Point of Control），美元",
+          "exclusiveMinimum": 0,
+          "title": "Poc",
+          "type": "number"
+        },
+        "va_rel": {
+          "anyOf": [
+            {
+              "enum": [
+                "above",
+                "inside",
+                "below"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "现价相对价值区：> vah 为 above，< val 为 below，其余 inside；现价缺失为 null",
+          "title": "Va Rel"
+        },
+        "vah": {
+          "description": "价值区上沿（Value Area High），该档的上沿价，美元",
+          "exclusiveMinimum": 0,
+          "title": "Vah",
+          "type": "number"
+        },
+        "val": {
+          "description": "价值区下沿（Value Area Low），该档的下沿价，美元",
+          "exclusiveMinimum": 0,
+          "title": "Val",
+          "type": "number"
+        },
+        "volume_btc": {
+          "description": "该周期参与计算的合成成交量，币数量",
+          "minimum": 0,
+          "title": "Volume Btc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "val",
+        "poc",
+        "vah",
+        "bin_usd",
+        "volume_btc",
+        "va_rel"
+      ],
+      "title": "VpLevels",
+      "type": "object"
+    },
+    "VpPair": {
+      "additionalProperties": false,
+      "description": "当前周期与上一个完整周期。数据没覆盖满该周期（回补不足）时为 null，不许用残缺窗口冒充。",
+      "properties": {
+        "cur": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VpLevels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前（未走完的）周期，从周期起点到现在"
+        },
+        "prev": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VpLevels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "上一个完整周期"
+        }
+      },
+      "required": [
+        "cur",
+        "prev"
+      ],
+      "title": "VpPair",
+      "type": "object"
+    },
+    "VpSet": {
+      "additionalProperties": false,
+      "description": "月 / 周 / 日三组。",
+      "properties": {
+        "day": {
+          "$ref": "#/$defs/VpPair"
+        },
+        "month": {
+          "$ref": "#/$defs/VpPair"
+        },
+        "week": {
+          "$ref": "#/$defs/VpPair"
+        }
+      },
+      "required": [
+        "month",
+        "week",
+        "day"
+      ],
+      "title": "VpSet",
+      "type": "object"
+    }
+  },
+  "$id": "structure-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/StructureBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "structure 块信封（structure-1.0）",
+  "type": "object"
+}

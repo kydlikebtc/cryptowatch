@@ -1,0 +1,120 @@
+/* ---------- 规则页 ---------- */
+.rulegrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.rule {
+  padding: 0.7rem 0.85rem;
+  background: var(--bg-raise);
+}
+.rule__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.rule__key {
+  padding: 0 0.35em;
+  background: var(--fc);
+  border-radius: var(--radius);
+  color: var(--bg);
+  font-size: 0.8em;
+  font-weight: 700;
+}
+.rule__max {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 0.82em;
+  font-weight: 400;
+}
+.rule__note {
+  margin-top: 0.2rem;
+  color: var(--text-3);
+  font-size: 0.86rem;
+}
+.rule__lines {
+  margin-top: 0.4rem;
+  color: var(--text-2);
+  font-size: 0.92rem;
+}
+.rule__lines li {
+  padding: 0.12rem 0;
+}
+.rulesec__title {
+  margin-bottom: 0.4rem;
+  color: var(--text-2);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.rulecols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1rem 2rem;
+}
+.stagelist {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  counter-reset: stage;
+}
+.stagelist__item {
+  display: grid;
+  grid-template-columns: 1.4rem 7.5rem minmax(12rem, 1fr) minmax(12rem, 1.4fr);
+  align-items: baseline;
+  gap: 0.25rem 0.9rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  counter-increment: stage;
+}
+.stagelist__item::before {
+  content: counter(stage);
+  color: var(--text-3);
+  font-family: var(--font-num);
+}
+.stagelist__item:last-child {
+  border-bottom: 0;
+}
+.stagelist__item > .stage {
+  justify-self: start;
+}
+.stagelist__cond {
+  color: var(--text);
+  font-size: 0.92rem;
+}
+.stagelist__hint {
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+.duallist__item {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.3rem 0;
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 1000px) {
+  .rulegrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .rulegrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .stagelist__item {
+    grid-template-columns: 1.2rem minmax(0, 1fr);
+  }
+  .stagelist__item > :not(.stage) {
+    grid-column: 2;
+  }
+}

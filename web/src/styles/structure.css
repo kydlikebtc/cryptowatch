@@ -1,0 +1,313 @@
+/* BTC 终端 · 结构区（一）：动态箱体卡，以及箱体卡与波段卡共用的小价位表、破位跟踪 */
+
+/* ---------- 小价位表（箱体五价位 / 波段依据的价位） ---------- */
+.lvls {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+.lvls th,
+.lvls td {
+  padding: 0.2rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.lvls th:first-child {
+  padding-left: 0.6rem;
+  text-align: left;
+}
+.lvls thead th {
+  border-bottom-color: var(--line-strong);
+  color: var(--text-3);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+.lvls tbody th {
+  border-left: 2px solid var(--line-strong);
+  color: var(--text-2);
+  font-weight: 500;
+}
+.lvls tbody tr:last-child > * {
+  border-bottom: 0;
+}
+/* 边沿与破位确认位是「线」，价值区三个价位是「区」：用左侧色条区分 */
+.lvls__row--high th,
+.lvls__row--low th,
+.lvls__row--hi th,
+.lvls__row--lo th {
+  border-left-color: var(--info);
+  color: var(--text);
+  font-weight: 650;
+}
+.lvls__row--poc th {
+  border-left-color: var(--f6);
+}
+.lvls__row--brk_up_px th,
+.lvls__row--brk_dn_px th {
+  border-left-color: var(--accent);
+}
+
+/* ---------- 动态箱体卡 ---------- */
+.rbox {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+}
+.rbox__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.75rem;
+}
+.rbox__span {
+  font-size: 1.2rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.rbox__meta {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.rbox__pos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--text-2);
+  font-size: 0.92rem;
+}
+.rbox__pos strong {
+  color: var(--text);
+}
+.rbox__idle {
+  padding: 0.5rem 0.65rem;
+  background: var(--bg-sunken);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+}
+.rbox__idle strong {
+  color: var(--text);
+}
+
+/* 位置条（SVG，随卡片宽度等比缩放） */
+.posbar {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.posbar__track {
+  fill: var(--bg-sunken);
+}
+.posbar__box {
+  fill: color-mix(in srgb, var(--info) 14%, var(--bg-raise));
+  stroke: color-mix(in srgb, var(--info) 60%, var(--line-strong));
+  stroke-width: 1;
+}
+.posbar__value {
+  fill: color-mix(in srgb, var(--info) 36%, var(--bg-raise));
+}
+.posbar__mid {
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.posbar__poc {
+  stroke: var(--f6);
+  stroke-width: 2;
+}
+.posbar__marker path {
+  fill: var(--accent);
+}
+.posbar__marker line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.posbar__marker--clamped path {
+  fill: var(--warn);
+}
+.posbar__marker--clamped line {
+  stroke: var(--warn);
+}
+.posbar__edge {
+  fill: var(--text-3);
+  font-family: var(--font-num);
+  font-size: 11px;
+}
+.posleg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.8rem;
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+.posleg li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.posleg__sw {
+  width: 0.7rem;
+  height: 0.55rem;
+}
+.posleg__sw--value {
+  background: color-mix(in srgb, var(--info) 36%, var(--bg-raise));
+}
+.posleg__sw--poc {
+  width: 2px;
+  background: var(--f6);
+}
+.posleg__sw--mid {
+  width: 0;
+  border-left: 1px dashed var(--text-3);
+}
+.posleg__sw--now {
+  width: 0;
+  height: 0;
+  border: 0.3rem solid transparent;
+  border-top: 0.5rem solid var(--accent);
+  border-bottom: 0;
+}
+
+/* 持续时间对比历史 */
+.rdur {
+  display: grid;
+  gap: 0.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
+}
+.rdur__title {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.rdur__bar {
+  display: block;
+  width: 100%;
+  height: 0.8rem;
+}
+.rdur__track {
+  fill: var(--bg-sunken);
+}
+.rdur__band {
+  fill: color-mix(in srgb, var(--text-3) 45%, var(--bg-raise));
+}
+.rdur__median {
+  stroke: var(--text);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.rdur__cur {
+  stroke: var(--accent);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.rdur__text {
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.rdur__vs {
+  color: var(--text);
+}
+.rdur__verdict {
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--accent);
+  font-size: 0.9rem;
+}
+
+/* 前箱体 */
+.rprev {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.75rem;
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+.rprev__title {
+  color: var(--text-3);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+}
+.rprev strong {
+  color: var(--text);
+  font-size: 1rem;
+}
+
+/* 破位跟踪（箱体卡与波段卡共用） */
+.brk {
+  --brk: var(--text-3);
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.5rem 0.65rem;
+  background: color-mix(in srgb, var(--brk) 7%, transparent);
+  border-left: 3px solid var(--brk);
+  border-radius: var(--radius);
+}
+.brk--up {
+  --brk: var(--up);
+}
+.brk--down {
+  --brk: var(--down);
+}
+.brk--failed {
+  --brk: var(--danger);
+}
+.brk__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+}
+.brk__title {
+  font-size: 1rem;
+}
+.brk__when {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.brk__kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.15rem 1rem;
+  font-size: 0.9rem;
+}
+.brk__row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.brk__row dt {
+  flex: none;
+  width: 4.2rem;
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.brk__row dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.45rem;
+  min-width: 0;
+}
+.brk__hit {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.brk__hit--yes {
+  color: var(--up);
+  font-weight: 650;
+}
+
+@media (max-width: 760px) {
+  .brk__when {
+    margin-left: 0;
+  }
+  /* 窄屏下两列会把「量能」一行挤成三行，改成单列 */
+  .brk__kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,54 @@
+{
+ "code": "0",
+ "data": [
+  {
+   "instId": "XAU-USDT-SWAP",
+   "instType": "SWAP",
+   "markPx": "3663.6",
+   "ts": "1797650044140"
+  },
+  {
+   "instId": "BTC-USD-SWAP",
+   "instType": "SWAP",
+   "markPx": "46678.8",
+   "ts": "1797650044140"
+  },
+  {
+   "instId": "BTC-USDT-SWAP",
+   "instType": "SWAP",
+   "markPx": "46725.7",
+   "ts": "1797650044140"
+  },
+  {
+   "instId": "ETH-USDT-SWAP",
+   "instType": "SWAP",
+   "markPx": "1554.23",
+   "ts": "1797650044140"
+  },
+  {
+   "instId": "AAPL-USDT-SWAP",
+   "instType": "SWAP",
+   "markPx": "340.34",
+   "ts": "1797650044140"
+  },
+  {
+   "instId": "PEPE-USDT-SWAP",
+   "instType": "SWAP",
+   "markPx": "0.0000041863",
+   "ts": "1797650044140"
+  },
+  {
+   "instId": "O-USDT-SWAP",
+   "instType": "SWAP",
+   "markPx": "0.6445",
+   "ts": "1797650044140"
+  },
+  {
+   "instId": "AXIS-USDT-SWAP",
+   "instType": "SWAP",
+   "markPx": "0.07209",
+   "ts": "1797650044140"
+  }
+ ],
+ "msg": ""
+}

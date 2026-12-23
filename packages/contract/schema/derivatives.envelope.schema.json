@@ -1,0 +1,872 @@
+{
+  "$defs": {
+    "BasisInfo": {
+      "additionalProperties": false,
+      "description": "永续基差。顶层数值取主场所（配置，默认 binance）；30 日统计不足时相应字段为 null。",
+      "properties": {
+        "alert": {
+          "description": "告警级别；val_pct 或 z30 为 null 时为 none",
+          "enum": [
+            "none",
+            "regular",
+            "super"
+          ],
+          "title": "Alert",
+          "type": "string"
+        },
+        "d1": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "val_pct 较 1h 前的变化，百分点",
+          "title": "D1"
+        },
+        "d24": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "val_pct 较 24h 前的变化，百分点",
+          "title": "D24"
+        },
+        "d4": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "val_pct 较 4h 前的变化，百分点",
+          "title": "D4"
+        },
+        "max24_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 24h 基差最大值",
+          "title": "Max24 Pct"
+        },
+        "mean30_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 30 日基差均值",
+          "title": "Mean30 Pct"
+        },
+        "min24_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 24h 基差最小值",
+          "title": "Min24 Pct"
+        },
+        "series_24h": {
+          "description": "近 24h 主场所基差序列，按 ts_ms 严格升序；点距由 market 配置决定",
+          "items": {
+            "$ref": "#/$defs/BasisPoint"
+          },
+          "maxItems": 1440,
+          "title": "Series 24H",
+          "type": "array"
+        },
+        "std30_pct": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 30 日基差标准差",
+          "title": "Std30 Pct"
+        },
+        "val_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前基差 = 永续标记价 ÷ 现货价 − 1，百分数",
+          "title": "Val Pct"
+        },
+        "venues": {
+          "description": "各场所当前基差，顺序 binance, bybit, okx",
+          "items": {
+            "$ref": "#/$defs/BasisVenueRow"
+          },
+          "title": "Venues",
+          "type": "array"
+        },
+        "z30": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "(val_pct − mean30_pct) ÷ std30_pct；历史不足 30 日为 null",
+          "title": "Z30"
+        }
+      },
+      "required": [
+        "val_pct",
+        "z30",
+        "mean30_pct",
+        "std30_pct",
+        "d1",
+        "d4",
+        "d24",
+        "min24_pct",
+        "max24_pct",
+        "alert",
+        "venues",
+        "series_24h"
+      ],
+      "title": "BasisInfo",
+      "type": "object"
+    },
+    "BasisPoint": {
+      "additionalProperties": false,
+      "description": "基差折线上的一个点。",
+      "properties": {
+        "ts_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        },
+        "val_pct": {
+          "title": "Val Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ts_ms",
+        "val_pct"
+      ],
+      "title": "BasisPoint",
+      "type": "object"
+    },
+    "BasisVenueRow": {
+      "additionalProperties": false,
+      "description": "一个场所的当前基差。",
+      "properties": {
+        "val_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "永续标记价 ÷ 本所现货价 − 1，百分数",
+          "title": "Val Pct"
+        },
+        "venue": {
+          "enum": [
+            "binance",
+            "bybit",
+            "okx"
+          ],
+          "title": "Venue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "venue",
+        "val_pct"
+      ],
+      "title": "BasisVenueRow",
+      "type": "object"
+    },
+    "DerivativesBlock": {
+      "additionalProperties": false,
+      "description": "derivatives 块 payload。",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/BasisInfo"
+        },
+        "funding": {
+          "description": "固定顺序：binance, bybit, okx, hyperliquid",
+          "items": {
+            "$ref": "#/$defs/FundingRow"
+          },
+          "title": "Funding",
+          "type": "array"
+        },
+        "oi": {
+          "description": "固定顺序：total, binance_usdm, bybit, okx, binance_coinm, hyperliquid",
+          "items": {
+            "$ref": "#/$defs/OiRow"
+          },
+          "title": "Oi",
+          "type": "array"
+        },
+        "rule_version": {
+          "description": "自定基线规则表版本（费率状态、基差告警阈值等）",
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "spot": {
+          "description": "固定顺序：binance, coinbase",
+          "items": {
+            "$ref": "#/$defs/SpotRow"
+          },
+          "title": "Spot",
+          "type": "array"
+        }
+      },
+      "required": [
+        "funding",
+        "oi",
+        "spot",
+        "basis",
+        "rule_version"
+      ],
+      "title": "DerivativesBlock",
+      "type": "object"
+    },
+    "FundingRow": {
+      "additionalProperties": false,
+      "description": "一个场所的永续资金费率。`state_*` 与 `tone` 三个字段同时有值或同时为 null。",
+      "properties": {
+        "d1": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "rate_8h_pct 较 1h 前的变化，百分点",
+          "title": "D1"
+        },
+        "d24": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "rate_8h_pct 较 24h 前的变化，百分点",
+          "title": "D24"
+        },
+        "d4": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "rate_8h_pct 较 4h 前的变化，百分点",
+          "title": "D4"
+        },
+        "interval_h": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "该合约实际结算间隔，小时（HL 为 1）",
+          "title": "Interval H"
+        },
+        "oi_d4_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "本所 OI（币数量）近 4h 变化幅度",
+          "title": "Oi D4 Pct"
+        },
+        "px_d4_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "本所永续价格近 4h 涨跌幅",
+          "title": "Px D4 Pct"
+        },
+        "rate_8h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前（预测 / 最新）费率折成 8 小时等效，百分数：单期费率 × 8 ÷ interval_h",
+          "title": "Rate 8H Pct"
+        },
+        "state_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "费率状态代码，见规则表 funding_states；输入不全为 null",
+          "title": "State Code"
+        },
+        "state_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "状态中文标签",
+          "title": "State Label"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "enum": [
+                "bullish",
+                "bearish",
+                "neutral",
+                "caution"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tone"
+        },
+        "venue": {
+          "enum": [
+            "binance",
+            "bybit",
+            "okx",
+            "hyperliquid"
+          ],
+          "title": "Venue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "venue",
+        "rate_8h_pct",
+        "interval_h",
+        "d1",
+        "d4",
+        "d24",
+        "oi_d4_pct",
+        "px_d4_pct",
+        "state_code",
+        "state_label",
+        "tone"
+      ],
+      "title": "FundingRow",
+      "type": "object"
+    },
+    "OiFlow": {
+      "additionalProperties": false,
+      "description": "近 24h 的 OI 逐小时归因：每小时的 |ΔOI|（币数量）按「价 × OI」方向累加到四类之一。\n\n价↑OI↑=开多，价↓OI↓=平多，价↓OI↑=开空，价↑OI↓=平空；\n该小时 CVD 方向与价格方向相反则记入 unknown。五项之和 = 24 个小时的 |ΔOI| 之和。",
+      "properties": {
+        "close_long": {
+          "minimum": 0,
+          "title": "Close Long",
+          "type": "number"
+        },
+        "close_short": {
+          "minimum": 0,
+          "title": "Close Short",
+          "type": "number"
+        },
+        "open_long": {
+          "minimum": 0,
+          "title": "Open Long",
+          "type": "number"
+        },
+        "open_short": {
+          "minimum": 0,
+          "title": "Open Short",
+          "type": "number"
+        },
+        "unknown": {
+          "minimum": 0,
+          "title": "Unknown",
+          "type": "number"
+        }
+      },
+      "required": [
+        "open_long",
+        "close_long",
+        "open_short",
+        "close_short",
+        "unknown"
+      ],
+      "title": "OiFlow",
+      "type": "object"
+    },
+    "OiRow": {
+      "additionalProperties": false,
+      "description": "一个场所（或合计）的永续未平仓量。",
+      "properties": {
+        "d24_btc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "oi_btc 较 24h 前的变化",
+          "title": "D24 Btc"
+        },
+        "d24_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "d24_btc ÷ 24h 前的 oi_btc × 100",
+          "title": "D24 Pct"
+        },
+        "d4_btc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "oi_btc 较 4h 前的变化",
+          "title": "D4 Btc"
+        },
+        "flow_24h": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OiFlow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "没有 CVD（成交流）的场所、或历史不足 24h 时为 null"
+        },
+        "oi_btc": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "未平仓量，币数量（币本位 / 张数已换算）",
+          "title": "Oi Btc"
+        },
+        "oi_usd_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "未平仓量，百万美元",
+          "title": "Oi Usd M"
+        },
+        "venue": {
+          "description": "\"total\" 是其余五行之和（某行缺失时按已有行合计）",
+          "enum": [
+            "total",
+            "binance_usdm",
+            "bybit",
+            "okx",
+            "binance_coinm",
+            "hyperliquid"
+          ],
+          "title": "Venue",
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "一句中文结论（如「开多为主」）；flow_24h 为 null 时为 null",
+          "title": "Verdict"
+        }
+      },
+      "required": [
+        "venue",
+        "oi_btc",
+        "oi_usd_m",
+        "d4_btc",
+        "d24_btc",
+        "d24_pct",
+        "flow_24h",
+        "verdict"
+      ],
+      "title": "OiRow",
+      "type": "object"
+    },
+    "SpotRow": {
+      "additionalProperties": false,
+      "description": "一个场所的现货主动净买卖。Coinbase 的买卖量只能靠成交流累计，基线不足时相关字段为 null。",
+      "properties": {
+        "base_30d_btc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "基线：过去 30 个完整 24h 窗口的日均主动净量",
+          "title": "Base 30D Btc"
+        },
+        "base_7d_btc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "基线：过去 7 个完整 24h 窗口的日均主动净量",
+          "title": "Base 7D Btc"
+        },
+        "buy_24h_btc": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 24h 主动买入量",
+          "title": "Buy 24H Btc"
+        },
+        "net_24h_btc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 24h 主动净买入 = buy_24h_btc − sell_24h_btc",
+          "title": "Net 24H Btc"
+        },
+        "rate_1h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 1h 的主动净买入速率，币 / 小时",
+          "title": "Rate 1H"
+        },
+        "rate_24h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 24h 的主动净买入速率，币 / 小时（= net_24h_btc ÷ 24）",
+          "title": "Rate 24H"
+        },
+        "rate_4h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 4h 的主动净买入速率，币 / 小时",
+          "title": "Rate 4H"
+        },
+        "sell_24h_btc": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 24h 主动卖出量",
+          "title": "Sell 24H Btc"
+        },
+        "venue": {
+          "enum": [
+            "binance",
+            "coinbase"
+          ],
+          "title": "Venue",
+          "type": "string"
+        },
+        "walls": {
+          "description": "挂单墙：先 ask 后 bid，每侧按 btc 降序最多 3 个",
+          "items": {
+            "$ref": "#/$defs/Wall"
+          },
+          "maxItems": 6,
+          "title": "Walls",
+          "type": "array"
+        },
+        "zones_24h": {
+          "description": "近 24h 集中区，按 |net_btc| 降序，最多 3 个",
+          "items": {
+            "$ref": "#/$defs/Zone"
+          },
+          "maxItems": 3,
+          "title": "Zones 24H",
+          "type": "array"
+        },
+        "zones_72h": {
+          "description": "近 72h 集中区，按 |net_btc| 降序，最多 3 个；不足 72h 为空",
+          "items": {
+            "$ref": "#/$defs/Zone"
+          },
+          "maxItems": 3,
+          "title": "Zones 72H",
+          "type": "array"
+        }
+      },
+      "required": [
+        "venue",
+        "net_24h_btc",
+        "buy_24h_btc",
+        "sell_24h_btc",
+        "base_7d_btc",
+        "base_30d_btc",
+        "rate_1h",
+        "rate_4h",
+        "rate_24h",
+        "zones_24h",
+        "zones_72h",
+        "walls"
+      ],
+      "title": "SpotRow",
+      "type": "object"
+    },
+    "Wall": {
+      "additionalProperties": false,
+      "description": "现货挂单墙：±3% 内按 $50 聚合后的一档。",
+      "properties": {
+        "btc": {
+          "description": "该档挂单量，币数量",
+          "minimum": 0,
+          "title": "Btc",
+          "type": "number"
+        },
+        "persistence": {
+          "description": "上一轮同侧同价位也在 Top3 为 stable，否则 new",
+          "enum": [
+            "stable",
+            "new"
+          ],
+          "title": "Persistence",
+          "type": "string"
+        },
+        "price": {
+          "description": "该 $50 档的下沿价，美元",
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "side": {
+          "description": "bid 为买墙（现价下方），ask 为卖墙（现价上方）",
+          "enum": [
+            "bid",
+            "ask"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "usd_m": {
+          "description": "该档挂单名义金额，百万美元",
+          "minimum": 0,
+          "title": "Usd M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "side",
+        "price",
+        "btc",
+        "usd_m",
+        "persistence"
+      ],
+      "title": "Wall",
+      "type": "object"
+    },
+    "Zone": {
+      "additionalProperties": false,
+      "description": "现货主动买卖集中区：一个 $500 价格桶 `[lo, hi)` 内的主动净量。",
+      "properties": {
+        "hi": {
+          "description": "桶上沿（不含），美元",
+          "exclusiveMinimum": 0,
+          "title": "Hi",
+          "type": "number"
+        },
+        "lo": {
+          "description": "桶下沿（含），美元",
+          "exclusiveMinimum": 0,
+          "title": "Lo",
+          "type": "number"
+        },
+        "net_btc": {
+          "description": "主动买入量 − 主动卖出量，币数量；符号与 side 一致",
+          "title": "Net Btc",
+          "type": "number"
+        },
+        "side": {
+          "description": "net_btc ≥ 0 为 buy，否则 sell",
+          "enum": [
+            "buy",
+            "sell"
+          ],
+          "title": "Side",
+          "type": "string"
+        }
+      },
+      "required": [
+        "lo",
+        "hi",
+        "net_btc",
+        "side"
+      ],
+      "title": "Zone",
+      "type": "object"
+    }
+  },
+  "$id": "derivatives-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/DerivativesBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "derivatives 块信封（derivatives-1.0）",
+  "type": "object"
+}

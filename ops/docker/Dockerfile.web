@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+# 构建前端静态产物，并把它放进 Caddy 镜像的 /srv（Caddyfile 由 compose 挂载）。
+# 构建上下文必须是仓库根：docker build -f ops/docker/Dockerfile.web .
+
+# 与 web/package.json 的 engines.node、packageManager 保持一致。
+ARG NODE_VERSION=22
+ARG PNPM_VERSION=10.4.1
+ARG CADDY_VERSION=2
+
+# ---------------------------------------------------------------- 构建阶段
+FROM node:${NODE_VERSION}-bookworm-slim AS build
+
+ARG PNPM_VERSION
+ENV CI=true
+RUN npm install --global "pnpm@${PNPM_VERSION}"
+
+WORKDIR /repo/web
+
+# 先只拷清单与锁文件装依赖，源码变动不会让这一层失效。
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+# 前端的类型检查可能引用仓库里的契约 schema 与样例夹具，按相同的相对位置一并拷入。
+COPY packages/contract/schema /repo/packages/contract/schema
+COPY tests/fixtures/contract /repo/tests/fixtures/contract
+COPY web/ ./
+
+RUN pnpm build
+
+# ---------------------------------------------------------------- 运行阶段
+FROM caddy:${CADDY_VERSION}-alpine AS runtime
+
+COPY --from=build /repo/web/dist /srv
+
+# 通过管理端口（只监听容器内回环地址）探活。
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]

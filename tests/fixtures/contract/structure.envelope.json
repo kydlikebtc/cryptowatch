@@ -1,0 +1,102 @@
+{
+  "block": "structure",
+  "cadence_s": 60,
+  "content_hash": "97fc24db6bdcbc020741c4da9e6151779da4b750b6620474031d14d924b4e521",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "naked_pocs": [
+      {
+        "age_periods": 2,
+        "period": "month",
+        "period_start_ms": 1790812800000,
+        "price": 99850.0
+      },
+      {
+        "age_periods": 2,
+        "period": "week",
+        "period_start_ms": 1795996800000,
+        "price": 89775.0
+      },
+      {
+        "age_periods": 6,
+        "period": "week",
+        "period_start_ms": 1793577600000,
+        "price": 101325.0
+      },
+      {
+        "age_periods": 3,
+        "period": "day",
+        "period_start_ms": 1797379200000,
+        "price": 94980.0
+      },
+      {
+        "age_periods": 8,
+        "period": "day",
+        "period_start_ms": 1796947200000,
+        "price": 98640.0
+      }
+    ],
+    "venues_used": [
+      "binance",
+      "bybit",
+      "okx"
+    ],
+    "vp": {
+      "day": {
+        "cur": {
+          "bin_usd": 10.0,
+          "poc": 97210.0,
+          "va_rel": "inside",
+          "vah": 97690.0,
+          "val": 96840.0,
+          "volume_btc": 41872.4
+        },
+        "prev": {
+          "bin_usd": 10.0,
+          "poc": 96130.0,
+          "va_rel": "above",
+          "vah": 96780.0,
+          "val": 95620.0,
+          "volume_btc": 118340.2
+        }
+      },
+      "month": {
+        "cur": {
+          "bin_usd": 50.0,
+          "poc": 93400.0,
+          "va_rel": "above",
+          "vah": 97050.0,
+          "val": 90250.0,
+          "volume_btc": 2914880.6
+        },
+        "prev": {
+          "bin_usd": 50.0,
+          "poc": 88650.0,
+          "va_rel": "above",
+          "vah": 92300.0,
+          "val": 84100.0,
+          "volume_btc": 4920417.3
+        }
+      },
+      "week": {
+        "cur": {
+          "bin_usd": 25.0,
+          "poc": 96150.0,
+          "va_rel": "inside",
+          "vah": 97525.0,
+          "val": 94875.0,
+          "volume_btc": 742615.8
+        },
+        "prev": {
+          "bin_usd": 25.0,
+          "poc": 92850.0,
+          "va_rel": "above",
+          "vah": 94425.0,
+          "val": 91300.0,
+          "volume_btc": 1105220.4
+        }
+      }
+    }
+  },
+  "schema_version": "structure-1.0"
+}

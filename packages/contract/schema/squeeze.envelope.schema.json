@@ -1,0 +1,1639 @@
+{
+  "$defs": {
+    "CandidateBrief": {
+      "additionalProperties": false,
+      "description": "双所比对里单侧交易所的摘要。",
+      "properties": {
+        "chg_24h_pct": {
+          "title": "Chg 24H Pct",
+          "type": "number"
+        },
+        "funding_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Funding Pct"
+        },
+        "inst_id": {
+          "minLength": 1,
+          "title": "Inst Id",
+          "type": "string"
+        },
+        "oi_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Oi M"
+        },
+        "price": {
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "squeeze_score": {
+          "description": "0-100 的整数分",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Squeeze Score",
+          "type": "integer"
+        },
+        "stage_code": {
+          "enum": [
+            "PUMPING",
+            "IGNITE",
+            "STEALTH",
+            "WASHOUT",
+            "WATCH"
+          ],
+          "title": "Stage Code",
+          "type": "string"
+        },
+        "stage_label": {
+          "title": "Stage Label",
+          "type": "string"
+        },
+        "trade_url": {
+          "minLength": 1,
+          "title": "Trade Url",
+          "type": "string"
+        },
+        "vol_24h_m": {
+          "minimum": 0,
+          "title": "Vol 24H M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "inst_id",
+        "price",
+        "chg_24h_pct",
+        "vol_24h_m",
+        "oi_m",
+        "funding_pct",
+        "squeeze_score",
+        "stage_code",
+        "stage_label",
+        "trade_url"
+      ],
+      "title": "CandidateBrief",
+      "type": "object"
+    },
+    "DualRow": {
+      "additionalProperties": false,
+      "description": "两所都入围的标的。",
+      "properties": {
+        "binance": {
+          "$ref": "#/$defs/CandidateBrief"
+        },
+        "cross_prio": {
+          "enum": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "title": "Cross Prio",
+          "type": "integer"
+        },
+        "cross_tag": {
+          "title": "Cross Tag",
+          "type": "string"
+        },
+        "funding_diff_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "binance.funding_pct − okx.funding_pct，百分点；任一侧缺失为 null",
+          "title": "Funding Diff Pct"
+        },
+        "okx": {
+          "$ref": "#/$defs/CandidateBrief"
+        },
+        "sym": {
+          "minLength": 1,
+          "title": "Sym",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sym",
+        "cross_tag",
+        "cross_prio",
+        "binance",
+        "okx",
+        "funding_diff_pct"
+      ],
+      "title": "DualRow",
+      "type": "object"
+    },
+    "DualRules": {
+      "additionalProperties": false,
+      "description": "双所标签规则（自定基线）：按 prio 从高到低判定，取最高命中。",
+      "properties": {
+        "funding_diff_gte_pct": {
+          "description": "prio 2：|funding 差| ≥ 此值（百分点）",
+          "minimum": 0,
+          "title": "Funding Diff Gte Pct",
+          "type": "number"
+        },
+        "neg_funding_lte_pct": {
+          "description": "prio 3：两所 funding_pct 都 ≤ 此值",
+          "title": "Neg Funding Lte Pct",
+          "type": "number"
+        },
+        "strong_stages": {
+          "description": "prio 4：两所阶段都在此集合内",
+          "items": {
+            "enum": [
+              "PUMPING",
+              "IGNITE",
+              "STEALTH",
+              "WASHOUT",
+              "WATCH"
+            ],
+            "type": "string"
+          },
+          "title": "Strong Stages",
+          "type": "array"
+        },
+        "tags": {
+          "items": {
+            "$ref": "#/$defs/DualTag"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "strong_stages",
+        "neg_funding_lte_pct",
+        "funding_diff_gte_pct",
+        "tags"
+      ],
+      "title": "DualRules",
+      "type": "object"
+    },
+    "DualTag": {
+      "additionalProperties": false,
+      "description": "一个双所标签。",
+      "properties": {
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "prio": {
+          "enum": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "title": "Prio",
+          "type": "integer"
+        },
+        "tag": {
+          "description": "标签文案，即 cross_tag",
+          "title": "Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prio",
+        "tag",
+        "description"
+      ],
+      "title": "DualTag",
+      "type": "object"
+    },
+    "ExchangeCounts": {
+      "additionalProperties": false,
+      "description": "按交易所计数。",
+      "properties": {
+        "binance": {
+          "minimum": 0,
+          "title": "Binance",
+          "type": "integer"
+        },
+        "okx": {
+          "minimum": 0,
+          "title": "Okx",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "binance",
+        "okx"
+      ],
+      "title": "ExchangeCounts",
+      "type": "object"
+    },
+    "F1Rule": {
+      "additionalProperties": false,
+      "description": "F1 盘面结构：无现货加分，可与费率结算间隔加分叠加。",
+      "properties": {
+        "interval_scores": {
+          "items": {
+            "$ref": "#/$defs/IntervalScore"
+          },
+          "title": "Interval Scores",
+          "type": "array"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "no_spot_score": {
+          "minimum": 0,
+          "title": "No Spot Score",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "label",
+        "no_spot_score",
+        "interval_scores"
+      ],
+      "title": "F1Rule",
+      "type": "object"
+    },
+    "F2Rule": {
+      "additionalProperties": false,
+      "description": "F2 中小盘换手：仅当 OI ≤ `max_oi_m` 时，按 OI ÷ 24h 成交额分档。",
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "max_oi_m": {
+          "description": "适用的 OI 上限，百万美元",
+          "minimum": 0,
+          "title": "Max Oi M",
+          "type": "number"
+        },
+        "ratio_lt": {
+          "description": "oi_vol_ratio < 阈值",
+          "items": {
+            "$ref": "#/$defs/ScoreTier"
+          },
+          "minItems": 1,
+          "title": "Ratio Lt",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "max_oi_m",
+        "ratio_lt"
+      ],
+      "title": "F2Rule",
+      "type": "object"
+    },
+    "F3Rule": {
+      "additionalProperties": false,
+      "description": "F3 OI 暴增：24h 与 48h 的 OI 变化取大者分档。",
+      "properties": {
+        "doi_gte": {
+          "description": "max(doi_24h_pct, doi_48h_pct) ≥ 阈值（百分数）",
+          "items": {
+            "$ref": "#/$defs/ScoreTier"
+          },
+          "minItems": 1,
+          "title": "Doi Gte",
+          "type": "array"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "doi_gte"
+      ],
+      "title": "F3Rule",
+      "type": "object"
+    },
+    "F4Rule": {
+      "additionalProperties": false,
+      "description": "F4 费率与基差：负费率分档，基差足够负时再加分。",
+      "properties": {
+        "basis_bonus": {
+          "minimum": 0,
+          "title": "Basis Bonus",
+          "type": "integer"
+        },
+        "basis_lte_pct": {
+          "description": "basis_pct ≤ 此值时追加 basis_bonus",
+          "title": "Basis Lte Pct",
+          "type": "number"
+        },
+        "funding_lte": {
+          "description": "funding_pct ≤ 阈值（单期费率百分数）",
+          "items": {
+            "$ref": "#/$defs/ScoreTier"
+          },
+          "minItems": 1,
+          "title": "Funding Lte",
+          "type": "array"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "funding_lte",
+        "basis_lte_pct",
+        "basis_bonus"
+      ],
+      "title": "F4Rule",
+      "type": "object"
+    },
+    "F5Rule": {
+      "additionalProperties": false,
+      "description": "F5 筹码背离：大户多空比 ÷ 全体多空比分档，全体多空比偏空时再加分。",
+      "properties": {
+        "glb_ls_bonus": {
+          "minimum": 0,
+          "title": "Glb Ls Bonus",
+          "type": "integer"
+        },
+        "glb_ls_lt": {
+          "description": "glb_ls < 此值时追加 glb_ls_bonus",
+          "title": "Glb Ls Lt",
+          "type": "number"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "ls_div_gte": {
+          "description": "ls_div = top_ls ÷ glb_ls ≥ 阈值",
+          "items": {
+            "$ref": "#/$defs/ScoreTier"
+          },
+          "minItems": 1,
+          "title": "Ls Div Gte",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "ls_div_gte",
+        "glb_ls_lt",
+        "glb_ls_bonus"
+      ],
+      "title": "F5Rule",
+      "type": "object"
+    },
+    "F6Rule": {
+      "additionalProperties": false,
+      "description": "F6 基因与洗盘：历史爆发力分档，近 7 日回撤落在区间内时再加分。",
+      "properties": {
+        "dd_7d_max_pct": {
+          "description": "回撤区间上界，含",
+          "title": "Dd 7D Max Pct",
+          "type": "number"
+        },
+        "dd_7d_min_pct": {
+          "description": "回撤区间下界（更负的一端），含",
+          "title": "Dd 7D Min Pct",
+          "type": "number"
+        },
+        "dd_bonus": {
+          "minimum": 0,
+          "title": "Dd Bonus",
+          "type": "integer"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "max_3d_gte": {
+          "description": "max_3d_30d_pct ≥ 阈值（百分数）",
+          "items": {
+            "$ref": "#/$defs/ScoreTier"
+          },
+          "minItems": 1,
+          "title": "Max 3D Gte",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "max_3d_gte",
+        "dd_7d_min_pct",
+        "dd_7d_max_pct",
+        "dd_bonus"
+      ],
+      "title": "F6Rule",
+      "type": "object"
+    },
+    "FactorRules": {
+      "additionalProperties": false,
+      "description": "6 个因子的规则。",
+      "properties": {
+        "f1": {
+          "$ref": "#/$defs/F1Rule"
+        },
+        "f2": {
+          "$ref": "#/$defs/F2Rule"
+        },
+        "f3": {
+          "$ref": "#/$defs/F3Rule"
+        },
+        "f4": {
+          "$ref": "#/$defs/F4Rule"
+        },
+        "f5": {
+          "$ref": "#/$defs/F5Rule"
+        },
+        "f6": {
+          "$ref": "#/$defs/F6Rule"
+        }
+      },
+      "required": [
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6"
+      ],
+      "title": "FactorRules",
+      "type": "object"
+    },
+    "FactorScores": {
+      "additionalProperties": false,
+      "description": "6 个因子各自的得分；缺失输入的因子为 0。",
+      "properties": {
+        "f1": {
+          "minimum": 0,
+          "title": "F1",
+          "type": "integer"
+        },
+        "f2": {
+          "minimum": 0,
+          "title": "F2",
+          "type": "integer"
+        },
+        "f3": {
+          "minimum": 0,
+          "title": "F3",
+          "type": "integer"
+        },
+        "f4": {
+          "minimum": 0,
+          "title": "F4",
+          "type": "integer"
+        },
+        "f5": {
+          "minimum": 0,
+          "title": "F5",
+          "type": "integer"
+        },
+        "f6": {
+          "minimum": 0,
+          "title": "F6",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6"
+      ],
+      "title": "FactorScores",
+      "type": "object"
+    },
+    "IntervalScore": {
+      "additionalProperties": false,
+      "description": "资金费率结算间隔为 `interval_h` 小时时得 `score` 分。",
+      "properties": {
+        "interval_h": {
+          "exclusiveMinimum": 0,
+          "title": "Interval H",
+          "type": "integer"
+        },
+        "score": {
+          "minimum": 0,
+          "title": "Score",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "interval_h",
+        "score"
+      ],
+      "title": "IntervalScore",
+      "type": "object"
+    },
+    "Outcome": {
+      "additionalProperties": false,
+      "description": "一个窗口的归因结果（做多视角，百分数）。",
+      "properties": {
+        "filled_ms": {
+          "description": "回填时刻",
+          "minimum": 0,
+          "title": "Filled Ms",
+          "type": "integer"
+        },
+        "mae_pct": {
+          "description": "窗口内最低价 ÷ 触发价 − 1（最大不利波动）",
+          "title": "Mae Pct",
+          "type": "number"
+        },
+        "mfe_pct": {
+          "description": "窗口内最高价 ÷ 触发价 − 1（最大有利波动）",
+          "title": "Mfe Pct",
+          "type": "number"
+        },
+        "ret_pct": {
+          "description": "窗口末收盘 ÷ 触发价 − 1",
+          "title": "Ret Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ret_pct",
+        "mfe_pct",
+        "mae_pct",
+        "filled_ms"
+      ],
+      "title": "Outcome",
+      "type": "object"
+    },
+    "PrefilterRules": {
+      "additionalProperties": false,
+      "description": "粗筛入围条件（自定基线）：成交额达标，且满足任一附加条件。",
+      "properties": {
+        "abs_chg_24h_gte_pct": {
+          "description": "|chg_24h_pct| ≥ 此值",
+          "minimum": 0,
+          "title": "Abs Chg 24H Gte Pct",
+          "type": "number"
+        },
+        "deep_scan_limit": {
+          "description": "每所深扫数量上限",
+          "minimum": 0,
+          "title": "Deep Scan Limit",
+          "type": "integer"
+        },
+        "funding_lte_pct": {
+          "description": "funding_pct ≤ 此值",
+          "title": "Funding Lte Pct",
+          "type": "number"
+        },
+        "include_no_spot": {
+          "description": "无现货是否直接入围",
+          "title": "Include No Spot",
+          "type": "boolean"
+        },
+        "min_vol_24h_usd": {
+          "description": "24h 成交额下限，美元",
+          "minimum": 0,
+          "title": "Min Vol 24H Usd",
+          "type": "number"
+        },
+        "top_vol_rank": {
+          "description": "成交额排名前 N 直接入围",
+          "minimum": 0,
+          "title": "Top Vol Rank",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "min_vol_24h_usd",
+        "abs_chg_24h_gte_pct",
+        "funding_lte_pct",
+        "include_no_spot",
+        "top_vol_rank",
+        "deep_scan_limit"
+      ],
+      "title": "PrefilterRules",
+      "type": "object"
+    },
+    "RunInfo": {
+      "additionalProperties": false,
+      "description": "一轮扫描的元信息。",
+      "properties": {
+        "deep_scanned": {
+          "$ref": "#/$defs/ExchangeCounts",
+          "description": "每所深扫数量"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "errors": {
+          "description": "本轮非致命错误的简短描述",
+          "items": {
+            "type": "string"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "finished_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Finished Ms",
+          "type": "integer"
+        },
+        "id": {
+          "description": "本轮扫描的唯一标识（不透明字符串）",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "rule_version": {
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "started_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Started Ms",
+          "type": "integer"
+        },
+        "universe": {
+          "$ref": "#/$defs/ExchangeCounts",
+          "description": "每所全市场 USDT 永续数量"
+        }
+      },
+      "required": [
+        "id",
+        "started_ms",
+        "finished_ms",
+        "duration_ms",
+        "rule_version",
+        "universe",
+        "deep_scanned",
+        "errors"
+      ],
+      "title": "RunInfo",
+      "type": "object"
+    },
+    "ScoreTier": {
+      "additionalProperties": false,
+      "description": "一个分档：命中 `threshold` 得 `score` 分。",
+      "properties": {
+        "score": {
+          "minimum": 0,
+          "title": "Score",
+          "type": "integer"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "threshold",
+        "score"
+      ],
+      "title": "ScoreTier",
+      "type": "object"
+    },
+    "SignalOutcomes": {
+      "additionalProperties": false,
+      "description": "四个窗口的归因；JSON 键是 \"4h\" / \"24h\" / \"48h\" / \"72h\"，null 表示待回填。",
+      "properties": {
+        "24h": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "48h": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "4h": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "72h": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "4h",
+        "24h",
+        "48h",
+        "72h"
+      ],
+      "title": "SignalOutcomes",
+      "type": "object"
+    },
+    "SignalRow": {
+      "additionalProperties": false,
+      "description": "一条信号：候选进入非 WATCH 阶段时记录。",
+      "properties": {
+        "exchange": {
+          "enum": [
+            "binance",
+            "okx"
+          ],
+          "title": "Exchange",
+          "type": "string"
+        },
+        "id": {
+          "description": "信号唯一标识（不透明字符串）",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "outcomes": {
+          "$ref": "#/$defs/SignalOutcomes"
+        },
+        "price": {
+          "description": "触发价",
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "score": {
+          "description": "触发时的总分",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Score",
+          "type": "integer"
+        },
+        "stage_code": {
+          "enum": [
+            "PUMPING",
+            "IGNITE",
+            "STEALTH",
+            "WASHOUT",
+            "WATCH"
+          ],
+          "title": "Stage Code",
+          "type": "string"
+        },
+        "sym": {
+          "minLength": 1,
+          "title": "Sym",
+          "type": "string"
+        },
+        "triggered_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Triggered Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "exchange",
+        "sym",
+        "stage_code",
+        "score",
+        "price",
+        "triggered_ms",
+        "outcomes"
+      ],
+      "title": "SignalRow",
+      "type": "object"
+    },
+    "SignalRules": {
+      "additionalProperties": false,
+      "description": "信号与归因参数（自定基线）。",
+      "properties": {
+        "cooldown_h": {
+          "description": "同 exchange+inst_id+stage 的去重冷却期，小时",
+          "minimum": 0,
+          "title": "Cooldown H",
+          "type": "number"
+        },
+        "max_rows": {
+          "description": "块里下发的最近信号条数",
+          "exclusiveMinimum": 0,
+          "title": "Max Rows",
+          "type": "integer"
+        },
+        "min_kline_coverage_pct": {
+          "description": "K 线数量低于预期的这个百分比则不回填",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Min Kline Coverage Pct",
+          "type": "number"
+        },
+        "settle_delay_min": {
+          "description": "窗口结束后再等多少分钟才回填",
+          "minimum": 0,
+          "title": "Settle Delay Min",
+          "type": "integer"
+        },
+        "stats_days": {
+          "description": "阶段统计回看天数",
+          "exclusiveMinimum": 0,
+          "title": "Stats Days",
+          "type": "integer"
+        },
+        "windows_h": {
+          "description": "回填窗口，小时",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Windows H",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cooldown_h",
+        "windows_h",
+        "settle_delay_min",
+        "min_kline_coverage_pct",
+        "stats_days",
+        "max_rows"
+      ],
+      "title": "SignalRules",
+      "type": "object"
+    },
+    "SqueezeBlock": {
+      "additionalProperties": false,
+      "description": "squeeze 块 payload。",
+      "properties": {
+        "candidates": {
+          "description": "仅 stage != WATCH 或 score >= rules.list_min_score 的候选",
+          "items": {
+            "$ref": "#/$defs/SqueezeCandidate"
+          },
+          "title": "Candidates",
+          "type": "array"
+        },
+        "dual": {
+          "items": {
+            "$ref": "#/$defs/DualRow"
+          },
+          "title": "Dual",
+          "type": "array"
+        },
+        "rules": {
+          "$ref": "#/$defs/SqueezeRules"
+        },
+        "run": {
+          "$ref": "#/$defs/RunInfo"
+        },
+        "signals": {
+          "description": "最近 N 条，按触发时间倒序",
+          "items": {
+            "$ref": "#/$defs/SignalRow"
+          },
+          "title": "Signals",
+          "type": "array"
+        },
+        "stage_stats": {
+          "items": {
+            "$ref": "#/$defs/StageStat"
+          },
+          "title": "Stage Stats",
+          "type": "array"
+        }
+      },
+      "required": [
+        "run",
+        "rules",
+        "candidates",
+        "dual",
+        "signals",
+        "stage_stats"
+      ],
+      "title": "SqueezeBlock",
+      "type": "object"
+    },
+    "SqueezeCandidate": {
+      "additionalProperties": false,
+      "description": "榜单里的一行：某交易所的一个合约。所有键必填，标 `| None` 的字段缺数据时给 null。",
+      "properties": {
+        "action_hint": {
+          "title": "Action Hint",
+          "type": "string"
+        },
+        "basis_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "基差 (标记价 ÷ 指数价 − 1)，百分数",
+          "title": "Basis Pct"
+        },
+        "chg_24h_pct": {
+          "description": "24h 涨跌幅，百分数",
+          "title": "Chg 24H Pct",
+          "type": "number"
+        },
+        "chg_4h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "4h 涨跌幅，百分数",
+          "title": "Chg 4H Pct"
+        },
+        "cross_prio": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                2,
+                3,
+                4
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "双所标签优先级；非双所为 null",
+          "title": "Cross Prio"
+        },
+        "cross_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "双所标签文案；非双所为 null",
+          "title": "Cross Tag"
+        },
+        "dd_7d_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 7 日自高点回撤，百分数（≤ 0）",
+          "title": "Dd 7D Pct"
+        },
+        "doi_24h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "OI 24h 变化，百分数",
+          "title": "Doi 24H Pct"
+        },
+        "doi_48h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "OI 48h 变化，百分数",
+          "title": "Doi 48H Pct"
+        },
+        "exchange": {
+          "enum": [
+            "binance",
+            "okx"
+          ],
+          "title": "Exchange",
+          "type": "string"
+        },
+        "factor_scores": {
+          "$ref": "#/$defs/FactorScores"
+        },
+        "fr_int_h": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "资金费率结算间隔，小时",
+          "title": "Fr Int H"
+        },
+        "funding_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "单期资金费率，百分数",
+          "title": "Funding Pct"
+        },
+        "glb_ls": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "全体账户多空比",
+          "title": "Glb Ls"
+        },
+        "has_spot": {
+          "description": "该所是否有同币种现货",
+          "title": "Has Spot",
+          "type": "boolean"
+        },
+        "inst_id": {
+          "description": "交易所原生合约标识",
+          "minLength": 1,
+          "title": "Inst Id",
+          "type": "string"
+        },
+        "is_dual": {
+          "description": "另一所是否也入围",
+          "title": "Is Dual",
+          "type": "boolean"
+        },
+        "ls_div": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "top_ls ÷ glb_ls",
+          "title": "Ls Div"
+        },
+        "max_3d_30d_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 30 日内最大的 3 日涨幅，百分数",
+          "title": "Max 3D 30D Pct"
+        },
+        "oi_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "持仓量，百万美元",
+          "title": "Oi M"
+        },
+        "oi_vol_ratio": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "oi_m ÷ vol_24h_m",
+          "title": "Oi Vol Ratio"
+        },
+        "peer_score": {
+          "anyOf": [
+            {
+              "description": "0-100 的整数分",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "另一所的总分；非双所为 null",
+          "title": "Peer Score"
+        },
+        "peer_stage": {
+          "anyOf": [
+            {
+              "enum": [
+                "PUMPING",
+                "IGNITE",
+                "STEALTH",
+                "WASHOUT",
+                "WATCH"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "另一所的阶段；非双所为 null",
+          "title": "Peer Stage"
+        },
+        "price": {
+          "description": "最新价，USDT",
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "rule_version": {
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "squeeze_score": {
+          "description": "总分，封顶 rules.score_cap",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Squeeze Score",
+          "type": "integer"
+        },
+        "stage_code": {
+          "enum": [
+            "PUMPING",
+            "IGNITE",
+            "STEALTH",
+            "WASHOUT",
+            "WATCH"
+          ],
+          "title": "Stage Code",
+          "type": "string"
+        },
+        "stage_label": {
+          "title": "Stage Label",
+          "type": "string"
+        },
+        "sym": {
+          "description": "base 币种代号，两所口径一致",
+          "minLength": 1,
+          "title": "Sym",
+          "type": "string"
+        },
+        "taker_bs": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "主动买卖量比",
+          "title": "Taker Bs"
+        },
+        "top_ls": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "大户多空比",
+          "title": "Top Ls"
+        },
+        "trade_url": {
+          "description": "交易所合约交易页外链",
+          "minLength": 1,
+          "title": "Trade Url",
+          "type": "string"
+        },
+        "triggers": {
+          "description": "命中因子的中文说明",
+          "items": {
+            "type": "string"
+          },
+          "title": "Triggers",
+          "type": "array"
+        },
+        "updated_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Updated Ms",
+          "type": "integer"
+        },
+        "vol_24h_m": {
+          "description": "24h 成交额，百万美元",
+          "minimum": 0,
+          "title": "Vol 24H M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "exchange",
+        "sym",
+        "inst_id",
+        "price",
+        "chg_4h_pct",
+        "chg_24h_pct",
+        "vol_24h_m",
+        "oi_m",
+        "oi_vol_ratio",
+        "doi_24h_pct",
+        "doi_48h_pct",
+        "has_spot",
+        "fr_int_h",
+        "funding_pct",
+        "basis_pct",
+        "top_ls",
+        "glb_ls",
+        "ls_div",
+        "taker_bs",
+        "dd_7d_pct",
+        "max_3d_30d_pct",
+        "squeeze_score",
+        "factor_scores",
+        "stage_code",
+        "stage_label",
+        "triggers",
+        "action_hint",
+        "rule_version",
+        "updated_ms",
+        "is_dual",
+        "cross_tag",
+        "cross_prio",
+        "peer_score",
+        "peer_stage",
+        "trade_url"
+      ],
+      "title": "SqueezeCandidate",
+      "type": "object"
+    },
+    "SqueezeRules": {
+      "additionalProperties": false,
+      "description": "评分规则全集。",
+      "properties": {
+        "dual": {
+          "$ref": "#/$defs/DualRules"
+        },
+        "factors": {
+          "$ref": "#/$defs/FactorRules"
+        },
+        "list_min_score": {
+          "description": "WATCH 阶段候选进入榜单的最低分",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "List Min Score",
+          "type": "integer"
+        },
+        "prefilter": {
+          "$ref": "#/$defs/PrefilterRules"
+        },
+        "rule_version": {
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "score_cap": {
+          "description": "总分封顶",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Score Cap",
+          "type": "integer"
+        },
+        "signals": {
+          "$ref": "#/$defs/SignalRules"
+        },
+        "stage_thresholds": {
+          "$ref": "#/$defs/StageThresholds"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/StageMeta"
+          },
+          "maxItems": 5,
+          "minItems": 5,
+          "title": "Stages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rule_version",
+        "score_cap",
+        "list_min_score",
+        "factors",
+        "stage_thresholds",
+        "stages",
+        "prefilter",
+        "dual",
+        "signals"
+      ],
+      "title": "SqueezeRules",
+      "type": "object"
+    },
+    "StageMeta": {
+      "additionalProperties": false,
+      "description": "阶段的展示文案。",
+      "properties": {
+        "action_hint": {
+          "description": "该阶段的操作提示，即候选的 action_hint",
+          "title": "Action Hint",
+          "type": "string"
+        },
+        "code": {
+          "enum": [
+            "PUMPING",
+            "IGNITE",
+            "STEALTH",
+            "WASHOUT",
+            "WATCH"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "description": {
+          "description": "判定条件的文字说明",
+          "title": "Description",
+          "type": "string"
+        },
+        "label": {
+          "description": "阶段中文名，即候选的 stage_label",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "label",
+        "description",
+        "action_hint"
+      ],
+      "title": "StageMeta",
+      "type": "object"
+    },
+    "StageStat": {
+      "additionalProperties": false,
+      "description": "近 N 日某阶段信号的统计；24h 指标在 sample_24h = 0 时为 null。",
+      "properties": {
+        "avg_mae_24h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avg Mae 24H Pct"
+        },
+        "avg_mfe_24h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avg Mfe 24H Pct"
+        },
+        "avg_ret_24h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avg Ret 24H Pct"
+        },
+        "count": {
+          "description": "该阶段信号总数",
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "sample_24h": {
+          "description": "已回填 24h 的信号数",
+          "minimum": 0,
+          "title": "Sample 24H",
+          "type": "integer"
+        },
+        "stage_code": {
+          "enum": [
+            "PUMPING",
+            "IGNITE",
+            "STEALTH",
+            "WASHOUT",
+            "WATCH"
+          ],
+          "title": "Stage Code",
+          "type": "string"
+        },
+        "win_rate_24h_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "24h 收益 > 0 的占比，百分数",
+          "title": "Win Rate 24H Pct"
+        }
+      },
+      "required": [
+        "stage_code",
+        "count",
+        "win_rate_24h_pct",
+        "avg_ret_24h_pct",
+        "avg_mfe_24h_pct",
+        "avg_mae_24h_pct",
+        "sample_24h"
+      ],
+      "title": "StageStat",
+      "type": "object"
+    },
+    "StageThresholds": {
+      "additionalProperties": false,
+      "description": "阶段判定阈值；按 PUMPING → IGNITE → STEALTH → WASHOUT → WATCH 顺序，命中即止。\n\n涨跌幅与回撤是百分数，score 是总分。",
+      "properties": {
+        "ignite_chg_24h_gte": {
+          "title": "Ignite Chg 24H Gte",
+          "type": "number"
+        },
+        "ignite_chg_24h_lt": {
+          "title": "Ignite Chg 24H Lt",
+          "type": "number"
+        },
+        "ignite_score_gte": {
+          "description": "0-100 的整数分",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Ignite Score Gte",
+          "type": "integer"
+        },
+        "pumping_chg_24h_gte": {
+          "title": "Pumping Chg 24H Gte",
+          "type": "number"
+        },
+        "stealth_chg_24h_gte": {
+          "title": "Stealth Chg 24H Gte",
+          "type": "number"
+        },
+        "stealth_chg_24h_lt": {
+          "title": "Stealth Chg 24H Lt",
+          "type": "number"
+        },
+        "stealth_score_gte": {
+          "description": "0-100 的整数分",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Stealth Score Gte",
+          "type": "integer"
+        },
+        "washout_chg_24h_lt": {
+          "title": "Washout Chg 24H Lt",
+          "type": "number"
+        },
+        "washout_dd_7d_lte": {
+          "title": "Washout Dd 7D Lte",
+          "type": "number"
+        },
+        "washout_max_3d_30d_gte": {
+          "title": "Washout Max 3D 30D Gte",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pumping_chg_24h_gte",
+        "ignite_chg_24h_gte",
+        "ignite_chg_24h_lt",
+        "ignite_score_gte",
+        "stealth_score_gte",
+        "stealth_chg_24h_gte",
+        "stealth_chg_24h_lt",
+        "washout_max_3d_30d_gte",
+        "washout_dd_7d_lte",
+        "washout_chg_24h_lt"
+      ],
+      "title": "StageThresholds",
+      "type": "object"
+    }
+  },
+  "$id": "squeeze-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/SqueezeBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "squeeze 块信封（squeeze-1.0）",
+  "type": "object"
+}

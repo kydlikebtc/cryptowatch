@@ -1,0 +1,98 @@
+import type { Severity, StageCode } from "./contract/index.ts";
+
+/**
+ * 前端所有可调参数集中在这里，业务代码不许散落魔法数字。
+ * 评分与阶段阈值不在此处：它们由服务端通过 squeeze 块的 `rules` 下发。
+ */
+export const APP_CONFIG = {
+  productName: "加密交易台",
+  productTagline: "妖币雷达 · 逼空潜伏监控",
+  disclaimer: "仅供研究，不构成投资建议",
+  api: {
+    login: "/api/auth/login",
+    logout: "/api/auth/logout",
+    me: "/api/me",
+    blocks: "/api/blocks",
+    stream: "/api/stream",
+    price: "/api/price",
+  },
+  health: {
+    /** 块年龄超过 cadence 的多少倍算「数据延迟」。 */
+    delayedFactor: 1.5,
+    /** 超过多少倍算「数据过期」。 */
+    staleFactor: 3,
+    /** 重新计算年龄的间隔。 */
+    tickMs: 15_000,
+  },
+  clock: {
+    /** 本地时钟与服务端相差超过这么多才校正（Date 头只有秒级精度，还叠加网络延迟）。 */
+    toleranceMs: 5_000,
+  },
+  sync: {
+    /** 还拿不到 cadence_s（无数据 / 出错）时的轮询间隔。 */
+    fallbackPollMs: 30_000,
+    /** 实时通道断开 / 不可用期间的轮询间隔上限（正常时按 cadence_s 轮询）。 */
+    streamDownPollMs: 60_000,
+    backoff: { baseMs: 1_000, maxMs: 30_000, jitter: 0.2 },
+    /** 订阅信息（设备数、到期日）的刷新间隔。 */
+    meRefreshMs: 300_000,
+  },
+  terminal: {
+    /** P1 只跑 BTC；标的代号与契约里的 symbol 一致。 */
+    symbol: "BTC",
+    price: {
+      /** 价格超过这么久没更新显示「价格延迟」。 */
+      staleMs: 10_000,
+      /** SSE 没在送价时，兜底接口的轮询间隔。 */
+      pollMs: 5_000,
+      /** 重新判断价格是否延迟的间隔。 */
+      tickMs: 1_000,
+    },
+    ladder: {
+      /** 可选步长（美元），从细到粗；不会细于服务端的 bucket_usd。 */
+      steps: [100, 250, 500, 1000],
+      /** 价格跨度 ÷ 步长 不超过这么多档时选用该步长，否则换更粗的。 */
+      maxSpanRows: 48,
+      /** 每桶每侧最多显示几条。 */
+      perSideMax: 5,
+    },
+    /** GEX 柱图横轴最多标几个行权价。 */
+    gexMaxTicks: 8,
+    range: {
+      /** 位置条在箱体两侧各留出多少（占箱宽的百分比）来画探出箱外的现价；再远就贴边显示。 */
+      overflowPct: 20,
+    },
+    sentinels: {
+      /** 新到的事件高亮多久。 */
+      highlightMs: 60_000,
+      /** 提示音与浏览器通知只对这个严重度及以上的新事件生效（高亮不受限）。 */
+      alertMinSeverity: "warn" as Severity,
+      /** 一轮新事件最多弹几条浏览器通知，多出来的合成一条汇总。 */
+      notifyMaxPerBatch: 3,
+      /** 记住多少个见过的事件 id，用来判断哪些是新事件。 */
+      seenMax: 400,
+      /**
+       * 事件发生超过这么久才第一次见到的，不算新事件：不高亮、不响、不弹通知
+       * （服务重启补算或重建时会一次带出一批历史事件）。
+       */
+      freshMaxAgeMs: 600_000,
+      /** 提示音：依次响的几个音（Hz）、每个音的时长与间隔（秒）、音量（0–1）。 */
+      beep: { freqsHz: [880, 1175], toneS: 0.12, gapS: 0.05, gain: 0.08 },
+    },
+  },
+  squeeze: {
+    oiSurgeTopN: 18,
+    powderKegTopN: 20,
+    /** 「S 级」「A 级」对应的阶段。 */
+    gradeS: "STEALTH" as StageCode,
+    gradeA: "IGNITE" as StageCode,
+    /** 信号列表一次最多渲染多少行（其余折叠）。 */
+    signalPageSize: 50,
+    minScoreStep: 5,
+  },
+} as const;
+
+export interface HealthFactors {
+  readonly delayedFactor: number;
+  readonly staleFactor: number;
+}

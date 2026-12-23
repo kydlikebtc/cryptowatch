@@ -1,0 +1,213 @@
+/* BTC 终端 · 结构区（二）：波段状态卡与「波段历程」抽屉 */
+
+/* ---------- 波段状态卡 ---------- */
+.wave {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.lamps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.lamp {
+  --lamp: var(--text-3);
+  display: grid;
+  justify-items: center;
+  gap: 0.1rem;
+  padding: 0.4rem 0.2rem 0.45rem;
+  background: var(--bg-sunken);
+  border-top: 3px solid transparent;
+  color: var(--text-3);
+  font-size: 0.82rem;
+  line-height: 1.25;
+  text-align: center;
+}
+.lamp--forming,
+.wave__phase--forming {
+  --lamp: var(--f3);
+}
+.lamp--mature,
+.wave__phase--mature {
+  --lamp: var(--f6);
+}
+.lamp--breakout,
+.wave__phase--breakout {
+  --lamp: var(--f1);
+}
+.lamp--expansion,
+.wave__phase--expansion {
+  --lamp: var(--f2);
+}
+.lamp--target,
+.wave__phase--target {
+  --lamp: var(--f4);
+}
+.lamp--failed,
+.wave__phase--failed {
+  --lamp: var(--danger);
+}
+.wave__phase--idle {
+  --lamp: var(--text-3);
+}
+.lamp__no {
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 0.8rem;
+}
+.lamp.is-on {
+  background: color-mix(in srgb, var(--lamp) 14%, var(--bg-raise));
+  border-top-color: var(--lamp);
+  color: var(--text);
+  font-weight: 650;
+}
+.lamp.is-on .lamp__no {
+  background: var(--lamp);
+  border-color: var(--lamp);
+  color: var(--bg);
+  font-weight: 700;
+}
+.wave__now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+}
+.wave__phase {
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--lamp, var(--text-3));
+  white-space: nowrap;
+}
+.wave__now .wave__phase {
+  font-size: 1.2rem;
+}
+.wave__dur {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.wave__tip {
+  flex: 1 1 100%;
+  color: var(--text-2);
+  font-size: 0.92rem;
+}
+.wave__subtitle {
+  margin-bottom: 0.3rem;
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+/* 每格自带 1px 描边、格间留 1px：最后一行没排满时，空位露出的是面板底色而不是一块灰 */
+.boosts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 1px;
+  padding: 1px;
+}
+.boost {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.5rem;
+  align-items: baseline;
+  padding: 0.35rem 0.55rem;
+  background: var(--bg-raise);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.boost__label {
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.boost__value {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.boost__reading {
+  grid-column: 1 / -1;
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+/* 不可用的因子：虚线框 + 灰字，和有读数的明显不同 */
+.boost--off {
+  background: var(--bg-sunken);
+  outline: 1px dashed var(--line-strong);
+  outline-offset: -3px;
+}
+.boost--off .boost__label {
+  color: var(--text-3);
+}
+.wave__history {
+  justify-self: start;
+}
+
+/* ---------- 抽屉（波段历程） ---------- */
+.drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+}
+.drawer__backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg-sunken) 78%, transparent);
+}
+.drawer__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(46rem, 100%);
+  height: 100%;
+  background: var(--bg-raise);
+  border-left: 1px solid var(--line-strong);
+}
+.drawer__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.75rem;
+  min-height: var(--topbar-h);
+  padding: 0.35rem var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.drawer__title {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.drawer__meta {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.drawer__close {
+  margin-left: auto;
+}
+.drawer__body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--pad);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.tbl--compact .tbl__th,
+.tbl--compact .tbl__td {
+  padding: 0.3rem 0.5rem;
+}
+.tbl--compact .wave__phase {
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .lamp__label {
+    font-size: 0.74rem;
+  }
+  .lamp {
+    padding-inline: 0.1rem;
+  }
+}

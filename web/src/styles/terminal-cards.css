@@ -1,0 +1,357 @@
+/* BTC 终端：各卡片内部的样式（版面与 KPI 条在 terminal.css） */
+
+/* ---------- 资金费率 / OI ---------- */
+.ftone {
+  display: inline-block;
+  padding: 0 0.45em;
+  border-left: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  color: var(--text);
+  font-size: 0.9em;
+  line-height: 1.6;
+}
+.ftone--bullish {
+  --tone: var(--up);
+}
+.ftone--bearish {
+  --tone: var(--down);
+}
+.ftone--neutral {
+  --tone: var(--text-3);
+}
+.ftone--caution {
+  --tone: var(--warn);
+}
+.tbl__row--total > * {
+  background: var(--bg-sunken);
+  font-weight: 650;
+}
+.tbl__row--total > .tbl__sticky {
+  background: var(--bg-sunken);
+}
+.oi__flow {
+  min-width: 8rem;
+}
+.oi__verdict {
+  color: var(--text-2);
+}
+.flowbar {
+  display: block;
+  width: 100%;
+  min-width: 7rem;
+  height: 0.55rem;
+  border-radius: 1px;
+}
+.flowbar__seg--open_long {
+  fill: var(--up);
+  background: var(--up);
+}
+.flowbar__seg--close_short {
+  fill: color-mix(in srgb, var(--up) 45%, var(--bg-raise));
+  background: color-mix(in srgb, var(--up) 45%, var(--bg-raise));
+}
+.flowbar__seg--open_short {
+  fill: var(--down);
+  background: var(--down);
+}
+.flowbar__seg--close_long {
+  fill: color-mix(in srgb, var(--down) 45%, var(--bg-raise));
+  background: color-mix(in srgb, var(--down) 45%, var(--bg-raise));
+}
+.flowbar__seg--unknown {
+  fill: var(--line-strong);
+  background: var(--line-strong);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  padding: 0.45rem var(--pad);
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 0.82rem;
+}
+.legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.legend__swatch {
+  width: 0.7rem;
+  height: 0.55rem;
+}
+
+/* ---------- 现货 ---------- */
+.spot {
+  display: grid;
+  gap: 0.9rem;
+}
+.spot__venue + .spot__venue {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.spot__name {
+  margin-bottom: 0.4rem;
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+.spot__lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.6rem 1rem;
+  margin-top: 0.7rem;
+}
+.spot__h {
+  margin-bottom: 0.2rem;
+  color: var(--text-3);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+.spot__row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.12rem 0;
+  font-size: 0.92rem;
+}
+.spot__row > :last-child {
+  margin-left: auto;
+}
+.wall__tag {
+  padding: 0 0.35em;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 0.76rem;
+}
+.wall__tag--new {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---------- 基差 ---------- */
+.basis {
+  display: grid;
+  gap: 0.6rem;
+}
+.basis__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.basis__val {
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.basis__venues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.8rem;
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.alert {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--tone, var(--line-strong));
+  border-radius: var(--radius);
+  color: var(--tone, var(--text-3));
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.alert--regular {
+  --tone: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.alert--super {
+  --tone: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.spark {
+  display: block;
+  width: 100%;
+  height: 4.6rem;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.spark--empty {
+  display: grid;
+  place-items: center;
+  font-size: 0.88rem;
+}
+.spark__line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.spark__mean {
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+.spark__dot {
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* ---------- 结构 ---------- */
+.vp__poc {
+  font-weight: 700;
+}
+.varel {
+  font-size: 0.9em;
+}
+.varel--above {
+  color: var(--up);
+}
+.varel--below {
+  color: var(--down);
+}
+.varel--inside {
+  color: var(--text-2);
+}
+.npoc {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.15rem 1rem;
+  padding: 0 var(--pad) 0.6rem;
+}
+.npoc__item {
+  display: grid;
+  grid-template-columns: 1.6rem auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+.npoc__item > :last-child {
+  justify-self: end;
+}
+.npoc__period {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
+.npoc__period--month {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.npoc__age {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+/* ---------- 期权 ---------- */
+.options__empty {
+  padding: 0.6rem var(--pad);
+}
+.gex {
+  padding: 0.25rem var(--pad) 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.gex__svg {
+  display: block;
+  width: 100%;
+  min-width: 34rem;
+  max-width: 50rem;
+  height: auto;
+}
+.gex__zero {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.gex__bar--pos {
+  fill: var(--up);
+}
+.gex__bar--neg {
+  fill: var(--down);
+}
+.gex__tick {
+  fill: var(--text-3);
+  font-family: var(--font-num);
+  font-size: 11px;
+}
+.gex__marker line {
+  stroke: var(--tone);
+  stroke-width: 1.2;
+}
+.gex__marker text {
+  fill: var(--tone);
+  font-size: 11px;
+  font-weight: 600;
+}
+.gex__marker--flip {
+  --tone: var(--warn);
+}
+.gex__marker--flip line {
+  stroke-dasharray: 4 3;
+}
+.gex__marker--price {
+  --tone: var(--accent);
+}
+
+/* ---------- 宏观 ---------- */
+.macro {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.6rem;
+}
+.macro__item {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.macro__item--off {
+  border-style: dashed;
+  background: var(--bg-sunken);
+}
+.macro__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.macro__value {
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.macro__sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.7rem;
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 760px) {
+  .basis__val {
+    font-size: 1.45rem;
+  }
+  /* 未接入的条目多：窄屏排成两列，可用的条目独占一行 */
+  .macro {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .macro__item:not(.macro__item--off) {
+    grid-column: 1 / -1;
+  }
+  .macro__title {
+    flex-wrap: wrap;
+  }
+}

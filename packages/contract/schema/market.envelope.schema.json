@@ -1,0 +1,414 @@
+{
+  "$defs": {
+    "DataHealth": {
+      "additionalProperties": false,
+      "description": "一个数据源的健康状态。",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ok=false 时的简短原因",
+          "title": "Error"
+        },
+        "last_ok_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次成功的时刻；从未成功为 null",
+          "title": "Last Ok Ms"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次成功请求的耗时，毫秒",
+          "title": "Latency Ms"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "source": {
+          "description": "数据源名，如 \"binance.rest\"",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "ok",
+        "last_ok_ms",
+        "latency_ms",
+        "error"
+      ],
+      "title": "DataHealth",
+      "type": "object"
+    },
+    "MarketBlock": {
+      "additionalProperties": false,
+      "description": "market 块 payload。",
+      "properties": {
+        "atr_1h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "1h K 线的 Wilder ATR(14)，美元",
+          "title": "Atr 1H"
+        },
+        "atr_4h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "4h K 线的 Wilder ATR(14)，美元",
+          "title": "Atr 4H"
+        },
+        "cb_premium_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "cb_premium_usd ÷ 币安现货价 × 100",
+          "title": "Cb Premium Pct"
+        },
+        "cb_premium_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Coinbase 溢价 = Coinbase 现货价 − 币安现货价，美元；负值为折价",
+          "title": "Cb Premium Usd"
+        },
+        "change_24h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "滚动 24h 涨跌幅",
+          "title": "Change 24H Pct"
+        },
+        "data_health": {
+          "description": "market 服务自己的数据源健康，source 如 \"binance.rest\"、\"binance.ws\"",
+          "items": {
+            "$ref": "#/$defs/DataHealth"
+          },
+          "title": "Data Health",
+          "type": "array"
+        },
+        "ma55_bias": {
+          "anyOf": [
+            {
+              "enum": [
+                "long_only",
+                "short_only"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "price ≥ ma55_daily 为 long_only，否则 short_only",
+          "title": "Ma55 Bias"
+        },
+        "ma55_daily": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "日线收盘价 MA55（只用已收盘日线），美元",
+          "title": "Ma55 Daily"
+        },
+        "ma55_dist_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "(price ÷ ma55_daily − 1) × 100",
+          "title": "Ma55 Dist Pct"
+        },
+        "maxpain_pull": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaxpainPull"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "没有剩余 ≤ 168h 的交割日，或 price / atr_4h / 期权数据缺失时为 null"
+        },
+        "options_kpi": {
+          "$ref": "#/$defs/OptionsKpi"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "现价，美元（币安 U 本位永续最新价）",
+          "title": "Price"
+        },
+        "symbol": {
+          "description": "标的 base 币种代号，大写，如 \"BTC\"",
+          "pattern": "^[A-Z0-9]{1,20}$",
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "symbol",
+        "price",
+        "change_24h_pct",
+        "atr_1h",
+        "atr_4h",
+        "ma55_daily",
+        "ma55_dist_pct",
+        "ma55_bias",
+        "cb_premium_usd",
+        "cb_premium_pct",
+        "options_kpi",
+        "maxpain_pull",
+        "data_health"
+      ],
+      "title": "MarketBlock",
+      "type": "object"
+    },
+    "MaxpainPull": {
+      "additionalProperties": false,
+      "description": "痛点磁吸 = `dist_atr × decay_w × oi_share`；取剩余 ≤ 168h 的交割日里 OI 最大的一个。",
+      "properties": {
+        "decay_w": {
+          "description": "时间衰减权重（自定基线）：1 − rem_h/168，截断到 [0,1]",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Decay W",
+          "type": "number"
+        },
+        "dist_atr": {
+          "description": "(mp_px − price) ÷ atr_4h，带符号",
+          "title": "Dist Atr",
+          "type": "number"
+        },
+        "expiry": {
+          "description": "期权交割日，ISO 日期（UTC），如 \"2026-12-25\"；Deribit 在当日 08:00 UTC 交割",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Expiry",
+          "type": "string"
+        },
+        "mp_px": {
+          "description": "该交割日的 Max Pain 行权价，美元",
+          "exclusiveMinimum": 0,
+          "title": "Mp Px",
+          "type": "number"
+        },
+        "oi_share": {
+          "description": "该交割日 OI 占全链 OI 的比例",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Oi Share",
+          "type": "number"
+        },
+        "pull": {
+          "description": "磁吸值；正值表示痛点在现价上方（向上吸），负值向下",
+          "title": "Pull",
+          "type": "number"
+        },
+        "rem_h": {
+          "description": "距交割的剩余小时",
+          "maximum": 168,
+          "minimum": 0,
+          "title": "Rem H",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pull",
+        "mp_px",
+        "rem_h",
+        "expiry",
+        "oi_share",
+        "dist_atr",
+        "decay_w"
+      ],
+      "title": "MaxpainPull",
+      "type": "object"
+    },
+    "OptionsKpi": {
+      "additionalProperties": false,
+      "description": "期权 KPI，取自最近一次期权计算（options 块每 300s 才更新一次）。还没算出过时全部为 null。",
+      "properties": {
+        "dvol": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deribit DVOL 指数，年化波动率百分数（52.3 表示 52.3%）",
+          "title": "Dvol"
+        },
+        "gamma_flip": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "净 GEX 符号翻转价，美元；网格内无翻转为 null",
+          "title": "Gamma Flip"
+        },
+        "gex_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "全链做市商净 Gamma 敞口（每 1% 波动），百万美元；可为负",
+          "title": "Gex M"
+        },
+        "pc_ratio_oi": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "全链 Put OI ÷ Call OI（按合约张数）",
+          "title": "Pc Ratio Oi"
+        },
+        "skew_25d_7d": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "7 日 25Δ 偏度 = IV(25Δ put) − IV(25Δ call)，波动率百分点；正值表示看跌更贵",
+          "title": "Skew 25D 7D"
+        }
+      },
+      "required": [
+        "dvol",
+        "skew_25d_7d",
+        "pc_ratio_oi",
+        "gex_m",
+        "gamma_flip"
+      ],
+      "title": "OptionsKpi",
+      "type": "object"
+    }
+  },
+  "$id": "market-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/MarketBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "market 块信封（market-1.0）",
+  "type": "object"
+}

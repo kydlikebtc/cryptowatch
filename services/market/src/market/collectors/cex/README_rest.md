@@ -1,0 +1,103 @@
+# 四所 REST 采集器（`market.collectors.cex.*_rest`）
+
+币安（现货 + U 本位、币本位）、Bybit、OKX、Coinbase 的公开只读行情，实现 `market.ports` 里的能力协议。
+不带任何密钥。
+
+```python
+from market.collectors.cex.factory_rest import build_cex_rest_collectors
+
+collectors = build_cex_rest_collectors(settings)  # 币安、币安币本位、Bybit、OKX、Coinbase
+bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
+```
+
+冒烟（真实联网，不进 CI）：`uv run python -m market.collectors.cex.smoke_rest`（需要代理时设 `MARKET_HTTP_PROXY`）。
+
+| 文件 | 职责 |
+|---|---|
+| `options_rest.py` | `CexRestOptions`：主机、报价币、分页大小、币安权重折算（都有默认值） |
+| `common_rest.py` | 数值解析、按窗口翻页的 1m K 线、订单簿截取、`RestBase` |
+| `<venue>_rest.py` + `<venue>_parse_rest.py` | 采集器与纯解析函数 |
+| `factory_rest.py` | 组装：代理、超时、限流（`Settings.limit_for(venue)`）、重试、健康 |
+| `smoke_rest.py` | 冒烟脚本 |
+
+## 能力与口径
+
+| 场所（`venue`） | 1m K 线 | 高周期 K 线 | OI | 费率 | 价格 | 订单簿 |
+|---|---|---|---|---|---|---|
+| `binance` | 现货 + 永续（含主动买入量） | 现货 + 永续 | Y | Y | 标记 / 指数 / 最新 / 现货 | 现货 |
+| `binance_coinm` | - | - | Y | - | - | - |
+| `bybit` | 永续 | - | Y | Y | 标记 / 指数 / 最新 / 现货 | - |
+| `okx` | 永续 | - | Y | Y | 标记 / 指数 / 最新 / 现货 | - |
+| `coinbase` | 现货（BTC-USD） | - | - | - | 现货 | 现货 |
+
+- **合约名**：币安 / Bybit `BTCUSDT`，币安币本位 `BTCUSD_PERP`，OKX `BTC-USDT-SWAP`（指数与现货 `BTC-USDT`），Coinbase `BTC-USD`。
+- **只返回已收盘 K 线**：窗口右端先收紧到 `floor(now / 1 分钟)`，未收盘的那一分钟根本不请求；交易所多给的也会被滤掉。
+  OKX 另外要求 `confirm == "1"`。区间内交易所没有的分钟（停机、Coinbase 无成交）直接缺失。
+- **分页**：把 `[start, end)` 切成每段恰好一页的小窗口顺序请求，与各所返回的排序无关。
+  35 天 = 50,400 根：币安 51 页（1000 / 页）、Bybit 51 页、OKX 504 页（100 / 页）、Coinbase 168 页（300 / 页）。
+- **主动买卖量**：只有币安有（K 线第 10 列 taker buy base；卖 = 成交量 − 买）。其余三所为 None。
+- **OI**：
+  - 币安 U 本位：`openInterest`（BTC）× `premiumIndex.markPrice`。
+  - 币安币本位：`openInterest`（张）× `exchangeInfo.contractSize`（美元 / 张，BTCUSD 为 100）= 美元；÷ 标记价 = BTC。面值每个合约只查一次。
+  - Bybit：ticker 的 `openInterest`（BTC）与 `openInterestValue`（美元）。
+  - OKX：`oiCcy`（BTC）与 `oiUsd`；缺 `oiCcy` 时用 `oi`（张）× `ctVal × ctMult`（面值，0.01 BTC / 张），缺 `oiUsd` 时 × 标记价。
+- **费率**（`rate_pct` 为单期百分数）：
+  - 币安：`premiumIndex.lastFundingRate`；间隔取 `fundingInfo.fundingIntervalHours`，未列出或端点失败时用默认 8 小时并记 `funding_interval_defaulted` 日志。
+  - Bybit：ticker 的 `fundingRate` 与 `fundingIntervalHour`。
+  - OKX：`fundingRate`（将在 `fundingTime` 结算的本期预测值）；间隔 = `nextFundingTime − fundingTime`；`next_funding_ms = fundingTime`。
+- **价格**：各子项相互独立，失败的留 None 并记 `optional_fetch_failed`；全部失败才抛错。
+- **订单簿**：只留中间价 ±`depth_pct`% 的档位。币安 REST 每侧最多 5000 档，覆盖不到时 `covered_pct` 如实给出
+  （冒烟实测约 2.7%–3.3%）；Coinbase `level=2` 是完整聚合订单簿，`covered_pct` 恒等于 `depth_pct`。
+- **错误**：全部抛 `netkit.CollectorError` 子类。HTTP 4xx → `HttpStatusError`；Bybit `retCode != 0` / OKX `code != "0"` →
+  `ExchangeApiError`；结构不符 → `ResponseFormatError`。Bybit `10006`、OKX `50011`（限流）会按退避重试。
+- **限流**：`Settings.limit_for(venue)` 的 rps / burst / 并发。币安按权重计：一次请求消耗 `权重 ÷ weight_per_token` 个令牌
+  （现货 5、U 本位 2、币本位 2），默认 rps 下每分钟最多用掉官方权重上限的一半。
+
+## 端点核实表（2026-12-19 对照官方文档，并各录制了一份真实响应）
+
+依据：`binance/binance-spot-api-docs` 的 `rest-api.md`、`developers.binance.com` 衍生品文档、
+`bybit-exchange.github.io/docs/v5`、`www.okx.com/docs-v5/en`、`docs.cdp.coinbase.com`（Exchange API）。
+
+| 端点 | 参数 | 权重 / 限流 | 备注 |
+|---|---|---|---|
+| 币安 `GET api.binance.com/api/v3/klines` | `symbol` `interval` `startTime` `endTime` `limit`（≤1000） | 2 | 列：开盘时刻、开、高、低、收、量、收盘时刻、成交额、笔数、主动买入量… |
+| 币安 `GET /api/v3/depth` | `symbol` `limit`（≤5000） | ≤100: 5；≤500: 25；≤1000: 50；≤5000: 250 | `bids` / `asks` 为 `[价, 量]`；无时间字段 |
+| 币安 `GET /api/v3/ticker/price` | `symbol` | 2 | `price` |
+| 币安 `GET fapi.binance.com/fapi/v1/klines` | 同现货，`limit` ≤1500 | <100: 1；<500: 2；≤1000: 5；>1000: 10 | 列序同现货 |
+| 币安 `GET /fapi/v1/markPriceKlines` | `symbol` `interval` `startTime` `endTime` `limit`（≤1500） | 与 `/fapi/v1/klines` 相同分档 | 标记价 K 线；列序同 K 线，成交量与主动买入量列恒为 `"0"`（存为 `market="mark"`，不填买卖量）；基差历史用它 |
+| 币安 `GET /fapi/v1/openInterest` | `symbol` | 1 | `openInterest` `time` |
+| 币安 `GET /fapi/v1/premiumIndex` | `symbol` | 1 | `markPrice` `indexPrice` `lastFundingRate` `nextFundingTime` `time` |
+| 币安 `GET /fapi/v1/fundingInfo` | 无 | 0；与 `fundingRate` 共享 500 次 / 5 分钟 / IP | 只列出调整过上下限或间隔的合约 |
+| 币安 `GET /fapi/v2/ticker/price` | `symbol` | 见未核实项 | `price` `time` |
+| 币安 `GET dapi.binance.com/dapi/v1/openInterest` | `symbol` | 1 | `openInterest` `contractType` `time` |
+| 币安 `GET /dapi/v1/premiumIndex` | `symbol` 或 `pair` | 10 | 返回数组 |
+| 币安 `GET /dapi/v1/exchangeInfo` | 无 | 1 | `symbols[].contractSize`；`rateLimits` 里权重上限 2400 / 分钟 |
+| Bybit `GET api.bybit.com/v5/market/kline` | `category=linear` `symbol` `interval=1` `start` `end` `limit`（≤1000） | IP 600 次 / 5 秒 | 降序；线性合约 `volume` 为 base 币 |
+| Bybit `GET /v5/market/tickers` | `category` `symbol` | 同上 | 线性：`markPrice` `indexPrice` `lastPrice` `openInterest` `openInterestValue` `fundingRate` `nextFundingTime` `fundingIntervalHour` |
+| OKX `GET www.okx.com/api/v5/market/history-candles` | `instId` `bar=1m` `after` `before` `limit`（≤100） | 20 次 / 2 秒（IP） | 降序；`[ts,o,h,l,c,vol,volCcy,volCcyQuote,confirm]`，合约 `volCcy` 为 base 币 |
+| OKX `GET /api/v5/public/open-interest` | `instType=SWAP` `instId` | 20 次 / 2 秒（IP + instId） | `oi`（张）`oiCcy`（币）`oiUsd` |
+| OKX `GET /api/v5/public/funding-rate` | `instId` | 10 次 / 2 秒（IP + instId） | 间隔按 `nextFundingTime − fundingTime` |
+| OKX `GET /api/v5/public/mark-price` | `instType=SWAP` `instId` | 10 次 / 2 秒（IP + instId） | `markPx` |
+| OKX `GET /api/v5/market/index-tickers` | `instId=BTC-USDT` | 20 次 / 2 秒（IP） | `idxPx` |
+| OKX `GET /api/v5/market/ticker` | `instId` | 20 次 / 2 秒（IP） | `last` |
+| OKX `GET /api/v5/public/instruments` | `instType=SWAP` `instId` | 20 次 / 2 秒（IP + instType） | `ctVal` `ctMult` `ctType`（只在 OI 缺 `oiCcy` 时调用） |
+| Coinbase `GET api.exchange.coinbase.com/products/{id}/candles` | `granularity=60` `start` `end` | 公开端点 10 次 / 秒 / IP（突发 15） | 一次最多 300 根，超出整个请求被拒；列 `[时刻(秒), 低, 高, 开, 收, 量]`；无成交的分钟没有记录 |
+| Coinbase `GET /products/{id}/ticker` | 无 | 同上 | `price` `time`（ISO 8601） |
+| Coinbase `GET /products/{id}/book` | `level=2` | 同上 | 完整聚合订单簿，`[价, 量, 订单数]`；BTC-USD 响应约 1 MB |
+
+## 未核实项
+
+- 币安 `/fapi/v2/ticker/price`：官方文档页太长没取到这一节，路径与字段只经过实测（返回 `symbol` / `price` / `time`），权重按 1 计。
+- 币安 `openInterest` 的单位：U 本位文档没写（实测 ≈ base 币数量）；币本位文档只写 "Open interest"，按相邻的持仓统计端点
+  （`sumOpenInterest` 单位 cont）与实测判断为张数。`contractSize` 文档没写单位，按币安合约规格（BTCUSD 每张 100 美元）理解；
+  实测换算结果 15.6k BTC / 7.3 亿美元，量级合理。
+- 币安 `fundingInfo` 未列出合约时的默认间隔（8 小时）文档没写，已做成参数；录制当天 BTCUSDT 在列表里。
+- 币安 `lastFundingRate` 文档没说明是「上一期已结算」还是「本期预测」，按当前费率使用。
+- Bybit ticker 的 `openInterest` / `openInterestValue` 单位、顶层 `time` 是否为毫秒：文档没写，按实测
+  （`openInterestValue ÷ openInterest ≈ 标记价`，`time` 为 13 位）。
+- Bybit K 线 `start` / `end`、Coinbase K 线 `start` / `end`（接受 Unix 秒）都是「按开盘时刻、两端含」：文档没写，按实测。
+- OKX `history-candles` 同时带 `after` 与 `before`（都是开区间）：文档只分别说明了两个参数，组合用法按实测。
+- Bybit 超过 IP 限流返回 HTTP 403 并要求停 10 分钟：`netkit.HttpClient` 把 403 当作「被拒」（不重试、计入健康），
+  但不会像 429 / 418 那样登记主机封禁期；默认 5 rps 离 600 次 / 5 秒很远，实际未触发过。
+- 默认限流（`market.config.DEFAULT_VENUE_LIMITS`：bybit / okx 5 rps、coinbase 3 rps）都低于上表的官方上限，未做压测。
+- Coinbase 完整订单簿每轮约 1 MB，60 秒一次的带宽与解析开销未在长时间运行下评估；官方建议实时数据用 WebSocket。

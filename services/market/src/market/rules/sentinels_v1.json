@@ -1,0 +1,191 @@
+{
+  "rule_version": "sentinel-rules-v1",
+  "engine": {
+    "max_per_round": 8,
+    "max_per_hour": 30,
+    "retention_days": 30,
+    "block_events": 40,
+    "counts_window_h": 24,
+    "recent_window_h": 48
+  },
+  "categories": {
+    "structure": "结构",
+    "market": "行情",
+    "derivatives": "衍生品",
+    "positioning": "持仓",
+    "options": "期权",
+    "system": "系统"
+  },
+  "rules": {
+    "box_breakout": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "hot_severity_alert": 1
+      }
+    },
+    "breakout_failed": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "target_hit": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "wave_phase": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 14400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "pivot_confirmed": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 604800,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "price_spike": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 900,
+      "cooldown_s": 900,
+      "notify": true,
+      "params": {
+        "window_min": 15,
+        "atr_mult": 1.5,
+        "base_short_days": 7,
+        "base_long_days": 30,
+        "min_base_days": 5
+      }
+    },
+    "liq_burst": {
+      "enabled": true,
+      "severity": "alert",
+      "dedup_s": 900,
+      "cooldown_s": 900,
+      "notify": true,
+      "params": {
+        "window_min": 5,
+        "mult": 3.0,
+        "base_days": 7,
+        "min_base_days": 2,
+        "min_usd": 1000000
+      }
+    },
+    "basis_extreme": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "spot_cvd_extreme": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 14400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "window_h": 4,
+        "abs_z": 2.5,
+        "base_days": 30,
+        "min_base_days": 20
+      }
+    },
+    "new_trap": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 259200,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "trap_state": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 259200,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "cvd_divergence": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "divergence_confirmed": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "maxpain_shift": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 21600,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "lookback_h": 24,
+        "tolerance_min": 30,
+        "mp_change_pct": 3.0,
+        "oi_change_pct": 15.0
+      }
+    },
+    "data_health": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": false,
+      "params": {
+        "down_min": 5
+      }
+    }
+  },
+  "notify": {
+    "retries": 3,
+    "backoff_base_s": 1.0,
+    "backoff_max_s": 30.0,
+    "timeout_s": 10.0,
+    "queue_max": 200,
+    "uncertain_retries": 1,
+    "redeliver_window_s": 1800,
+    "pause_max_s": 600,
+    "channels": {
+      "telegram": {
+        "min_severity": null,
+        "cats": null
+      },
+      "feishu": {
+        "min_severity": null,
+        "cats": null
+      },
+      "wecom": {
+        "min_severity": null,
+        "cats": null
+      }
+    }
+  }
+}

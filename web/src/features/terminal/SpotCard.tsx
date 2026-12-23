@@ -1,0 +1,126 @@
+import { Num } from "../../components/Num.tsx";
+import type { SpotRow, Wall, Zone } from "../../contract/index.ts";
+import { fmtUsdM, toneOf } from "../../lib/format.ts";
+import { ACCUMULATING, fmtBtc, fmtLevel } from "../../lib/formatMarket.ts";
+import { BlockPanel } from "./BlockPanel.tsx";
+import { venueName } from "./venues.ts";
+
+/** 主动买卖量来自成交流，历史不足时为 null：显示「积累中」。 */
+function Flow({ value, signed = true }: { readonly value: number | null; readonly signed?: boolean }) {
+  if (value === null) return <span className="tone-na">{ACCUMULATING}</span>;
+  return <Num tone={signed ? toneOf(value) : "flat"}>{fmtBtc(value, { signed })}</Num>;
+}
+
+function Stat({ label, children, title }: { readonly label: string; readonly children: React.ReactNode; readonly title?: string }) {
+  return (
+    <div className="stat" title={title}>
+      <dt className="stat__label">{label}</dt>
+      <dd className="stat__value">{children}</dd>
+    </div>
+  );
+}
+
+function ZoneList({ title, zones }: { readonly title: string; readonly zones: readonly Zone[] }) {
+  return (
+    <div className="spot__list">
+      <h4 className="spot__h">{title}</h4>
+      {zones.length === 0 ? (
+        <p className="tone-na">{ACCUMULATING}</p>
+      ) : (
+        <ul>
+          {zones.map((zone) => (
+            <li key={`${zone.lo}-${zone.hi}`} className="spot__row">
+              <span className="num">
+                {fmtLevel(zone.lo)}–{fmtLevel(zone.hi)}
+              </span>
+              <span className={zone.side === "buy" ? "tone-up" : "tone-down"}>
+                {zone.side === "buy" ? "净买" : "净卖"}
+              </span>
+              <Num tone={toneOf(zone.net_btc)}>{fmtBtc(zone.net_btc, { signed: true })}</Num>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function WallList({ walls }: { readonly walls: readonly Wall[] }) {
+  return (
+    <div className="spot__list">
+      <h4 className="spot__h">挂单墙</h4>
+      {walls.length === 0 ? (
+        <p className="tone-na">—</p>
+      ) : (
+        <ul>
+          {walls.map((wall) => (
+            <li key={`${wall.side}-${wall.price}`} className="spot__row">
+              <span className={wall.side === "ask" ? "tone-down" : "tone-up"}>{wall.side === "ask" ? "卖" : "买"}</span>
+              <span className="num">{fmtLevel(wall.price)}</span>
+              <span className="num">
+                {fmtBtc(wall.btc)} · {fmtUsdM(wall.usd_m)}
+              </span>
+              <span
+                className={`wall__tag wall__tag--${wall.persistence}`}
+                title={wall.persistence === "stable" ? "上一轮同价位已存在" : "本轮新出现"}
+              >
+                {wall.persistence === "stable" ? "持续" : "新"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SpotVenue({ row }: { readonly row: SpotRow }) {
+  return (
+    <section className="spot__venue" aria-label={`${venueName(row.venue)} 现货`}>
+      <h3 className="spot__name">{venueName(row.venue)}</h3>
+      <dl className="stats">
+        <Stat label="24h 净买入">
+          <Flow value={row.net_24h_btc} />
+        </Stat>
+        <Stat label="主动买 / 卖">
+          <Flow value={row.buy_24h_btc} signed={false} /> / <Flow value={row.sell_24h_btc} signed={false} />
+        </Stat>
+        <Stat label="7 日基线" title="过去 7 个完整 24h 窗口的日均净量">
+          <Flow value={row.base_7d_btc} />
+        </Stat>
+        <Stat label="30 日基线" title="过去 30 个完整 24h 窗口的日均净量">
+          <Flow value={row.base_30d_btc} />
+        </Stat>
+        <Stat label="速率 1h / 4h / 24h" title="主动净买入速率，BTC / 小时">
+          <Flow value={row.rate_1h} /> / <Flow value={row.rate_4h} /> / <Flow value={row.rate_24h} />
+        </Stat>
+      </dl>
+      <div className="spot__lists">
+        <ZoneList title="24h 集中区" zones={row.zones_24h} />
+        <ZoneList title="72h 集中区" zones={row.zones_72h} />
+        <WallList walls={row.walls} />
+      </div>
+    </section>
+  );
+}
+
+/** 现货主动净买卖卡：订阅 derivatives 块。 */
+export function SpotCard() {
+  return (
+    <BlockPanel
+      name="derivatives"
+      title="现货主动净买卖"
+      note={(block) =>
+        `单位 BTC。集中区 = 等宽价格桶内主动净量绝对值前三；挂单墙 = 现价附近按固定价位聚合的挂单量前三（桶宽与范围为自定基线，规则 ${block.rule_version}）；买墙标在桶的下沿、卖墙标在桶的上沿；「持续」= 上一轮订单簿同一价位已有相当规模的挂单，否则记「新」；订单簿过期时不显示挂单墙。Coinbase 溢价要求两所现货价时间对齐，否则留空。Coinbase 的买卖量来自实时成交流，历史不可回补，窗口不足时显示「积累中」。`
+      }
+    >
+      {(block) => (
+        <div className="spot">
+          {block.spot.map((row) => (
+            <SpotVenue key={row.venue} row={row} />
+          ))}
+        </div>
+      )}
+    </BlockPanel>
+  );
+}

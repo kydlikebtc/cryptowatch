@@ -1,0 +1,143 @@
+{
+  "$defs": {
+    "CoreBlock": {
+      "additionalProperties": false,
+      "description": "core 块 payload。",
+      "properties": {
+        "data_health": {
+          "items": {
+            "$ref": "#/$defs/DataHealth"
+          },
+          "title": "Data Health",
+          "type": "array"
+        },
+        "notices": {
+          "description": "面向用户的公告文案",
+          "items": {
+            "type": "string"
+          },
+          "title": "Notices",
+          "type": "array"
+        }
+      },
+      "required": [
+        "data_health",
+        "notices"
+      ],
+      "title": "CoreBlock",
+      "type": "object"
+    },
+    "DataHealth": {
+      "additionalProperties": false,
+      "description": "一个数据源的健康状态。",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ok=false 时的简短原因",
+          "title": "Error"
+        },
+        "last_ok_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次成功的时刻；从未成功为 null",
+          "title": "Last Ok Ms"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次成功请求的耗时，毫秒",
+          "title": "Latency Ms"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "source": {
+          "description": "数据源名，如 \"binance.rest\"",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "ok",
+        "last_ok_ms",
+        "latency_ms",
+        "error"
+      ],
+      "title": "DataHealth",
+      "type": "object"
+    }
+  },
+  "$id": "core-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/CoreBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "core 块信封（core-1.0）",
+  "type": "object"
+}

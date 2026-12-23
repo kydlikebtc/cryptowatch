@@ -1,0 +1,70 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+import type { BlockName } from "../contract/index.ts";
+import { APP_CONFIG } from "../config.ts";
+import type { BlockState, BlocksState } from "../data/blockStore.ts";
+import { priceFreshness } from "../data/price.ts";
+import type { PriceFreshness } from "../data/price.ts";
+import type { StreamStatus } from "../data/stream.ts";
+import { useServices } from "./servicesContext.ts";
+
+/** 订阅某个数据块的状态。 */
+export function useBlock<N extends BlockName>(name: N): BlockState<N> {
+  const { blockStore } = useServices();
+  return useSyncExternalStore(
+    blockStore.subscribe,
+    () => blockStore.getState()[name] as BlockState<N>,
+  );
+}
+
+/** 订阅全部数据块的状态（需要跨块汇总时用；单张卡片请用 useBlock）。 */
+export function useBlocks(): BlocksState {
+  const { blockStore } = useServices();
+  return useSyncExternalStore(blockStore.subscribe, blockStore.getState);
+}
+
+export function useLiveStatus(): StreamStatus {
+  const { liveStore } = useServices();
+  return useSyncExternalStore(liveStore.subscribe, liveStore.getState);
+}
+
+/** 每隔 tickMs 更新一次的「当前时间」，用来计算数据年龄。 */
+export function useNow(tickMs: number): number {
+  const { nowMs } = useServices();
+  const [now, setNow] = useState(nowMs);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(nowMs());
+    }, tickMs);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [nowMs, tickMs]);
+  return now;
+}
+
+export interface LivePrice {
+  /** 最新实时价；还没收到过为 null。 */
+  readonly price: number | null;
+  readonly tsMs: number | null;
+  readonly freshness: PriceFreshness;
+}
+
+/**
+ * 订阅实时价。挂载期间登记为价格使用者（没有使用者时兜底轮询不会发请求），
+ * 并按 tickMs 重新判断「价格延迟」。
+ */
+export function useLivePrice(): LivePrice {
+  const { priceStore, priceFeed } = useServices();
+  const state = useSyncExternalStore(priceStore.subscribe, priceStore.getState);
+  const { staleMs, tickMs } = APP_CONFIG.terminal.price;
+  const nowMs = useNow(tickMs);
+  useEffect(() => priceFeed.retain(), [priceFeed]);
+  // 新价刚到时 nowMs 还是上一拍的值，取两者较大的，避免把刚到的价判成「来自未来」。
+  const at = Math.max(nowMs, state.receivedAtMs ?? 0);
+  const freshness = priceFreshness(state, at, {
+    staleMs,
+    clockToleranceMs: APP_CONFIG.clock.toleranceMs,
+  });
+  return { price: state.tick?.price ?? null, tsMs: state.tick?.ts_ms ?? null, freshness };
+}

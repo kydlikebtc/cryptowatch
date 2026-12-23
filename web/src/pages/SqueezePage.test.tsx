@@ -1,0 +1,277 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { ApiError } from "../data/http.ts";
+import { squeezeFixture } from "../test/fixtures.ts";
+import { fakeServices, renderWithApp } from "../test/render.tsx";
+import { SqueezePage } from "./SqueezePage.tsx";
+
+const fixture = squeezeFixture();
+
+async function renderReady(options: Parameters<typeof fakeServices>[0] = {}) {
+  const services = fakeServices(options);
+  const view = renderWithApp(<SqueezePage />, { services, route: "/squeeze" });
+  await screen.findByRole("region", { name: "筛选总榜" });
+  return { ...view, services };
+}
+
+function boardRows(): HTMLElement[] {
+  const board = screen.getByRole("region", { name: "筛选总榜" });
+  return within(board).getAllByTestId("candidate-row");
+}
+
+function firstSym(): string {
+  return within(boardRows()[0]!).getAllByRole("link")[0]!.textContent;
+}
+
+describe("妖币页 · 状态", () => {
+  it("加载中", async () => {
+    const services = fakeServices();
+    services.startSync = () => () => undefined;
+    renderWithApp(<SqueezePage />, { services, route: "/squeeze" });
+    expect(await screen.findByText("正在加载妖币雷达数据…")).toBeInTheDocument();
+  });
+
+  it("503 no_data：说明计算节点还没有产出", async () => {
+    renderWithApp(<SqueezePage />, { services: fakeServices({ squeeze: null }), route: "/squeeze" });
+    expect(await screen.findByText("暂无数据")).toBeInTheDocument();
+    expect(screen.getByText(/计算节点还没有推送过妖币雷达数据/)).toBeInTheDocument();
+  });
+
+  it("出错：显示原因并可重试", async () => {
+    const user = userEvent.setup();
+    const services = fakeServices({ squeeze: new ApiError(500, "internal") });
+    renderWithApp(<SqueezePage />, { services, route: "/squeeze" });
+    expect(await screen.findByText("数据加载失败")).toBeInTheDocument();
+    expect(screen.getByText(/500 internal/)).toBeInTheDocument();
+    services.replies.squeeze = { status: "ok", envelope: fixture, etag: '"x"' };
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("region", { name: "筛选总榜" })).toBeInTheDocument();
+  });
+
+  it("本轮没有任何入围标的", async () => {
+    const empty = {
+      ...fixture,
+      payload: { ...fixture.payload, candidates: [], dual: [], signals: [], stage_stats: [] },
+    };
+    await renderReady({ squeeze: empty });
+    expect(screen.getByText("本轮没有入围标的")).toBeInTheDocument();
+    expect(screen.getByText("本轮没有两所同时入围的标的")).toBeInTheDocument();
+    expect(screen.getByText("暂无 OI 正增长的标的")).toBeInTheDocument();
+    expect(screen.getByText("暂无负费率的高分标的")).toBeInTheDocument();
+    expect(screen.getByText("暂无信号记录")).toBeInTheDocument();
+  });
+});
+
+describe("妖币页 · 概览", () => {
+  it("页头显示规则版本、更新时间与本轮错误", async () => {
+    await renderReady();
+    const header = screen.getByTestId("squeeze-header");
+    expect(header).toHaveTextContent("规则v0.1");
+    expect(header).toHaveTextContent("1 分钟前");
+    expect(header).toHaveTextContent("每 10 分钟");
+    expect(within(header).getByText("本轮 1 条采集错误")).toBeInTheDocument();
+    expect(header).toHaveTextContent("多空比接口超时");
+  });
+
+  it("KPI 条的六个指标", async () => {
+    await renderReady();
+    const kpi = screen.getByRole("region", { name: "关键指标" });
+    const cell = (name: string) => within(kpi).getByRole("group", { name });
+    expect(cell("扫描覆盖")).toHaveTextContent("810");
+    expect(cell("扫描覆盖")).toHaveTextContent("币安 542");
+    expect(cell("扫描覆盖")).toHaveTextContent("OKX 268");
+    expect(cell("扫描覆盖")).toHaveTextContent("深扫 271");
+    expect(cell("双所重合")).toHaveTextContent("5");
+    expect(cell("双所重合")).toHaveTextContent("强共振 2");
+    expect(cell("S 级")).toHaveTextContent("3");
+    expect(cell("S 级")).toHaveTextContent("潜伏蓄势");
+    expect(cell("A 级")).toHaveTextContent("3");
+    expect(cell("暴拉 / 负费率")).toHaveTextContent("3/13");
+    expect(cell("头号标的")).toHaveTextContent("ZEPH");
+    expect(cell("头号标的")).toHaveTextContent("100");
+    expect(within(cell("头号标的")).getByRole("link", { name: /ZEPH/ })).toHaveAttribute(
+      "href",
+      "https://www.binance.com/zh-CN/futures/ZEPHUSDT",
+    );
+  });
+});
+
+describe("妖币页 · 筛选总榜", () => {
+  it("默认按总分降序列出全部候选，合约名外链到交易页", async () => {
+    await renderReady();
+    const rows = boardRows();
+    expect(rows).toHaveLength(16);
+    const link = within(rows[0]!).getByRole("link", { name: /ZEPH/ });
+    expect(link).toHaveAttribute("href", "https://www.binance.com/zh-CN/futures/ZEPHUSDT");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    expect(link.getAttribute("rel")).toContain("noreferrer");
+    expect(rows[0]).toHaveTextContent("暴拉中");
+    expect(rows[0]).toHaveTextContent("+58.40%");
+    expect(rows[0]).toHaveTextContent("−0.182%");
+    expect(rows[0]).toHaveTextContent("$412.5M");
+    expect(rows[0]).toHaveTextContent("无现货");
+    expect(screen.getByText("16 / 16")).toBeInTheDocument();
+  });
+
+  it("缺失的数据显示占位符而不是 0", async () => {
+    await renderReady();
+    const quill = boardRows().find((row) => row.textContent.includes("QUILL"))!;
+    const cells = within(quill).getAllByRole("cell");
+    expect(cells.some((c) => c.textContent === "—")).toBe(true);
+  });
+
+  it("按交易所筛选", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("radio", { name: "OKX" }));
+    expect(boardRows()).toHaveLength(8);
+    expect(screen.getByText("8 / 16")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "币安" }));
+    expect(boardRows()).toHaveLength(8);
+  });
+
+  it("按阶段筛选（可多选、可取消）", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    const filters = screen.getByRole("group", { name: "阶段" });
+    await user.click(within(filters).getByRole("checkbox", { name: /潜伏蓄势/ }));
+    expect(boardRows()).toHaveLength(3);
+    await user.click(within(filters).getByRole("checkbox", { name: /点火/ }));
+    expect(boardRows()).toHaveLength(6);
+    await user.click(within(filters).getByRole("checkbox", { name: /潜伏蓄势/ }));
+    expect(boardRows()).toHaveLength(3);
+  });
+
+  it("仅无现货与最低分", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("checkbox", { name: "仅无现货" }));
+    expect(boardRows()).toHaveLength(7);
+    const minScore = screen.getByRole("spinbutton", { name: "最低分" });
+    await user.clear(minScore);
+    await user.type(minScore, "90");
+    expect(boardRows()).toHaveLength(2);
+  });
+
+  it("搜索代码；没有结果时可一键清除筛选", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.type(screen.getByRole("searchbox", { name: "搜索代码" }), "zzz");
+    expect(screen.getByText("没有符合筛选条件的标的")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(boardRows()).toHaveLength(16);
+  });
+
+  it("点击列头排序并切换方向", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    const board = screen.getByRole("region", { name: "筛选总榜" });
+    const scoreHeader = within(board).getByRole("columnheader", { name: /总分/ });
+    expect(scoreHeader).toHaveAttribute("aria-sort", "descending");
+
+    await user.click(within(board).getByRole("button", { name: /费率/ }));
+    expect(within(board).getByRole("columnheader", { name: /费率/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(scoreHeader).toHaveAttribute("aria-sort", "none");
+    expect(firstSym()).toContain("EMBER");
+
+    await user.click(within(board).getByRole("button", { name: /费率/ }));
+    expect(within(board).getByRole("columnheader", { name: /费率/ })).toHaveAttribute("aria-sort", "descending");
+    expect(firstSym()).toContain("PYRE");
+  });
+
+  it("展开一行可看到触发条件与操作提示", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    const row = boardRows()[0]!;
+    await user.click(within(row).getByRole("button", { name: "展开 ZEPH 详情" }));
+    const detail = screen.getByTestId("candidate-detail");
+    expect(detail).toHaveTextContent("盘面结构：无现货，费率 4h 一结");
+    expect(detail).toHaveTextContent("行情已在加速");
+    expect(detail).toHaveTextContent("双所强共振");
+    await user.click(within(row).getByRole("button", { name: "收起 ZEPH 详情" }));
+    expect(screen.queryByTestId("candidate-detail")).not.toBeInTheDocument();
+  });
+});
+
+describe("妖币页 · 双所比对与排行", () => {
+  it("双所比对列出每个标的的标签与两所数据", async () => {
+    await renderReady();
+    const dual = screen.getByRole("region", { name: "双所比对" });
+    const rows = within(dual).getAllByTestId("dual-row");
+    expect(rows).toHaveLength(5);
+    const lumo = rows.find((row) => row.textContent.includes("LUMO"))!;
+    expect(lumo).toHaveTextContent("双所强共振");
+    expect(lumo).toHaveTextContent("−0.021%");
+    expect(lumo).toHaveTextContent("−0.015%");
+    expect(lumo).toHaveTextContent("−0.006");
+    expect(within(lumo).getByRole("link", { name: "LUMOUSDT" })).toHaveAttribute(
+      "href",
+      "https://www.binance.com/zh-CN/futures/LUMOUSDT",
+    );
+    expect(within(lumo).getByRole("link", { name: "LUMO-USDT-SWAP" })).toBeInTheDocument();
+  });
+
+  it("48h OI 暴增榜按增幅降序", async () => {
+    await renderReady();
+    const panel = screen.getByRole("region", { name: "48h OI 暴增 Top18" });
+    const items = within(panel).getAllByRole("listitem");
+    expect(items).toHaveLength(12);
+    expect(items[0]).toHaveTextContent("ZEPH");
+    expect(items[0]).toHaveTextContent("+142.0%");
+  });
+
+  it("逼空火药桶只收负费率的高分标的", async () => {
+    await renderReady();
+    const panel = screen.getByRole("region", { name: "逼空火药桶 Top20" });
+    const items = within(panel).getAllByRole("listitem");
+    expect(items).toHaveLength(11);
+    expect(items[0]).toHaveTextContent("ZEPH");
+    expect(items[0]).toHaveTextContent("−0.182%");
+    expect(panel).not.toHaveTextContent("PYRE");
+  });
+});
+
+describe("妖币页 · 标签页", () => {
+  it("默认显示信号归因：阶段统计与信号列表，未到期显示待回填", async () => {
+    await renderReady();
+    expect(screen.getByRole("tab", { name: "信号归因" })).toHaveAttribute("aria-selected", "true");
+    const panel = screen.getByRole("tabpanel");
+    const stats = within(panel).getByRole("table", { name: "近 7 日阶段统计" });
+    expect(within(stats).getAllByRole("row")).toHaveLength(6);
+    expect(stats).toHaveTextContent("75.0%");
+    const signals = within(panel).getByRole("table", { name: "信号列表" });
+    expect(within(signals).getAllByTestId("signal-row")).toHaveLength(16);
+    expect(within(signals).getAllByText("待回填").length).toBeGreaterThan(4);
+    expect(signals).toHaveTextContent("−18.27%");
+  });
+
+  it("切到 6 因子逻辑：渲染服务端下发的规则", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("tab", { name: "6 因子逻辑" }));
+    const panel = screen.getByRole("tabpanel");
+    for (const label of ["盘面结构", "中小盘换手", "OI 暴增", "费率与基差", "筹码背离", "基因与洗盘"]) {
+      expect(within(panel).getByRole("heading", { name: new RegExp(label) })).toBeInTheDocument();
+    }
+    expect(panel).toHaveTextContent("无现货 +20");
+    expect(panel).toHaveTextContent("≥ 80% +26");
+    expect(panel).toHaveTextContent("24h 涨幅 ≥ 40%");
+    expect(panel).toHaveTextContent("双所负费共振");
+    expect(panel).toHaveTextContent("总分封顶 100");
+  });
+
+  it("支持键盘方向键切换标签", async () => {
+    const user = userEvent.setup();
+    await renderReady();
+    screen.getByRole("tab", { name: "信号归因" }).focus();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "6 因子逻辑" })).toHaveAttribute("aria-selected", "true");
+    });
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "信号归因" })).toHaveAttribute("aria-selected", "true");
+  });
+});

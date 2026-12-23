@@ -1,0 +1,181 @@
+{
+  "$defs": {
+    "MacroBlock": {
+      "additionalProperties": false,
+      "description": "macro 块 payload。",
+      "properties": {
+        "items": {
+          "description": "固定条目集合，顺序即展示顺序",
+          "items": {
+            "$ref": "#/$defs/MacroItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "MacroBlock",
+      "type": "object"
+    },
+    "MacroItem": {
+      "additionalProperties": false,
+      "description": "一个宏观条目。`available=false` 时必须有 reason，且 value / change_7d_pct 为 null。",
+      "properties": {
+        "as_of_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "数据源给出的数据时刻",
+          "title": "As Of Ms"
+        },
+        "available": {
+          "description": "本期是否已接入且本轮取到了数据",
+          "title": "Available",
+          "type": "boolean"
+        },
+        "change_7d_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "较 7 日前的变化幅度",
+          "title": "Change 7D Pct"
+        },
+        "id": {
+          "description": "稳定标识，如 \"stablecoin_cap\"、\"etf_flow\"",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "不可用的原因（未接入 / 拉取失败）；可用时为 null",
+          "title": "Reason"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "数据来源名，如 \"DefiLlama\"",
+          "title": "Source"
+        },
+        "title": {
+          "description": "中文标题",
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "value 的单位，如 \"usd_bn\"（十亿美元）",
+          "title": "Unit"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前值，单位见 unit",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "available",
+        "reason",
+        "value",
+        "unit",
+        "change_7d_pct",
+        "as_of_ms",
+        "source"
+      ],
+      "title": "MacroItem",
+      "type": "object"
+    }
+  },
+  "$id": "macro-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/MacroBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "macro 块信封（macro-1.0）",
+  "type": "object"
+}

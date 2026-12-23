@@ -1,0 +1,374 @@
+{
+  "$defs": {
+    "ExpiryRow": {
+      "additionalProperties": false,
+      "description": "一个交割日的汇总。",
+      "properties": {
+        "atm_iv": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平值隐含波动率，年化百分数",
+          "title": "Atm Iv"
+        },
+        "call_wall": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "看涨 OI 最大的行权价",
+          "title": "Call Wall"
+        },
+        "expected_move_dn": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "预期波动下沿价位 = S − S × atm_iv/100 × sqrt(T)",
+          "title": "Expected Move Dn"
+        },
+        "expected_move_up": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "预期波动上沿价位 = S + S × atm_iv/100 × sqrt(T)，T 为剩余年数",
+          "title": "Expected Move Up"
+        },
+        "expiry": {
+          "description": "期权交割日，ISO 日期（UTC），如 \"2026-12-25\"；Deribit 在当日 08:00 UTC 交割",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Expiry",
+          "type": "string"
+        },
+        "max_pain": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "使期权买方总内在价值最小的行权价",
+          "title": "Max Pain"
+        },
+        "oi_btc": {
+          "description": "该交割日看涨 + 看跌未平仓量，币数量",
+          "minimum": 0,
+          "title": "Oi Btc",
+          "type": "number"
+        },
+        "oi_share": {
+          "description": "oi_btc ÷ 全链 OI",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Oi Share",
+          "type": "number"
+        },
+        "put_wall": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "看跌 OI 最大的行权价",
+          "title": "Put Wall"
+        },
+        "rem_h": {
+          "description": "距交割（当日 08:00 UTC）的剩余小时",
+          "minimum": 0,
+          "title": "Rem H",
+          "type": "number"
+        }
+      },
+      "required": [
+        "expiry",
+        "rem_h",
+        "oi_btc",
+        "oi_share",
+        "max_pain",
+        "call_wall",
+        "put_wall",
+        "expected_move_up",
+        "expected_move_dn",
+        "atm_iv"
+      ],
+      "title": "ExpiryRow",
+      "type": "object"
+    },
+    "GexPoint": {
+      "additionalProperties": false,
+      "description": "某个行权价上的做市商净 Gamma 敞口（全部交割日合计）。",
+      "properties": {
+        "gex_m": {
+          "description": "每 1% 标的波动的 Gamma 敞口，百万美元；正为做市商净多 Gamma",
+          "title": "Gex M",
+          "type": "number"
+        },
+        "strike": {
+          "exclusiveMinimum": 0,
+          "title": "Strike",
+          "type": "number"
+        }
+      },
+      "required": [
+        "strike",
+        "gex_m"
+      ],
+      "title": "GexPoint",
+      "type": "object"
+    },
+    "OptionLevel": {
+      "additionalProperties": false,
+      "description": "由期权链得到的关键价位，供梯度图使用。",
+      "properties": {
+        "expiry": {
+          "anyOf": [
+            {
+              "description": "期权交割日，ISO 日期（UTC），如 \"2026-12-25\"；Deribit 在当日 08:00 UTC 交割",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "全链口径的价位（gamma_flip、正负 Gamma 峰）为 null",
+          "title": "Expiry"
+        },
+        "kind": {
+          "enum": [
+            "call_wall",
+            "put_wall",
+            "gamma_flip",
+            "max_pain",
+            "exp_move_up",
+            "exp_move_dn",
+            "pos_gamma_peak",
+            "neg_gamma_peak"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "description": "中文短标签，如「看涨墙 12-25」",
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "price": {
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "price",
+        "label",
+        "expiry"
+      ],
+      "title": "OptionLevel",
+      "type": "object"
+    },
+    "OptionsBlock": {
+      "additionalProperties": false,
+      "description": "options 块 payload。",
+      "properties": {
+        "dealer_assumption": {
+          "description": "做市商持仓方向假设的中文说明（自定基线）",
+          "minLength": 1,
+          "title": "Dealer Assumption",
+          "type": "string"
+        },
+        "dvol": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deribit DVOL 指数",
+          "title": "Dvol"
+        },
+        "expiries": {
+          "description": "按 expiry 升序，每个交割日一行",
+          "items": {
+            "$ref": "#/$defs/ExpiryRow"
+          },
+          "title": "Expiries",
+          "type": "array"
+        },
+        "gamma_flip": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "在标的价格网格上重算全链净 GEX 的符号翻转点（线性插值）；网格内无翻转为 null",
+          "title": "Gamma Flip"
+        },
+        "gex_profile": {
+          "description": "按 strike 严格升序",
+          "items": {
+            "$ref": "#/$defs/GexPoint"
+          },
+          "title": "Gex Profile",
+          "type": "array"
+        },
+        "gex_total_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "gex_profile 各行权价之和，百万美元",
+          "title": "Gex Total M"
+        },
+        "levels": {
+          "description": "按 price 降序",
+          "items": {
+            "$ref": "#/$defs/OptionLevel"
+          },
+          "title": "Levels",
+          "type": "array"
+        },
+        "pc_ratio_oi": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "全链 Put OI ÷ Call OI",
+          "title": "Pc Ratio Oi"
+        },
+        "rule_version": {
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "skew_25d_7d": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "IV(25Δ put) − IV(25Δ call)，取最接近 7 日的两个交割日按剩余时间线性插值",
+          "title": "Skew 25D 7D"
+        },
+        "underlying": {
+          "description": "标的 base 币种代号，大写，如 \"BTC\"",
+          "pattern": "^[A-Z0-9]{1,20}$",
+          "title": "Underlying",
+          "type": "string"
+        }
+      },
+      "required": [
+        "underlying",
+        "dvol",
+        "skew_25d_7d",
+        "pc_ratio_oi",
+        "gex_total_m",
+        "gamma_flip",
+        "dealer_assumption",
+        "rule_version",
+        "expiries",
+        "gex_profile",
+        "levels"
+      ],
+      "title": "OptionsBlock",
+      "type": "object"
+    }
+  },
+  "$id": "options-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/OptionsBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "options 块信封（options-1.0）",
+  "type": "object"
+}

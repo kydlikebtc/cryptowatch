@@ -1,0 +1,293 @@
+{
+  "$defs": {
+    "PendingPivot": {
+      "additionalProperties": false,
+      "description": "当前未确认的极值（候选拐点）。",
+      "properties": {
+        "kind": {
+          "enum": [
+            "high",
+            "low"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "ms": {
+          "description": "极值所在 K 线的开盘时刻",
+          "minimum": 0,
+          "title": "Ms",
+          "type": "integer"
+        },
+        "need_atr": {
+          "description": "确认所需的回撤倍数 N（即本级的 n）",
+          "exclusiveMinimum": 0,
+          "title": "Need Atr",
+          "type": "number"
+        },
+        "price": {
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "retrace_atr": {
+          "description": "最近收盘价自该极值的回撤 ÷ ATR14",
+          "minimum": 0,
+          "title": "Retrace Atr",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "price",
+        "ms",
+        "retrace_atr",
+        "need_atr"
+      ],
+      "title": "PendingPivot",
+      "type": "object"
+    },
+    "PivotLevel": {
+      "additionalProperties": false,
+      "description": "一级拐点。",
+      "properties": {
+        "confirmed": {
+          "description": "最近 5 个已确认拐点，按 confirmed_ms 升序（最后一个是最新的），高低交替",
+          "items": {
+            "$ref": "#/$defs/PivotPoint"
+          },
+          "title": "Confirmed",
+          "type": "array"
+        },
+        "level": {
+          "enum": [
+            "small",
+            "mid",
+            "large"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "n": {
+          "description": "确认倍数 N（规则配置：小 2.0 / 中 2.0 / 大 1.5）",
+          "exclusiveMinimum": 0,
+          "title": "N",
+          "type": "number"
+        },
+        "pending": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PendingPivot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "K 线不足以起算时为 null"
+        },
+        "timeframe": {
+          "enum": [
+            "4h",
+            "1d",
+            "1w"
+          ],
+          "title": "Timeframe",
+          "type": "string"
+        },
+        "unit_usd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "波动单位 = 该周期当前 ATR14，美元；K 线不足为 null",
+          "title": "Unit Usd"
+        }
+      },
+      "required": [
+        "level",
+        "timeframe",
+        "unit_usd",
+        "n",
+        "confirmed",
+        "pending"
+      ],
+      "title": "PivotLevel",
+      "type": "object"
+    },
+    "PivotPoint": {
+      "additionalProperties": false,
+      "description": "一个已确认拐点。",
+      "properties": {
+        "confirmed_ms": {
+          "description": "触发确认的那根 K 线的收盘时刻",
+          "minimum": 0,
+          "title": "Confirmed Ms",
+          "type": "integer"
+        },
+        "extreme_ms": {
+          "description": "极值所在 K 线的开盘时刻",
+          "minimum": 0,
+          "title": "Extreme Ms",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "high",
+            "low"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "price": {
+          "description": "极值价（high 取 K 线最高，low 取最低）",
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "swing_atr": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "相对上一个已确认拐点的价差 ÷ 确认时的 ATR14；第一个拐点为 null",
+          "title": "Swing Atr"
+        },
+        "swing_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "相对上一个已确认拐点的涨跌幅（high 为正、low 为负）；第一个拐点为 null",
+          "title": "Swing Pct"
+        }
+      },
+      "required": [
+        "kind",
+        "price",
+        "extreme_ms",
+        "confirmed_ms",
+        "swing_pct",
+        "swing_atr"
+      ],
+      "title": "PivotPoint",
+      "type": "object"
+    },
+    "PivotsBlock": {
+      "additionalProperties": false,
+      "description": "pivots 块 payload。",
+      "properties": {
+        "levels": {
+          "description": "固定三级，顺序 small / mid / large",
+          "items": {
+            "$ref": "#/$defs/PivotLevel"
+          },
+          "title": "Levels",
+          "type": "array"
+        },
+        "rule_version": {
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "suspected": {
+          "$ref": "#/$defs/Suspected"
+        }
+      },
+      "required": [
+        "levels",
+        "suspected",
+        "rule_version"
+      ],
+      "title": "PivotsBlock",
+      "type": "object"
+    },
+    "Suspected": {
+      "additionalProperties": false,
+      "description": "疑似拐点模型的占位：P2 恒为 `{available: false, reason: \"第 5 期\"}`。",
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "available",
+        "reason"
+      ],
+      "title": "Suspected",
+      "type": "object"
+    }
+  },
+  "$id": "pivots-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/PivotsBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "pivots 块信封（pivots-1.0）",
+  "type": "object"
+}

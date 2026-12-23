@@ -1,0 +1,221 @@
+{
+  "block": "options",
+  "cadence_s": 300,
+  "content_hash": "6ab7a1e0d03a307e1c34ac1f45fc2b10345e5546b325c53f79585d8aa42e0513",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "dealer_assumption": "假设做市商净多看涨、净空看跌期权（自定基线）；实际持仓方向无公开数据",
+    "dvol": 51.84,
+    "expiries": [
+      {
+        "atm_iv": 44.6,
+        "call_wall": 98000.0,
+        "expected_move_dn": 95208.6,
+        "expected_move_up": 99561.8,
+        "expiry": "2026-12-20",
+        "max_pain": 97000.0,
+        "oi_btc": 3480.0,
+        "oi_share": 0.0108,
+        "put_wall": 96000.0,
+        "rem_h": 22.0
+      },
+      {
+        "atm_iv": 49.2,
+        "call_wall": 100000.0,
+        "expected_move_dn": 91284.9,
+        "expected_move_up": 103485.5,
+        "expiry": "2026-12-25",
+        "max_pain": 95000.0,
+        "oi_btc": 148650.0,
+        "oi_share": 0.4594,
+        "put_wall": 90000.0,
+        "rem_h": 142.0
+      },
+      {
+        "atm_iv": 50.7,
+        "call_wall": 100000.0,
+        "expected_move_dn": 88097.0,
+        "expected_move_up": 106673.4,
+        "expiry": "2027-01-01",
+        "max_pain": 96000.0,
+        "oi_btc": 12920.0,
+        "oi_share": 0.0399,
+        "put_wall": 92000.0,
+        "rem_h": 310.0
+      },
+      {
+        "atm_iv": 53.1,
+        "call_wall": 105000.0,
+        "expected_move_dn": 80071.4,
+        "expected_move_up": 114699.0,
+        "expiry": "2027-01-29",
+        "max_pain": 94000.0,
+        "oi_btc": 61340.0,
+        "oi_share": 0.1896,
+        "put_wall": 85000.0,
+        "rem_h": 982.0
+      },
+      {
+        "atm_iv": 56.4,
+        "call_wall": 120000.0,
+        "expected_move_dn": 69082.7,
+        "expected_move_up": 125687.7,
+        "expiry": "2027-03-26",
+        "max_pain": 90000.0,
+        "oi_btc": 97210.0,
+        "oi_share": 0.3004,
+        "put_wall": 80000.0,
+        "rem_h": 2326.0
+      }
+    ],
+    "gamma_flip": 96870.0,
+    "gex_profile": [
+      {
+        "gex_m": -4.2,
+        "strike": 85000.0
+      },
+      {
+        "gex_m": -7.9,
+        "strike": 88000.0
+      },
+      {
+        "gex_m": -21.6,
+        "strike": 90000.0
+      },
+      {
+        "gex_m": -14.3,
+        "strike": 92000.0
+      },
+      {
+        "gex_m": -18.8,
+        "strike": 94000.0
+      },
+      {
+        "gex_m": -26.4,
+        "strike": 95000.0
+      },
+      {
+        "gex_m": -12.1,
+        "strike": 96000.0
+      },
+      {
+        "gex_m": -3.7,
+        "strike": 97000.0
+      },
+      {
+        "gex_m": 9.5,
+        "strike": 98000.0
+      },
+      {
+        "gex_m": 14.2,
+        "strike": 99000.0
+      },
+      {
+        "gex_m": 48.9,
+        "strike": 100000.0
+      },
+      {
+        "gex_m": 17.6,
+        "strike": 102000.0
+      },
+      {
+        "gex_m": 31.3,
+        "strike": 105000.0
+      },
+      {
+        "gex_m": 12.4,
+        "strike": 110000.0
+      },
+      {
+        "gex_m": 8.1,
+        "strike": 120000.0
+      }
+    ],
+    "gex_total_m": 33.0,
+    "levels": [
+      {
+        "expiry": "2026-12-25",
+        "kind": "exp_move_up",
+        "label": "预期波动上沿 12-25",
+        "price": 103485.5
+      },
+      {
+        "expiry": "2026-12-25",
+        "kind": "call_wall",
+        "label": "看涨墙 12-25",
+        "price": 100000.0
+      },
+      {
+        "expiry": null,
+        "kind": "pos_gamma_peak",
+        "label": "正 Gamma 峰",
+        "price": 100000.0
+      },
+      {
+        "expiry": "2026-12-20",
+        "kind": "exp_move_up",
+        "label": "预期波动上沿 12-20",
+        "price": 99561.8
+      },
+      {
+        "expiry": "2026-12-20",
+        "kind": "call_wall",
+        "label": "看涨墙 12-20",
+        "price": 98000.0
+      },
+      {
+        "expiry": "2026-12-20",
+        "kind": "max_pain",
+        "label": "痛点 12-20",
+        "price": 97000.0
+      },
+      {
+        "expiry": null,
+        "kind": "gamma_flip",
+        "label": "Gamma 翻转",
+        "price": 96870.0
+      },
+      {
+        "expiry": "2026-12-20",
+        "kind": "put_wall",
+        "label": "看跌墙 12-20",
+        "price": 96000.0
+      },
+      {
+        "expiry": "2026-12-20",
+        "kind": "exp_move_dn",
+        "label": "预期波动下沿 12-20",
+        "price": 95208.6
+      },
+      {
+        "expiry": "2026-12-25",
+        "kind": "max_pain",
+        "label": "痛点 12-25",
+        "price": 95000.0
+      },
+      {
+        "expiry": null,
+        "kind": "neg_gamma_peak",
+        "label": "负 Gamma 峰",
+        "price": 95000.0
+      },
+      {
+        "expiry": "2026-12-25",
+        "kind": "exp_move_dn",
+        "label": "预期波动下沿 12-25",
+        "price": 91284.9
+      },
+      {
+        "expiry": "2026-12-25",
+        "kind": "put_wall",
+        "label": "看跌墙 12-25",
+        "price": 90000.0
+      }
+    ],
+    "pc_ratio_oi": 0.62,
+    "rule_version": "market-rules-v1",
+    "skew_25d_7d": 2.37,
+    "underlying": "BTC"
+  },
+  "schema_version": "options-1.0"
+}

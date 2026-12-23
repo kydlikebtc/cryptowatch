@@ -1,0 +1,20 @@
+# Dockerfile.web 专用的忽略清单：只放行前端源码、契约 schema 与样例夹具。
+*
+!web
+!packages
+packages/*
+!packages/contract
+packages/contract/*
+!packages/contract/schema
+!tests
+tests/*
+!tests/fixtures
+tests/fixtures/*
+!tests/fixtures/contract
+**/node_modules
+web/dist
+web/coverage
+web/playwright-report
+web/test-results
+**/.env
+**/.env.*

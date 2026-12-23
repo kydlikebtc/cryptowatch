@@ -1,0 +1,1104 @@
+{
+  "block": "ladder",
+  "cadence_s": 60,
+  "content_hash": "5d9e60ca50e18f886a9055c4913f33c379a9c8322ae5dcf5fe083ce2c81df6e1",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "bucket_usd": 50.0,
+    "categories": [
+      {
+        "id": "structure",
+        "name": "成交量分布",
+        "side": "upcoming"
+      },
+      {
+        "id": "naked_poc",
+        "name": "裸 POC",
+        "side": "upcoming"
+      },
+      {
+        "id": "options",
+        "name": "期权位",
+        "side": "upcoming"
+      },
+      {
+        "id": "orderbook",
+        "name": "现货挂单墙",
+        "side": "upcoming"
+      }
+    ],
+    "past": [],
+    "price": 97412.5,
+    "upcoming": [
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-25"
+          ],
+          [
+            "OI 占比",
+            "45.9%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "预期波动上沿 12-25",
+        "price": 103485.5,
+        "priority": 82,
+        "side": "resistance",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "naked_poc",
+        "detail": "未回测",
+        "kv": [
+          [
+            "周期",
+            "周线"
+          ],
+          [
+            "距今",
+            "6 个周"
+          ],
+          [
+            "状态",
+            "此后未被触及"
+          ]
+        ],
+        "label": "裸 POC（周）",
+        "price": 101325.0,
+        "priority": 70,
+        "side": "resistance",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-25"
+          ],
+          [
+            "OI 占比",
+            "45.9%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "看涨墙 12-25",
+        "price": 100000.0,
+        "priority": 82,
+        "side": "resistance",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "全链 Gamma",
+        "kv": [
+          [
+            "口径",
+            "全链"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "正 Gamma 峰",
+        "price": 100000.0,
+        "priority": 66,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": 35.69,
+        "cat": "orderbook",
+        "detail": "±3% 挂单墙",
+        "kv": [
+          [
+            "挂单量",
+            "356.9 BTC"
+          ],
+          [
+            "持续性",
+            "新"
+          ],
+          [
+            "场所",
+            "币安现货"
+          ]
+        ],
+        "label": "现货卖墙",
+        "price": 100000.0,
+        "priority": 40,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "naked_poc",
+        "detail": "未回测",
+        "kv": [
+          [
+            "周期",
+            "月线"
+          ],
+          [
+            "距今",
+            "2 个月"
+          ],
+          [
+            "状态",
+            "此后未被触及"
+          ]
+        ],
+        "label": "裸 POC（月）",
+        "price": 99850.0,
+        "priority": 84,
+        "side": "resistance",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-20"
+          ],
+          [
+            "OI 占比",
+            "1.1%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "预期波动上沿 12-20",
+        "price": 99561.8,
+        "priority": 46,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": 38.43,
+        "cat": "orderbook",
+        "detail": "±3% 挂单墙",
+        "kv": [
+          [
+            "挂单量",
+            "388.2 BTC"
+          ],
+          [
+            "持续性",
+            "稳"
+          ],
+          [
+            "场所",
+            "币安现货"
+          ]
+        ],
+        "label": "现货卖墙",
+        "price": 99000.0,
+        "priority": 52,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "naked_poc",
+        "detail": "未回测",
+        "kv": [
+          [
+            "周期",
+            "日线"
+          ],
+          [
+            "距今",
+            "8 个日"
+          ],
+          [
+            "状态",
+            "此后未被触及"
+          ]
+        ],
+        "label": "裸 POC（日）",
+        "price": 98640.0,
+        "priority": 56,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": 40.64,
+        "cat": "orderbook",
+        "detail": "±3% 挂单墙",
+        "kv": [
+          [
+            "挂单量",
+            "412.6 BTC"
+          ],
+          [
+            "持续性",
+            "稳"
+          ],
+          [
+            "场所",
+            "币安现货"
+          ]
+        ],
+        "label": "现货卖墙",
+        "price": 98500.0,
+        "priority": 52,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-20"
+          ],
+          [
+            "OI 占比",
+            "1.1%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "看涨墙 12-20",
+        "price": 98000.0,
+        "priority": 46,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$10"
+          ],
+          [
+            "成交量",
+            "41,872 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "日 VAH",
+        "price": 97690.0,
+        "priority": 60,
+        "side": "resistance",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$25"
+          ],
+          [
+            "成交量",
+            "742,616 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "周 VAH",
+        "price": 97525.0,
+        "priority": 74,
+        "side": "resistance",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$10"
+          ],
+          [
+            "成交量",
+            "41,872 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "日 POC",
+        "price": 97210.0,
+        "priority": 66,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$50"
+          ],
+          [
+            "成交量",
+            "2,914,881 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "月 VAH",
+        "price": 97050.0,
+        "priority": 88,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-20"
+          ],
+          [
+            "OI 占比",
+            "1.1%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "痛点 12-20",
+        "price": 97000.0,
+        "priority": 46,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "全链 Gamma",
+        "kv": [
+          [
+            "口径",
+            "全链"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "Gamma 翻转",
+        "price": 96870.0,
+        "priority": 66,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$10"
+          ],
+          [
+            "成交量",
+            "41,872 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "日 VAL",
+        "price": 96840.0,
+        "priority": 60,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$10"
+          ],
+          [
+            "成交量",
+            "118,340 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上日 VAH",
+        "price": 96780.0,
+        "priority": 52,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": 29.21,
+        "cat": "orderbook",
+        "detail": "±3% 挂单墙",
+        "kv": [
+          [
+            "挂单量",
+            "302.7 BTC"
+          ],
+          [
+            "持续性",
+            "新"
+          ],
+          [
+            "场所",
+            "币安现货"
+          ]
+        ],
+        "label": "现货买墙",
+        "price": 96500.0,
+        "priority": 40,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$25"
+          ],
+          [
+            "成交量",
+            "742,616 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "周 POC",
+        "price": 96150.0,
+        "priority": 80,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$10"
+          ],
+          [
+            "成交量",
+            "118,340 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上日 POC",
+        "price": 96130.0,
+        "priority": 58,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": 50.33,
+        "cat": "orderbook",
+        "detail": "±3% 挂单墙",
+        "kv": [
+          [
+            "挂单量",
+            "524.3 BTC"
+          ],
+          [
+            "持续性",
+            "稳"
+          ],
+          [
+            "场所",
+            "币安现货"
+          ]
+        ],
+        "label": "现货买墙",
+        "price": 96000.0,
+        "priority": 52,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-20"
+          ],
+          [
+            "OI 占比",
+            "1.1%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "看跌墙 12-20",
+        "price": 96000.0,
+        "priority": 46,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$10"
+          ],
+          [
+            "成交量",
+            "118,340 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上日 VAL",
+        "price": 95620.0,
+        "priority": 52,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-20"
+          ],
+          [
+            "OI 占比",
+            "1.1%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "预期波动下沿 12-20",
+        "price": 95208.6,
+        "priority": 46,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-25"
+          ],
+          [
+            "OI 占比",
+            "45.9%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "痛点 12-25",
+        "price": 95000.0,
+        "priority": 82,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "全链 Gamma",
+        "kv": [
+          [
+            "口径",
+            "全链"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "负 Gamma 峰",
+        "price": 95000.0,
+        "priority": 66,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": 44.47,
+        "cat": "orderbook",
+        "detail": "±3% 挂单墙",
+        "kv": [
+          [
+            "挂单量",
+            "468.1 BTC"
+          ],
+          [
+            "持续性",
+            "稳"
+          ],
+          [
+            "场所",
+            "币安现货"
+          ]
+        ],
+        "label": "现货买墙",
+        "price": 95000.0,
+        "priority": 52,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "naked_poc",
+        "detail": "未回测",
+        "kv": [
+          [
+            "周期",
+            "日线"
+          ],
+          [
+            "距今",
+            "3 个日"
+          ],
+          [
+            "状态",
+            "此后未被触及"
+          ]
+        ],
+        "label": "裸 POC（日）",
+        "price": 94980.0,
+        "priority": 56,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$25"
+          ],
+          [
+            "成交量",
+            "742,616 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "周 VAL",
+        "price": 94875.0,
+        "priority": 74,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$25"
+          ],
+          [
+            "成交量",
+            "1,105,220 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上周 VAH",
+        "price": 94425.0,
+        "priority": 66,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$50"
+          ],
+          [
+            "成交量",
+            "2,914,881 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "月 POC",
+        "price": 93400.0,
+        "priority": 94,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$25"
+          ],
+          [
+            "成交量",
+            "1,105,220 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上周 POC",
+        "price": 92850.0,
+        "priority": 72,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$50"
+          ],
+          [
+            "成交量",
+            "4,920,417 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上月 VAH",
+        "price": 92300.0,
+        "priority": 80,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$25"
+          ],
+          [
+            "成交量",
+            "1,105,220 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上周 VAL",
+        "price": 91300.0,
+        "priority": 66,
+        "side": "support",
+        "strength": "med"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-25"
+          ],
+          [
+            "OI 占比",
+            "45.9%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "预期波动下沿 12-25",
+        "price": 91284.9,
+        "priority": 82,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "当前"
+          ],
+          [
+            "档宽",
+            "$50"
+          ],
+          [
+            "成交量",
+            "2,914,881 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "月 VAL",
+        "price": 90250.0,
+        "priority": 88,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "options",
+        "detail": "期权位",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-25"
+          ],
+          [
+            "OI 占比",
+            "45.9%"
+          ],
+          [
+            "来源",
+            "Deribit"
+          ]
+        ],
+        "label": "看跌墙 12-25",
+        "price": 90000.0,
+        "priority": 82,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "naked_poc",
+        "detail": "未回测",
+        "kv": [
+          [
+            "周期",
+            "周线"
+          ],
+          [
+            "距今",
+            "2 个周"
+          ],
+          [
+            "状态",
+            "此后未被触及"
+          ]
+        ],
+        "label": "裸 POC（周）",
+        "price": 89775.0,
+        "priority": 70,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$50"
+          ],
+          [
+            "成交量",
+            "4,920,417 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上月 POC",
+        "price": 88650.0,
+        "priority": 86,
+        "side": "support",
+        "strength": "high"
+      },
+      {
+        "amount_m": null,
+        "cat": "structure",
+        "detail": "成交量分布",
+        "kv": [
+          [
+            "周期",
+            "上一个完整周期"
+          ],
+          [
+            "档宽",
+            "$50"
+          ],
+          [
+            "成交量",
+            "4,920,417 BTC"
+          ],
+          [
+            "口径",
+            "三所合成成交量"
+          ]
+        ],
+        "label": "上月 VAL",
+        "price": 84100.0,
+        "priority": 80,
+        "side": "support",
+        "strength": "high"
+      }
+    ]
+  },
+  "schema_version": "ladder-1.0"
+}

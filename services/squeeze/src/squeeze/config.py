@@ -1,0 +1,103 @@
+"""运行配置（规格第 8 节）：全部来自环境变量，密钥缺失启动即报错。
+
+采集器自己的限流 / 重试参数在 `squeeze.collectors.config`，不在这里。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from common.logging import get_logger
+
+_log = get_logger(__name__)
+_PLACEHOLDER_PREFIX = "CHANGE_ME"
+
+
+class ConfigError(Exception):
+    """环境变量缺失或取值非法。"""
+
+
+class Settings(BaseSettings):
+    """妖币雷达的运行配置；字段的环境变量名见各自的 `validation_alias`。"""
+
+    model_config = SettingsConfigDict(frozen=True, extra="ignore", env_file=None)
+
+    db_url: str = Field("sqlite:///data/squeeze.db", validation_alias="SQUEEZE_DB_URL")
+    interval_s: Annotated[int, Field(gt=0)] = Field(600, validation_alias="SQUEEZE_INTERVAL_S")
+    http_proxy: str | None = Field(None, validation_alias="SQUEEZE_HTTP_PROXY")
+    rules_path: Path | None = Field(None, validation_alias="SQUEEZE_RULES_PATH")
+
+    relay_ingest_url: str = Field(
+        "http://127.0.0.1:8081", pattern=r"^https?://", validation_alias="RELAY_INGEST_URL"
+    )
+    relay_ingest_secret: SecretStr = Field(min_length=1, validation_alias="RELAY_INGEST_SECRET")
+
+    publish_retries: Annotated[int, Field(ge=0)] = Field(
+        3, validation_alias="SQUEEZE_PUBLISH_RETRIES"
+    )
+    publish_backoff_s: Annotated[float, Field(ge=0)] = Field(
+        2.0, validation_alias="SQUEEZE_PUBLISH_BACKOFF_S"
+    )
+    publish_timeout_s: Annotated[float, Field(gt=0)] = Field(
+        10.0, validation_alias="SQUEEZE_PUBLISH_TIMEOUT_S"
+    )
+    backfill_give_up_h: Annotated[float, Field(ge=0)] = Field(
+        48.0, validation_alias="SQUEEZE_BACKFILL_GIVE_UP_H"
+    )
+    backfill_max_signals: Annotated[int, Field(gt=0)] = Field(
+        300, validation_alias="SQUEEZE_BACKFILL_MAX_SIGNALS"
+    )
+
+    scan_budget_ratio: Annotated[float, Field(gt=0, le=1)] = Field(
+        0.5,
+        validation_alias="SQUEEZE_SCAN_BUDGET_RATIO",
+        description="单个交易所一轮扫描的时间预算，占扫描周期的比例；超时只丢这一所本轮的结果",
+    )
+    backfill_budget_ratio: Annotated[float, Field(gt=0, le=1)] = Field(
+        0.2,
+        validation_alias="SQUEEZE_BACKFILL_BUDGET_RATIO",
+        description="归因回填阶段的时间预算，占扫描周期的比例",
+    )
+    backfill_max_consecutive_failures: Annotated[int, Field(ge=1)] = Field(
+        3,
+        validation_alias="SQUEEZE_BACKFILL_MAX_CONSECUTIVE_FAILURES",
+        description="同一交易所连续多少条回填失败就本轮熔断",
+    )
+    retention_days: Annotated[float, Field(gt=0)] = Field(
+        90.0,
+        validation_alias="SQUEEZE_RETENTION_DAYS",
+        description="runs / signals / 归因结果的保留天数；小于统计与回填所需时按所需下限",
+    )
+
+    @field_validator("relay_ingest_secret", mode="after")
+    @classmethod
+    def _reject_placeholder(cls, value: SecretStr) -> SecretStr:
+        if value.get_secret_value().strip().upper().startswith(_PLACEHOLDER_PREFIX):
+            raise ValueError("仍是 .env.example 里的占位值，请换成随机密钥")
+        return value
+
+    @field_validator("http_proxy", "rules_path", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+
+def load_settings() -> Settings:
+    """读取并校验环境变量。
+
+    Raises:
+        ConfigError: 列出出问题的环境变量名与原因（不含取值，避免泄露密钥）。
+    """
+    try:
+        return Settings()
+    except ValidationError as exc:
+        problems = [
+            f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}"
+            for e in exc.errors(include_input=False, include_url=False, include_context=False)
+        ]
+        _log.error("config_invalid", problems=problems)
+        raise ConfigError(f"环境变量配置有误: {'; '.join(problems)}") from exc

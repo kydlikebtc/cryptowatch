@@ -1,0 +1,28 @@
+[project]
+name = "squeeze"
+version = "0.1.0"
+description = "妖币雷达：交易所采集、6 因子评分、信号归因、发布器"
+requires-python = ">=3.12"
+dependencies = [
+    "contract",
+    "common",
+    "netkit",
+    "publish",
+    "httpx[socks]>=0.29",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "sqlalchemy>=2.1",
+]
+
+[tool.uv.sources]
+contract = { workspace = true }
+common = { workspace = true }
+netkit = { workspace = true }
+publish = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/squeeze"]

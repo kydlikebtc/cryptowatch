@@ -1,0 +1,257 @@
+/* BTC 终端 · 哨兵流 */
+.sfeed {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.sfeed__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+.sfeed__cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.sfeed__meta {
+  color: var(--text-3);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.sfeed__alerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.5rem;
+}
+.sfeed__msg {
+  padding: 0.4rem 0.6rem;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  border-left: 3px solid var(--warn);
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.sfeed__none {
+  padding: 1.5rem 0;
+  text-align: center;
+}
+
+/* 类别筛选：和梯度图的类别开关同一套手感，但不带色标（颜色留给严重度） */
+.scat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 1.9rem;
+  padding: 0.1rem 0.55rem;
+  background: var(--bg-hover);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.scat[aria-pressed="false"] {
+  background: transparent;
+  border-style: dashed;
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.scat__n {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.seg--mini .seg__face {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.88rem;
+}
+
+/* 开关（提示音 / 浏览器通知）：方角滑块，开时滑到右侧并变成品牌色 */
+.swt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.9rem;
+  padding: 0.1rem 0.55rem 0.1rem 0.4rem;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.swt:hover {
+  background: var(--bg-hover);
+}
+.swt__knob {
+  position: relative;
+  flex: none;
+  width: 1.7rem;
+  height: 0.95rem;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+}
+.swt__knob::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 0.65rem;
+  height: calc(100% - 2px);
+  background: var(--text-3);
+  border-radius: 1px;
+  transition: transform 120ms ease;
+}
+.swt[aria-checked="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.swt[aria-checked="true"] .swt__knob {
+  border-color: var(--accent);
+}
+.swt[aria-checked="true"] .swt__knob::after {
+  background: var(--accent);
+  transform: translateX(calc(1.7rem - 0.65rem - 4px));
+}
+
+/* 事件列表：自己滚动，不把整页撑得很长 */
+.sfeed__list {
+  max-height: min(58rem, 82dvh);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  scrollbar-width: thin;
+}
+.sev {
+  --sev: var(--info);
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--sev);
+}
+.sev:last-child {
+  border-bottom: 0;
+}
+.sev--warn {
+  --sev: var(--warn);
+}
+.sev--alert {
+  --sev: var(--danger);
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+/* 新事件：底色提亮；到时间后类名撤掉，底色过渡回去 */
+.sev {
+  transition: background-color 600ms ease;
+}
+.sev.is-fresh {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.sev__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  font-size: 0.82rem;
+}
+.sev__tag {
+  padding: 0 0.4em;
+  border: 1px solid var(--sev);
+  border-radius: var(--radius);
+  color: var(--sev);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.sev--alert .sev__tag {
+  background: var(--sev);
+  color: var(--bg);
+}
+.sev__cat {
+  color: var(--text-2);
+}
+.sev__new {
+  padding: 0 0.4em;
+  background: var(--accent);
+  border-radius: var(--radius);
+  color: var(--accent-ink);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.sev__time {
+  margin-left: auto;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.sev__title {
+  font-size: 0.98rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.sev__px {
+  margin-left: 0.5rem;
+  color: var(--text-3);
+  font-size: 0.86em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.sev__lines {
+  display: grid;
+  gap: 0.05rem;
+  color: var(--text-2);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.sev__lines > li {
+  position: relative;
+  padding-left: 0.85rem;
+}
+.sev__lines > li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 0.15rem;
+  width: 0.3rem;
+  height: 0.3rem;
+  background: var(--text-3);
+}
+/* 上下文行：这条事件发生时 4H 箱体 / 破位的状态 */
+.sev__ctx {
+  padding: 0.1rem 0.5rem;
+  background: var(--bg-sunken);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.sev__kv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.05rem 0.9rem;
+  font-size: 0.82rem;
+}
+.sev__kv > div {
+  display: inline-flex;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.sev__kv dt {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.sev__kv dd {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.sev__rule dd {
+  color: var(--text-3);
+  font-family: var(--font-num);
+}
+
+@media (max-width: 760px) {
+  .sfeed__list {
+    max-height: 70dvh;
+  }
+}

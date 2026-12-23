@@ -1,0 +1,35 @@
+{
+  "block": "core",
+  "cadence_s": 600,
+  "content_hash": "ef6129dd427912aac7400d530e61b683038b16279b00df9efe544d34514f6911",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "data_health": [
+      {
+        "error": null,
+        "last_ok_ms": 1797674397600,
+        "latency_ms": 142,
+        "ok": true,
+        "source": "binance.rest"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797674396900,
+        "latency_ms": 218,
+        "ok": true,
+        "source": "okx.rest"
+      },
+      {
+        "error": "HTTP 429：触发限流，下一轮重试",
+        "last_ok_ms": 1797672900000,
+        "latency_ms": null,
+        "ok": false,
+        "source": "okx.rubik"
+      }
+    ],
+    "notices": [
+      "OKX 多空比数据暂时延迟，筹码背离因子可能偏低。"
+    ]
+  },
+  "schema_version": "core-1.0"
+}

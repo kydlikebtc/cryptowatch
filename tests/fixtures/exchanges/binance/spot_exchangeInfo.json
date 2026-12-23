@@ -1,0 +1,390 @@
+{
+ "timezone": "UTC",
+ "serverTime": 1797650009838,
+ "rateLimits": [
+  {
+   "rateLimitType": "REQUEST_WEIGHT",
+   "interval": "MINUTE",
+   "intervalNum": 1,
+   "limit": 6000
+  },
+  {
+   "rateLimitType": "ORDERS",
+   "interval": "SECOND",
+   "intervalNum": 10,
+   "limit": 100
+  },
+  {
+   "rateLimitType": "ORDERS",
+   "interval": "DAY",
+   "intervalNum": 1,
+   "limit": 200000
+  },
+  {
+   "rateLimitType": "RAW_REQUESTS",
+   "interval": "MINUTE",
+   "intervalNum": 5,
+   "limit": 300000
+  }
+ ],
+ "exchangeFilters": [],
+ "symbols": [
+  {
+   "symbol": "ETHBTC",
+   "status": "TRADING",
+   "baseAsset": "ETH",
+   "baseAssetPrecision": 8,
+   "quoteAsset": "BTC",
+   "quotePrecision": 8,
+   "quoteAssetPrecision": 8,
+   "baseCommissionPrecision": 8,
+   "quoteCommissionPrecision": 8,
+   "orderTypes": [
+    "LIMIT",
+    "LIMIT_MAKER",
+    "MARKET",
+    "STOP_LOSS",
+    "STOP_LOSS_LIMIT",
+    "TAKE_PROFIT",
+    "TAKE_PROFIT_LIMIT"
+   ],
+   "icebergAllowed": true,
+   "ocoAllowed": true,
+   "otoAllowed": true,
+   "opoAllowed": true,
+   "quoteOrderQtyMarketAllowed": true,
+   "allowTrailingStop": true,
+   "cancelReplaceAllowed": true,
+   "amendAllowed": true,
+   "pegInstructionsAllowed": true,
+   "marketQuoteNotionalLimitAllowed": false,
+   "limitQuoteNotionalLimitAllowed": false,
+   "isSpotTradingAllowed": true,
+   "isMarginTradingAllowed": true,
+   "filters": [
+    {
+     "filterType": "PRICE_FILTER",
+     "minPrice": "0.00001000",
+     "maxPrice": "922327.00000000",
+     "tickSize": "0.00001000"
+    }
+   ],
+   "permissions": [],
+   "permissionSets": [],
+   "defaultSelfTradePreventionMode": "EXPIRE_MAKER",
+   "allowedSelfTradePreventionModes": [
+    "EXPIRE_TAKER",
+    "EXPIRE_MAKER",
+    "EXPIRE_BOTH",
+    "DECREMENT",
+    "TRANSFER"
+   ]
+  },
+  {
+   "symbol": "BTCUSDT",
+   "status": "TRADING",
+   "baseAsset": "BTC",
+   "baseAssetPrecision": 8,
+   "quoteAsset": "USDT",
+   "quotePrecision": 8,
+   "quoteAssetPrecision": 8,
+   "baseCommissionPrecision": 8,
+   "quoteCommissionPrecision": 8,
+   "orderTypes": [
+    "LIMIT",
+    "LIMIT_MAKER",
+    "MARKET",
+    "STOP_LOSS",
+    "STOP_LOSS_LIMIT",
+    "TAKE_PROFIT",
+    "TAKE_PROFIT_LIMIT"
+   ],
+   "icebergAllowed": true,
+   "ocoAllowed": true,
+   "otoAllowed": true,
+   "opoAllowed": true,
+   "quoteOrderQtyMarketAllowed": true,
+   "allowTrailingStop": true,
+   "cancelReplaceAllowed": true,
+   "amendAllowed": true,
+   "pegInstructionsAllowed": true,
+   "marketQuoteNotionalLimitAllowed": false,
+   "limitQuoteNotionalLimitAllowed": false,
+   "isSpotTradingAllowed": true,
+   "isMarginTradingAllowed": true,
+   "filters": [
+    {
+     "filterType": "PRICE_FILTER",
+     "minPrice": "0.01000000",
+     "maxPrice": "1000000.00000000",
+     "tickSize": "0.01000000"
+    }
+   ],
+   "permissions": [],
+   "permissionSets": [],
+   "defaultSelfTradePreventionMode": "EXPIRE_MAKER",
+   "allowedSelfTradePreventionModes": [
+    "EXPIRE_TAKER",
+    "EXPIRE_MAKER",
+    "EXPIRE_BOTH",
+    "DECREMENT",
+    "TRANSFER"
+   ]
+  },
+  {
+   "symbol": "ETHUSDT",
+   "status": "TRADING",
+   "baseAsset": "ETH",
+   "baseAssetPrecision": 8,
+   "quoteAsset": "USDT",
+   "quotePrecision": 8,
+   "quoteAssetPrecision": 8,
+   "baseCommissionPrecision": 8,
+   "quoteCommissionPrecision": 8,
+   "orderTypes": [
+    "LIMIT",
+    "LIMIT_MAKER",
+    "MARKET",
+    "STOP_LOSS",
+    "STOP_LOSS_LIMIT",
+    "TAKE_PROFIT",
+    "TAKE_PROFIT_LIMIT"
+   ],
+   "icebergAllowed": true,
+   "ocoAllowed": true,
+   "otoAllowed": true,
+   "opoAllowed": true,
+   "quoteOrderQtyMarketAllowed": true,
+   "allowTrailingStop": true,
+   "cancelReplaceAllowed": true,
+   "amendAllowed": true,
+   "pegInstructionsAllowed": true,
+   "marketQuoteNotionalLimitAllowed": false,
+   "limitQuoteNotionalLimitAllowed": false,
+   "isSpotTradingAllowed": true,
+   "isMarginTradingAllowed": true,
+   "filters": [
+    {
+     "filterType": "PRICE_FILTER",
+     "minPrice": "0.01000000",
+     "maxPrice": "1000000.00000000",
+     "tickSize": "0.01000000"
+    }
+   ],
+   "permissions": [],
+   "permissionSets": [],
+   "defaultSelfTradePreventionMode": "EXPIRE_MAKER",
+   "allowedSelfTradePreventionModes": [
+    "EXPIRE_TAKER",
+    "EXPIRE_MAKER",
+    "EXPIRE_BOTH",
+    "DECREMENT",
+    "TRANSFER"
+   ]
+  },
+  {
+   "symbol": "BTCUSDC",
+   "status": "TRADING",
+   "baseAsset": "BTC",
+   "baseAssetPrecision": 8,
+   "quoteAsset": "USDC",
+   "quotePrecision": 8,
+   "quoteAssetPrecision": 8,
+   "baseCommissionPrecision": 8,
+   "quoteCommissionPrecision": 8,
+   "orderTypes": [
+    "LIMIT",
+    "LIMIT_MAKER",
+    "MARKET",
+    "STOP_LOSS",
+    "STOP_LOSS_LIMIT",
+    "TAKE_PROFIT",
+    "TAKE_PROFIT_LIMIT"
+   ],
+   "icebergAllowed": true,
+   "ocoAllowed": true,
+   "otoAllowed": true,
+   "opoAllowed": true,
+   "quoteOrderQtyMarketAllowed": true,
+   "allowTrailingStop": true,
+   "cancelReplaceAllowed": true,
+   "amendAllowed": true,
+   "pegInstructionsAllowed": true,
+   "marketQuoteNotionalLimitAllowed": false,
+   "limitQuoteNotionalLimitAllowed": false,
+   "isSpotTradingAllowed": true,
+   "isMarginTradingAllowed": true,
+   "filters": [
+    {
+     "filterType": "PRICE_FILTER",
+     "minPrice": "0.01000000",
+     "maxPrice": "1000000.00000000",
+     "tickSize": "0.01000000"
+    }
+   ],
+   "permissions": [],
+   "permissionSets": [],
+   "defaultSelfTradePreventionMode": "EXPIRE_MAKER",
+   "allowedSelfTradePreventionModes": [
+    "EXPIRE_TAKER",
+    "EXPIRE_MAKER",
+    "EXPIRE_BOTH",
+    "DECREMENT",
+    "TRANSFER"
+   ]
+  },
+  {
+   "symbol": "1INCHUSDT",
+   "status": "TRADING",
+   "baseAsset": "1INCH",
+   "baseAssetPrecision": 8,
+   "quoteAsset": "USDT",
+   "quotePrecision": 8,
+   "quoteAssetPrecision": 8,
+   "baseCommissionPrecision": 8,
+   "quoteCommissionPrecision": 8,
+   "orderTypes": [
+    "LIMIT",
+    "LIMIT_MAKER",
+    "MARKET",
+    "STOP_LOSS",
+    "STOP_LOSS_LIMIT",
+    "TAKE_PROFIT",
+    "TAKE_PROFIT_LIMIT"
+   ],
+   "icebergAllowed": true,
+   "ocoAllowed": true,
+   "otoAllowed": true,
+   "opoAllowed": true,
+   "quoteOrderQtyMarketAllowed": true,
+   "allowTrailingStop": true,
+   "cancelReplaceAllowed": true,
+   "amendAllowed": true,
+   "pegInstructionsAllowed": true,
+   "marketQuoteNotionalLimitAllowed": false,
+   "limitQuoteNotionalLimitAllowed": false,
+   "isSpotTradingAllowed": true,
+   "isMarginTradingAllowed": true,
+   "filters": [
+    {
+     "filterType": "PRICE_FILTER",
+     "minPrice": "0.00010000",
+     "maxPrice": "1000.00000000",
+     "tickSize": "0.00010000"
+    }
+   ],
+   "permissions": [],
+   "permissionSets": [],
+   "defaultSelfTradePreventionMode": "EXPIRE_MAKER",
+   "allowedSelfTradePreventionModes": [
+    "EXPIRE_TAKER",
+    "EXPIRE_MAKER",
+    "EXPIRE_BOTH",
+    "DECREMENT",
+    "TRANSFER"
+   ]
+  },
+  {
+   "symbol": "PEPEUSDT",
+   "status": "TRADING",
+   "baseAsset": "PEPE",
+   "baseAssetPrecision": 2,
+   "quoteAsset": "USDT",
+   "quotePrecision": 8,
+   "quoteAssetPrecision": 8,
+   "baseCommissionPrecision": 2,
+   "quoteCommissionPrecision": 8,
+   "orderTypes": [
+    "LIMIT",
+    "LIMIT_MAKER",
+    "MARKET",
+    "STOP_LOSS",
+    "STOP_LOSS_LIMIT",
+    "TAKE_PROFIT",
+    "TAKE_PROFIT_LIMIT"
+   ],
+   "icebergAllowed": true,
+   "ocoAllowed": true,
+   "otoAllowed": true,
+   "opoAllowed": true,
+   "quoteOrderQtyMarketAllowed": true,
+   "allowTrailingStop": true,
+   "cancelReplaceAllowed": true,
+   "amendAllowed": true,
+   "pegInstructionsAllowed": true,
+   "marketQuoteNotionalLimitAllowed": false,
+   "limitQuoteNotionalLimitAllowed": false,
+   "isSpotTradingAllowed": true,
+   "isMarginTradingAllowed": true,
+   "filters": [
+    {
+     "filterType": "PRICE_FILTER",
+     "minPrice": "0.00000001",
+     "maxPrice": "0.10000000",
+     "tickSize": "0.00000001"
+    }
+   ],
+   "permissions": [],
+   "permissionSets": [],
+   "defaultSelfTradePreventionMode": "EXPIRE_MAKER",
+   "allowedSelfTradePreventionModes": [
+    "EXPIRE_TAKER",
+    "EXPIRE_MAKER",
+    "EXPIRE_BOTH",
+    "DECREMENT",
+    "TRANSFER"
+   ]
+  },
+  {
+   "symbol": "1000SATSUSDT",
+   "status": "TRADING",
+   "baseAsset": "1000SATS",
+   "baseAssetPrecision": 2,
+   "quoteAsset": "USDT",
+   "quotePrecision": 8,
+   "quoteAssetPrecision": 8,
+   "baseCommissionPrecision": 2,
+   "quoteCommissionPrecision": 8,
+   "orderTypes": [
+    "LIMIT",
+    "LIMIT_MAKER",
+    "MARKET",
+    "STOP_LOSS",
+    "STOP_LOSS_LIMIT",
+    "TAKE_PROFIT",
+    "TAKE_PROFIT_LIMIT"
+   ],
+   "icebergAllowed": true,
+   "ocoAllowed": true,
+   "otoAllowed": true,
+   "opoAllowed": true,
+   "quoteOrderQtyMarketAllowed": true,
+   "allowTrailingStop": true,
+   "cancelReplaceAllowed": true,
+   "amendAllowed": true,
+   "pegInstructionsAllowed": true,
+   "marketQuoteNotionalLimitAllowed": false,
+   "limitQuoteNotionalLimitAllowed": false,
+   "isSpotTradingAllowed": true,
+   "isMarginTradingAllowed": true,
+   "filters": [
+    {
+     "filterType": "PRICE_FILTER",
+     "minPrice": "0.00000001",
+     "maxPrice": "1.00000000",
+     "tickSize": "0.00000001"
+    }
+   ],
+   "permissions": [],
+   "permissionSets": [],
+   "defaultSelfTradePreventionMode": "EXPIRE_MAKER",
+   "allowedSelfTradePreventionModes": [
+    "EXPIRE_TAKER",
+    "EXPIRE_MAKER",
+    "EXPIRE_BOTH",
+    "DECREMENT",
+    "TRANSFER"
+   ]
+  }
+ ]
+}

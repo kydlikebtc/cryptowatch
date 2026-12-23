@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { useLivePrice, useNow } from "../../../app/hooks.ts";
+import { APP_CONFIG } from "../../../config.ts";
+import type { LadderBlock } from "../../../contract/index.ts";
+import { BlockPanel } from "../BlockPanel.tsx";
+import { CategoryBar, ViewToggle } from "./LadderControls.tsx";
+import { LadderRows } from "./LadderRows.tsx";
+import { buildLadder } from "./layout.ts";
+import type { LadderLayout } from "./layout.ts";
+
+function countByCategory(block: LadderBlock): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of [...block.upcoming, ...block.past]) counts.set(item.cat, (counts.get(item.cat) ?? 0) + 1);
+  return counts;
+}
+
+function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+/** 悬停与固定两种「打开」状态：悬停随鼠标 / 焦点走，点击固定（再点一次或按 Esc 关闭）。 */
+function useOpenItem() {
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
+  useEffect(() => {
+    if (pinned === null) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setPinned(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [pinned]);
+  const onToggle = (id: string): void => {
+    // 触屏上「悬停」与「点击」会连着触发：取消固定时把悬停也清掉，才能真的关上。
+    if (pinned === id) setHovered(null);
+    setPinned(pinned === id ? null : id);
+  };
+  return { openId: hovered ?? pinned, onHover: setHovered, onToggle };
+}
+
+/** 工具条右侧的一行小字：步长、条数、折叠数，以及视野截断的情况。 */
+function metaText(layout: LadderLayout, viewPct: number, clipping: boolean): string {
+  const parts = [`每档 $${layout.step}`, `${layout.total} 条`];
+  if (layout.hidden > 0) parts.push(`折叠 ${layout.hidden}`);
+  if (!clipping) parts.push("全部价位");
+  else if (layout.clipped > 0) parts.push(`现价 ±${viewPct}% 外另有 ${layout.clipped} 条`);
+  else parts.push(`现价 ±${viewPct}% 内`);
+  return parts.join(" · ");
+}
+
+function emptyText(block: LadderBlock, layout: LadderLayout): string {
+  if (block.upcoming.length + block.past.length === 0) return "本轮没有结构条目";
+  if (layout.clipped > 0) return `现价 ±${block.view_pct}% 内没有条目，可以切到「显示全部」查看更远的价位`;
+  return "所有类别都已关闭";
+}
+
+/** 类别开关、「显示全部」与实时价 → 要画的行。截断以现价为中心：没有现价就无从截断。 */
+function useLadderLayout(block: LadderBlock, off: ReadonlySet<string>, showAll: boolean) {
+  const live = useLivePrice();
+  const price = live.price ?? block.price;
+  const clipping = !showAll && price !== null;
+  const layout = useMemo(() => {
+    const enabled = new Set(block.categories.map((c) => c.id).filter((id) => !off.has(id)));
+    const viewPct = clipping ? block.view_pct : null;
+    const input = { upcoming: block.upcoming, past: block.past, price, bucketUsd: block.bucket_usd, enabled, viewPct };
+    return buildLadder(input, APP_CONFIG.terminal.ladder);
+  }, [block, off, price, clipping]);
+  return { live, price, clipping, layout };
+}
+
+function LadderBody({ block }: { readonly block: LadderBlock }) {
+  const nowMs = useNow(APP_CONFIG.health.tickMs);
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [showAll, setShowAll] = useState(false);
+  const open = useOpenItem();
+  const { live, price, clipping, layout } = useLadderLayout(block, off, showAll);
+  const counts = useMemo(() => countByCategory(block), [block]);
+  // ladder-1.0 的 payload 没有「已发生」一侧：只画一列。
+  const hasPast = block.past.length > 0 || block.categories.some((category) => category.side === "past");
+  const rowCtx = { ...open, categories: block.categories, step: layout.step, hasPast, nowMs, live };
+  return (
+    <div className="ladder">
+      <div className="ladder__bar">
+        <CategoryBar
+          categories={block.categories}
+          counts={counts}
+          off={off}
+          onToggle={(id) => {
+            setOff((prev) => toggled(prev, id));
+          }}
+        />
+        <div className="ladder__view">
+          <span className="ladder__meta num" data-testid="ladder-meta">
+            {metaText(layout, block.view_pct, clipping)}
+          </span>
+          <ViewToggle viewPct={block.view_pct} showAll={showAll} disabled={price === null} onChange={setShowAll} />
+        </div>
+      </div>
+      <div className="ladder__grid">
+        <div className={hasPast ? "ladder__cols ladder__cols--past" : "ladder__cols"} aria-hidden="true">
+          {hasPast ? <span>已发生</span> : null}
+          <span>
+            价位<span className="ladder__colsub"> · 距现价</span>
+          </span>
+          <span>未发生结构</span>
+        </div>
+        {layout.rows.length === 0 ? (
+          <p className="ladder__empty tone-na">{emptyText(block, layout)}</p>
+        ) : (
+          <LadderRows rows={layout.rows} ctx={{ ...rowCtx, hasSnapshot: block.price !== null }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 价格梯度图：订阅 ladder 块，现价行随实时价移动。 */
+export function LadderCard() {
+  const { perSideMax } = APP_CONFIG.terminal.ladder;
+  return (
+    <BlockPanel
+      name="ladder"
+      title="价格梯度图"
+      className="panel--ladder"
+      note={(block) =>
+        `左列是已经发生的结构（拐点、破位、背离与套单），同一档里按发生时间从近到远排；右列是尚未触及的价位。条目优先级为自定基线（月 > 周 > 日，POC > VAH / VAL，期权按该交割日 OI 占比）。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），其余为发生时刻。`
+      }
+    >
+      {(block) => <LadderBody block={block} />}
+    </BlockPanel>
+  );
+}

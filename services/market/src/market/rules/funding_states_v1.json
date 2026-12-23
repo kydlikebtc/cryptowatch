@@ -1,0 +1,23 @@
+{
+  "rule_version": "funding-states-v1",
+  "levels": [
+    { "code": "extreme", "label": "极高", "min_rate_8h_pct": 0.05, "tone": "caution" },
+    { "code": "elevated", "label": "偏高", "min_rate_8h_pct": 0.02, "tone": "caution" },
+    { "code": "neutral", "label": "中性", "min_rate_8h_pct": 0.0, "tone": null },
+    { "code": "negative", "label": "负费率", "min_rate_8h_pct": null, "tone": null }
+  ],
+  "motions": [
+    { "oi": "up", "px": "up", "code": "oi_up_px_up", "label": "增仓上行", "tone": "bullish" },
+    { "oi": "up", "px": "down", "code": "oi_up_px_down", "label": "增仓下行", "tone": "bearish" },
+    { "oi": "up", "px": "flat", "code": "oi_up_px_flat", "label": "增仓蓄势", "tone": "neutral" },
+    { "oi": "down", "px": "up", "code": "oi_down_px_up", "label": "减仓上行（空头回补）", "tone": "neutral" },
+    { "oi": "down", "px": "down", "code": "oi_down_px_down", "label": "减仓下行（多头离场）", "tone": "bearish" },
+    { "oi": "down", "px": "flat", "code": "oi_down_px_flat", "label": "减仓观望", "tone": "neutral" },
+    { "oi": "flat", "px": "up", "code": "oi_flat_px_up", "label": "现货带动上行", "tone": "bullish" },
+    { "oi": "flat", "px": "down", "code": "oi_flat_px_down", "label": "现货带动下行", "tone": "bearish" },
+    { "oi": "flat", "px": "flat", "code": "oi_flat_px_flat", "label": "横盘", "tone": "neutral" }
+  ],
+  "oi_flat_pct": 0.3,
+  "px_flat_pct": 0.2,
+  "lookback_tolerance_min": 10
+}

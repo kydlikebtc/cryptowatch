@@ -1,0 +1,220 @@
+# 单机部署：caddy（对外 80/443）→ relay（公开 API）← squeeze / market（签名写入）。
+# 用法（在仓库根执行）：docker compose -f ops/compose.yml up -d --build
+# 变量取自 ops/.env（compose 默认读取本文件所在目录的 .env）；标了 `:?` 的缺失即拒绝启动。
+#
+# 网络隔离：
+#   edge    caddy ↔ relay 的公开端口。
+#   ingest  internal 网络，只有 relay 与两个计算侧服务（squeeze、market）；写入口只在这张网上被使用，且不映射到宿主。
+#   egress  只有 squeeze 与 market，用来访问交易所等外部数据源。
+# relay 没有任何 ports 映射；它还用 RELAY_INGEST_ALLOW_IPS 只放行 squeeze 与 market 的固定地址，
+# 用 RELAY_TRUSTED_PROXIES 只信任 caddy 传来的 X-Forwarded-For。
+
+name: crypto-desk
+
+x-python: &python
+  image: crypto-desk/python:${IMAGE_TAG:-local}
+  build:
+    context: ..
+    dockerfile: ops/docker/Dockerfile.python
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: ${LOG_MAX_SIZE:-20m}
+      max-file: ${LOG_MAX_FILE:-5}
+
+services:
+  relay:
+    <<: *python
+    command: ["python", "-m", "relay", "serve"]
+    environment:
+      RELAY_DB_URL: sqlite:////data/relay.db
+      RELAY_DATA_DIR: /data
+      RELAY_CODE_PEPPER: ${RELAY_CODE_PEPPER:?请在 ops/.env 里设置 RELAY_CODE_PEPPER}
+      RELAY_CODE_PREFIX: ${RELAY_CODE_PREFIX:?请在 ops/.env 里设置 RELAY_CODE_PREFIX}
+      RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
+      # 逗号分隔：只放行两个计算侧服务在 ingest 网络上的固定地址。
+      RELAY_INGEST_ALLOW_IPS: ${SQUEEZE_INGEST_IP:-172.30.20.20},${MARKET_INGEST_IP:-172.30.20.21}
+      RELAY_COOKIE_SECURE: ${RELAY_COOKIE_SECURE:-true}
+      RELAY_EVICTION_POLICY: ${RELAY_EVICTION_POLICY:-least_recently_active}
+      RELAY_TRUSTED_PROXIES: ${CADDY_EDGE_IP:-172.30.10.10}
+      # 写入口默认只听 127.0.0.1；容器里要让 squeeze / market 经 ingest 网络访问到，必须监听容器网卡。
+      # 它不映射到宿主，另有来源 IP 白名单（上面的 RELAY_INGEST_ALLOW_IPS）与 HMAC 签名两层保护。
+      RELAY_PUBLIC_HOST: 0.0.0.0
+      RELAY_INGEST_HOST: 0.0.0.0
+      RELAY_PUBLIC_PORT: ${RELAY_PUBLIC_PORT:-8080}
+      RELAY_INGEST_PORT: ${RELAY_INGEST_PORT:-8081}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    # 只声明、不映射：两个端口都只在容器网络里可达。
+    expose:
+      - ${RELAY_PUBLIC_PORT:-8080}
+      - ${RELAY_INGEST_PORT:-8081}
+    networks:
+      edge: {}
+      ingest: {}
+    volumes:
+      - relay_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['RELAY_PUBLIC_PORT'] + '/healthz', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  squeeze:
+    <<: *python
+    command: ["python", "-m", "squeeze", "run"]
+    depends_on:
+      relay:
+        condition: service_healthy
+    environment:
+      SQUEEZE_DB_URL: sqlite:////data/squeeze.db
+      SQUEEZE_INTERVAL_S: ${SQUEEZE_INTERVAL_S:-600}
+      SQUEEZE_HTTP_PROXY: ${SQUEEZE_HTTP_PROXY:-}
+      RELAY_INGEST_URL: http://relay:${RELAY_INGEST_PORT:-8081}
+      RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      ingest:
+        ipv4_address: ${SQUEEZE_INGEST_IP:-172.30.20.20}
+      egress: {}
+    volumes:
+      - squeeze_data:/data
+    # 没有 HTTP 端口可探；存活靠 restart 策略，数据是否新鲜由前端的「数据延迟 / 过期」告警体现。
+    healthcheck:
+      disable: true
+
+  # 行情服务（P1）：采集四所 + Hyperliquid + Deribit + 稳定币市值，计算并发布六个块，另推实时价。
+  # P2 起同一个进程还跑结构引擎与哨兵，并把哨兵事件推到下面 NOTIFY_* 配置的渠道（经 egress 网络出站）。
+  market:
+    <<: *python
+    command: ["python", "-m", "market", "run"]
+    depends_on:
+      relay:
+        condition: service_healthy
+    environment:
+      MARKET_DB_URL: sqlite:////data/market.db
+      MARKET_SYMBOL: ${MARKET_SYMBOL:-BTC}
+      MARKET_HTTP_PROXY: ${MARKET_HTTP_PROXY:-}
+      MARKET_INTERVAL_S: ${MARKET_INTERVAL_S:-60}
+      MARKET_OPTIONS_INTERVAL_S: ${MARKET_OPTIONS_INTERVAL_S:-300}
+      MARKET_MACRO_INTERVAL_S: ${MARKET_MACRO_INTERVAL_S:-3600}
+      RELAY_INGEST_URL: http://relay:${RELAY_INGEST_PORT:-8081}
+      RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
+      # 每轮结束把「上次成功采集 / 发布」的时刻写到这里，探活脚本读它。
+      MARKET_STATUS_PATH: /data/market.status.json
+      # 下面两个只给探活脚本用（ops/market-healthcheck.py），服务本身不读。
+      MARKET_HEALTH_STATUS_PATH: /data/market.status.json
+      MARKET_HEALTH_MAX_AGE_S: ${MARKET_HEALTH_MAX_AGE_S:-300}
+      # 哨兵推送（P2）：全部可空，留空即该渠道不启用，ops/.env 里一行都不写也能启动。
+      # 令牌与 webhook 地址都是密钥：只写在 ops/.env 里（不进版本库），只传给本服务。
+      # Telegram 的两项要么都填要么都空；飞书的签名密钥只在机器人开了「签名校验」时才填。
+      NOTIFY_TELEGRAM_BOT_TOKEN: ${NOTIFY_TELEGRAM_BOT_TOKEN:-}
+      NOTIFY_TELEGRAM_CHAT_ID: ${NOTIFY_TELEGRAM_CHAT_ID:-}
+      NOTIFY_FEISHU_WEBHOOK: ${NOTIFY_FEISHU_WEBHOOK:-}
+      NOTIFY_FEISHU_SECRET: ${NOTIFY_FEISHU_SECRET:-}
+      NOTIFY_WECOM_WEBHOOK: ${NOTIFY_WECOM_WEBHOOK:-}
+      # 推送的默认最低严重度：info / warn / alert；留空按 warn。
+      NOTIFY_MIN_SEVERITY: ${NOTIFY_MIN_SEVERITY:-warn}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      ingest:
+        ipv4_address: ${MARKET_INGEST_IP:-172.30.20.21}
+      egress: {}
+    volumes:
+      - market_data:/data
+    # 没有 HTTP 端口可探：看服务写的状态文件里「上次成功采集」与「上次成功发布」的时刻。
+    # 任一超过 MARKET_HEALTH_MAX_AGE_S 即判为不健康（库文件在被写不等于还在产出数据）。
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/market-healthcheck.py"]
+      interval: 60s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+    # 收到 SIGTERM 后留时间收尾（关 WS 连接、提交未落库的成交桶、关库），超时才强杀。
+    stop_grace_period: ${MARKET_STOP_GRACE_PERIOD:-30s}
+
+  caddy:
+    image: crypto-desk/web:${IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: ops/docker/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      relay:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?请在 ops/.env 里设置 SITE_ADDRESS（你的域名）}
+      ACME_EMAIL: ${ACME_EMAIL:?请在 ops/.env 里设置 ACME_EMAIL}
+      RELAY_UPSTREAM: relay:${RELAY_PUBLIC_PORT:-8080}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    networks:
+      edge:
+        ipv4_address: ${CADDY_EDGE_IP:-172.30.10.10}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 证书与 ACME 账户：必须持久化，否则每次重建都会重新申请证书并可能触发签发限流。
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  # 一次性备份任务，不随 up 启动：
+  #   docker compose -f ops/compose.yml --profile tools run --rm backup
+  backup:
+    <<: *python
+    profiles: ["tools"]
+    restart: "no"
+    command: ["backup.sh"]
+    network_mode: none
+    environment:
+      RELAY_DB_PATH: /data/relay/relay.db
+      SQUEEZE_DB_PATH: /data/squeeze/squeeze.db
+      MARKET_DB_PATH: /data/market/market.db
+      RELAY_BLOCKS_DIR: /data/relay/blocks
+      BACKUP_DIR: /backup
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:?请在 ops/.env 里设置 BACKUP_KEEP_DAYS}
+      BACKUP_SQLITE_TIMEOUT_MS: ${BACKUP_SQLITE_TIMEOUT_MS:?请在 ops/.env 里设置 BACKUP_SQLITE_TIMEOUT_MS}
+    volumes:
+      - relay_data:/data/relay
+      - squeeze_data:/data/squeeze
+      - market_data:/data/market
+      # 默认写进命名卷；把 BACKUP_TARGET 设成宿主机绝对路径（属主需为 10001）可直接落到宿主目录。
+      - ${BACKUP_TARGET:-backup_data}:/backup
+    healthcheck:
+      disable: true
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.30.10.0/24}
+  ingest:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${INGEST_SUBNET:-172.30.20.0/24}
+  egress: {}
+
+volumes:
+  relay_data: {}
+  squeeze_data: {}
+  market_data: {}
+  backup_data: {}
+  caddy_data: {}
+  caddy_config: {}

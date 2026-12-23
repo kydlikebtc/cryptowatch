@@ -1,0 +1,33 @@
+{
+  "$id": "price-1.0/tick",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "一条实时价。不走信封：请求体就是本模型的规范 JSON，签名用的 block 名固定为 `price`。",
+  "properties": {
+    "price": {
+      "description": "最新成交价，美元（币安 U 本位永续）",
+      "exclusiveMinimum": 0,
+      "title": "Price",
+      "type": "number"
+    },
+    "symbol": {
+      "description": "标的 base 币种代号，大写，如 \"BTC\"",
+      "pattern": "^[A-Z0-9]{1,20}$",
+      "title": "Symbol",
+      "type": "string"
+    },
+    "ts_ms": {
+      "description": "该价格的行情时刻（交易所事件时间；REST 兜底时为取数时刻）",
+      "minimum": 0,
+      "title": "Ts Ms",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "symbol",
+    "price",
+    "ts_ms"
+  ],
+  "title": "实时价（price-1.0）",
+  "type": "object"
+}

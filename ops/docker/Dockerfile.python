@@ -1,0 +1,75 @@
+# syntax=docker/dockerfile:1
+# 中继、妖币雷达与行情服务共用的 Python 镜像（同一个 uv workspace，启动命令由 compose 指定）：
+#   python -m relay serve | python -m squeeze run | python -m market run
+# 构建上下文必须是仓库根：docker build -f ops/docker/Dockerfile.python .
+# 写法对照 uv 官方 Docker 指南：固定 uv 版本、先装第三方依赖再装工作区成员、
+# 非可编辑安装后只把虚拟环境拷进运行镜像。
+
+ARG PYTHON_VERSION=3.13
+# 与生成 uv.lock 的本机 uv 版本一致；升级 uv 时两边一起改。
+ARG UV_VERSION=0.6.16
+
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+
+# ---------------------------------------------------------------- 构建阶段
+FROM python:${PYTHON_VERSION}-slim-bookworm AS builder
+
+COPY --from=uv /uv /uvx /bin/
+
+# 编译字节码加快启动；缓存挂载与目标不在同一文件系统，用 copy 模式；
+# 两个阶段都用镜像自带的系统 Python，不让 uv 另行下载解释器。
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0
+
+WORKDIR /app
+
+# 第一层：只装第三方依赖。此时工作区成员的 pyproject.toml 还没拷进来，uv 无法校验锁文件
+# 是否最新，所以用 --frozen；这一层只在 uv.lock 或根 pyproject.toml 变化时才重建。
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    uv sync --frozen --no-install-workspace --no-dev
+
+COPY pyproject.toml uv.lock .python-version ./
+COPY packages ./packages
+COPY services ./services
+
+# 第二层：装全部工作区成员（packages/* 与 services/*，新增成员不用改这里）。--locked 会校验锁文件与全部 pyproject.toml 一致，不一致即构建失败；
+# --no-editable 让虚拟环境不再依赖源码目录。
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable
+
+# ---------------------------------------------------------------- 运行阶段
+FROM python:${PYTHON_VERSION}-slim-bookworm AS runtime
+
+ARG APP_UID=10001
+ARG APP_GID=10001
+
+# sqlite3 命令行只给备份脚本用（.backup 在线备份）。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# 非 root 运行；/data 与 /backup 预先建好并归属 app，命名卷首次挂载时会继承这个属主。
+RUN groupadd --gid "${APP_GID}" app \
+    && useradd --uid "${APP_UID}" --gid app --no-create-home --shell /usr/sbin/nologin app \
+    && install -d -o app -g app /data /backup
+
+COPY --from=builder --chown=app:app /app/.venv /app/.venv
+COPY --chmod=0755 ops/backup.sh /usr/local/bin/backup.sh
+COPY --chmod=0755 ops/market-healthcheck.py /usr/local/bin/market-healthcheck.py
+
+ENV PATH="/app/.venv/bin:${PATH}" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+USER app
+WORKDIR /app
+
+# 默认按中继探活（/healthz 无需登录）；妖币雷达与行情服务没有 HTTP 端口，compose 里会覆盖掉
+# （行情服务改用 market-healthcheck.py 看上次成功采集 / 发布的时刻）。
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['RELAY_PUBLIC_PORT'] + '/healthz', timeout=3)"]
+
+CMD ["python", "-m", "relay", "serve"]

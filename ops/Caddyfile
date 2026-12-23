@@ -1,0 +1,86 @@
+# 对外入口：自动 TLS、托管前端静态产物（/srv）、把 /api 反代到中继的公开端口。
+# 所有可调项都来自环境变量（见 ops/.env.example），冒号后面是缺省值。
+# 中继的写入口（RELAY_INGEST_PORT）不在这里出现，也不会被代理。
+
+{
+	# 证书到期等通知发到这个邮箱（Let's Encrypt 账户邮箱）。
+	email {$ACME_EMAIL}
+}
+
+{$SITE_ADDRESS} {
+	# ---------------------------------------------------------------- 安全头（规格 5.1）
+	# 全部用 `?`（仅当响应里没有该头时才补上，且推迟到写响应时执行）：
+	# 中继自己给 /api 响应设置的头原样保留，这里只为静态文件兜底，两边不会冲突或重复。
+	header {
+		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		?X-Content-Type-Options "nosniff"
+		?X-Frame-Options "DENY"
+		?Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# ---------------------------------------------------------------- SSE
+	# 事件流：立即刷出每次写入、不压缩；中继每 20 秒发一次 ping，
+	# 超过 SSE_READ_TIMEOUT 没有任何数据就认为上游已死并断开，浏览器端会自动重连。
+	@stream path /api/stream
+	handle @stream {
+		reverse_proxy {$RELAY_UPSTREAM} {
+			flush_interval -1
+			transport http {
+				dial_timeout {$UPSTREAM_DIAL_TIMEOUT:3s}
+				response_header_timeout {$API_RESPONSE_TIMEOUT:30s}
+				read_timeout {$SSE_READ_TIMEOUT:75s}
+			}
+		}
+	}
+
+	# ---------------------------------------------------------------- 普通 API
+	handle /api/* {
+		# 登录等请求体都很小，超限直接拒绝。
+		request_body {
+			max_size {$API_MAX_BODY:64KB}
+		}
+		encode
+		reverse_proxy {$RELAY_UPSTREAM} {
+			transport http {
+				dial_timeout {$UPSTREAM_DIAL_TIMEOUT:3s}
+				response_header_timeout {$API_RESPONSE_TIMEOUT:30s}
+				read_timeout {$API_RESPONSE_TIMEOUT:30s}
+			}
+		}
+	}
+
+	# 外部监控探活用（无需登录）。
+	handle /healthz {
+		reverse_proxy {$RELAY_UPSTREAM} {
+			transport http {
+				dial_timeout {$UPSTREAM_DIAL_TIMEOUT:3s}
+				response_header_timeout {$API_RESPONSE_TIMEOUT:30s}
+			}
+		}
+	}
+
+	# ---------------------------------------------------------------- 静态前端（SPA）
+	handle {
+		root * /srv
+		encode
+
+		# 确实存在的带内容哈希的构建产物可以长期缓存；其余（含 index.html 与 SPA 回退）
+		# 每次都要回源校验，否则发版后浏览器会继续用旧入口。
+		@hashed {
+			path /assets/*
+			file
+		}
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header ?Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

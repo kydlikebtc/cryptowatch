@@ -1,0 +1,113 @@
+/*
+ * 设计语言「石墨 + 信号绿」
+ * - 石墨灰底、细线分区、无阴影无渐变：把对比度留给数据。
+ * - 唯一的品牌色是信号绿（深色下偏荧光，浅色下压成橄榄），只用于「当前 / 可操作」。
+ * - 涨跌、告警、阶段各有独立色系，互不借用；阶段另配几何记号，不单靠颜色。
+ * - 数字一律等宽 + tabular-nums，右对齐。
+ * - 字号用 rem，根字号由 data-scale 四档控制；主题由 data-theme 控制。
+ */
+:root {
+  --font-ui:
+    "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-num:
+    "JetBrains Mono", "SF Mono", "Cascadia Mono", "Roboto Mono", ui-monospace, Menlo, Consolas,
+    monospace;
+
+  --radius: 3px;
+  --radius-lg: 6px;
+  --gap: 0.75rem;
+  --pad: 0.75rem;
+  --footer-h: 2rem;
+  --topbar-h: 3rem;
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+
+html[data-scale="1"] {
+  font-size: 12px;
+}
+html,
+html[data-scale="2"] {
+  font-size: 13px;
+}
+html[data-scale="3"] {
+  font-size: 14.5px;
+}
+html[data-scale="4"] {
+  font-size: 16px;
+}
+
+html,
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0f10;
+  --bg-raise: #11171a;
+  --bg-sunken: #080b0c;
+  --bg-hover: #182125;
+  --line: #1f292d;
+  --line-strong: #2e3c41;
+  --text: #e4ebed;
+  --text-2: #a3b2b7;
+  --text-3: #6f7f85;
+
+  --accent: #c4ee4f;
+  --accent-ink: #11160a;
+
+  --up: #3ecf8e;
+  --down: #ff6b6b;
+  --warn: #f2b84b;
+  --danger: #ff5c5c;
+  --info: #6fb6ff;
+
+  --stage-pumping: #ff5d8f;
+  --stage-ignite: #ff9a3d;
+  --stage-stealth: #b69cff;
+  --stage-washout: #57c1eb;
+  --stage-watch: #8b989d;
+
+  --f1: #c4ee4f;
+  --f2: #4fd6c4;
+  --f3: #6fb6ff;
+  --f4: #b69cff;
+  --f5: #ff8fb1;
+  --f6: #f2b84b;
+  --f7: #ff9f6e;
+  --f8: #9fb6c2;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f1f4f3;
+  --bg-raise: #ffffff;
+  --bg-sunken: #e7ecea;
+  --bg-hover: #f0f4f2;
+  --line: #dde4e1;
+  --line-strong: #bfcac6;
+  --text: #121a1c;
+  --text-2: #46555a;
+  --text-3: #76858a;
+
+  --accent: #4a7300;
+  --accent-ink: #ffffff;
+
+  --up: #0a8a56;
+  --down: #d23636;
+  --warn: #9a6200;
+  --danger: #c62828;
+  --info: #1c69bd;
+
+  --stage-pumping: #c91c58;
+  --stage-ignite: #b85400;
+  --stage-stealth: #6540d2;
+  --stage-washout: #0b79a6;
+  --stage-watch: #5b686d;
+
+  --f1: #5d8a00;
+  --f2: #0d8f80;
+  --f3: #1f6fc4;
+  --f4: #6a45d6;
+  --f5: #c93a6c;
+  --f6: #a86a00;
+  --f7: #b84a14;
+  --f8: #4d6470;
+}

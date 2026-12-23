@@ -1,0 +1,975 @@
+{
+ "functions": {
+  "market.calc._bars": {
+   "aggregate_bars": "(bars: 'Sequence[Bar1m]', timeframe: 'Timeframe', *, until_ms: 'int', min_coverage: 'float') -> 'tuple[BarAgg, ...]'",
+   "atr_init": "(period: 'int') -> 'AtrState'",
+   "atr_step": "(state: 'AtrState', bar: 'BarAgg') -> 'AtrState'",
+   "avg_volume": "(bars: 'Sequence[BarAgg]', *, before_ms: 'int', window_ms: 'int', min_bars: 'int') -> 'float | None'",
+   "bucket_start": "(ts_ms: 'int', timeframe: 'Timeframe') -> 'int'",
+   "closed_until": "(bars: 'Sequence[Bar1m]', now_ms: 'int') -> 'int'",
+   "from_htf": "(bars: 'Sequence[BarHtf]') -> 'tuple[BarAgg, ...]'",
+   "merge_history": "(history: 'Sequence[BarAgg]', aggregated: 'Sequence[BarAgg]') -> 'tuple[BarAgg, ...]'",
+   "pending_bars": "(bars: 'Sequence[BarAgg]', cursor_ms: 'int') -> 'tuple[BarAgg, ...]'"
+  },
+  "market.calc._levels": {
+   "breakout_levels": "(high: 'float', low: 'float', direction: 'Literal[1, -1]', rules: 'BreakoutRules') -> 'BreakoutLevels'",
+   "vol_tag": "(vol_rel: 'float | None', rules: 'BreakoutRules') -> 'VolTag | None'"
+  },
+  "market.calc.range": {
+   "attach_profile": "(info: 'RangeInfo', levels: 'VpLevels | None', price: 'float | None') -> 'RangeInfo'",
+   "init_state": "(timeframe: 'RangeTimeframe', rules: 'StructureRules') -> 'RangeState'",
+   "rebuild": "(timeframe: 'RangeTimeframe', bars: 'Sequence[BarAgg]', ctx: 'RangeCtx', rules: 'StructureRules') -> 'tuple[RangeState, RangeInfo]'",
+   "step": "(state: 'RangeState', bars: 'Sequence[BarAgg]', ctx: 'RangeCtx', rules: 'StructureRules') -> 'tuple[RangeState, RangeInfo]'"
+  },
+  "market.calc.breakout": {
+   "init_state": "(timeframe: 'RangeTimeframe') -> 'BreakoutState'",
+   "step": "(state: 'BreakoutState', bars: 'Sequence[BarAgg]', ctx: 'BreakoutCtx', rules: 'StructureRules') -> 'tuple[BreakoutState, Breakout | None]'",
+   "to_contract": "(track: 'BreakoutTrack', now_ms: 'int', rules: 'StructureRules') -> 'Breakout'"
+  },
+  "market.calc.wave": {
+   "build_boosters": "(inputs: 'BoosterInputs', now_ms: 'int', rules: 'StructureRules') -> 'tuple[Booster, ...]'",
+   "init_state": "() -> 'WaveState'",
+   "step": "(state: 'WaveState', bars: 'Sequence[BarAgg]', ctx: 'WaveCtx', rules: 'StructureRules') -> 'tuple[WaveState, WaveInfo]'"
+  },
+  "market.calc.pivots": {
+   "build_pivots_block": "(levels: 'Sequence[PivotLevel]', rules: 'StructureRules') -> 'PivotsBlock'",
+   "init_state": "(level: 'PivotLevelName', rules: 'StructureRules') -> 'ZigzagState'",
+   "rebuild": "(level: 'PivotLevelName', bars: 'Sequence[BarAgg]', rules: 'StructureRules') -> 'tuple[ZigzagState, PivotLevel]'",
+   "step": "(state: 'ZigzagState', bars: 'Sequence[BarAgg]', rules: 'StructureRules') -> 'tuple[ZigzagState, PivotLevel]'"
+  },
+  "market.calc.divergence": {
+   "init_state": "(rules: 'StructureRules') -> 'DivergenceState'",
+   "rebuild": "(bars: 'Sequence[BarAgg]', rules: 'StructureRules') -> 'tuple[DivergenceState, tuple[Divergence, ...]]'",
+   "step": "(state: 'DivergenceState', bars: 'Sequence[BarAgg]', rules: 'StructureRules') -> 'tuple[DivergenceState, tuple[Divergence, ...]]'"
+  },
+  "market.calc.traps": {
+   "init_state": "(venue: 'Venue') -> 'TrapState'",
+   "rebuild": "(venue: 'Venue', bars: 'Sequence[BarAgg]', ctx: 'TrapCtx', rules: 'StructureRules') -> 'tuple[TrapState, tuple[Trap, ...]]'",
+   "step": "(state: 'TrapState', bars: 'Sequence[BarAgg]', ctx: 'TrapCtx', rules: 'StructureRules') -> 'tuple[TrapState, tuple[Trap, ...]]'"
+  },
+  "market.calc.structure": {
+   "advance": "(states: 'BoxStates', bars: 'Sequence[BarAgg]', ctx: 'BoxCtx', rules: 'StructureRules') -> 'tuple[BoxStates, BoxOutput]'",
+   "init_states": "(timeframe: 'str', rules: 'StructureRules') -> 'BoxStates'"
+  },
+  "market.calc.ladder_p2": {
+   "p2_items": "(price: 'float | None', extras: 'LadderExtras') -> 'P2Items'"
+  },
+  "market.calc.state_codec": {
+   "dump_state": "(state: 'object') -> 'str'",
+   "load_state": "(state_type: 'type[T]', payload: 'str') -> 'T'",
+   "state_key": "(state_type: 'type', part: 'str | None' = None) -> 'str'"
+  },
+  "market.sentinel.engine": {
+   "build_sentinels_block": "(events: 'Sequence[SentinelEvent]', now_ms: 'int', cfg: 'EngineCfg') -> 'SentinelsBlock'",
+   "evaluate_rules": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', cfg: 'EngineCfg', registry: 'Registry') -> 'list[Candidate]'",
+   "run": "(candidates: 'Sequence[Candidate]', recent_events: 'Sequence[SentinelEvent]', now_ms: 'int', cfg: 'EngineCfg', *, context: 'str | None' = None) -> 'list[SentinelEvent]'",
+   "sort_events": "(events: 'Sequence[SentinelEvent]') -> 'tuple[SentinelEvent, ...]'"
+  },
+  "market.sentinel.context": {
+   "context_line": "(snapshot: 'Snapshot') -> 'str | None'"
+  },
+  "market.sentinel.texts": {
+   "dir_word": "(direction: 'int') -> 'str'",
+   "fmt_hours": "(hours: 'float') -> 'str'",
+   "fmt_mult": "(value: 'float', digits: 'int' = 2) -> 'str'",
+   "fmt_pct": "(value: 'float', digits: 'int' = 2) -> 'str'",
+   "fmt_usd": "(value: 'float') -> 'str'",
+   "fmt_usd_m": "(usd: 'float', digits: 'int' = 1) -> 'str'"
+  },
+  "market.sentinel.registry": {
+   "default_registry": "() -> 'Registry'"
+  },
+  "market.notify.dispatcher": {
+   "backoff_s": "(attempt: 'int', rules: 'NotifyRules', retry_after_s: 'float | None' = None) -> 'float'",
+   "build_channels": "(settings: 'Settings') -> 'tuple[Channel, ...]'",
+   "build_test_event": "(now_ms: 'int', rule_version: 'str') -> 'SentinelEvent'",
+   "should_send": "(event: 'SentinelEvent', channel_cfg: 'ChannelCfg', default_min_severity: 'Severity', cfg: 'EngineCfg') -> 'bool'"
+  },
+  "market.rules.p2": {
+   "load_sentinel_rules": "(path: 'Path | None' = None) -> 'EngineCfg'",
+   "load_structure_rules": "(path: 'Path | None' = None) -> 'StructureRules'",
+   "parse_sentinel_rules": "(raw: 'str | bytes', registry: 'Registry | None' = None) -> 'EngineCfg'",
+   "parse_structure_rules": "(raw: 'str | bytes') -> 'StructureRules'"
+  },
+  "market.calc.ladder": {
+   "build_ladder_block": "(price: 'float | None', structure: 'StructureBlock | None', options: 'OptionsBlock | None', derivatives: 'DerivativesBlock | None', rules: 'LadderRules', extras: 'LadderExtras | None' = None) -> 'LadderBlock'"
+  }
+ },
+ "types": {
+  "market.domain_p2": {
+   "BarAgg": {
+    "fields": [
+     "venue: Venue",
+     "market: MarketKind",
+     "symbol: str",
+     "timeframe: Timeframe",
+     "open_ms: int",
+     "open: float",
+     "high: float",
+     "low: float",
+     "close: float",
+     "vol_base: float",
+     "buy_base: float | None = None",
+     "sell_base: float | None = None",
+     "minutes: int = 0"
+    ],
+    "methods": {
+     "close_ms": "property -> int",
+     "net_base": "property -> float | None",
+     "expected_minutes": "property -> int"
+    }
+   },
+   "CalcStateRecord": {
+    "fields": [
+     "key: str",
+     "rule_version: str",
+     "cursor_ms: int",
+     "payload: str",
+     "saved_ms: int"
+    ],
+    "methods": {}
+   },
+   "Delivery": {
+    "fields": [
+     "event_id: str",
+     "channel: str",
+     "status: DeliveryStatus",
+     "attempts: int",
+     "ts_ms: int",
+     "error: str | None = None"
+    ],
+    "methods": {}
+   },
+   "Divergence": {
+    "fields": [
+     "key: str",
+     "kind: DivergenceKind",
+     "dir: Literal[1, -1]",
+     "first_ms: int",
+     "first_px: float",
+     "first_cvd: float",
+     "second_ms: int",
+     "second_px: float",
+     "second_cvd: float",
+     "detected_ms: int",
+     "vol_rel: float | None",
+     "verdict: DivergenceVerdict",
+     "verdict_ms: int",
+     "expires_ms: int"
+    ],
+    "methods": {}
+   },
+   "ExpiryStat": {
+    "fields": [
+     "symbol: str",
+     "ts_ms: int",
+     "expiry: str",
+     "max_pain: float | None",
+     "oi_base: float"
+    ],
+    "methods": {}
+   },
+   "LiqBucket": {
+    "fields": [
+     "venue: Venue",
+     "symbol: str",
+     "open_ms: int",
+     "long_usd: float",
+     "short_usd: float",
+     "events: int",
+     "complete: bool",
+     "lower_bound: bool"
+    ],
+    "methods": {
+     "total_usd": "property -> float"
+    }
+   },
+   "Trap": {
+    "fields": [
+     "key: str",
+     "venue: Venue",
+     "side: TrapSide",
+     "entry_ms: int",
+     "detected_ms: int",
+     "zone_lo: float",
+     "zone_hi: float",
+     "oi_delta_base: float",
+     "oi_p90_base: float",
+     "net_base: float",
+     "strength: TrapStrength | None",
+     "strength_ratio: float | None",
+     "status: TrapStatus",
+     "status_ms: int",
+     "prev_status: TrapStatus | None",
+     "expires_ms: int"
+    ],
+    "methods": {}
+   }
+  },
+  "market.calc.states": {
+   "AtrState": {
+    "fields": [
+     "period: int",
+     "count: int = 0",
+     "prev_close: float | None = None",
+     "tr_sum: float = 0.0",
+     "value: float | None = None"
+    ],
+    "methods": {}
+   },
+   "Box": {
+    "fields": [
+     "start_ms: int",
+     "formed_ms: int",
+     "high: float",
+     "low: float",
+     "atr: float"
+    ],
+    "methods": {
+     "width": "property -> float",
+     "mid": "property -> float"
+    }
+   },
+   "BreakoutState": {
+    "fields": [
+     "timeframe: RangeTimeframe",
+     "cursor_ms: int",
+     "active: BreakoutTrack | None = None",
+     "past: tuple[BreakoutTrack, ...] = ()"
+    ],
+    "methods": {}
+   },
+   "BreakoutTrack": {
+    "fields": [
+     "timeframe: RangeTimeframe",
+     "box_start_ms: int",
+     "high: float",
+     "low: float",
+     "dir: Literal[1, -1]",
+     "brk_px: float",
+     "tp1: float",
+     "tp2: float",
+     "brk_ms: int",
+     "break_close: float",
+     "vol_rel: float | None",
+     "vol_tag: VolTag | None",
+     "extreme_px: float",
+     "tp1_hit_ms: int | None = None",
+     "tp2_hit_ms: int | None = None",
+     "failed_ms: int | None = None",
+     "ended_ms: int | None = None"
+    ],
+    "methods": {}
+   },
+   "ClosedBox": {
+    "fields": [
+     "start_ms: int",
+     "formed_ms: int",
+     "end_ms: int",
+     "high: float",
+     "low: float",
+     "atr: float",
+     "exit_dir: Literal[1, -1]",
+     "break_open_ms: int",
+     "break_close: float",
+     "break_vol: float"
+    ],
+    "methods": {
+     "width": "property -> float",
+     "duration_h": "property -> float"
+    }
+   },
+   "DivergenceState": {
+    "fields": [
+     "timeframe: Timeframe",
+     "cursor_ms: int",
+     "cvd: float = 0.0",
+     "open: tuple[Divergence, ...] = ()",
+     "closed: tuple[Divergence, ...] = ()"
+    ],
+    "methods": {}
+   },
+   "Pivot": {
+    "fields": [
+     "kind: PivotKind",
+     "price: float",
+     "extreme_ms: int",
+     "confirmed_ms: int",
+     "swing_pct: float | None",
+     "swing_atr: float | None"
+    ],
+    "methods": {}
+   },
+   "RangeState": {
+    "fields": [
+     "timeframe: RangeTimeframe",
+     "cursor_ms: int",
+     "atr: AtrState",
+     "active: Box | None = None",
+     "closed: tuple[ClosedBox, ...] = ()",
+     "last_close: float | None = None"
+    ],
+    "methods": {}
+   },
+   "TrapState": {
+    "fields": [
+     "venue: Venue",
+     "cursor_ms: int",
+     "open: tuple[Trap, ...] = ()",
+     "archived: tuple[Trap, ...] = ()"
+    ],
+    "methods": {}
+   },
+   "WaveSeg": {
+    "fields": [
+     "phase_code: PhaseCode",
+     "dir: Literal[1, -1, 0]",
+     "start_ms: int",
+     "start_px: float",
+     "end_ms: int | None = None",
+     "end_px: float | None = None"
+    ],
+    "methods": {}
+   },
+   "WaveState": {
+    "fields": [
+     "cursor_ms: int",
+     "current: WaveSeg | None = None",
+     "history: tuple[WaveSeg, ...] = ()"
+    ],
+    "methods": {}
+   },
+   "ZigzagState": {
+    "fields": [
+     "level: PivotLevelName",
+     "timeframe: PivotTimeframe",
+     "cursor_ms: int",
+     "atr: AtrState",
+     "leg: Literal[1, -1, 0] = 0",
+     "ext_px: float | None = None",
+     "ext_ms: int | None = None",
+     "last_close: float | None = None",
+     "confirmed: tuple[Pivot, ...] = ()"
+    ],
+    "methods": {}
+   }
+  },
+  "market.calc.types_p2": {
+   "BoosterInputs": {
+    "fields": [
+     "perp_bars: Sequence[BarAgg]",
+     "spot_bars: Sequence[BarAgg]",
+     "volume_bars: Mapping[str, Sequence[BarAgg]]",
+     "dvol: DvolPoint | None",
+     "dvol_history: Sequence[DvolPoint]"
+    ],
+    "methods": {}
+   },
+   "BreakoutCtx": {
+    "fields": [
+     "now_ms: int",
+     "range_state: RangeState"
+    ],
+    "methods": {}
+   },
+   "LadderExtras": {
+    "fields": [
+     "now_ms: int",
+     "range_block: RangeBlock | None",
+     "pivots: PivotsBlock | None",
+     "breakouts: Sequence[BreakoutTrack]",
+     "divergences: Sequence[Divergence]",
+     "traps: Sequence[Trap]",
+     "rules: LadderP2Rules",
+     "breakout: BreakoutRules"
+    ],
+    "methods": {}
+   },
+   "RangeCtx": {
+    "fields": [
+     "now_ms: int",
+     "price: float | None"
+    ],
+    "methods": {}
+   },
+   "TrapCtx": {
+    "fields": [
+     "oi: Sequence[OiSnap]",
+     "spot_bars: Sequence[BarAgg]"
+    ],
+    "methods": {}
+   },
+   "WaveCtx": {
+    "fields": [
+     "now_ms: int",
+     "range_state: RangeState",
+     "breakout_state: BreakoutState",
+     "breakout: Breakout | None",
+     "boosters: Sequence[Booster]"
+    ],
+    "methods": {}
+   }
+  },
+  "market.calc.structure": {
+   "BoxCtx": {
+    "fields": [
+     "now_ms: int",
+     "price: float | None",
+     "boosters: Sequence[Booster] = ()"
+    ],
+    "methods": {}
+   },
+   "BoxOutput": {
+    "fields": [
+     "range_info: RangeInfo",
+     "wave: WaveInfo | None"
+    ],
+    "methods": {}
+   },
+   "BoxStates": {
+    "fields": [
+     "range: RangeState",
+     "breakout: BreakoutState",
+     "wave: WaveState | None = None"
+    ],
+    "methods": {}
+   }
+  },
+  "market.calc._levels": {
+   "BreakoutLevels": {
+    "fields": [
+     "brk_px: float",
+     "tp1: float",
+     "tp2: float"
+    ],
+    "methods": {}
+   }
+  },
+  "market.calc.ladder_p2": {
+   "P2Items": {
+    "fields": [
+     "categories: tuple[LadderCategory, ...] = ()",
+     "upcoming: tuple[LadderItem, ...] = ()",
+     "past: tuple[LadderItem, ...] = ()"
+    ],
+    "methods": {}
+   }
+  },
+  "market.sentinel.types": {
+   "Candidate": {
+    "fields": [
+     "rule_id: str",
+     "dir: Dir3",
+     "severity: Severity",
+     "title: str",
+     "lines: tuple[str, ...]",
+     "kv: tuple[tuple[str, str], ...]",
+     "dedup_key: str",
+     "price: float | None = None"
+    ],
+    "methods": {}
+   },
+   "ChannelCfg": {
+    "fields": [
+     "min_severity",
+     "cats"
+    ]
+   },
+   "EngineCfg": {
+    "fields": [
+     "rule_version",
+     "engine",
+     "categories",
+     "rules",
+     "notify"
+    ]
+   },
+   "EngineLimits": {
+    "fields": [
+     "max_per_round",
+     "max_per_hour",
+     "retention_days",
+     "block_events",
+     "counts_window_h",
+     "recent_window_h"
+    ]
+   },
+   "NotifyRules": {
+    "fields": [
+     "retries",
+     "backoff_base_s",
+     "backoff_max_s",
+     "timeout_s",
+     "queue_max",
+     "channels",
+     "uncertain_retries?",
+     "redeliver_window_s?",
+     "pause_max_s?"
+    ]
+   },
+   "RuleCfg": {
+    "fields": [
+     "enabled",
+     "severity",
+     "dedup_s",
+     "cooldown_s",
+     "notify",
+     "params"
+    ]
+   },
+   "Snapshot": {
+    "fields": [
+     "ts_ms: int",
+     "symbol: str",
+     "price: float | None",
+     "available: frozenset[DataKind]",
+     "market: MarketBlock | None = None",
+     "derivatives: DerivativesBlock | None = None",
+     "options: OptionsBlock | None = None",
+     "range_block: RangeBlock | None = None",
+     "pivots: PivotsBlock | None = None",
+     "divergences: tuple[Divergence, ...] = ()",
+     "traps: tuple[Trap, ...] = ()",
+     "bars: Mapping[str, tuple[BarAgg, ...]]",
+     "liq: tuple[LiqBucket, ...] = ()",
+     "expiry_stats_prev: tuple[ExpiryStat, ...] = ()",
+     "health: tuple[SourceHealth, ...] = ()",
+     "ended_breakouts: tuple[EndedBreakout, ...] = ()"
+    ],
+    "methods": {}
+   }
+  },
+  "market.sentinel.registry": {
+   "Evaluate": {
+    "methods": {}
+   },
+   "Registry": {
+    "methods": {
+     "__init__": "(self, specs: 'Iterable[RuleSpec]') -> 'None'",
+     "specs": "property -> tuple[RuleSpec, ...]",
+     "rule_ids": "property -> tuple[str, ...]",
+     "get": "(self, rule_id: 'str') -> 'RuleSpec'",
+     "runnable": "(self, available: 'frozenset[DataKind]') -> 'tuple[RuleSpec, ...]'",
+     "skipped": "(self, available: 'frozenset[DataKind]') -> 'tuple[str, ...]'"
+    }
+   },
+   "RegistryError": {
+    "methods": {}
+   },
+   "RuleSpec": {
+    "fields": [
+     "rule_id: str",
+     "cat: SentinelCat",
+     "needs: frozenset[DataKind]",
+     "params: frozenset[str]",
+     "evaluate: Callable[[Snapshot, Snapshot | None, RuleCfg], list[Candidate]]"
+    ],
+    "methods": {}
+   }
+  },
+  "market.notify.types": {
+   "Channel": {
+    "methods": {
+     "name": "property -> ChannelName",
+     "send": "async (self, event: 'SentinelEvent') -> 'SendResult'",
+     "aclose": "async (self) -> 'None'"
+    }
+   },
+   "SendResult": {
+    "fields": [
+     "ok: bool",
+     "retryable: bool = False",
+     "status: int | None = None",
+     "error: str | None = None",
+     "retry_after_s: float | None = None",
+     "uncertain: bool = False"
+    ],
+    "methods": {}
+   }
+  },
+  "market.notify.dispatcher": {
+   "Dispatcher": {
+    "methods": {
+     "__init__": "(self, channels: 'Sequence[Channel]', store: 'Store', cfg: 'EngineCfg', default_min_severity: 'Severity', *, now_ms: 'Callable[[], int]', sleep: 'Callable[[float], Awaitable[None]]') -> 'None'",
+     "submit": "(self, events: 'Sequence[SentinelEvent]') -> 'int'",
+     "health": "(self) -> 'tuple[SourceHealth, ...]'",
+     "run": "async (self) -> 'None'",
+     "send_now": "async (self, event: 'SentinelEvent', channel: 'str') -> 'bool'",
+     "aclose": "async (self) -> 'None'"
+    }
+   }
+  },
+  "market.ports_p2": {
+   "DvolHistorySource": {
+    "methods": {
+     "fetch_dvol_history": "async (self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'list[DvolPoint]'"
+    }
+   },
+   "LiqStream": {
+    "methods": {
+     "venue": "property -> Venue",
+     "buckets": "(self, symbol: 'str') -> 'AsyncIterator[LiqBucket]'",
+     "health": "(self) -> 'SourceHealth'",
+     "aclose": "async (self) -> 'None'"
+    }
+   },
+   "P2Store": {
+    "methods": {
+     "upsert_liq_buckets": "(self, buckets: 'Sequence[LiqBucket]') -> 'int'",
+     "liq_buckets": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[LiqBucket, ...]'",
+     "insert_sentinel_events": "(self, events: 'Sequence[SentinelEvent]') -> 'int'",
+     "sentinel_events": "(self, start_ms: 'int', end_ms: 'int') -> 'tuple[SentinelEvent, ...]'",
+     "latest_sentinel_events": "(self, limit: 'int') -> 'tuple[SentinelEvent, ...]'",
+     "sentinel_events_by_key": "(self, dedup_key: 'str', since_ms: 'int') -> 'tuple[SentinelEvent, ...]'",
+     "prune_sentinel_events": "(self, cutoff_ms: 'int') -> 'int'",
+     "save_calc_state": "(self, record: 'CalcStateRecord') -> 'None'",
+     "load_calc_state": "(self, key: 'str') -> 'CalcStateRecord | None'",
+     "delete_calc_states": "(self) -> 'int'",
+     "record_delivery": "(self, delivery: 'Delivery') -> 'None'",
+     "deliveries_for": "(self, event_ids: 'Sequence[str]') -> 'tuple[Delivery, ...]'",
+     "upsert_dvol": "(self, points: 'Sequence[DvolPoint]') -> 'int'",
+     "dvol_points": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[DvolPoint, ...]'",
+     "insert_expiry_stats": "(self, stats: 'Sequence[ExpiryStat]') -> 'int'",
+     "expiry_stats": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[ExpiryStat, ...]'"
+    }
+   }
+  },
+  "market.rules.structure_model": {
+   "BarsRules": {
+    "fields": [
+     "min_coverage"
+    ]
+   },
+   "BoosterRules": {
+    "fields": [
+     "base_days",
+     "min_base_days",
+     "dvol_days",
+     "dvol_min_points",
+     "volume_venues",
+     "labels",
+     "unavailable",
+     "accumulating"
+    ]
+   },
+   "BreakoutRules": {
+    "fields": [
+     "confirm_w",
+     "tp1_w",
+     "tp2_w",
+     "vol_base_days",
+     "vol_min_bars",
+     "vol_warm",
+     "vol_hot",
+     "golden_from_h",
+     "golden_to_h",
+     "track_h",
+     "history_max"
+    ]
+   },
+   "DivergenceRules": {
+    "fields": [
+     "timeframe",
+     "lookback",
+     "tentative_vol",
+     "confirm_bars",
+     "confirm_vol",
+     "vol_base_days",
+     "vol_min_bars",
+     "keep_h"
+    ]
+   },
+   "LadderP2Category": {
+    "fields": [
+     "name",
+     "side"
+    ]
+   },
+   "LadderP2Rules": {
+    "fields": [
+     "view_pct",
+     "categories",
+     "range_priority",
+     "range_1h_penalty",
+     "pivot_priority",
+     "breakout_priority",
+     "target_hit_priority",
+     "divergence_priority",
+     "trap_priority",
+     "strength_high_min",
+     "past_max_age_h"
+    ]
+   },
+   "PhaseText": {
+    "fields": [
+     "label",
+     "tip"
+    ]
+   },
+   "PivotLevelRules": {
+    "fields": [
+     "timeframe",
+     "n_atr"
+    ]
+   },
+   "PivotRules": {
+    "fields": [
+     "levels",
+     "show",
+     "history_max",
+     "suspected_reason"
+    ]
+   },
+   "PrimarySeries": {
+    "fields": [
+     "venue",
+     "market"
+    ]
+   },
+   "RangeRules": {
+    "fields": [
+     "timeframes",
+     "tol_w",
+     "value_area_pct",
+     "profile_venues",
+     "history_max",
+     "duration_min_samples",
+     "duration_short_pct",
+     "duration_long_pct",
+     "verdicts"
+    ]
+   },
+   "RangeTfRules": {
+    "fields": [
+     "min_bars",
+     "min_width_atr",
+     "max_width_atr",
+     "profile_bin_usd",
+     "max_drift_ratio?"
+    ]
+   },
+   "StructureRules": {
+    "fields": [
+     "rule_version",
+     "primary",
+     "bars",
+     "atr_period",
+     "range",
+     "breakout",
+     "wave",
+     "pivots",
+     "divergence",
+     "traps",
+     "ladder"
+    ]
+   },
+   "TrapRules": {
+    "fields": [
+     "timeframe",
+     "venues",
+     "oi_pctl",
+     "oi_base_days",
+     "oi_min_samples",
+     "oi_tolerance_min",
+     "exit_vol",
+     "vol_base_days",
+     "vol_min_bars",
+     "strength_bars",
+     "strength_strong",
+     "strength_mid",
+     "spot_venue",
+     "track_h",
+     "history_max"
+    ]
+   },
+   "WaveRules": {
+    "fields": [
+     "breakout_h",
+     "expansion_h",
+     "history_max",
+     "phases",
+     "idle",
+     "boosters"
+    ]
+   }
+  }
+ },
+ "sentinel_rules": {
+  "box_breakout": {
+   "module": "structure",
+   "cat": "structure",
+   "needs": [
+    "structure"
+   ],
+   "params": [
+    "hot_severity_alert"
+   ],
+   "function": "box_breakout",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "breakout_failed": {
+   "module": "structure",
+   "cat": "structure",
+   "needs": [
+    "structure"
+   ],
+   "params": [],
+   "function": "breakout_failed",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "target_hit": {
+   "module": "structure",
+   "cat": "structure",
+   "needs": [
+    "structure"
+   ],
+   "params": [],
+   "function": "target_hit",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "wave_phase": {
+   "module": "structure",
+   "cat": "structure",
+   "needs": [
+    "structure"
+   ],
+   "params": [],
+   "function": "wave_phase",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "pivot_confirmed": {
+   "module": "structure",
+   "cat": "structure",
+   "needs": [
+    "structure"
+   ],
+   "params": [],
+   "function": "pivot_confirmed",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "price_spike": {
+   "module": "market",
+   "cat": "market",
+   "needs": [
+    "bars"
+   ],
+   "params": [
+    "atr_mult",
+    "base_long_days",
+    "base_short_days",
+    "min_base_days",
+    "window_min"
+   ],
+   "function": "price_spike",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "liq_burst": {
+   "module": "market",
+   "cat": "market",
+   "needs": [
+    "liq"
+   ],
+   "params": [
+    "base_days",
+    "min_base_days",
+    "min_usd",
+    "mult",
+    "window_min"
+   ],
+   "function": "liq_burst",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "basis_extreme": {
+   "module": "derivatives",
+   "cat": "derivatives",
+   "needs": [
+    "basis"
+   ],
+   "params": [],
+   "function": "basis_extreme",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "spot_cvd_extreme": {
+   "module": "derivatives",
+   "cat": "derivatives",
+   "needs": [
+    "spot_flow"
+   ],
+   "params": [
+    "abs_z",
+    "base_days",
+    "min_base_days",
+    "window_h"
+   ],
+   "function": "spot_cvd_extreme",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "new_trap": {
+   "module": "positioning",
+   "cat": "positioning",
+   "needs": [
+    "traps"
+   ],
+   "params": [],
+   "function": "new_trap",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "trap_state": {
+   "module": "positioning",
+   "cat": "positioning",
+   "needs": [
+    "traps"
+   ],
+   "params": [],
+   "function": "trap_state",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "cvd_divergence": {
+   "module": "positioning",
+   "cat": "positioning",
+   "needs": [
+    "structure"
+   ],
+   "params": [],
+   "function": "cvd_divergence",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "divergence_confirmed": {
+   "module": "positioning",
+   "cat": "positioning",
+   "needs": [
+    "structure"
+   ],
+   "params": [],
+   "function": "divergence_confirmed",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "maxpain_shift": {
+   "module": "options",
+   "cat": "options",
+   "needs": [
+    "options"
+   ],
+   "params": [
+    "lookback_h",
+    "mp_change_pct",
+    "oi_change_pct",
+    "tolerance_min"
+   ],
+   "function": "maxpain_shift",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  },
+  "data_health": {
+   "module": "system",
+   "cat": "system",
+   "needs": [
+    "health"
+   ],
+   "params": [
+    "down_min"
+   ],
+   "function": "data_health",
+   "signature": "(snapshot: 'Snapshot', prev_snapshot: 'Snapshot | None', rule_cfg: 'RuleCfg') -> 'list[Candidate]'"
+  }
+ }
+}

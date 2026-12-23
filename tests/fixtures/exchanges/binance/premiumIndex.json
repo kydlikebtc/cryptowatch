@@ -1,0 +1,92 @@
+[
+ {
+  "symbol": "BTCDOMUSDT",
+  "markPrice": "5107.10000000",
+  "indexPrice": "5103.37086423",
+  "estimatedSettlePrice": "5101.05132093",
+  "lastFundingRate": "0.00010000",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1797667200000,
+  "time": 1797649999000
+ },
+ {
+  "symbol": "BTCUSDC",
+  "markPrice": "46706.10000000",
+  "indexPrice": "46716.78273917",
+  "estimatedSettlePrice": "46760.32860149",
+  "lastFundingRate": "0.00010000",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1797667200000,
+  "time": 1797649999000
+ },
+ {
+  "symbol": "TSLAUSDT",
+  "markPrice": "394.70325288",
+  "indexPrice": "394.90307282",
+  "estimatedSettlePrice": "395.26986240",
+  "lastFundingRate": "0.00000000",
+  "interestRate": "0.00000000",
+  "nextFundingTime": 1797667200000,
+  "time": 1797649998204
+ },
+ {
+  "symbol": "BTCUSDT_261225",
+  "markPrice": "46762.71774638",
+  "indexPrice": "46739.64434783",
+  "estimatedSettlePrice": "46790.05152089",
+  "lastFundingRate": "0.00000000",
+  "interestRate": "0.00000000",
+  "nextFundingTime": 0,
+  "time": 1797649999000
+ },
+ {
+  "symbol": "1000PEPEUSDT",
+  "markPrice": "0.00418404",
+  "indexPrice": "0.00418604",
+  "estimatedSettlePrice": "0.00418239",
+  "lastFundingRate": "0.00010000",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1797667200000,
+  "time": 1797649999000
+ },
+ {
+  "symbol": "ETHUSDT",
+  "markPrice": "1555.48000000",
+  "indexPrice": "1555.89651163",
+  "estimatedSettlePrice": "1558.57587713",
+  "lastFundingRate": "0.00010000",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1797667200000,
+  "time": 1797649999000
+ },
+ {
+  "symbol": "OUSDT",
+  "markPrice": "0.64180000",
+  "indexPrice": "0.69909669",
+  "estimatedSettlePrice": "0.70084592",
+  "lastFundingRate": "-0.00689831",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1797652800000,
+  "time": 1797649999000
+ },
+ {
+  "symbol": "BTCUSDT",
+  "markPrice": "46736.30000000",
+  "indexPrice": "46739.64434783",
+  "estimatedSettlePrice": "46790.05152089",
+  "lastFundingRate": "0.00009991",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1797667200000,
+  "time": 1797649999000
+ },
+ {
+  "symbol": "OMGUSDT",
+  "markPrice": "0.15445273",
+  "indexPrice": "0.15445273",
+  "estimatedSettlePrice": "0.00000000",
+  "lastFundingRate": "0.00000000",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1797667200000,
+  "time": 1797649999000
+ }
+]

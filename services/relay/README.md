@@ -1,0 +1,134 @@
+# relay（中继）
+
+公开只读 API + SSE、带签名的写入口、订阅码与会话、管理 CLI。接口以 `docs/03-P0-实现规格.md` 第 5 节与
+`docs/04-P1-实现规格.md` 第 4、5 节（实时价通道、六个新块）为准，本文件只记录规格没写到的实现细节。
+
+## 运行
+
+```bash
+# 两个应用同进程（共享块存储与 SSE 广播）；密钥缺失会直接退出，退出码 2
+RELAY_CODE_PEPPER=... RELAY_INGEST_SECRET=... uv run python -m relay serve
+
+# 管理命令（只需要 RELAY_DB_URL、RELAY_CODE_PEPPER、RELAY_CODE_PREFIX，要和服务用同一套）
+uv run python -m relay admin codes create --label 张三 --days 30 --devices 3 [--count 5] [--note 备注]
+uv run python -m relay admin codes list [--json]
+uv run python -m relay admin codes revoke <id>          # 同时踢掉该码的全部会话
+uv run python -m relay admin codes extend <id> --days 30  # 未过期：顺延；已过期：从现在起算
+uv run python -m relay admin sessions list [--code-id <id>] [--json]
+uv run python -m relay admin sessions kick <id>
+```
+
+- `codes create` 的标准输出**只有明文订阅码，每行一个**（之后无法找回）；日志走标准错误，不含明文。
+- 退出码：0 成功；1 目标不存在 / 数据库或端口出错；2 用法或配置错误。
+- `relay.public:app` 与 `relay.ingest:app` 也可以单独交给 uvicorn，但分开两个进程时不共享内存，
+  写入口收到的块公开应用看不到（直到重启从盘加载）。正式运行请用 `serve`。
+
+## 环境变量
+
+规格第 8 节的变量：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `RELAY_CODE_PEPPER` | 必填 | 订阅码哈希的 pepper。更换它等于作废全部已发订阅码 |
+| `RELAY_INGEST_SECRET` | 必填 | 写入口 HMAC 密钥，与发布器一致 |
+| `RELAY_DB_URL` | `sqlite:///data/relay.db` | |
+| `RELAY_DATA_DIR` | `data` | 块文件在 `<目录>/blocks/<name>.json` |
+| `RELAY_CODE_PREFIX` | `DESK` | 1-12 位字母数字 |
+| `RELAY_INGEST_ALLOW_IPS` | 空（不限制） | 逗号分隔的 IP / CIDR；只看直连对端 |
+| `RELAY_COOKIE_SECURE` | `true` | 仅本地开发设 `false` |
+| `RELAY_EVICTION_POLICY` | `least_recently_active` | 或 `oldest_login` |
+| `RELAY_TRUSTED_PROXIES` | 空 | 逗号分隔的 IP / CIDR；只有直连对端在其中才信任 `X-Forwarded-For` |
+| `RELAY_STATIC_DIR` | 空 | 设置后托管前端产物并做 SPA 回退 |
+| `RELAY_PUBLIC_PORT` / `RELAY_INGEST_PORT` | `8080` / `8081` | |
+
+本实现新增（都有默认值）：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `RELAY_PUBLIC_HOST` / `RELAY_INGEST_HOST` | `0.0.0.0` / `127.0.0.1` | 容器里写入口要让 squeeze 访问到时，把后者改成容器网络地址 |
+| `RELAY_LOGIN_IP_LIMIT` / `RELAY_LOGIN_GLOBAL_LIMIT` / `RELAY_LOGIN_WINDOW_S` | `10` / `300` / `600` | 登录限速 |
+| `RELAY_LAST_SEEN_THROTTLE_S` | `30` | `last_seen_at` 刷新节流 |
+| `RELAY_COOKIE_MAX_AGE_S` | `15552000`（180 天） | Cookie 寿命上限；会话是否有效始终由服务端判定 |
+| `RELAY_INGEST_WINDOW_S` / `RELAY_INGEST_MAX_BODY_BYTES` | `60` / `5242880` | 写入口时间窗与请求体上限 |
+| `RELAY_SSE_PING_S` / `RELAY_SSE_QUEUE_SIZE` / `RELAY_SSE_MAX_SUBSCRIBERS` | `20` / `32` / `2000` | SSE 心跳、每订阅者队列、订阅者上限 |
+| `RELAY_HSTS_MAX_AGE_S` / `RELAY_CSP` | `31536000` / 见 `config.py` | 安全头 |
+| `RELAY_LOGIN_MAX_BODY_BYTES` / `RELAY_MAX_CODE_CHARS` | `4096` / `64` | 登录请求体与订阅码长度上限 |
+| `RELAY_SSE_MAX_PER_SESSION` | `4` | 同一会话最多几条 SSE；超出返回 429 `too_many_streams` |
+| `RELAY_AUDIT_RETENTION_DAYS` / `RELAY_AUDIT_PRUNE_INTERVAL_S` | `30` / `3600` | `login_audit` 保留天数与清理的最小间隔（登录时顺带清理） |
+| `RELAY_AUDIT_RATE_LIMITED_MAX_IPS` | `100` | 被限速尝试的审计合并表最多跟踪多少个 IP，超出的只记日志 |
+| `RELAY_INGEST_REPLAY_CACHE_SIZE` | `1024` | 写入口防重放缓存的条数 |
+| `RELAY_CLIENT_IP_WARNING_INTERVAL_S` | `300` | `client_ip_not_preserved` 告警的节流间隔 |
+| `RELAY_INGEST_PRICE_REPLAY_CACHE_SIZE` | `1024` | 实时价防重放缓存的硬上限；平时按时间窗清理，每秒一条时约 `2×窗口秒数` 条 |
+| `RELAY_PRICE_MAX_BODY_BYTES` | `1024` | `/ingest/price` 请求体上限 |
+| `RELAY_PRICE_MAX_SYMBOLS` | `16` | 内存里最多保存多少个标的的最新价 |
+| `RELAY_PRICE_LOG_INTERVAL_S` | `60` | 实时价汇总日志（`price_ingest_summary`）的最小间隔；逐条只记 debug |
+
+`RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 为空、仍是 `CHANGE_ME…` 占位值或不足 32 个字符时启动即报错。
+
+## 规格之外的约定
+
+- **`/api/me` 的 `expires_at`** 是 ISO-8601 UTC 字符串（`2027-02-14T08:00:00Z`）；库里的时间列都是 UTC 毫秒整数。
+- **错误体**一律 `{"error": "<code>"}`。规格之外的错误码：`bad_origin`(403)、`unsupported_media_type`(415)、
+  `payload_too_large`(413)、`rate_limited`(429，带 `Retry-After`)、`unknown_block`(404)、`not_found`(404)、
+  `method_not_allowed`(405)、`stream_busy`(503)、`internal`(500)；
+  写入口：`ip_not_allowed`(403)、`bad_signature`(401，签名错误与时间戳超窗不区分)、`invalid_envelope`(422)、
+  `hash_mismatch`(422)、`storage_failed`(500)、`replayed`(409)；SSE：`too_many_streams`(429)。
+- **块接口**的 200 与 304 都带 `X-Generated-Ms`（当前这份数据的生成时刻）。ETag 只看内容哈希，
+  内容没变但重新算过时客户端靠这个头更新数据年龄。
+- **写入口防重放**：一个签名被接受并改变了块之后，时间窗内再次出现且会改变当前块时返回 409 `replayed`
+  （内容与生成时刻都没变的重试仍是 200）。`generated_ms` 比当前块更旧的推送只告警不拒绝（回放夹具依赖它）。
+- **登录审计**：规格写的是「所有尝试写 login_audit」。被限速挡掉的尝试改为每个 IP 每个限速窗口只写一条
+  （`result=rate_limited`），其余只进日志并计数，避免被人用垃圾请求写满磁盘；超过保留期的记录在登录时顺带清理。
+- **真实客户端 IP**：经可信代理解析出的客户端地址仍是内网 / 回环地址时打 `client_ip_not_preserved` 告警
+  （通常是 Docker 改写了源地址），此时按 IP 的限速会把所有用户算成一个人。
+- **写入口成功**返回 200 `{"ok": true, "block": "<name>", "content_hash": "<hash>"}`。
+  内容与 `generated_ms` 都没变的重复推送同样返回 200，但不重写、不广播。
+- **登录请求体格式不对**（不是 JSON、没有 `code`、过长）按 `invalid_code` 处理，同样计入限速与审计。
+- **限速**只统计被放行的尝试（被 429 的请求不占名额）；IPv6 按 /64 归并；状态在内存里，重启清零。
+- **SSE**：连接后先发一条注释 `: connected`，再把当前已有的每个块各发一条 `block` 事件，之后才是增量；
+  `ping` 的 data 是 `{"ts_ms": ...}`。跟不上的订阅者会被服务端关流（重连即可拿到最新状态）；
+  每次心跳复查会话，被踢 / 过期 / 吊销后最多一个心跳周期内断流。
+- **设备淘汰**在一个串行事务里完成；若设备上限被调低，下次登录会一次踢到上限以内。
+  过期或被吊销的订阅码，其会话在下次请求时被删除。
+- **静态托管**：`/api/*` 与带扩展名的路径不存在时返回 404，其余回退到 `index.html`（`Cache-Control: no-cache`）。
+- **客户端 IP**：uvicorn 的 `proxy_headers` 被关闭，由本服务按 `RELAY_TRUSTED_PROXIES` 从右往左解析 XFF。
+- **进程退出**：SIGINT 优雅退出码 0；SIGTERM 优雅关闭后以 143 结束（uvicorn 的信号重放行为）。
+
+## P1：六个新块与实时价通道
+
+- **新块**（`market` / `derivatives` / `structure` / `options` / `ladder` / `macro`）不需要中继改代码：
+  写入口、落盘、SSE、`/api/blocks/{name}` 都只认契约注册表 `BLOCK_SPECS`，`tests/test_terminal_blocks.py` 用契约样例锁住往返。
+- **`POST /ingest/price`**（写入口应用，不对公网）：请求体是契约 `PriceTick` 的 JSON `{symbol, price, ts_ms}`，
+  签名与块推送同一套（`X-Timestamp` / `X-Signature`，block 名固定 `price`），IP 白名单与时间窗照旧。
+  成功返回 200 `{"ok": true, "block": "price", "symbol": "BTC", "changed": true|false}`。
+  错误码：`ip_not_allowed`(403)、`payload_too_large`(413)、`bad_signature`(401)、`invalid_price`(422，
+  含 `ts_ms` 超前本机时钟一个时间窗以上)、`replayed`(409)、`symbol_limit`(422，新标的超出 `RELAY_PRICE_MAX_SYMBOLS`)。
+- **价格只在内存**：每个标的一条最新价，不落盘，重启后为空（直到下一次推送）。
+- **价格的防重放**：单独一个缓存（不占块的名额），签名寿命 `2×RELAY_INGEST_WINDOW_S`，过期的随写入清掉，
+  再加 `RELAY_INGEST_PRICE_REPLAY_CACHE_SIZE` 作硬上限。用过的签名再来返回 409；与当前最新价完全相同的原样重发返回 200
+  `changed=false`。另外，`ts_ms` 比当前最新价更早的推送一律忽略（200 `changed=false`，不广播）——
+  即使缓存被突发流量挤掉了旧签名，重放也无法把价格改回旧值。`ts_ms` 相同而价格不同以后到的为准。
+- **SSE `event: price`**：data 是 `{"symbol": "BTC", "price": 97412.5, "ts_ms": 1797674400000}`。
+  连接后在各块的 `block` 事件之后补发每个标的的当前最新价。价格不进订阅者的块队列，每个订阅者每个标的只有一个
+  「最新价」槽位，新价覆盖还没发出去的旧价：慢消费者只会收到最新一条，不堆积、也不会因为价格被关流；块事件优先于价格发出。
+- **`GET /api/price?symbol=BTC`**（兜底轮询）：需要登录（401 `unauthorized`）；`symbol` 缺失或不合法 400 `bad_symbol`
+  （大小写不敏感，按大写匹配）；还没有该标的的价格 503 `no_data`；有则 200 返回 `PriceTick`，`Cache-Control: no-store`。
+  接口不判断价格新旧，由前端按 `ts_ms` 显示「价格延迟」。
+
+## 未核实项
+
+- 反向代理（Caddy）是否原样透传 `Host` 头：Origin 同源检查依赖它。
+- `Strict-Transport-Security` 目前不带 `includeSubDomains` / `preload`，是否需要由部署方决定。
+- Docker 部署下客户端源地址是否被保留没有实测，见上面的 `client_ip_not_preserved`。
+- 防重放缓存在内存里，重启后清空。
+- 实时价通道只做了进程内（ASGI）测试，含发布器 `publish.Publisher.publish_price` 的对接；没有和真实的 market 服务联调。
+- 经 Caddy 反代时每秒一条的 `event: price` 是否被缓冲没有实测（响应已带 `X-Accel-Buffering: no`，Caddy 对 SSE 默认即时刷新）。
+
+## 测试
+
+```bash
+uv run pytest services/relay --no-cov      # 只跑本包
+uv run pytest                              # 全仓 + 覆盖率门槛
+```
+
+`test_serve.py` 里有一个真的绑定本地端口的用例；环境不允许监听端口时它会自动跳过。

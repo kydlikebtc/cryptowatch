@@ -1,0 +1,255 @@
+/* ---------- BTC 终端：排版 ---------- */
+.term__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.term__main,
+.term__side {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.term__main > *,
+.term__side > * {
+  min-width: 0;
+}
+.term__wide {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: var(--gap);
+  align-items: start;
+}
+/* 结构区：波段状态 + 4H / 1H 动态箱体 */
+.term__struct {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.term__struct > * {
+  min-width: 0;
+}
+
+/* ---------- KPI 条（沿用妖币页的 .kpis / .kpi） ---------- */
+/* 格数不固定（痛点磁吸只在有值时出现）：用可伸展的换行布局，末行自动铺满，不留空洞 */
+.kpis--term {
+  display: flex;
+  flex-wrap: wrap;
+}
+.kpis--term > .kpi {
+  flex: 1 1 13.5rem;
+}
+.kpis--term > .kpis__status {
+  flex: 1 1 100%;
+}
+.kpis--term .kpi__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.kpi--up {
+  border-top-color: var(--up);
+}
+.kpi--down {
+  border-top-color: var(--down);
+}
+.kpi--soon {
+  background: var(--bg-sunken);
+  border-top: 2px dashed var(--line-strong);
+}
+.kpi__soon {
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: 0.6em;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+.kpis__status {
+  padding: 0.35rem 0.85rem;
+  background: var(--bg-raise);
+  border-left: 3px solid var(--tone, var(--info));
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.kpis__status--delayed {
+  --tone: var(--warn);
+  color: var(--warn);
+}
+.kpis__status--stale {
+  --tone: var(--danger);
+  color: var(--danger);
+}
+
+/* 小标记：实时 / 价格延迟 / 快照价 / 第 N 期 */
+.ptag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0 0.4em;
+  border: 1px solid var(--tone, var(--line-strong));
+  border-radius: var(--radius);
+  color: var(--tone, var(--text-3));
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.ptag--live {
+  --tone: var(--up);
+  border-color: transparent;
+}
+.ptag--live::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-radius: 50%;
+  background: var(--up);
+}
+.ptag--delayed {
+  --tone: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.ptag--snap {
+  --tone: var(--info);
+}
+.ptag--soon {
+  border-style: dashed;
+  font-weight: 500;
+}
+.ptag--bad {
+  --tone: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.ptag--hot {
+  --tone: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* 方向记号：▲ / ▼ / ◆，颜色由 tone-* 给 */
+.dirmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25em;
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+
+/* ---------- 卡片：新鲜度标记与口径小字 ---------- */
+.fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.fresh__tag {
+  padding: 0 0.4em;
+  border: 1px solid var(--tone);
+  border-radius: var(--radius);
+  color: var(--tone);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.fresh__tag--delayed {
+  --tone: var(--warn);
+}
+.fresh__tag--stale {
+  --tone: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.panel--stale {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+}
+.panel--stale > .panel__body {
+  opacity: 0.62;
+}
+.panel__note {
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
+  color: var(--text-3);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.panel--flush .panel__note {
+  margin: 0;
+  padding: 0.5rem var(--pad);
+}
+.subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+  padding: 0.55rem var(--pad) 0.35rem;
+  border-top: 1px solid var(--line);
+}
+.subhead__title {
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+.subhead__hint {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.srcbad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  color: var(--warn);
+}
+.srcbad__list {
+  color: var(--text-2);
+}
+
+/* ---------- 指标格 ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.5rem 1rem;
+}
+.stats--row {
+  padding: 0.6rem var(--pad);
+}
+.stat {
+  min-width: 0;
+}
+.stat__label {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.stat__value {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 1rem;
+}
+
+@media (max-width: 1180px) {
+  .term__grid,
+  .term__wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .term__struct {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .term__struct > .panel--wave {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  .term__struct {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kpis--term > .kpi {
+    flex-basis: 9.5rem;
+  }
+  .kpis--term > .kpi:first-child {
+    flex-basis: 100%;
+  }
+}

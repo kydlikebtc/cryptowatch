@@ -1,0 +1,186 @@
+"""`run` / `once` 接上 P2 之后：重建、九个块、强平流任务、新事件交给推送、停机收尾。"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from contract import samples
+from market.config import Settings
+from market.domain_p2 import LiqBucket
+from market.rules.structure_model import StructureRules
+from market.runtime import backfill, cli, compute, wiring
+from market.runtime.testing import FakeLiqStream, FakePriceStream, FakeTradeStream, ManualClock
+from market.runtime.tuning import Tuning, floor_minute
+from market.storage.repo import open_repo
+
+from .conftest import NOW_MS, RELAY, SECRET, CalcSpy, Relay, Venues
+from .p2_fakes import LIQ_USD, MIN, T0, FakeCalcs, seed_bars
+from .test_notify_ops import FakeDispatcher
+
+TUNING = Tuning(catchup_max_min=30, stream_restart_s=0.01, notify_close_s=0.5)
+NINE = ["options", "derivatives", "structure", "market", "range", "pivots", "sentinels",
+        "ladder", "macro"]  # fmt: skip
+
+
+@pytest.fixture
+def settings(clean_env: pytest.MonkeyPatch, tmp_path: Path) -> Settings:
+    clean_env.setenv("RELAY_INGEST_SECRET", SECRET)
+    clean_env.setenv("RELAY_INGEST_URL", RELAY)
+    clean_env.setenv("MARKET_DB_URL", f"sqlite:///{tmp_path / 'market.db'}")
+    clean_env.setenv("MARKET_STATUS_PATH", str(tmp_path / "market.status.json"))
+    clean_env.setenv("MARKET_BACKFILL_DAYS", "1")
+    clean_env.setenv("MARKET_INTERVAL_S", "1")
+    clean_env.setenv("MARKET_PUBLISH_RETRIES", "0")
+    clean_env.setenv("MARKET_PRICE_PUSH_INTERVAL_S", "0.02")
+    made = Settings()
+    store = open_repo(made.db_url)
+    seed_bars(store, (NOW_MS - T0) // MIN)
+    store.close()
+    return made
+
+
+@pytest.fixture
+def fake_p2(
+    calcs: CalcSpy, monkeypatch: pytest.MonkeyPatch, structure_rules: StructureRules
+) -> FakeCalcs:
+    """把装配处延迟导入的真实计算器换成替身；梯度图替身能接 P2 的输入。"""
+    fake = FakeCalcs(structure_rules)
+    monkeypatch.setattr(wiring, "default_calcs", fake.calcs)
+
+    def ladder(price: Any, structure: Any, options: Any, deriv: Any, rules: Any,
+               extras: Any = None) -> Any:  # fmt: skip
+        return samples.build_ladder_block()
+
+    monkeypatch.setattr(compute, "build_ladder_block", ladder)
+    return fake
+
+
+def burst() -> LiqBucket:
+    return LiqBucket("binance", "BTC", floor_minute(NOW_MS), LIQ_USD * 3, 0.0, 9, True, False)
+
+
+async def test_once_waits_for_the_rebuild_and_publishes_all_nine_blocks(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    dispatcher = FakeDispatcher()
+    monkeypatch.setattr(cli, "build_dispatcher", lambda *args: dispatcher)
+    liq = FakeLiqStream("binance", [burst()])
+    idle = FakeTradeStream("bybit", "perp", ())
+    sources = replace(
+        venues.sources(), trade_streams=(idle,), price_stream=FakePriceStream(),
+        liq_streams=(liq,),
+    )  # fmt: skip
+
+    code = await cli.serve(settings, forever=False, clock=clock, sources=sources, tuning=TUNING)
+
+    assert code == cli.EXIT_OK
+    assert relay.names() == NINE
+    assert (liq.iterations, liq.closed) == (0, 1)  # 只跑一轮：不启动强平流，但照常关闭
+    health = [h["source"] for h in relay.last("market")["payload"]["data_health"]]
+    assert not [source for source in health if source.endswith(".ws")]
+    assert dispatcher.queued == []  # 重建出来的历史事件不外推
+    assert (dispatcher.runs, dispatcher.closed) == (1, 1)  # 推送任务起过，也收尾了
+
+
+async def test_run_ingests_liquidations_pushes_the_new_event_and_shuts_down_cleanly(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    dispatcher = FakeDispatcher(close="hang")  # 推送卡住：`run()` 不消费，收尾也不返回
+    monkeypatch.setattr(cli, "build_dispatcher", lambda *args: dispatcher)
+    liq = FakeLiqStream("binance", [burst()])
+    sources = replace(venues.sources(), liq_streams=(liq,))
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(
+        cli.serve(settings, forever=True, clock=clock, stop=stop, sources=sources, tuning=TUNING)
+    )
+
+    def pushed() -> bool:
+        return any(e.rule_id == "liq_burst" for e in dispatcher.queued)
+
+    # 第一轮只有 P1 的块（状态在后台重建），之后的轮次出 P2 的块；主循环不受卡住的推送影响
+    await asyncio.wait_for(relay.until(lambda: "sentinels" in relay.names() and pushed()), 20)
+    first_p2 = relay.names().index("range")
+    assert set(relay.names()[:first_p2]) >= {"market", "ladder"}
+    newest = relay.last("sentinels")["payload"]["events"][0]
+    assert newest["rule_id"] == "liq_burst"
+    health = [h["source"] for h in relay.last("market")["payload"]["data_health"]]
+    assert "binance.liq.ws" in health
+    seen = len(relay.blocks)
+    await asyncio.wait_for(relay.until(lambda: len(relay.blocks) > seen), 10)  # 还在一轮轮地出
+
+    stop.set()
+    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK  # 收尾卡住也只等到点
+    assert [e.rule_id for e in dispatcher.queued].count("liq_burst") == 1  # 之后的轮次不重发
+    assert (dispatcher.runs, dispatcher.closed, liq.closed) == (1, 1, 1)
+    reopened = open_repo(settings.db_url)
+    try:
+        assert reopened.liq_buckets("BTC", 0, NOW_MS + MIN)[0].long_usd == LIQ_USD * 3
+        assert reopened.load_calc_state("runtime:meta") is not None  # 状态落库了，下次接着算
+    finally:
+        reopened.close()
+
+
+async def test_run_holds_the_rebuild_until_the_first_backfill_pass_is_over(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """重启时库里有个缺口（停机太久）：先让回补把它填上，再用完整的历史重建状态。"""
+    monkeypatch.setattr(cli, "build_dispatcher", lambda *args: None)
+    release = asyncio.Event()
+    real_backfill = backfill.run_backfill
+
+    async def slow_backfill(*args: Any, **kwargs: Any) -> Any:
+        await release.wait()
+        return await real_backfill(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "run_backfill", slow_backfill)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(
+        cli.serve(
+            settings, forever=True, clock=clock, stop=stop, sources=venues.sources(),
+            tuning=TUNING,
+        )
+    )  # fmt: skip
+
+    # 回补还没跑完：主循环照常一轮轮出 P1 的块，P2 的块一个都不出
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("market") >= 3), 20)
+    assert not {"range", "pivots", "sentinels"} & set(relay.names())
+
+    release.set()
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    stop.set()
+    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+
+
+async def test_serve_without_p2_behaves_exactly_as_before(
+    settings: Settings, calcs: CalcSpy, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    def forbidden(*args: Any) -> Any:
+        raise AssertionError("关掉 P2 时不该碰推送")
+
+    monkeypatch.setattr(cli, "build_dispatcher", forbidden)
+    tuning = replace(TUNING, p2_enabled=False)
+    code = await cli.serve(
+        settings, forever=False, clock=clock, sources=venues.sources(), tuning=tuning
+    )
+    assert code == cli.EXIT_OK
+    assert relay.names() == ["options", "derivatives", "structure", "market", "ladder", "macro"]
+
+
+async def test_serve_runs_without_any_push_channel(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay
+) -> None:
+    """一个渠道都没配（真实的装配入口返回 None）：P2 照常出块，只是不推。"""
+    code = await cli.serve(
+        settings, forever=False, clock=clock, sources=venues.sources(), tuning=TUNING
+    )
+    assert code == cli.EXIT_OK
+    assert relay.names() == NINE

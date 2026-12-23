@@ -1,0 +1,153 @@
+.tblwrap {
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.panel--flush .tblwrap {
+  border-top: 1px solid var(--line);
+}
+/* 总榜行数多：桌面端限制高度，让表头固定在面板内 */
+@media (min-width: 761px) {
+  .panel--board .tblwrap {
+    max-height: min(52rem, 78dvh);
+  }
+}
+.stack > .tblwrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.tbl {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.94rem;
+  white-space: nowrap;
+}
+
+.tbl__th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0.4rem 0.6rem;
+  background: var(--bg-raise);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--text-3);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.tbl__th--left {
+  text-align: left;
+}
+.tbl__th--right {
+  text-align: right;
+}
+.tbl__th--group {
+  border-left: 1px solid var(--line);
+  color: var(--text-2);
+  font-weight: 600;
+  text-align: center;
+}
+.tbl__th[aria-sort="ascending"],
+.tbl__th[aria-sort="descending"] {
+  color: var(--text);
+}
+
+.tbl__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tbl__sort:hover {
+  color: var(--text);
+}
+.tbl__arrow {
+  width: 0.7em;
+  color: var(--accent);
+  font-family: var(--font-num);
+}
+
+.tbl__td,
+.symcell {
+  padding: 0.38rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+.tbl__td--left {
+  text-align: left;
+}
+.tbl__td--right {
+  text-align: right;
+}
+.tbl tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.tbl__row:hover > * {
+  background: var(--bg-hover);
+}
+
+/* 首列固定 */
+.tbl__sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg-raise);
+  border-right: 1px solid var(--line);
+}
+.tbl__th.tbl__sticky {
+  z-index: 3;
+}
+
+.symcell {
+  text-align: left;
+}
+.symcell > * + * {
+  margin-left: 0.35rem;
+}
+.symcell__sym {
+  font-family: var(--font-num);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* 行首用阶段色做细色条，方便扫读 */
+.tbl__row--PUMPING > .tbl__sticky {
+  box-shadow: inset 3px 0 0 var(--stage-pumping);
+}
+.tbl__row--IGNITE > .tbl__sticky {
+  box-shadow: inset 3px 0 0 var(--stage-ignite);
+}
+.tbl__row--STEALTH > .tbl__sticky {
+  box-shadow: inset 3px 0 0 var(--stage-stealth);
+}
+.tbl__row--WASHOUT > .tbl__sticky {
+  box-shadow: inset 3px 0 0 var(--stage-washout);
+}
+.tbl__row--WATCH > .tbl__sticky {
+  box-shadow: inset 3px 0 0 var(--line-strong);
+}
+
+/* 双所比对：每所一组列，组间加分隔线 */
+.dual__first {
+  border-left: 1px solid var(--line);
+}
+.dual__inst {
+  color: var(--text-2);
+  font-family: var(--font-num);
+  font-size: 0.9em;
+}
+
+.outcome {
+  line-height: 1.25;
+}
+.outcome__range {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.8em;
+}

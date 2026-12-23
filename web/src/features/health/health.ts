@@ -1,0 +1,114 @@
+import type { HealthFactors } from "../../config.ts";
+import type { CoreBlock, CoreEnvelope, DataHealth, SqueezeEnvelope } from "../../contract/index.ts";
+import { fmtAge } from "../../lib/format.ts";
+
+export type AgeLevel = "fresh" | "delayed" | "stale";
+
+/** 块年龄 > delayedFactor×cadence 为延迟，> staleFactor×cadence 为过期。 */
+export function ageLevel(
+  generatedMs: number,
+  cadenceS: number,
+  nowMs: number,
+  factors: HealthFactors,
+): AgeLevel {
+  const ageMs = nowMs - generatedMs;
+  const cadenceMs = cadenceS * 1000;
+  if (ageMs > factors.staleFactor * cadenceMs) return "stale";
+  if (ageMs > factors.delayedFactor * cadenceMs) return "delayed";
+  return "fresh";
+}
+
+export function failingSources(core: CoreBlock): readonly DataHealth[] {
+  return core.data_health.filter((source) => !source.ok);
+}
+
+export type AlertLevel = "info" | "warn" | "danger";
+
+export interface HealthAlert {
+  readonly id: string;
+  readonly kind: "age" | "source" | "notice" | "refresh" | "missing";
+  readonly level: AlertLevel;
+  readonly title: string;
+  readonly detail: string;
+}
+
+export interface HealthInput {
+  readonly squeeze: SqueezeEnvelope | null;
+  readonly core: CoreEnvelope | null;
+  readonly nowMs: number;
+  /**
+   * 刚回到页面、旧数据还在对账的块：数据源与公告照常显示，但先不判断它的年龄
+   * （变旧是因为页面之前没在拉，不是服务端停更）。
+   */
+  readonly settling?: { readonly squeeze: boolean; readonly core: boolean };
+}
+
+const BLOCK_LABEL = { squeeze: "妖币雷达", core: "系统状态" } as const;
+const LEVEL_RANK: Readonly<Record<AlertLevel, number>> = { danger: 0, warn: 1, info: 2 };
+
+function ageAlert(
+  envelope: SqueezeEnvelope | CoreEnvelope,
+  label: string,
+  nowMs: number,
+  factors: HealthFactors,
+): HealthAlert | null {
+  const level = ageLevel(envelope.generated_ms, envelope.cadence_s, nowMs, factors);
+  if (level === "fresh") return null;
+  const stale = level === "stale";
+  const every = Math.round(envelope.cadence_s / 60);
+  return {
+    id: `age:${envelope.block}`,
+    kind: "age",
+    level: stale ? "danger" : "warn",
+    title: `${label} · ${stale ? "数据过期" : "数据延迟"}`,
+    detail: `最后更新于 ${fmtAge(nowMs - envelope.generated_ms)}（正常每 ${every} 分钟更新一次）${
+      stale ? "，当前数值可能已失真，请勿据此判断。" : "。"
+    }`,
+  };
+}
+
+export function describeSource(source: DataHealth, nowMs: number): string {
+  const error = source.error ?? "无错误信息";
+  const lastOk =
+    source.last_ok_ms === null ? "从未成功" : `上次成功 ${fmtAge(nowMs - source.last_ok_ms)}`;
+  return `${source.source}：${error}（${lastOk}）`;
+}
+
+function sourceAlert(core: CoreEnvelope, nowMs: number): HealthAlert | null {
+  const failing = failingSources(core.payload);
+  if (failing.length === 0) return null;
+  return {
+    id: "source",
+    kind: "source",
+    level: "warn",
+    title: `数据源异常（${failing.length}/${core.payload.data_health.length}）`,
+    detail: failing.map((source) => describeSource(source, nowMs)).join("；"),
+  };
+}
+
+/** 最严重的排最前，同级保持传入顺序。 */
+export function sortAlerts(alerts: readonly HealthAlert[]): readonly HealthAlert[] {
+  return alerts
+    .map((alert, index) => ({ alert, index }))
+    .sort((a, b) => LEVEL_RANK[a.alert.level] - LEVEL_RANK[b.alert.level] || a.index - b.index)
+    .map(({ alert }) => alert);
+}
+
+/** 汇总妖币页顶部告警条要显示的内容，最严重的排最前。 */
+export function buildHealthAlerts(input: HealthInput, factors: HealthFactors): readonly HealthAlert[] {
+  const { squeeze, core, nowMs, settling } = input;
+  const notices: readonly HealthAlert[] = (core?.payload.notices ?? []).map((text, index) => ({
+    id: `notice:${index}`,
+    kind: "notice",
+    level: "info",
+    title: "公告",
+    detail: text,
+  }));
+  const alerts: readonly (HealthAlert | null)[] = [
+    squeeze && settling?.squeeze !== true ? ageAlert(squeeze, BLOCK_LABEL.squeeze, nowMs, factors) : null,
+    core && settling?.core !== true ? ageAlert(core, BLOCK_LABEL.core, nowMs, factors) : null,
+    core ? sourceAlert(core, nowMs) : null,
+    ...notices,
+  ];
+  return sortAlerts(alerts.filter((alert): alert is HealthAlert => alert !== null));
+}

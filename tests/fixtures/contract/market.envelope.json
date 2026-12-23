@@ -1,0 +1,100 @@
+{
+  "block": "market",
+  "cadence_s": 60,
+  "content_hash": "d4dd3088d30510749deaa708fbd93bbfc4ec27a875a0c12105645b1e2943f531",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "atr_1h": 412.6,
+    "atr_4h": 963.4,
+    "cb_premium_pct": 0.0189,
+    "cb_premium_usd": 18.4,
+    "change_24h_pct": 1.84,
+    "data_health": [
+      {
+        "error": null,
+        "last_ok_ms": 1797674397900,
+        "latency_ms": 118,
+        "ok": true,
+        "source": "binance.rest"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797674399600,
+        "latency_ms": 12,
+        "ok": true,
+        "source": "binance.ws"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797674397400,
+        "latency_ms": 204,
+        "ok": true,
+        "source": "bybit.rest"
+      },
+      {
+        "error": "连接中断，正在重连（第 2 次）",
+        "last_ok_ms": 1797674210000,
+        "latency_ms": null,
+        "ok": false,
+        "source": "bybit.ws"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797674397100,
+        "latency_ms": 231,
+        "ok": true,
+        "source": "okx.rest"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797674396700,
+        "latency_ms": 187,
+        "ok": true,
+        "source": "coinbase.rest"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797674397000,
+        "latency_ms": 265,
+        "ok": true,
+        "source": "hyperliquid.rest"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797674252000,
+        "latency_ms": 342,
+        "ok": true,
+        "source": "deribit.rest"
+      },
+      {
+        "error": null,
+        "last_ok_ms": 1797672000000,
+        "latency_ms": 410,
+        "ok": true,
+        "source": "defillama.rest"
+      }
+    ],
+    "ma55_bias": "long_only",
+    "ma55_daily": 93860.0,
+    "ma55_dist_pct": 3.78,
+    "maxpain_pull": {
+      "decay_w": 0.1548,
+      "dist_atr": -2.5042,
+      "expiry": "2026-12-25",
+      "mp_px": 95000.0,
+      "oi_share": 0.4594,
+      "pull": -0.178,
+      "rem_h": 142.0
+    },
+    "options_kpi": {
+      "dvol": 51.84,
+      "gamma_flip": 96870.0,
+      "gex_m": 33.0,
+      "pc_ratio_oi": 0.62,
+      "skew_25d_7d": 2.37
+    },
+    "price": 97412.5,
+    "symbol": "BTC"
+  },
+  "schema_version": "market-1.0"
+}

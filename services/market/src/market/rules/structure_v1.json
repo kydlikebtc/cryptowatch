@@ -1,0 +1,208 @@
+{
+  "rule_version": "structure-rules-v1",
+  "primary": {
+    "venue": "binance",
+    "market": "perp"
+  },
+  "bars": {
+    "min_coverage": 0.9
+  },
+  "atr_period": 14,
+  "range": {
+    "timeframes": {
+      "4h": {
+        "min_bars": 6,
+        "min_width_atr": 1.0,
+        "max_width_atr": 3.5,
+        "profile_bin_usd": 25
+      },
+      "1h": {
+        "min_bars": 12,
+        "min_width_atr": 1.0,
+        "max_width_atr": 3.5,
+        "profile_bin_usd": 10
+      }
+    },
+    "tol_w": 0.25,
+    "value_area_pct": 70,
+    "profile_venues": [
+      "binance",
+      "bybit",
+      "okx"
+    ],
+    "history_max": 200,
+    "duration_min_samples": 5,
+    "duration_short_pct": -25,
+    "duration_long_pct": 25,
+    "verdicts": {
+      "short": "明显短于历史中位数，箱体尚新",
+      "typical": "接近历史中位数",
+      "long": "已超过历史中位数，箱体偏成熟"
+    }
+  },
+  "breakout": {
+    "confirm_w": 0.25,
+    "tp1_w": 0.75,
+    "tp2_w": 1.15,
+    "vol_base_days": 30,
+    "vol_min_bars": {
+      "4h": 90,
+      "1h": 360
+    },
+    "vol_warm": 1.5,
+    "vol_hot": 2.5,
+    "golden_from_h": 8,
+    "golden_to_h": 24,
+    "track_h": 48,
+    "history_max": 60
+  },
+  "wave": {
+    "breakout_h": 8,
+    "expansion_h": 24,
+    "history_max": 30,
+    "phases": {
+      "forming": {
+        "label": "箱体形成中",
+        "tip": "箱龄尚短，边沿未经反复确认，少动为宜"
+      },
+      "mature": {
+        "label": "箱体成熟",
+        "tip": "箱龄已过历史中位数，盯住上下破位确认位，放量收盘越线再跟进"
+      },
+      "breakout": {
+        "label": "破位确认",
+        "tip": "破位后前 8 小时，先看量能与是否收回箱内"
+      },
+      "expansion": {
+        "label": "流畅延伸",
+        "tip": "破位后 8–24 小时未失败，顺势持有并上移保护"
+      },
+      "target": {
+        "label": "目标达成 / 窗口结束",
+        "tip": "TP1 已到或窗口结束，分批兑现，不追"
+      },
+      "failed": {
+        "label": "破位失败",
+        "tip": "收盘回到箱内，按假突破处理，等待重新定箱"
+      }
+    },
+    "idle": {
+      "label": "等待新箱体",
+      "tip": "暂无可依据的 4H 箱体，等待新箱体成立"
+    },
+    "boosters": {
+      "base_days": 30,
+      "min_base_days": 20,
+      "dvol_days": 365,
+      "dvol_min_points": 180,
+      "volume_venues": [
+        "binance",
+        "bybit",
+        "okx"
+      ],
+      "labels": {
+        "F_zperp_24h": "永续净买 24h",
+        "F_zperp_7d": "永续净买 7d",
+        "F_spot_perp24": "现货减永续 24h",
+        "O_dvol_pct": "DVOL 一年分位",
+        "V_mkt24h": "三所成交量 24h",
+        "E_btc_qqq": "BTC 与纳指联动"
+      },
+      "unavailable": {
+        "E_btc_qqq": "未接入：暂无已核实的数据源"
+      },
+      "accumulating": "基线积累中"
+    }
+  },
+  "pivots": {
+    "levels": {
+      "small": {
+        "timeframe": "4h",
+        "n_atr": 2.0
+      },
+      "mid": {
+        "timeframe": "1d",
+        "n_atr": 2.0
+      },
+      "large": {
+        "timeframe": "1w",
+        "n_atr": 1.5
+      }
+    },
+    "show": 5,
+    "history_max": 30,
+    "suspected_reason": "第 5 期"
+  },
+  "divergence": {
+    "timeframe": "1h",
+    "lookback": 24,
+    "tentative_vol": 1.0,
+    "confirm_bars": 6,
+    "confirm_vol": 1.8,
+    "vol_base_days": 30,
+    "vol_min_bars": 360,
+    "keep_h": 72
+  },
+  "traps": {
+    "timeframe": "4h",
+    "venues": [
+      "binance",
+      "bybit",
+      "okx"
+    ],
+    "oi_pctl": 90,
+    "oi_base_days": 30,
+    "oi_min_samples": 60,
+    "oi_tolerance_min": 10,
+    "exit_vol": 1.0,
+    "vol_base_days": 30,
+    "vol_min_bars": 90,
+    "strength_bars": 3,
+    "strength_strong": 0.8,
+    "strength_mid": 0.35,
+    "spot_venue": "binance",
+    "track_h": 72,
+    "history_max": 60
+  },
+  "ladder": {
+    "view_pct": 15,
+    "strength_high_min": 70,
+    "categories": {
+      "range": {
+        "name": "动态箱体",
+        "side": "upcoming"
+      },
+      "div_trap": {
+        "name": "背离与套单",
+        "side": "past"
+      },
+      "pivot": {
+        "name": "已确认拐点",
+        "side": "past"
+      },
+      "breakout": {
+        "name": "破位与目标",
+        "side": "past"
+      }
+    },
+    "range_priority": {
+      "edge": 82,
+      "brk": 78,
+      "poc": 68,
+      "va": 64,
+      "tp1": 62,
+      "tp2": 58
+    },
+    "range_1h_penalty": 14,
+    "pivot_priority": {
+      "large": 86,
+      "mid": 74,
+      "small": 60
+    },
+    "breakout_priority": 72,
+    "target_hit_priority": 64,
+    "divergence_priority": 66,
+    "trap_priority": 70,
+    "past_max_age_h": 720
+  }
+}

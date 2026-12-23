@@ -1,0 +1,282 @@
+{
+  "$defs": {
+    "LadderBlock": {
+      "additionalProperties": false,
+      "description": "ladder 块 payload。",
+      "properties": {
+        "bucket_usd": {
+          "description": "后端合并相邻条目用的最小价位粒度，美元（前端步长不小于它）",
+          "exclusiveMinimum": 0,
+          "title": "Bucket Usd",
+          "type": "number"
+        },
+        "categories": {
+          "items": {
+            "$ref": "#/$defs/LadderCategory"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "past": {
+          "description": "已发生结构；按 price 降序，同价按 time_ms 降序。每条必带 time_ms 与 dir",
+          "items": {
+            "$ref": "#/$defs/LadderItem"
+          },
+          "title": "Past",
+          "type": "array"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "生成时的现价；条目的 side 以它为准",
+          "title": "Price"
+        },
+        "upcoming": {
+          "description": "未发生结构；按 price 降序，同价按 priority 降序",
+          "items": {
+            "$ref": "#/$defs/LadderItem"
+          },
+          "title": "Upcoming",
+          "type": "array"
+        },
+        "view_pct": {
+          "default": 15.0,
+          "description": "前端默认只显示现价 ±view_pct% 内的条目（可切换「显示全部」）；自定基线 15",
+          "exclusiveMinimum": 0,
+          "title": "View Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "price",
+        "bucket_usd",
+        "categories",
+        "upcoming",
+        "past",
+        "view_pct"
+      ],
+      "title": "LadderBlock",
+      "type": "object"
+    },
+    "LadderCategory": {
+      "additionalProperties": false,
+      "description": "一个可开关的条目类别。",
+      "properties": {
+        "id": {
+          "description": "upcoming：\"structure\" | \"naked_poc\" | \"options\" | \"orderbook\" | \"range\"；past：\"div_trap\" | \"pivot\" | \"breakout\"",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "description": "中文名",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "side": {
+          "description": "该类别显示在「未发生」还是「已发生」一侧",
+          "enum": [
+            "upcoming",
+            "past"
+          ],
+          "title": "Side",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "side"
+      ],
+      "title": "LadderCategory",
+      "type": "object"
+    },
+    "LadderItem": {
+      "additionalProperties": false,
+      "description": "梯度图上的一个条目。",
+      "properties": {
+        "amount_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "该条目对应的名义金额，百万美元；不适用为 null",
+          "title": "Amount M"
+        },
+        "cat": {
+          "description": "所属类别 id，必须出现在 categories 里",
+          "minLength": 1,
+          "title": "Cat",
+          "type": "string"
+        },
+        "detail": {
+          "description": "一句说明，可为空串",
+          "title": "Detail",
+          "type": "string"
+        },
+        "dir": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                -1,
+                0
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "已发生条目的方向：1 偏多 / 向上，-1 偏空 / 向下，0 无方向；未发生条目为 null",
+          "title": "Dir"
+        },
+        "kv": {
+          "description": "悬停明细：[[键, 值], ...]，都是已格式化的字符串",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Kv",
+          "type": "array"
+        },
+        "label": {
+          "description": "短标签，如「周 POC」",
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "price": {
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "priority": {
+          "description": "优先级，越大越优先（自定基线，配置）",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "side": {
+          "description": "价位在现价上方为 resistance，下方为 support；无方向含义为 neutral",
+          "enum": [
+            "support",
+            "resistance",
+            "neutral"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "strength": {
+          "enum": [
+            "high",
+            "med"
+          ],
+          "title": "Strength",
+          "type": "string"
+        },
+        "time_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "已发生条目的发生时刻（拐点确认、破位确认、背离出现、套单进场）；未发生为 null",
+          "title": "Time Ms"
+        }
+      },
+      "required": [
+        "price",
+        "cat",
+        "label",
+        "detail",
+        "strength",
+        "priority",
+        "side",
+        "amount_m",
+        "kv",
+        "time_ms",
+        "dir"
+      ],
+      "title": "LadderItem",
+      "type": "object"
+    }
+  },
+  "$id": "ladder-1.1/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/LadderBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "ladder 块信封（ladder-1.1）",
+  "type": "object"
+}

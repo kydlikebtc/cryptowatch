@@ -1,0 +1,108 @@
+{
+  "rule_version": "market-rules-v1",
+  "kpi": { "atr_period": 14, "ma_period": 55, "maxpain_window_h": 168 },
+  "funding": {
+    "levels": [
+      { "code": "extreme", "label": "极高", "min_rate_8h_pct": 0.05, "tone": "caution" },
+      { "code": "elevated", "label": "偏高", "min_rate_8h_pct": 0.02, "tone": "caution" },
+      { "code": "neutral", "label": "中性", "min_rate_8h_pct": 0.0, "tone": null },
+      { "code": "negative", "label": "负费率", "min_rate_8h_pct": null, "tone": null }
+    ],
+    "motions": [
+      { "oi": "up", "px": "up", "code": "oi_up_px_up", "label": "增仓上行", "tone": "bullish" },
+      { "oi": "up", "px": "down", "code": "oi_up_px_down", "label": "增仓下行", "tone": "bearish" },
+      { "oi": "up", "px": "flat", "code": "oi_up_px_flat", "label": "增仓蓄势", "tone": "neutral" },
+      { "oi": "down", "px": "up", "code": "oi_down_px_up", "label": "减仓上行（空头回补）", "tone": "neutral" },
+      { "oi": "down", "px": "down", "code": "oi_down_px_down", "label": "减仓下行（多头离场）", "tone": "bearish" },
+      { "oi": "down", "px": "flat", "code": "oi_down_px_flat", "label": "减仓观望", "tone": "neutral" },
+      { "oi": "flat", "px": "up", "code": "oi_flat_px_up", "label": "现货带动上行", "tone": "bullish" },
+      { "oi": "flat", "px": "down", "code": "oi_flat_px_down", "label": "现货带动下行", "tone": "bearish" },
+      { "oi": "flat", "px": "flat", "code": "oi_flat_px_flat", "label": "横盘", "tone": "neutral" }
+    ],
+    "oi_flat_pct": 0.3,
+    "px_flat_pct": 0.2,
+    "lookback_tolerance_min": 10
+  },
+  "oi": {
+    "flat_oi_base": 0.0,
+    "min_hours": 20,
+    "dominant_share": 0.4,
+    "verdict_labels": {
+      "open_long": "开多为主",
+      "close_long": "平多为主",
+      "open_short": "开空为主",
+      "close_short": "平空为主",
+      "unknown": "方向不明",
+      "mixed": "多空交织"
+    }
+  },
+  "spot": {
+    "zone_bucket_usd": 500,
+    "zone_top_n": 3,
+    "wall_bucket_usd": 50,
+    "wall_top_n": 3,
+    "wall_depth_pct": 3,
+    "wall_stable_min_ratio": 0.1,
+    "base_short_days": 7,
+    "base_long_days": 30,
+    "min_hour_minutes": 55,
+    "min_window_coverage": 0.95
+  },
+  "basis": {
+    "primary_venue": "binance",
+    "stats_days": 30,
+    "series_step_min": 5,
+    "min_stats_coverage": 0.9,
+    "regular": { "abs_val_pct": 0.08, "abs_z": 2.2 },
+    "super": { "abs_val_pct": 0.15, "abs_z": 3.5 }
+  },
+  "vp": {
+    "venues": ["binance", "bybit", "okx"],
+    "value_area_pct": 70,
+    "min_period_coverage": 0.98,
+    "day": { "bin_usd": 10, "naked_lookback": 30 },
+    "week": { "bin_usd": 25, "naked_lookback": 12 },
+    "month": { "bin_usd": 50, "naked_lookback": 6 }
+  },
+  "options": {
+    "dealer_assumption": "假设做市商净多看涨、净空看跌期权（自定基线）；实际持仓方向无公开数据",
+    "gex_move_pct": 1,
+    "flip_grid_range_pct": 15,
+    "flip_grid_step_usd": 100,
+    "skew_target_days": 7,
+    "skew_delta": 0.25,
+    "levels_window_h": 168,
+    "min_iv_pct": 1
+  },
+  "ladder": {
+    "bucket_usd": 50,
+    "strength_high_min": 70,
+    "period_base": { "month": 88, "week": 74, "day": 60 },
+    "poc_bonus": 6,
+    "prev_penalty": 8,
+    "naked_base": { "month": 84, "week": 70, "day": 56 },
+    "option_base": 45,
+    "option_share_weight": 80,
+    "chain_level": 66,
+    "wall": { "stable": 52, "new": 40 },
+    "categories": {
+      "structure": "成交量分布",
+      "naked_poc": "裸 POC",
+      "options": "期权位",
+      "orderbook": "现货挂单墙"
+    }
+  },
+  "macro": {
+    "stablecoin_title": "稳定币总市值",
+    "stablecoin_source": "DefiLlama",
+    "change_days": 7,
+    "unavailable": [
+      { "id": "etf_flow", "title": "美股现货 ETF 净流", "reason": "本期未接入：暂无已核实的免费数据源" },
+      { "id": "onchain_pnl", "title": "链上净实现盈亏", "reason": "本期未接入：暂无已核实的免费数据源" },
+      { "id": "onchain_cdd", "title": "休眠币 CDD", "reason": "本期未接入：暂无已核实的免费数据源" },
+      { "id": "econ_calendar", "title": "下一重要宏观事件", "reason": "本期未接入：暂无已核实的免费数据源" },
+      { "id": "kalshi_fed", "title": "Kalshi 隐含利率路径", "reason": "本期未接入：暂无已核实的免费数据源" },
+      { "id": "nasdaq", "title": "纳斯达克指数", "reason": "本期未接入：暂无已核实的免费数据源" }
+    ]
+  }
+}

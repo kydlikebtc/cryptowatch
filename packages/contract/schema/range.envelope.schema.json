@@ -1,0 +1,927 @@
+{
+  "$defs": {
+    "Booster": {
+      "additionalProperties": false,
+      "description": "一个助推因子。`available=false` 时 value 为 null、reading 说明原因。",
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "id": {
+          "enum": [
+            "F_zperp_24h",
+            "F_zperp_7d",
+            "F_spot_perp24",
+            "O_dvol_pct",
+            "V_mkt24h",
+            "E_btc_qqq"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "description": "中文名",
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "reading": {
+          "description": "一句解读或不可用原因（中文）",
+          "title": "Reading",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "z 值 / 分位（0–100）/ 倍数，见各因子口径",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "value",
+        "available",
+        "reading"
+      ],
+      "title": "Booster",
+      "type": "object"
+    },
+    "Breakout": {
+      "additionalProperties": false,
+      "description": "一次破位及其后续跟踪（规格 3.2）。箱宽 w 取被破位箱体的 high − low。",
+      "properties": {
+        "age_h": {
+          "description": "距 brk_ms 的小时数",
+          "minimum": 0,
+          "title": "Age H",
+          "type": "number"
+        },
+        "brk_ms": {
+          "description": "破位那根 K 线的收盘时刻（确认时刻）",
+          "minimum": 0,
+          "title": "Brk Ms",
+          "type": "integer"
+        },
+        "brk_px": {
+          "description": "被越过的破位确认位：向上为 high + 0.25w，向下为 low − 0.25w",
+          "exclusiveMinimum": 0,
+          "title": "Brk Px",
+          "type": "number"
+        },
+        "dir": {
+          "description": "1 向上破位，-1 向下破位",
+          "enum": [
+            1,
+            -1
+          ],
+          "title": "Dir",
+          "type": "integer"
+        },
+        "ext_w": {
+          "description": "破位后顺向最大延伸（自被破的边沿量起）÷ 箱宽",
+          "minimum": 0,
+          "title": "Ext W",
+          "type": "number"
+        },
+        "failed": {
+          "description": "破位后有 K 线收盘回到箱内（[low, high]）",
+          "title": "Failed",
+          "type": "boolean"
+        },
+        "in_golden_window": {
+          "description": "破位后 8–24 小时（含两端）",
+          "title": "In Golden Window",
+          "type": "boolean"
+        },
+        "tp1": {
+          "description": "边沿 ± 0.75w",
+          "exclusiveMinimum": 0,
+          "title": "Tp1",
+          "type": "number"
+        },
+        "tp1_hit": {
+          "title": "Tp1 Hit",
+          "type": "boolean"
+        },
+        "tp2": {
+          "description": "边沿 ± 1.15w",
+          "exclusiveMinimum": 0,
+          "title": "Tp2",
+          "type": "number"
+        },
+        "tp2_hit": {
+          "title": "Tp2 Hit",
+          "type": "boolean"
+        },
+        "vol_rel": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "破位那根 K 线成交量 ÷ 同周期 30 日均量；基线不足为 null",
+          "title": "Vol Rel"
+        },
+        "vol_tag": {
+          "anyOf": [
+            {
+              "enum": [
+                "thin",
+                "warm",
+                "hot"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "< 1.5 thin（缩量，先按假）、1.5–2.5 warm、> 2.5 hot；vol_rel 为 null 时为 null",
+          "title": "Vol Tag"
+        }
+      },
+      "required": [
+        "dir",
+        "brk_px",
+        "brk_ms",
+        "tp1",
+        "tp2",
+        "vol_rel",
+        "vol_tag",
+        "age_h",
+        "in_golden_window",
+        "ext_w",
+        "tp1_hit",
+        "tp2_hit",
+        "failed"
+      ],
+      "title": "Breakout",
+      "type": "object"
+    },
+    "DurationStats": {
+      "additionalProperties": false,
+      "description": "历史箱体持续时间分布（同一周期、已结束的箱体）。",
+      "properties": {
+        "cur_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前箱体已持续小时数；无箱体为 null",
+          "title": "Cur H"
+        },
+        "max_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max H"
+        },
+        "mean_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mean H"
+        },
+        "median_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "n = 0 时为 null",
+          "title": "Median H"
+        },
+        "min_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Min H"
+        },
+        "n": {
+          "description": "参与统计的历史箱体个数",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "相对历史分布的一句结论（中文）；样本数不足规则下限（n < 5）或无箱体时为 null",
+          "title": "Verdict"
+        },
+        "vs_med_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "(cur_h ÷ median_h − 1) × 100；缺任一项为 null",
+          "title": "Vs Med Pct"
+        }
+      },
+      "required": [
+        "n",
+        "cur_h",
+        "median_h",
+        "mean_h",
+        "min_h",
+        "max_h",
+        "vs_med_pct",
+        "verdict"
+      ],
+      "title": "DurationStats",
+      "type": "object"
+    },
+    "PhaseDuration": {
+      "additionalProperties": false,
+      "description": "当前阶段已持续时间，对比历史上同一阶段的持续时间。",
+      "properties": {
+        "cur_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null 阶段时为 null",
+          "title": "Cur H"
+        },
+        "median_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "历史同阶段持续时间中位数；无样本为 null",
+          "title": "Median H"
+        },
+        "n": {
+          "description": "历史同阶段样本数",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cur_h",
+        "median_h",
+        "n"
+      ],
+      "title": "PhaseDuration",
+      "type": "object"
+    },
+    "PrevRange": {
+      "additionalProperties": false,
+      "description": "上一个已结束（被破位）的箱体。",
+      "properties": {
+        "duration_h": {
+          "description": "(end_ms − start_ms) 折成小时",
+          "minimum": 0,
+          "title": "Duration H",
+          "type": "number"
+        },
+        "end_ms": {
+          "description": "破位那根 K 线的收盘时刻",
+          "minimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        },
+        "exit_dir": {
+          "description": "破位方向：1 向上，-1 向下",
+          "enum": [
+            1,
+            -1
+          ],
+          "title": "Exit Dir",
+          "type": "integer"
+        },
+        "high": {
+          "exclusiveMinimum": 0,
+          "title": "High",
+          "type": "number"
+        },
+        "low": {
+          "exclusiveMinimum": 0,
+          "title": "Low",
+          "type": "number"
+        },
+        "mid": {
+          "exclusiveMinimum": 0,
+          "title": "Mid",
+          "type": "number"
+        },
+        "start_ms": {
+          "description": "箱体第一根 K 线的开盘时刻",
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        },
+        "width_usd": {
+          "description": "high − low",
+          "exclusiveMinimum": 0,
+          "title": "Width Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start_ms",
+        "end_ms",
+        "high",
+        "low",
+        "mid",
+        "width_usd",
+        "duration_h",
+        "exit_dir"
+      ],
+      "title": "PrevRange",
+      "type": "object"
+    },
+    "RangeBlock": {
+      "additionalProperties": false,
+      "description": "range 块 payload。",
+      "properties": {
+        "range_1h": {
+          "$ref": "#/$defs/RangeInfo"
+        },
+        "range_4h": {
+          "$ref": "#/$defs/RangeInfo"
+        },
+        "rule_version": {
+          "description": "结构规则文件版本（structure_v1.json）",
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "wave": {
+          "$ref": "#/$defs/WaveInfo"
+        }
+      },
+      "required": [
+        "range_4h",
+        "range_1h",
+        "wave",
+        "rule_version"
+      ],
+      "title": "RangeBlock",
+      "type": "object"
+    },
+    "RangeInfo": {
+      "additionalProperties": false,
+      "description": "一个周期的动态箱体（规格 3.1）。\n\n`in_range=true`：`start_ms … mid` 描述当前箱体，`wait_h` 为 null。\n`in_range=false`：这些字段全为 null；`prev_range` 给出上一个箱体，`wait_h` 是它结束后已等待的\n小时数（从未出现过箱体时两者都为 null）。",
+      "properties": {
+        "age_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前箱体已持续小时数（生成时刻 − start_ms）",
+          "title": "Age H"
+        },
+        "breakout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Breakout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "本周期最近一次破位的跟踪；不在破位后流程中（或已有新箱体）为 null"
+        },
+        "dev_state": {
+          "anyOf": [
+            {
+              "enum": [
+                "above_vah",
+                "inside",
+                "below_val",
+                "outside_high",
+                "outside_low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "现价相对箱体与价值区：高于 high 为 outside_high，低于 low 为 outside_low；箱内再分 above_vah / inside / below_val；缺现价、无箱体或缺成交量分布时为 null",
+          "title": "Dev State"
+        },
+        "duration_stats": {
+          "$ref": "#/$defs/DurationStats"
+        },
+        "high": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "High"
+        },
+        "in_range": {
+          "title": "In Range",
+          "type": "boolean"
+        },
+        "low": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Low"
+        },
+        "mid": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mid"
+        },
+        "poc": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "箱内成交量分布的 POC；口径同 structure 块",
+          "title": "Poc"
+        },
+        "pos_range_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "现价在箱内的位置：(price − low) ÷ 箱宽 × 100，可小于 0 或大于 100",
+          "title": "Pos Range Pct"
+        },
+        "prev_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrevRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "当前箱体第一根 K 线的开盘时刻",
+          "title": "Start Ms"
+        },
+        "vah": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Vah"
+        },
+        "val": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Val"
+        },
+        "wait_h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "无箱体时：距上一个箱体结束的小时数",
+          "title": "Wait H"
+        },
+        "width_atr": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "箱宽 ÷ 箱体成立时的 ATR14",
+          "title": "Width Atr"
+        },
+        "width_usd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "high − low",
+          "title": "Width Usd"
+        }
+      },
+      "required": [
+        "in_range",
+        "start_ms",
+        "age_h",
+        "wait_h",
+        "width_usd",
+        "width_atr",
+        "high",
+        "low",
+        "mid",
+        "poc",
+        "vah",
+        "val",
+        "pos_range_pct",
+        "dev_state",
+        "prev_range",
+        "duration_stats",
+        "breakout"
+      ],
+      "title": "RangeInfo",
+      "type": "object"
+    },
+    "WaveInfo": {
+      "additionalProperties": false,
+      "description": "波段信息（基于 4H 箱体）。",
+      "properties": {
+        "boosters": {
+          "description": "固定 6 个，顺序同 BOOSTER_IDS",
+          "items": {
+            "$ref": "#/$defs/Booster"
+          },
+          "title": "Boosters",
+          "type": "array"
+        },
+        "breakout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Breakout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "与 range_4h.breakout 相同；不在破位后流程为 null"
+        },
+        "history": {
+          "description": "最近 30 段已结束的阶段，按 start_ms 升序（最后一个是最近结束的）",
+          "items": {
+            "$ref": "#/$defs/WaveSegment"
+          },
+          "title": "History",
+          "type": "array"
+        },
+        "phase_duration": {
+          "$ref": "#/$defs/PhaseDuration"
+        },
+        "range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WaveRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null 阶段且从未有过箱体时为 null"
+        },
+        "wave": {
+          "$ref": "#/$defs/WavePhase"
+        }
+      },
+      "required": [
+        "wave",
+        "phase_duration",
+        "range",
+        "breakout",
+        "boosters",
+        "history"
+      ],
+      "title": "WaveInfo",
+      "type": "object"
+    },
+    "WavePhase": {
+      "additionalProperties": false,
+      "description": "波段当前阶段（规格 3.3）。无箱体且不在破位后流程中时 phase / phase_code 为 null。",
+      "properties": {
+        "dir": {
+          "description": "阶段 1–2 为 0；阶段 3–6 为破位方向",
+          "enum": [
+            1,
+            -1,
+            0
+          ],
+          "title": "Dir",
+          "type": "integer"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "maximum": 6,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "1–6；等待新箱体为 null",
+          "title": "Phase"
+        },
+        "phase_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "forming",
+                "mature",
+                "breakout",
+                "expansion",
+                "target",
+                "failed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Phase Code"
+        },
+        "phase_label": {
+          "description": "中文阶段名；null 阶段为「等待新箱体」一类",
+          "minLength": 1,
+          "title": "Phase Label",
+          "type": "string"
+        },
+        "tip": {
+          "description": "一句操作提示（中文，自定基线口径），可为空串",
+          "title": "Tip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir",
+        "phase",
+        "phase_code",
+        "phase_label",
+        "tip"
+      ],
+      "title": "WavePhase",
+      "type": "object"
+    },
+    "WaveRange": {
+      "additionalProperties": false,
+      "description": "波段所依据的 4H 箱体的五个价位（破位后沿用被破位的那个箱体）。",
+      "properties": {
+        "brk_dn_px": {
+          "description": "lo − 0.25 × 箱宽",
+          "exclusiveMinimum": 0,
+          "title": "Brk Dn Px",
+          "type": "number"
+        },
+        "brk_up_px": {
+          "description": "hi + 0.25 × 箱宽",
+          "exclusiveMinimum": 0,
+          "title": "Brk Up Px",
+          "type": "number"
+        },
+        "hi": {
+          "exclusiveMinimum": 0,
+          "title": "Hi",
+          "type": "number"
+        },
+        "lo": {
+          "exclusiveMinimum": 0,
+          "title": "Lo",
+          "type": "number"
+        },
+        "mid": {
+          "exclusiveMinimum": 0,
+          "title": "Mid",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lo",
+        "mid",
+        "hi",
+        "brk_up_px",
+        "brk_dn_px"
+      ],
+      "title": "WaveRange",
+      "type": "object"
+    },
+    "WaveSegment": {
+      "additionalProperties": false,
+      "description": "波段历程里的一段（一个阶段从进入到离开）。",
+      "properties": {
+        "change_pct": {
+          "description": "该段首尾收盘价的涨跌幅",
+          "title": "Change Pct",
+          "type": "number"
+        },
+        "dir": {
+          "enum": [
+            1,
+            -1,
+            0
+          ],
+          "title": "Dir",
+          "type": "integer"
+        },
+        "duration_h": {
+          "minimum": 0,
+          "title": "Duration H",
+          "type": "number"
+        },
+        "end_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        },
+        "phase_code": {
+          "enum": [
+            "forming",
+            "mature",
+            "breakout",
+            "expansion",
+            "target",
+            "failed"
+          ],
+          "title": "Phase Code",
+          "type": "string"
+        },
+        "start_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "phase_code",
+        "dir",
+        "start_ms",
+        "end_ms",
+        "change_pct",
+        "duration_h"
+      ],
+      "title": "WaveSegment",
+      "type": "object"
+    }
+  },
+  "$id": "range-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/RangeBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "range 块信封（range-1.0）",
+  "type": "object"
+}
