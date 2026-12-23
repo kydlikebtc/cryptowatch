@@ -1,0 +1,24 @@
+{
+  "rule_version": "hl-calc-rules-v1",
+  "coverage": { "census_below_pct": 30, "ok_min_pct": 70, "degraded_stale_pct": 20 },
+  "liq_map": { "min_pos_usd": 50000, "bin_usd": 250, "range_pct": 20 },
+  "magnet": { "range_pct": 10, "threshold": 0.15, "min_usd": 20000000, "min_coverage_pct": 70 },
+  "cost_band": {
+    "width_usd": 1000,
+    "range_pct": 15,
+    "max_bands": 40,
+    "mixed_diff_pct": 20,
+    "cohort_min_n": 5,
+    "flow_window_h": 1,
+    "labels": {
+      "at_price": "现价争夺带",
+      "mixed": "多空混合",
+      "long_profit_below": "多头浮盈支撑",
+      "long_trapped_above": "多头被套压力",
+      "short_trapped_below": "空头被套",
+      "short_profit_above": "空头浮盈"
+    }
+  },
+  "liq_detect": { "min_drop_pct": 50, "px_tolerance_pct": 1, "min_ntl_usd": 500000 },
+  "events": { "max_smart": 40, "max_liq": 20, "window_h": 72 }
+}

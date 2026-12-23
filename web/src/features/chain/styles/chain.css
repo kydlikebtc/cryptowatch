@@ -1,0 +1,279 @@
+@import "./hl.css";
+@import "./estimates.css";
+
+/*
+ * BTC 终端 · 链上持仓层：两组共用的部分。
+ * 实测 = 实线边框 + 实心填充；推算（估算 / 比例 / 模型）= 虚线边框 + 斜纹。两者都另有文字标签。
+ */
+
+/* ---------- 版面 ---------- */
+.chain,
+.cgroup,
+.cgroup__col,
+.cstack {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.chain {
+  gap: 1.25rem;
+}
+.cgroup > *,
+.cgroup__cols > *,
+.cgroup__col > *,
+.cstack > * {
+  min-width: 0;
+}
+.cstack {
+  gap: 0.6rem;
+}
+.cgroup__cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+.cgroup__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--line-strong);
+}
+.cgroup--estimate > .cgroup__head {
+  border-bottom-style: dashed;
+}
+.cgroup__title {
+  font-size: 1.1rem;
+}
+.cgroup__hint,
+.cgroup__attr,
+.chint {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.cpad {
+  padding: 0.6rem var(--pad);
+}
+.cpad:empty {
+  display: none;
+}
+.ctitle {
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+.ctitle > span {
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.cmore {
+  justify-self: start;
+}
+
+/* 推算类卡片：虚线外框，标题色条改成斜纹 */
+.panel--est {
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+.panel--est > .panel__head {
+  border-bottom-style: dashed;
+}
+.panel--est > .panel__head .panel__title::before {
+  background: repeating-linear-gradient(45deg, var(--warn) 0 2px, transparent 2px 4px);
+}
+/* 标题带性质后缀、右侧还有更新时间：窄屏放不下时允许换行 */
+.panel--chain > .panel__head,
+.panel--est > .panel__head {
+  flex-wrap: wrap;
+  gap: 0.1rem 0.75rem;
+}
+
+/* ---------- 数据性质 ---------- */
+.evid {
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.evid__tag {
+  --tone: var(--up);
+  display: inline-block;
+  margin-right: 0.45em;
+  padding: 0 0.45em;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.evid__tag--measured {
+  background: var(--bg-hover);
+  border-color: var(--text-3);
+}
+.evid__tag--estimate,
+.evid__tag--ratio,
+.evid__tag--model {
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--warn) 20%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+  border-style: dashed;
+  border-color: var(--warn);
+}
+.evid .ptag {
+  vertical-align: baseline;
+}
+.cwhy {
+  padding: 0.55rem 0.7rem;
+  background: var(--bg-sunken);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 0.92rem;
+}
+
+/* ---------- 条形 ---------- */
+.cbar {
+  display: block;
+  width: 100%;
+  height: 0.55rem;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.cbar__track {
+  fill: var(--bg-hover);
+}
+[data-tone="accent"] {
+  --bar: var(--accent);
+}
+[data-tone="long"] {
+  --bar: var(--up);
+}
+[data-tone="short"] {
+  --bar: var(--down);
+}
+[data-tone="neutral"] {
+  --bar: var(--text-3);
+}
+/* 斜纹条用 fill 属性指向图案，不能被这里的 fill 盖掉 */
+.cbar__fill:not([fill]) {
+  fill: var(--bar);
+}
+.cbar__hatchbg {
+  fill: color-mix(in srgb, var(--bar) 22%, var(--bg-raise));
+}
+.cbar__hatch {
+  fill: var(--bar);
+}
+.cbar__mid {
+  stroke: var(--text-3);
+  stroke-width: 1;
+}
+/* 相邻两段之间用底色描边隔开 */
+.cseg {
+  stroke: var(--bg-raise);
+  stroke-width: 2;
+}
+.cseg--long,
+.cseg--long_profit {
+  fill: var(--up);
+}
+.cseg--long_underwater {
+  fill: color-mix(in srgb, var(--up) 42%, var(--bg-raise));
+}
+.cseg--short,
+.cseg--short_profit {
+  fill: var(--down);
+}
+.cseg--short_underwater {
+  fill: color-mix(in srgb, var(--down) 42%, var(--bg-raise));
+}
+
+/* ---------- 小标签 ---------- */
+.cside {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5em;
+  padding: 0 0.25em;
+  border-radius: var(--radius);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.cside--long {
+  background: color-mix(in srgb, var(--up) 18%, transparent);
+  box-shadow: inset 2px 0 0 var(--up);
+}
+.cside--short {
+  background: color-mix(in srgb, var(--down) 18%, transparent);
+  box-shadow: inset 2px 0 0 var(--down);
+}
+.cside--unknown {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--text-3);
+  color: var(--text-2);
+}
+
+/* 未接入 / 已停用 */
+.cna {
+  display: grid;
+  gap: 0.3rem;
+}
+.cna__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.5rem;
+  padding: 0.35rem 0.6rem;
+  background: var(--bg-sunken);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 0.88rem;
+}
+.cnotes {
+  display: grid;
+  gap: 0.1rem;
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+/* KPI 条里的磁力格 */
+.ckpi__why {
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 0.62em;
+  font-weight: 600;
+}
+.ckpi__word {
+  margin-left: 0.5em;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 0.5em;
+  font-weight: 600;
+}
+
+/* 表格要横滑才看得全的提示：只在窄屏出现 */
+.cscroll,
+.cpad--hint {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .cscroll {
+    display: block;
+    color: var(--text-3);
+    font-size: 0.82rem;
+  }
+  .cpad--hint {
+    display: block;
+    padding-top: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .cgroup__cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

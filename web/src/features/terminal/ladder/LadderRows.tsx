@@ -1,15 +1,15 @@
 import type { LivePrice } from "../../../app/hooks.ts";
 import { Pct } from "../../../components/Num.tsx";
-import type { LadderCategory } from "../../../contract/index.ts";
 import { fmtPrice } from "../../../lib/format.ts";
 import { fmtLevel } from "../../../lib/formatMarket.ts";
 import { PriceSourceTag } from "../PriceKpi.tsx";
+import type { CategoryStyle } from "./categories.ts";
 import { LadderChip, LadderDetail } from "./LadderChip.tsx";
 import type { ChipHandlers } from "./LadderChip.tsx";
 import type { LadderBucketRow, LadderCell, LadderRow } from "./layout.ts";
 
 export interface RowContext extends ChipHandlers {
-  readonly categories: readonly LadderCategory[];
+  readonly categories: readonly CategoryStyle[];
   /** 当前显示明细的条目 id。 */
   readonly openId: string | null;
   readonly step: number;
@@ -21,30 +21,27 @@ export interface RowContext extends ChipHandlers {
   readonly hasSnapshot: boolean;
 }
 
-function catOf(categories: readonly LadderCategory[], id: string): { index: number; name: string } {
-  const index = categories.findIndex((category) => category.id === id);
-  return { index: Math.max(index, 0), name: categories[index]?.name ?? id };
+/** 条目所属的类别；契约保证存在，真缺了就用类别 id 当名字，条目照画。 */
+function catOf(categories: readonly CategoryStyle[], id: string): CategoryStyle {
+  const known = categories.find((category) => category.id === id);
+  return known ?? { id, name: id, side: "upcoming", color: 0, estimate: false, stale: false };
 }
 
 function Cell({ cell, side, ctx }: { readonly cell: LadderCell; readonly side: "upcoming" | "past"; readonly ctx: RowContext }) {
   const opened = cell.shown.find((entry) => entry.id === ctx.openId);
   return (
     <div className={`lrow__cell lrow__cell--${side}`}>
-      {cell.shown.map((entry) => {
-        const cat = catOf(ctx.categories, entry.item.cat);
-        return (
-          <LadderChip
-            key={entry.id}
-            entry={entry}
-            catIndex={cat.index}
-            catName={cat.name}
-            open={entry.id === ctx.openId}
-            nowMs={ctx.nowMs}
-            onHover={ctx.onHover}
-            onToggle={ctx.onToggle}
-          />
-        );
-      })}
+      {cell.shown.map((entry) => (
+        <LadderChip
+          key={entry.id}
+          entry={entry}
+          cat={catOf(ctx.categories, entry.item.cat)}
+          open={entry.id === ctx.openId}
+          nowMs={ctx.nowMs}
+          onHover={ctx.onHover}
+          onToggle={ctx.onToggle}
+        />
+      ))}
       {cell.hidden > 0 ? (
         <span className="lrow__more" title="受每档每侧条数上限限制，优先级较低的条目被折叠">
           +{cell.hidden}

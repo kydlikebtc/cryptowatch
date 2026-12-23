@@ -1,0 +1,18 @@
+{
+ "marginSummary": {
+  "accountValue": "586.345049",
+  "totalNtlPos": "0.0",
+  "totalRawUsd": "586.345049",
+  "totalMarginUsed": "0.0"
+ },
+ "crossMarginSummary": {
+  "accountValue": "586.345049",
+  "totalNtlPos": "0.0",
+  "totalRawUsd": "586.345049",
+  "totalMarginUsed": "0.0"
+ },
+ "crossMaintenanceMarginUsed": "0.0",
+ "withdrawable": "586.345049",
+ "assetPositions": [],
+ "time": 1798016846795
+}

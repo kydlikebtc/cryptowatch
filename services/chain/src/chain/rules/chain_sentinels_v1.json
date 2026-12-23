@@ -1,0 +1,144 @@
+{
+  "rule_version": "chain-sentinel-rules-v1",
+  "engine": {
+    "max_per_round": 8,
+    "max_per_hour": 30,
+    "retention_days": 30,
+    "block_events": 40,
+    "counts_window_h": 24,
+    "recent_window_h": 48
+  },
+  "categories": {
+    "structure": "结构",
+    "market": "行情",
+    "derivatives": "衍生品",
+    "positioning": "持仓",
+    "options": "期权",
+    "system": "系统"
+  },
+  "rules": {
+    "hl_smart_move": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 2592000,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "min_usd": 1000000
+      }
+    },
+    "hl_whale_liq": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 2592000,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "min_usd": 1000000,
+        "alert_usd": 10000000
+      }
+    },
+    "hl_liq_magnet": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 14400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "rounds": 3
+      }
+    },
+    "hl_liq_wall_near": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 14400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "top_n": 3,
+        "dist_pct": 0.5,
+        "min_usd": 20000000
+      }
+    },
+    "cex_batch_new": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 259200,
+      "cooldown_s": 0,
+      "notify": false,
+      "params": {}
+    },
+    "cex_batch_state": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 259200,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "cex_tilt_consensus": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 14400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {}
+    },
+    "liq_est_sweep": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 259200,
+      "cooldown_s": 0,
+      "notify": false,
+      "params": {}
+    },
+    "big_taker_trade": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 3600,
+      "cooldown_s": 60,
+      "notify": false,
+      "params": {
+        "min_tier": 3
+      }
+    },
+    "chain_data_health": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": false,
+      "params": {
+        "coverage_min_pct": 60,
+        "coverage_low_min": 10,
+        "hl_429_min_count": 1,
+        "leaderboard_max_age_h": 3,
+        "marketdb_bad_min": 5
+      }
+    }
+  },
+  "notify": {
+    "retries": 3,
+    "backoff_base_s": 1.0,
+    "backoff_max_s": 30.0,
+    "timeout_s": 10.0,
+    "queue_max": 200,
+    "uncertain_retries": 1,
+    "redeliver_window_s": 1800,
+    "pause_max_s": 600,
+    "channels": {
+      "telegram": {
+        "min_severity": null,
+        "cats": null
+      },
+      "feishu": {
+        "min_severity": null,
+        "cats": null
+      },
+      "wecom": {
+        "min_severity": null,
+        "cats": null
+      }
+    }
+  }
+}

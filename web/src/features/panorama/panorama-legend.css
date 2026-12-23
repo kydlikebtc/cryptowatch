@@ -1,0 +1,141 @@
+/* ---------- 全景图：图例、页脚与数据表 ---------- */
+.pano-legend {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.pano-legend__group {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.pano-legend__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.1rem;
+  min-width: 0;
+}
+.pano-legend b {
+  color: var(--text);
+  font-weight: 600;
+}
+.pano-issue {
+  color: var(--warn);
+}
+.pano-swatch {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.65rem;
+  vertical-align: -0.05rem;
+}
+.pano-swatch--up {
+  background: color-mix(in srgb, var(--up) 60%, transparent);
+}
+.pano-swatch--down {
+  background: color-mix(in srgb, var(--down) 60%, transparent);
+}
+.pano-swatch--up-hollow {
+  background: color-mix(in srgb, var(--up) 18%, transparent);
+  border: 1px solid var(--up);
+}
+.pano-swatch--down-hollow {
+  background: color-mix(in srgb, var(--down) 18%, transparent);
+  border: 1px solid var(--down);
+}
+.pano-swatch--bubble {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: linear-gradient(var(--up) 50%, var(--down) 50%);
+}
+.pano-swatch--solid {
+  background: linear-gradient(90deg, var(--up) 50%, var(--down) 50%);
+}
+.pano-swatch--hatch {
+  background: repeating-linear-gradient(135deg, var(--text-2) 0 1.5px, transparent 1.5px 4px);
+  border: 1px solid var(--line-strong);
+}
+.pano-swatch--dashed {
+  border: 1px dashed var(--text-2);
+}
+.pano-swatch--line,
+.pano-swatch--line-est {
+  width: 1.5rem;
+  height: 0;
+  border-top: 2px solid var(--text-2);
+  vertical-align: 0.25rem;
+}
+.pano-swatch--line-est {
+  border-top-style: dashed;
+}
+.pano-swatch--mark {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--text-2);
+  rotate: 45deg;
+}
+.pano-ramp {
+  display: inline-flex;
+  vertical-align: -0.08rem;
+}
+.pano-ramp__step {
+  width: 0.55rem;
+  height: 0.65rem;
+  background: var(--tone);
+}
+.pano-ramp--up {
+  --tone: var(--up);
+}
+.pano-ramp--down {
+  --tone: var(--down);
+}
+/* 与 config.ts 的 heat.alphas 一致 */
+.pano-ramp__step--1 {
+  opacity: 0.16;
+}
+.pano-ramp__step--2 {
+  opacity: 0.3;
+}
+.pano-ramp__step--3 {
+  opacity: 0.45;
+}
+.pano-ramp__step--4 {
+  opacity: 0.6;
+}
+.pano-ramp__step--5 {
+  opacity: 0.78;
+}
+
+.pano-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.pano-foot__help {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+.pano-table {
+  max-height: 22rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.pano-table__time {
+  padding: 0.2rem 0.6rem;
+  color: var(--text-2);
+  font-weight: 400;
+  text-align: left;
+}
+.pano-table__num {
+  padding: 0.2rem 0.6rem;
+  text-align: right;
+}
+
+@media (max-width: 760px) {
+  .pano-legend__group {
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+}

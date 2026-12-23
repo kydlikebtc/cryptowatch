@@ -28,10 +28,13 @@ pnpm e2e          # Playwright 端到端（需要先 pnpm build；仓库根的 m
 - 中继在测试里下发的是 `../ops/Caddyfile` 里的内容安全策略，用例断言控制台没有 CSP 拦截。
 - 「数据延迟 / 过期」用 `python -m squeeze replay --age-s <秒>` 推送生成时刻倒退的信封来构造。
 - 终端页的九个块（含 P2 的 `range / pivots / sentinels`）由 `python -m market replay` 从契约样例回放。
+- 链上服务的六个块（P3）由 `python -m chain replay` 回放，只在 `e2e/chain.spec.ts` 与 `e2e/chain-panorama.spec.ts` 里用：它们自带一套中继
+  （`e2e/chainStack.ts`，端口 = 上面两个端口各加 10），不改变其它用例看到的数据。
 
 `pnpm dev:mock` 的演示订阅码是 `DEMO-0000-0000`（纯占位，可用 `MOCK_CODE` 覆盖），
 也可以直接打开 `http://127.0.0.1:5173/#code=DEMO-0000-0000` 走带码链接流程。
-`MOCK_SCENARIO=delayed|stale|no_data|error` 可切换到数据延迟 / 过期 / 无数据 / 出错的场景。
+`MOCK_SCENARIO=delayed|stale|no_data|error` 可切换到数据延迟 / 过期 / 无数据 / 出错的场景；
+`MOCK_CHAIN` 取值相同、只作用于链上服务的六个块（`mock/mockChain.ts`），用来看「只有行情侧」「只有一侧过期」。
 假中继同样提供终端页的九个块（`market / derivatives / structure / options / ladder / macro / range / pivots /
 sentinels`）与实时价：
 SSE 每秒推一条围绕夹具价随机游走的 `price` 事件，`GET /api/price` 返回最新一条；
@@ -128,6 +131,20 @@ mock/            开发用假中继（只在 vite serve 时加载）
   默认只画现价 ±`view_pct`（数据里给，默认 15）内的条目，「显示全部」切到全部价位；类别开关按两侧分组。
   兼容还没有 `time_ms / dir / view_pct` 的 ladder-1.0 数据。
 - 卡片底部的小字口径都带上块里的 `rule_version`，阈值数值不在前端写死。
+
+### BTC 终端页（P3）
+
+- 新增六个块（`hl_positions / cex_positions / liq_est / panorama / chain_ladder / chain_sentinels`）由链上服务推送，
+  全部在终端页的订阅范围里。页面自上而下：KPI 条、主战区全景图、波段与箱体、梯度图 / 拐点与哨兵 / 衍生品两栏、
+  链上持仓两组卡（实测在前、估算在后）、成交量结构与期权、宏观。KPI 条里「HL 清算磁力」一格自己订阅 `hl_positions`。
+- 双块合并（`terminal/MarketChainPanel.tsx`）：梯度图 = `ladder` + `chain_ladder`，哨兵流 = `sentinels` + `chain_sentinels`，
+  合并是两个纯函数（`ladder/mergeLadder.ts`、`sentinels/mergeSentinels.ts`）。标题栏分别写行情侧、链上侧的更新时间；
+  缺一侧时照常显示另一侧并说明缺什么；只有一侧过期时说明并只压暗那一侧的梯度条目，在场的都过期才压暗整张卡。
+- 梯度图：现价、桶宽与视野以行情侧为准（行情侧没有现价时不拿链上侧的顶替）；推算类条目（清算估算带、CEX 估算批次）
+  用虚线框和空心色标，清单与全景图共用 `panorama/config.ts` 的 `estimateCategories`。
+  类别颜色按「未发生 / 已发生」各自从头取色，与全景图一致。
+- 哨兵流：按 id 去重、时间降序，类别计数相加；两个块各自建「见过哪些」的基线，链上侧晚到时它带来的历史事件不高亮也不提醒。
+  链上服务的事件不带箱体状态，合并时换成一句说明，不显示成「暂不可用」。
 
 ## 未核实项
 

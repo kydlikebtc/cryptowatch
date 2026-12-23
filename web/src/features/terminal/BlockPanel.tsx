@@ -39,7 +39,8 @@ export function BlockFreshness<N extends TerminalBlockName>({ view }: { readonly
   );
 }
 
-function EmptyBody<N extends TerminalBlockName>({ name, view }: { readonly name: N; readonly view: BlockView<N> }) {
+/** 块还没有数据时卡片正文的占位：无数据 / 出错（带重试）/ 加载中。 */
+export function EmptyBody<N extends TerminalBlockName>({ name, view }: { readonly name: N; readonly view: BlockView<N> }) {
   const { blockStore } = useServices();
   const { state } = view;
   const label = TERMINAL_BLOCK_LABEL[name];

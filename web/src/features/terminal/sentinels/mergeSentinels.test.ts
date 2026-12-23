@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+
+import type { SentinelEvent, SentinelsBlock } from "../../../contract/index.ts";
+import { blockFixture } from "../../../test/fixtures.ts";
+import { CHAIN_CONTEXT, mergeSentinels } from "./mergeSentinels.ts";
+
+const market = blockFixture("sentinels").payload;
+const chain = blockFixture("chain_sentinels").payload;
+
+function event(id: string, tsMs: number, patch: Partial<SentinelEvent> = {}): SentinelEvent {
+  return { ...market.events[0]!, id: id.padStart(16, "0"), ts_ms: tsMs, ...patch };
+}
+
+function block(events: readonly SentinelEvent[], patch: Partial<SentinelsBlock> = {}): SentinelsBlock {
+  return { ...market, events: [...events], ...patch };
+}
+
+const ids = (events: readonly SentinelEvent[]) => events.map((e) => e.id.replace(/^0+/, ""));
+
+describe("mergeSentinels · 两路哨兵事件合成一条流", () => {
+  it("时间降序，同刻按 id 升序（与服务端的顺序一致）", () => {
+    const merged = mergeSentinels(
+      block([event("a3", 300), event("a1", 100)]),
+      block([event("b3", 300), event("b2", 200)]),
+    )!;
+    expect(ids(merged.events)).toEqual(["a3", "b3", "b2", "a1"]);
+  });
+
+  it("按 id 去重：两边都有的只留一条，保留行情侧那份", () => {
+    const merged = mergeSentinels(
+      block([event("d1", 100, { title: "行情侧" })]),
+      block([event("d1", 100, { title: "链上侧" }), event("d2", 90)]),
+    )!;
+    expect(ids(merged.events)).toEqual(["d1", "d2"]);
+    expect(merged.events[0]!.title).toBe("行情侧");
+  });
+
+  it("样例的两块：事件一条不丢，类别计数逐类相加、顺序不变", () => {
+    const merged = mergeSentinels(market, chain)!;
+    expect(merged.events).toHaveLength(market.events.length + chain.events.length);
+    const times = merged.events.map((e) => e.ts_ms);
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    expect(merged.counts_24h.map((c) => [c.name, c.n])).toEqual([
+      ["结构", 3],
+      ["行情", 5],
+      ["衍生品", 0],
+      ["持仓", 13],
+      ["期权", 1],
+      ["系统", 0],
+    ]);
+    expect(merged.ruleVersions).toEqual([market.rule_version, chain.rule_version]);
+  });
+
+  it("只有一侧有的类别也保留", () => {
+    const merged = mergeSentinels(
+      block([], { counts_24h: [{ cat: "structure", name: "结构", n: 2 }] }),
+      block([], { counts_24h: [{ cat: "system", name: "系统", n: 1 }] }),
+    )!;
+    expect(merged.counts_24h.map((c) => c.cat)).toEqual(["structure", "system"]);
+  });
+
+  it("只有一块时只用那一块；都没有为 null", () => {
+    expect(mergeSentinels(market, null)).toEqual({
+      events: market.events,
+      counts_24h: market.counts_24h,
+      ruleVersions: [market.rule_version],
+    });
+    expect(mergeSentinels(null, chain)!.events).toHaveLength(chain.events.length);
+    expect(mergeSentinels(null, chain)!.ruleVersions).toEqual([chain.rule_version]);
+    expect(mergeSentinels(null, null)).toBeNull();
+  });
+
+  it("链上事件本来就不带箱体状态：写明不带，不让它显示成「暂不可用」；行情侧缺失的保持缺失", () => {
+    const merged = mergeSentinels(
+      block([event("m1", 2, { context: null })]),
+      block([event("c1", 1, { context: null }), event("c2", 0, { context: "自带的说明" })]),
+    )!;
+    expect(merged.events.map((e) => e.context)).toEqual([null, CHAIN_CONTEXT, "自带的说明"]);
+  });
+
+  it("不改输入", () => {
+    const before = JSON.stringify([market, chain]);
+    mergeSentinels(market, chain);
+    expect(JSON.stringify([market, chain])).toBe(before);
+  });
+});

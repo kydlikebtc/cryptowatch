@@ -1,0 +1,102 @@
+"""`chain.db` 的表结构迁移：版本记在 `PRAGMA user_version`，启动时逐级升级。
+
+原则：**只增不删**——迁移只新建表 / 索引、给已有表加列，不改写也不删除已有的行。
+全部步骤在一个 `BEGIN IMMEDIATE` 事务里完成：要么整套生效，要么库原样不动；两个进程同时打开时
+后到的一方排队，进事务后重新看一遍版本。库已是最新时只读不写。
+
+版本：
+- 1：P3 的全部表（规格 5.4、5.8，外加 `hl_budget_minutes`）。
+
+以后改表结构：在 `MIGRATIONS` 末尾加一步，并同步改 `chain.storage.models*` 的定义。这里的版本号
+是 `chain.db` 自己的，与 `market.db` 无关。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Final
+
+from sqlalchemy import Connection, inspect
+
+from chain.errors import StorageError
+from chain.storage import models_cex, models_ops
+from chain.storage.db import Db
+from chain.storage.models import Base
+from common.logging import get_logger
+
+__all__ = ["MIGRATIONS", "SCHEMA_VERSION", "Migration", "migrate"]
+
+_log = get_logger(__name__)
+_REGISTERED: Final = (models_cex.__all__, models_ops.__all__)
+"""引用一次，保证这两个模块的表已经登记进 `Base.metadata`。"""
+
+
+@dataclass(frozen=True, slots=True)
+class Migration:
+    """一步迁移：把库升到 `version`。`apply` 必须幂等（补建缺表之后还会再执行）。"""
+
+    version: int
+    name: str
+    apply: Callable[[Connection], None]
+
+
+def _create_missing_tables(conn: Connection) -> None:
+    """建出还不存在的表与索引，已有的原样不动。"""
+    Base.metadata.create_all(conn)
+
+
+MIGRATIONS: Final[tuple[Migration, ...]] = (Migration(1, "p3_tables", _create_missing_tables),)
+SCHEMA_VERSION: Final = MIGRATIONS[-1].version
+"""当前代码对应的表结构版本。"""
+
+
+def _version(conn: Connection) -> int:
+    return int(conn.exec_driver_sql("PRAGMA user_version").scalar_one())
+
+
+def _missing_tables(conn: Connection) -> list[str]:
+    return sorted(set(Base.metadata.tables) - set(inspect(conn).get_table_names()))
+
+
+def _check_not_newer(found: int, target: int) -> None:
+    if found > target:
+        _log.error("chain_db_schema_too_new", found=found, supported=target)
+        raise StorageError(
+            f"chain.db 的表结构版本 {found} 比本程序支持的 {target} 新，拒绝降级运行"
+        )
+
+
+def _upgrade(conn: Connection, steps: Sequence[Migration]) -> int:
+    """在已经拿到写锁的事务里升级，返回升级前的版本。"""
+    before, target = _version(conn), steps[-1].version
+    _check_not_newer(before, target)
+    created = _missing_tables(conn)
+    # 不论版本号是多少都先补建缺的表：新库、被手工删过表的库都靠这一步恢复。
+    _create_missing_tables(conn)
+    pending = [step for step in steps if step.version > before]
+    for step in pending:
+        step.apply(conn)
+    if pending:
+        conn.exec_driver_sql(f"PRAGMA user_version = {int(target)}")
+    _log.info(
+        "chain_db_migrated",
+        from_version=before,
+        to_version=target,
+        applied=[step.name for step in pending],
+        tables_created=created,
+    )
+    return before
+
+
+def migrate(db: Db, steps: Sequence[Migration] = MIGRATIONS) -> int:
+    """把库升级到 `steps` 的最后一个版本，返回升级前的版本。
+
+    Raises:
+        StorageError: 库的版本比代码新，或迁移语句执行失败（此时库保持原样）。
+    """
+    found, missing = db.read("schema_version", lambda conn: (_version(conn), _missing_tables(conn)))
+    _check_not_newer(found, steps[-1].version)
+    if found == steps[-1].version and not missing:
+        return found
+    return db.write("migrate", lambda conn: _upgrade(conn, steps))

@@ -13,7 +13,9 @@ dependencies = [
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
     "sqlalchemy>=2.1",
+    # WS 客户端经 SOCKS 代理连接需要 python-socks（与 market 相同）。
     "websockets>=17.0",
+    "python-socks[asyncio]>=2.7",
 ]
 
 [tool.uv.sources]

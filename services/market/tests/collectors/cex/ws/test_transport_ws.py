@@ -158,3 +158,11 @@ async def test_aux_http_client_uses_the_venue_limit_and_reports_health(
         assert AUX_GROUP == "public"
     finally:
         await http.aclose()
+
+
+async def test_proxy_credentials_are_not_in_the_error() -> None:
+    """只有用户名的代理地址会被 websockets 拒绝，它的异常文本里有完整地址。"""
+    connect = websockets_connect(WsConfig(proxy="http://SECRET-TOKEN@127.0.0.1:9"))
+    with pytest.raises(WsTransportError, match="InvalidProxy") as info:
+        await connect("wss://example.test/ws")
+    assert "SECRET" not in str(info.value)

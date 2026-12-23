@@ -1,0 +1,298 @@
+{
+  "block": "cex_positions",
+  "cadence_s": 300,
+  "content_hash": "9432676e7f833e8cc3360407206a00a9485c24da87e61e726f363052766ef1d8",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "as_of_ms": 1797674400000,
+    "batches": [
+      {
+        "baseline_btc": 946.0,
+        "items": [
+          {
+            "cleared_reason": null,
+            "confidence": "high",
+            "cost_hi": 98560.0,
+            "cost_lo": 98050.0,
+            "cost_mid": 98310.0,
+            "cross_venue": true,
+            "first_ms": 1797566400000,
+            "hl_resonance": false,
+            "hours": 2,
+            "id": "binance:long:1797566400000",
+            "pnl_pct": -0.91,
+            "range_hi": 98640.0,
+            "range_lo": 97840.0,
+            "retained_method": "lots",
+            "retained_pct": 62.4,
+            "side": "long",
+            "size_btc": 3120.0,
+            "size_usd_m": 306.727,
+            "status": "underwater_reducing",
+            "status_label": "浮亏减仓",
+            "status_since_ms": 1797624000000
+          },
+          {
+            "cleared_reason": null,
+            "confidence": "high",
+            "cost_hi": 97010.0,
+            "cost_lo": 96640.0,
+            "cost_mid": 96820.0,
+            "cross_venue": false,
+            "first_ms": 1797624000000,
+            "hl_resonance": false,
+            "hours": 1,
+            "id": "binance:short:1797624000000",
+            "pnl_pct": -0.61,
+            "range_hi": 97620.0,
+            "range_lo": 96480.0,
+            "retained_method": "lots",
+            "retained_pct": 81.2,
+            "side": "short",
+            "size_btc": 1640.0,
+            "size_usd_m": 158.785,
+            "status": "underwater_holding",
+            "status_label": "浮亏扛单",
+            "status_since_ms": 1797656400000
+          },
+          {
+            "cleared_reason": null,
+            "confidence": "low",
+            "cost_hi": 97960.0,
+            "cost_lo": 97720.0,
+            "cost_mid": 97840.0,
+            "cross_venue": false,
+            "first_ms": 1797598800000,
+            "hl_resonance": null,
+            "hours": 1,
+            "id": "binance:unknown:1797598800000",
+            "pnl_pct": null,
+            "range_hi": 98080.0,
+            "range_lo": 97600.0,
+            "retained_method": "lots",
+            "retained_pct": null,
+            "side": "unknown",
+            "size_btc": 1210.0,
+            "size_usd_m": 118.386,
+            "status": "unlabeled",
+            "status_label": "方向不明",
+            "status_since_ms": 1797602400000
+          },
+          {
+            "cleared_reason": null,
+            "confidence": "mid",
+            "cost_hi": 97390.0,
+            "cost_lo": 97180.0,
+            "cost_mid": 97300.0,
+            "cross_venue": false,
+            "first_ms": 1797656400000,
+            "hl_resonance": true,
+            "hours": 1,
+            "id": "binance:long:1797656400000",
+            "pnl_pct": 0.12,
+            "range_hi": 97480.0,
+            "range_lo": 97060.0,
+            "retained_method": "lots",
+            "retained_pct": 94.6,
+            "side": "long",
+            "size_btc": 1050.0,
+            "size_usd_m": 102.165,
+            "status": "contested",
+            "status_label": "成本区内博弈",
+            "status_since_ms": 1797663600000
+          }
+        ],
+        "lots": {
+          "long_btc": 9840.0,
+          "long_in_profit_pct": 58.3,
+          "short_btc": 7310.0,
+          "short_in_profit_pct": 47.9,
+          "window_h": 72.0
+        },
+        "state": "ok",
+        "valid_hours": 712,
+        "venue": "binance"
+      },
+      {
+        "baseline_btc": 468.0,
+        "items": [
+          {
+            "cleared_reason": null,
+            "confidence": "mid",
+            "cost_hi": 98540.0,
+            "cost_lo": 98110.0,
+            "cost_mid": 98340.0,
+            "cross_venue": true,
+            "first_ms": 1797566400000,
+            "hl_resonance": false,
+            "hours": 1,
+            "id": "bybit:long:1797566400000",
+            "pnl_pct": -0.94,
+            "range_hi": 98650.0,
+            "range_lo": 97880.0,
+            "retained_method": "lots",
+            "retained_pct": 28.5,
+            "side": "long",
+            "size_btc": 1180.0,
+            "size_usd_m": 116.041,
+            "status": "stopping_out",
+            "status_label": "疑似止损",
+            "status_since_ms": 1797670800000
+          },
+          {
+            "cleared_reason": "profit",
+            "confidence": "mid",
+            "cost_hi": 97760.0,
+            "cost_lo": 97480.0,
+            "cost_mid": 97610.0,
+            "cross_venue": false,
+            "first_ms": 1797613200000,
+            "hl_resonance": true,
+            "hours": 1,
+            "id": "bybit:short:1797613200000",
+            "pnl_pct": 0.2,
+            "range_hi": 97880.0,
+            "range_lo": 97350.0,
+            "retained_method": "lots",
+            "retained_pct": 6.8,
+            "side": "short",
+            "size_btc": 640.0,
+            "size_usd_m": 62.47,
+            "status": "cleared",
+            "status_label": "已出清",
+            "status_since_ms": 1797627600000
+          }
+        ],
+        "lots": {
+          "long_btc": 3260.0,
+          "long_in_profit_pct": 61.7,
+          "short_btc": 2940.0,
+          "short_in_profit_pct": 44.2,
+          "window_h": 72.0
+        },
+        "state": "ok",
+        "valid_hours": 712,
+        "venue": "bybit"
+      },
+      {
+        "baseline_btc": null,
+        "items": [],
+        "lots": null,
+        "state": "warming",
+        "valid_hours": 218,
+        "venue": "okx"
+      }
+    ],
+    "price": 97412.5,
+    "rule_version": "cex-rules-v1",
+    "symbol": "BTC",
+    "tilt": {
+      "consensus": {
+        "label": "aligned_long",
+        "z_binance": 1.36,
+        "z_min": 1.0,
+        "z_okx": 1.12
+      },
+      "derived": [
+        {
+          "divergence_pp": -4.32,
+          "net_long_index": 0.247,
+          "size_ratio": 1.3659,
+          "venue": "binance"
+        },
+        {
+          "divergence_pp": -3.25,
+          "net_long_index": 0.1742,
+          "size_ratio": 1.2488,
+          "venue": "okx"
+        }
+      ],
+      "notes": [
+        "币安「大户」= 保证金余额前 20% 的用户",
+        "OKX「精英」= 持仓价值前 5% 的用户",
+        "Bybit 只有全体账户口径",
+        "比例型公开统计，含做市与期现套利盘，不是逐户实测"
+      ],
+      "rows": [
+        {
+          "as_of_ms": 1797674100000,
+          "d1h": 0.42,
+          "d24h": 2.18,
+          "kind": "top_position",
+          "long_share_pct": 62.35,
+          "pctl": 91.4,
+          "venue": "binance",
+          "z": 1.36
+        },
+        {
+          "as_of_ms": 1797674100000,
+          "d1h": 0.11,
+          "d24h": 0.94,
+          "kind": "top_account",
+          "long_share_pct": 54.8,
+          "pctl": 72.6,
+          "venue": "binance",
+          "z": 0.61
+        },
+        {
+          "as_of_ms": 1797674100000,
+          "d1h": -0.23,
+          "d24h": -1.37,
+          "kind": "all_account",
+          "long_share_pct": 59.12,
+          "pctl": 38.5,
+          "venue": "binance",
+          "z": -0.29
+        },
+        {
+          "as_of_ms": 1797674100000,
+          "d1h": 0.35,
+          "d24h": 1.62,
+          "kind": "top_position",
+          "long_share_pct": 58.71,
+          "pctl": 86.9,
+          "venue": "okx",
+          "z": 1.12
+        },
+        {
+          "as_of_ms": 1797674100000,
+          "d1h": 0.08,
+          "d24h": 0.41,
+          "kind": "top_account",
+          "long_share_pct": 53.24,
+          "pctl": 60.3,
+          "venue": "okx",
+          "z": 0.27
+        },
+        {
+          "as_of_ms": 1797674100000,
+          "d1h": -0.17,
+          "d24h": -0.88,
+          "kind": "all_account",
+          "long_share_pct": 56.49,
+          "pctl": 44.0,
+          "venue": "okx",
+          "z": -0.15
+        },
+        {
+          "as_of_ms": 1797674100000,
+          "d1h": -0.09,
+          "d24h": -0.52,
+          "kind": "all_account",
+          "long_share_pct": 57.34,
+          "pctl": 47.2,
+          "venue": "bybit",
+          "z": -0.08
+        }
+      ]
+    },
+    "unavailable": [
+      {
+        "id": "cex_account_level",
+        "reason": "交易所公开接口只给比例与全市场总量，没有逐户数据",
+        "title": "CEX 逐户持仓"
+      }
+    ]
+  },
+  "schema_version": "cex_positions-1.0"
+}

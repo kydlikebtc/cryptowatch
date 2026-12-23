@@ -1,0 +1,557 @@
+{
+  "$defs": {
+    "BigLayer": {
+      "additionalProperties": false,
+      "description": "大额主动成交（母单口径，三所合计）。",
+      "properties": {
+        "cells": {
+          "items": {
+            "maxItems": 5,
+            "minItems": 5,
+            "prefixItems": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "maximum": 3,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 1200,
+          "title": "Cells",
+          "type": "array"
+        },
+        "since_ms": {
+          "description": "采集上线时刻；更早没有数据（历史不可回补）",
+          "minimum": 0,
+          "title": "Since Ms",
+          "type": "integer"
+        },
+        "tiers_usd": {
+          "description": "三档的名义额下限，升序",
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            }
+          ],
+          "title": "Tiers Usd",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tiers_usd",
+        "since_ms",
+        "cells"
+      ],
+      "title": "BigLayer",
+      "type": "object"
+    },
+    "HlLayer": {
+      "additionalProperties": false,
+      "description": "被追踪大户足迹（实测）：只覆盖被追踪地址。",
+      "properties": {
+        "cells": {
+          "items": {
+            "maxItems": 6,
+            "minItems": 6,
+            "prefixItems": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 1200,
+          "title": "Cells",
+          "type": "array"
+        },
+        "min_pos_usd": {
+          "description": "成交前或成交后名义额不小于它的地址才计入",
+          "exclusiveMinimum": 0,
+          "title": "Min Pos Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "min_pos_usd",
+        "cells"
+      ],
+      "title": "HlLayer",
+      "type": "object"
+    },
+    "NetLayer": {
+      "additionalProperties": false,
+      "description": "主动净量（全市场推断）。",
+      "properties": {
+        "cells": {
+          "items": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 1200,
+          "title": "Cells",
+          "type": "array"
+        },
+        "venues_used": {
+          "description": "参与的序列，如 \"binance.perp\"",
+          "items": {
+            "type": "string"
+          },
+          "title": "Venues Used",
+          "type": "array"
+        }
+      },
+      "required": [
+        "venues_used",
+        "cells"
+      ],
+      "title": "NetLayer",
+      "type": "object"
+    },
+    "PanoramaBlock": {
+      "additionalProperties": false,
+      "description": "panorama 块 payload。",
+      "properties": {
+        "as_of_ms": {
+          "description": "本轮计算的时刻",
+          "minimum": 0,
+          "title": "As Of Ms",
+          "type": "integer"
+        },
+        "primary_venue": {
+          "description": "K 线来源，如 \"binance.perp\"",
+          "minLength": 1,
+          "title": "Primary Venue",
+          "type": "string"
+        },
+        "rule_version": {
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "symbol": {
+          "description": "标的 base 币种代号，大写，如 \"BTC\"",
+          "pattern": "^[A-Z0-9]{1,20}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "views": {
+          "description": "固定六个，顺序同 PANORAMA_VIEWS",
+          "items": {
+            "$ref": "#/$defs/PanoramaView"
+          },
+          "title": "Views",
+          "type": "array"
+        }
+      },
+      "required": [
+        "symbol",
+        "as_of_ms",
+        "rule_version",
+        "primary_venue",
+        "views"
+      ],
+      "title": "PanoramaBlock",
+      "type": "object"
+    },
+    "PanoramaLanes": {
+      "additionalProperties": false,
+      "description": "时间泳道：每个数组的长度都等于 `cols`，缺的列为 null。",
+      "properties": {
+        "cvd_btc": {
+          "description": "每列的主动净量（**不是**累计值），与 net 层同一组序列",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Cvd Btc",
+          "type": "array"
+        },
+        "liq_long_usd_m": {
+          "description": "该列多头被强平额",
+          "items": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Liq Long Usd M",
+          "type": "array"
+        },
+        "liq_lower_bound": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "强平额是否含抽样流（只是下限）；没有强平数据为 null",
+          "title": "Liq Lower Bound"
+        },
+        "liq_short_usd_m": {
+          "description": "该列空头被强平额",
+          "items": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Liq Short Usd M",
+          "type": "array"
+        },
+        "oi_btc": {
+          "description": "列末的三所 OI 合计，单边；1h 视图全部为 null",
+          "items": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Oi Btc",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cvd_btc",
+        "oi_btc",
+        "liq_long_usd_m",
+        "liq_short_usd_m",
+        "liq_lower_bound"
+      ],
+      "title": "PanoramaLanes",
+      "type": "object"
+    },
+    "PanoramaView": {
+      "additionalProperties": false,
+      "description": "一个视图。",
+      "properties": {
+        "big": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BigLayer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bin_usd": {
+          "description": "价格桶宽",
+          "exclusiveMinimum": 0,
+          "title": "Bin Usd",
+          "type": "number"
+        },
+        "candles": {
+          "description": "主场所 K 线，按 open_ms 升序；库里缺的列直接缺失，不补",
+          "items": {
+            "maxItems": 6,
+            "minItems": 6,
+            "prefixItems": [
+              {
+                "description": "UTC Unix 毫秒",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Candles",
+          "type": "array"
+        },
+        "col_ms": {
+          "description": "列宽，毫秒",
+          "exclusiveMinimum": 0,
+          "title": "Col Ms",
+          "type": "integer"
+        },
+        "cols": {
+          "description": "列数",
+          "exclusiveMinimum": 0,
+          "title": "Cols",
+          "type": "integer"
+        },
+        "hl": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HlLayer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "enum": [
+            "1h",
+            "4h",
+            "12h",
+            "24h",
+            "72h",
+            "7d"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "lanes": {
+          "$ref": "#/$defs/PanoramaLanes"
+        },
+        "net": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NetLayer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quad": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuadLayer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_ms": {
+          "description": "第 0 列的起点，按 col_ms 对齐 UTC",
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "col_ms",
+        "cols",
+        "start_ms",
+        "bin_usd",
+        "candles",
+        "net",
+        "quad",
+        "hl",
+        "big",
+        "lanes"
+      ],
+      "title": "PanoramaView",
+      "type": "object"
+    },
+    "QuadLayer": {
+      "additionalProperties": false,
+      "description": "四象限足迹（全市场推断）：价 × OI × 主动量归为开多 / 平多 / 开空 / 平空。",
+      "properties": {
+        "cells": {
+          "items": {
+            "maxItems": 6,
+            "minItems": 6,
+            "prefixItems": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "minimum": 0,
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 1200,
+          "title": "Cells",
+          "type": "array"
+        },
+        "unknown_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "方向不明、没有入图的 |ΔOI| 占比；全窗口没有 ΔOI 为 null",
+          "title": "Unknown Pct"
+        }
+      },
+      "required": [
+        "unknown_pct",
+        "cells"
+      ],
+      "title": "QuadLayer",
+      "type": "object"
+    }
+  },
+  "$id": "panorama-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/PanoramaBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "panorama 块信封（panorama-1.0）",
+  "type": "object"
+}

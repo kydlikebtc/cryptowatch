@@ -133,7 +133,11 @@ def test_blocks_are_registered_with_version_and_cadence(block: str) -> None:
 def test_p0_blocks_keep_their_registration() -> None:
     assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.0"
     assert BLOCK_SPECS["core"].schema_version == "core-1.0"
-    assert set(BLOCK_SPECS) == {"squeeze", "core", *EXPECTED_SPECS, "range", "pivots", "sentinels"}
+    p2 = {"range", "pivots", "sentinels"}
+    p3 = {
+        "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels",
+    }  # fmt: skip
+    assert set(BLOCK_SPECS) == {"squeeze", "core", *EXPECTED_SPECS} | p2 | p3
 
 
 @pytest.mark.parametrize("block", list(EXPECTED_SPECS))

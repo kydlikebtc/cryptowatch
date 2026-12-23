@@ -1,0 +1,22 @@
+{
+  "rule_version": "panorama-rules-v1",
+  "primary": { "venue": "binance", "market": "perp" },
+  "net_series": [
+    { "venue": "binance", "market": "perp" },
+    { "venue": "binance", "market": "spot" }
+  ],
+  "views": [
+    { "id": "1h", "col_min": 1, "cols": 60, "bin_usd": 200 },
+    { "id": "4h", "col_min": 5, "cols": 48, "bin_usd": 200 },
+    { "id": "12h", "col_min": 15, "cols": 48, "bin_usd": 250 },
+    { "id": "24h", "col_min": 30, "cols": 48, "bin_usd": 250 },
+    { "id": "72h", "col_min": 60, "cols": 72, "bin_usd": 500 },
+    { "id": "7d", "col_min": 120, "cols": 84, "bin_usd": 500 }
+  ],
+  "quad_min_col_min": 5,
+  "hl": { "min_pos_usd": 1000000 },
+  "big": { "tiers_usd": [100000, 500000, 1000000], "store_bin_usd": 50 },
+  "max_cells": 1200,
+  "sig_digits": 4,
+  "max_bytes": 600000
+}

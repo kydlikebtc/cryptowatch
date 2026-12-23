@@ -1,7 +1,9 @@
 """规则注册表（P2 规格 4.2 / 4.3；地基阶段定稿）。
 
 一条规则 = 一个 `RuleSpec`：标识、类别、依赖的数据种类、必需的阈值键、以及纯函数
-`evaluate(snapshot, prev_snapshot, rule_cfg) -> list[Candidate]`。
+`evaluate(snapshot, prev_snapshot, rule_cfg) -> list[Candidate]`。协议、注册信息与规则集合的实现在
+`sentinelkit.registry`（对快照类型与数据种类参数化），本模块把它们定在 market 的 `Snapshot` 与
+`DataKind` 上，并负责汇总本服务的规则模块。
 
 规则实现放在 `market.sentinel.rules.<模块>` 里，每个模块导出 `RULES: tuple[RuleSpec, ...]`；
 `default_registry()` 按 `RULE_MODULES` 的顺序汇总。规则函数的约定：
@@ -17,13 +19,14 @@
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from types import MappingProxyType
-from typing import Final, Protocol
+from typing import Final, Protocol, cast
 
-from contract import SentinelCat
 from market.sentinel.types import RULE_IDS, Candidate, DataKind, RuleCfg, Snapshot
+from sentinelkit import registry as kit
+from sentinelkit.reexport import rehome
+from sentinelkit.registry import RegistryError
 
 __all__ = [
     "RULE_MODULES",
@@ -34,70 +37,54 @@ __all__ = [
     "default_registry",
 ]
 
+rehome(__name__, RegistryError)
+
 RULE_MODULES: Final[tuple[str, ...]] = (
     "structure", "market", "derivatives", "positioning", "options", "system",
 )  # fmt: skip
 """`market.sentinel.rules` 下的规则模块，与事件类别一一对应。"""
 
 
-class RegistryError(Exception):
-    """规则注册有误：标识重复、规则缺失、模块没有导出 `RULES`。"""
-
-
-class Evaluate(Protocol):
+class Evaluate(kit.Evaluate[Snapshot], Protocol):
     """规则函数的协议。"""
-
-    def __call__(
-        self, snapshot: Snapshot, prev_snapshot: Snapshot | None, rule_cfg: RuleCfg
-    ) -> list[Candidate]:
-        """对比本轮与上一轮快照，返回候选事件（没有则为空列表）。"""
-        ...
 
 
 @dataclass(frozen=True, slots=True)
-class RuleSpec:
-    """一条规则的注册信息。
+class RuleSpec(kit.RuleSpec[Snapshot, DataKind]):
+    """一条规则的注册信息：快照为 market 的 `Snapshot`，数据种类为 `DataKind`。
 
-    Attributes:
-        rule_id: 规则标识（`types.RULE_IDS` 之一）；候选的 `rule_id` 与 `dedup_key` 前缀都用它。
-        cat: 事件类别。
-        needs: 依赖的数据种类；`snapshot.available` 不包含其全部时引擎跳过这条规则
-            （历史回放里没有强平 / 期权等历史的规则因此自动跳过，并列进汇总）。
-        params: `rule_cfg.params` 里必需的键；规则文件加载时校验。
-        evaluate: 规则函数。
+    各字段的含义见 `sentinelkit.registry.RuleSpec`；`rule_id` 是 `types.RULE_IDS` 之一。
+    `snapshot.available` 不包含 `needs` 的全部种类时引擎跳过这条规则（历史回放里没有强平 / 期权等
+    历史的规则因此自动跳过，并列进汇总）。
     """
 
-    rule_id: str
-    cat: SentinelCat
     needs: frozenset[DataKind]
-    params: frozenset[str]
     evaluate: Callable[[Snapshot, Snapshot | None, RuleCfg], list[Candidate]]
 
 
-class Registry:
-    """不可变的规则集合，按注册顺序迭代。"""
+class Registry(kit.Registry[Snapshot, DataKind]):
+    """不可变的规则集合，按注册顺序迭代；成员都是 market 的 `RuleSpec`。
+
+    行为全部在基类里。这里只把签名收窄到 market 的类型——构造时收的就是 market 的 `RuleSpec`，
+    所以取出来的也是。
+    """
 
     def __init__(self, specs: Iterable[RuleSpec]) -> None:
         """
         Raises:
             RegistryError: 规则标识重复。
         """
-        ordered: dict[str, RuleSpec] = {}
-        for spec in specs:
-            if spec.rule_id in ordered:
-                raise RegistryError(f"规则标识重复: {spec.rule_id}")
-            ordered[spec.rule_id] = spec
-        self._specs: Mapping[str, RuleSpec] = MappingProxyType(ordered)
+        super().__init__(specs)
 
     @property
     def specs(self) -> tuple[RuleSpec, ...]:
         """全部规则，按注册顺序。"""
-        return tuple(self._specs.values())
+        return cast("tuple[RuleSpec, ...]", super().specs)
 
     @property
     def rule_ids(self) -> tuple[str, ...]:
         """全部规则标识，按注册顺序。"""
-        return tuple(self._specs)
+        return super().rule_ids
 
     def get(self, rule_id: str) -> RuleSpec:
         """按标识取规则。
@@ -105,18 +92,15 @@ class Registry:
         Raises:
             RegistryError: 没有这条规则。
         """
-        spec = self._specs.get(rule_id)
-        if spec is None:
-            raise RegistryError(f"未注册的规则: {rule_id}")
-        return spec
+        return cast("RuleSpec", super().get(rule_id))
 
     def runnable(self, available: frozenset[DataKind]) -> tuple[RuleSpec, ...]:
         """数据种类齐全、本轮可以求值的规则。"""
-        return tuple(spec for spec in self._specs.values() if spec.needs <= available)
+        return cast("tuple[RuleSpec, ...]", super().runnable(available))
 
     def skipped(self, available: frozenset[DataKind]) -> tuple[str, ...]:
         """因缺数据种类而跳过的规则标识（回放汇总用）。"""
-        return tuple(s.rule_id for s in self._specs.values() if not s.needs <= available)
+        return super().skipped(available)
 
 
 def _module_rules(name: str) -> tuple[RuleSpec, ...]:

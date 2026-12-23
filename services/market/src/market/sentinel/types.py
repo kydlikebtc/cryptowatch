@@ -3,6 +3,8 @@
 - `Snapshot`：本轮所有计算器输出的只读集合，规则只读它（和上一轮的它）。
 - `Candidate`：规则产出的候选事件；引擎负责去重、冷却、限量、补上下文后变成 `SentinelEvent`。
 - `RuleCfg` / `EngineCfg`：`rules/sentinels_v1.json` 的模型（阈值全部在规则文件里）。
+
+快照之外的类型定义在 `sentinelkit`（各服务共用），这里原样再导出同一个类。
 """
 
 from __future__ import annotations
@@ -10,24 +12,29 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Annotated, Final, Literal
-
-from pydantic import Field
+from typing import Final, Literal
 
 from contract import (
     DerivativesBlock,
-    Dir3,
     MarketBlock,
     OptionsBlock,
     PivotsBlock,
     RangeBlock,
-    SentinelCat,
-    Severity,
 )
 from market.calc.ended import EndedBreakout
 from market.domain import SourceHealth
 from market.domain_p2 import BarAgg, Divergence, ExpiryStat, LiqBucket, Trap
-from market.rules.model import Pos, PosInt, RuleModel
+from sentinelkit.candidate import Candidate
+from sentinelkit.config import (
+    CHANNEL_NAMES,
+    ChannelCfg,
+    ChannelName,
+    EngineCfg,
+    EngineLimits,
+    NotifyRules,
+    RuleCfg,
+)
+from sentinelkit.reexport import rehome
 
 __all__ = [
     "CHANNEL_NAMES",
@@ -82,11 +89,6 @@ RULE_IDS: Final[tuple[str, ...]] = (
 )  # fmt: skip
 """P2 的全部规则（规格 4.3），顺序即求值顺序。"""
 
-ChannelName = Literal["telegram", "feishu", "wecom"]
-CHANNEL_NAMES: Final[tuple[ChannelName, ...]] = ("telegram", "feishu", "wecom")
-
-NonNegInt = Annotated[int, Field(ge=0)]
-
 
 @dataclass(frozen=True, slots=True)
 class Snapshot:
@@ -133,108 +135,4 @@ class Snapshot:
     ended_breakouts: tuple[EndedBreakout, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class Candidate:
-    """规则产出的候选事件（还没去重 / 限量）。
-
-    Attributes:
-        rule_id: 产出它的规则，必须等于所属 `RuleSpec.rule_id`。
-        dir: 1 偏多 / 向上，-1 偏空 / 向下，0 无方向。
-        severity: 严重度；一般取 `rule_cfg.severity`，规则可按情形升降（在规则文档里写明）。
-        title: 标题，一行，不含换行。
-        lines: 要点行，每行一句、不含换行；按 `sentinel.texts` 的约定书写。
-        kv: 明细键值，都是已格式化的字符串。
-        dedup_key: 去重键，格式见各规则文档（以 `"{rule_id}:"` 开头）。同一件事在任何一轮
-            都必须产出相同的键——规则在条件持续成立的每一轮都可以重复出候选，由引擎按键去重。
-        price: 事件关联的现价，一般取 `snapshot.price`。
-    """
-
-    rule_id: str
-    dir: Dir3
-    severity: Severity
-    title: str
-    lines: tuple[str, ...]
-    kv: tuple[tuple[str, str], ...]
-    dedup_key: str
-    price: float | None = None
-
-
-class RuleCfg(RuleModel):
-    """一条规则的配置。"""
-
-    enabled: bool
-    severity: Severity = Field(description="默认严重度")
-    dedup_s: NonNegInt = Field(description="同一 dedup_key 在这么多秒内不重复出事件")
-    cooldown_s: NonNegInt = Field(description="同一规则两次事件的最小间隔，秒；0 表示不限")
-    notify: bool = Field(description="是否推送到外部渠道（false 只进事件流）")
-    params: dict[str, float] = Field(
-        description="该规则的数值阈值，键见 `registry.RuleSpec.params`"
-    )
-
-    def param(self, name: str) -> float:
-        """取一个阈值；规则文件加载时已校验必需的键都在，缺了说明代码与规则文件不同步。
-
-        Raises:
-            KeyError: 没有这个键。
-        """
-        return self.params[name]
-
-
-class EngineLimits(RuleModel):
-    """引擎的总量与保留期。"""
-
-    max_per_round: PosInt = Field(description="每轮最多产出的事件数；超限保留高严重度")
-    max_per_hour: PosInt = Field(description="滚动一小时内最多产出的事件数")
-    retention_days: Pos = Field(description="sentinel_events 的保留天数")
-    block_events: Annotated[int, Field(gt=0, le=40)] = Field(description="sentinels 块里放最近几条")
-    counts_window_h: Pos = Field(description="按类别计数的窗口，小时")
-    recent_window_h: Pos = Field(
-        description="每轮从库里取回多久以内的事件作 recent_events，小时；"
-        "去重窗口比它长的规则由运行时用 `Store.sentinel_events_by_key` 补查"
-    )
-
-
-class ChannelCfg(RuleModel):
-    """一个推送渠道的过滤条件。"""
-
-    min_severity: Severity | None = Field(description="最低严重度；null 表示用 NOTIFY_MIN_SEVERITY")
-    cats: tuple[SentinelCat, ...] | None = Field(description="类别白名单；null 表示全部类别")
-
-
-class NotifyRules(RuleModel):
-    """推送的重试与队列参数。"""
-
-    retries: NonNegInt = Field(description="失败后的重试次数（不含首次发送）")
-    backoff_base_s: Pos = Field(description="指数退避的基数：第 k 次重试前等 base × 2^(k−1)")
-    backoff_max_s: Pos
-    timeout_s: Pos = Field(description="单次 HTTP 请求超时")
-    queue_max: PosInt = Field(description="进程内待发队列上限；满了丢最旧的并记日志")
-    channels: dict[ChannelName, ChannelCfg]
-    uncertain_retries: NonNegInt = Field(
-        default=1, description="「请求已发出、没等到响应」的失败至多重发几次（对方可能已收到）"
-    )
-    redeliver_window_s: Pos = Field(
-        default=1800.0,
-        description="事件发生后这么久之内，可重试的失败不算终态：渠道停一会儿再发；重启后也补发",
-    )
-    pause_max_s: Pos = Field(
-        default=600.0, description="一条渠道因限频 / 连续失败暂停的最长秒数（渠道要求更久也按它）"
-    )
-
-
-class EngineCfg(RuleModel):
-    """`rules/sentinels_v1.json` 的完整内容：引擎限额、类别中文名、各规则配置、推送参数。"""
-
-    rule_version: str = Field(min_length=1)
-    engine: EngineLimits
-    categories: dict[SentinelCat, str]
-    rules: dict[str, RuleCfg]
-    notify: NotifyRules
-
-    def rule(self, rule_id: str) -> RuleCfg:
-        """某条规则的配置。
-
-        Raises:
-            KeyError: 规则文件里没有这条规则。
-        """
-        return self.rules[rule_id]
+rehome(__name__, Candidate, ChannelCfg, EngineCfg, EngineLimits, NotifyRules, RuleCfg)

@@ -1,0 +1,1162 @@
+{
+  "$defs": {
+    "CostBand": {
+      "additionalProperties": false,
+      "description": "一条 $1,000 成本带：开仓均价落在 `[lo, hi)` 的仓位。",
+      "properties": {
+        "add_1h_usd_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 1 小时在该价位内的加仓额；只有现价所在带有值，其余为 null",
+          "title": "Add 1H Usd M"
+        },
+        "cohort_remain_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "「原班地址」的剩仓比例；样本不足（默认 5 户）为 null",
+          "title": "Cohort Remain Pct"
+        },
+        "hi": {
+          "exclusiveMinimum": 0,
+          "title": "Hi",
+          "type": "number"
+        },
+        "lo": {
+          "minimum": 0,
+          "title": "Lo",
+          "type": "number"
+        },
+        "long_usd_m": {
+          "minimum": 0,
+          "title": "Long Usd M",
+          "type": "number"
+        },
+        "n": {
+          "description": "户数",
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "short_usd_m": {
+          "minimum": 0,
+          "title": "Short Usd M",
+          "type": "number"
+        },
+        "state_code": {
+          "enum": [
+            "at_price",
+            "mixed",
+            "long_profit_below",
+            "long_trapped_above",
+            "short_trapped_below",
+            "short_profit_above"
+          ],
+          "title": "State Code",
+          "type": "string"
+        },
+        "state_label": {
+          "description": "中文标签（规则文件）",
+          "minLength": 1,
+          "title": "State Label",
+          "type": "string"
+        },
+        "sub_1h_usd_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 1 小时的减仓额；同上",
+          "title": "Sub 1H Usd M"
+        }
+      },
+      "required": [
+        "lo",
+        "hi",
+        "long_usd_m",
+        "short_usd_m",
+        "n",
+        "state_code",
+        "state_label",
+        "cohort_remain_pct",
+        "add_1h_usd_m",
+        "sub_1h_usd_m"
+      ],
+      "title": "CostBand",
+      "type": "object"
+    },
+    "DataHealth": {
+      "additionalProperties": false,
+      "description": "一个数据源的健康状态。",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ok=false 时的简短原因",
+          "title": "Error"
+        },
+        "last_ok_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次成功的时刻；从未成功为 null",
+          "title": "Last Ok Ms"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次成功请求的耗时，毫秒",
+          "title": "Latency Ms"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "source": {
+          "description": "数据源名，如 \"binance.rest\"",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "ok",
+        "last_ok_ms",
+        "latency_ms",
+        "error"
+      ],
+      "title": "DataHealth",
+      "type": "object"
+    },
+    "HlCoverage": {
+      "additionalProperties": false,
+      "description": "覆盖率：被追踪地址的持仓占全市场的多少。分子分母都是**多空两侧之和**。",
+      "properties": {
+        "hot_n": {
+          "description": "热层地址数（含暂无仓位的）",
+          "minimum": 0,
+          "title": "Hot N",
+          "type": "integer"
+        },
+        "liq_px_missing_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "达到清算地图门槛而强平价为空的名义额占比；没有达到门槛的仓位时为 null",
+          "title": "Liq Px Missing Pct"
+        },
+        "oi_basis": {
+          "const": "two_sided",
+          "description": "OI 口径：恒为多空两侧之和",
+          "title": "Oi Basis",
+          "type": "string"
+        },
+        "oi_usd_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "全市场 OI（双边之和）折美元",
+          "title": "Oi Usd M"
+        },
+        "pct": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Σ|仓位| ÷ 全市场 OI × 100；取不到 OI 为 null。可能略超过 100，原样输出",
+          "title": "Pct"
+        },
+        "stale_n": {
+          "description": "有仓位但超过新鲜度时限、未计入的户数",
+          "minimum": 0,
+          "title": "Stale N",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "census",
+            "warming",
+            "ok",
+            "degraded"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "tracked_n": {
+          "description": "计入的新鲜仓位户数",
+          "minimum": 0,
+          "title": "Tracked N",
+          "type": "integer"
+        },
+        "tracked_usd_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "新鲜的被追踪仓位名义额合计；取不到标记价为 null",
+          "title": "Tracked Usd M"
+        },
+        "universe_n": {
+          "description": "已知地址总数",
+          "minimum": 0,
+          "title": "Universe N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pct",
+        "tracked_usd_m",
+        "oi_usd_m",
+        "oi_basis",
+        "tracked_n",
+        "hot_n",
+        "stale_n",
+        "universe_n",
+        "liq_px_missing_pct",
+        "state"
+      ],
+      "title": "HlCoverage",
+      "type": "object"
+    },
+    "HlLiqEvent": {
+      "additionalProperties": false,
+      "description": "被追踪地址的一次**已确认**强平。",
+      "properties": {
+        "addr_id": {
+          "description": "地址的稳定标识：小写地址 sha256 的前 12 位",
+          "pattern": "^[0-9a-f]{12}$",
+          "title": "Addr Id",
+          "type": "string"
+        },
+        "addr_short": {
+          "description": "截断地址：前 6 位 + \"…\" + 后 4 位，如 \"0x12ab…9f3c\"",
+          "pattern": "^0x[0-9a-f]{4}…[0-9a-f]{4}$",
+          "title": "Addr Short",
+          "type": "string"
+        },
+        "closed_pnl_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "已实现盈亏",
+          "title": "Closed Pnl Usd"
+        },
+        "damage_pct": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "|已实现盈亏| ÷ 之前的账户价值 × 100",
+          "title": "Damage Pct"
+        },
+        "id": {
+          "description": "事件标识，见 `hl_event_id`",
+          "pattern": "^[0-9a-f]{12}:\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "接口给出的强平方式原文，如 \"market\"",
+          "title": "Method"
+        },
+        "ntl_usd_m": {
+          "minimum": 0,
+          "title": "Ntl Usd M",
+          "type": "number"
+        },
+        "prev_account_value_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "强平前最近一次账户价值",
+          "title": "Prev Account Value Usd"
+        },
+        "price": {
+          "description": "强平成交均价",
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "side": {
+          "description": "被强平的方向",
+          "enum": [
+            "long",
+            "short"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "size_btc": {
+          "exclusiveMinimum": 0,
+          "title": "Size Btc",
+          "type": "number"
+        },
+        "ts_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "ts_ms",
+        "addr_id",
+        "addr_short",
+        "side",
+        "size_btc",
+        "price",
+        "ntl_usd_m",
+        "method",
+        "closed_pnl_usd",
+        "prev_account_value_usd",
+        "damage_pct"
+      ],
+      "title": "HlLiqEvent",
+      "type": "object"
+    },
+    "HlPositionsBlock": {
+      "additionalProperties": false,
+      "description": "hl_positions 块 payload。",
+      "properties": {
+        "as_of_ms": {
+          "description": "本轮计算的时刻；新鲜度按它判断",
+          "minimum": 0,
+          "title": "As Of Ms",
+          "type": "integer"
+        },
+        "attributions": {
+          "description": "数据署名文案；没有为空",
+          "items": {
+            "type": "string"
+          },
+          "title": "Attributions",
+          "type": "array"
+        },
+        "cost_bands": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/CostBand"
+              },
+              "maxItems": 40,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "现价 ±15% 内的非空带，按 lo 降序",
+          "title": "Cost Bands"
+        },
+        "coverage": {
+          "$ref": "#/$defs/HlCoverage"
+        },
+        "data_health": {
+          "description": "chain 服务的全部数据源",
+          "items": {
+            "$ref": "#/$defs/DataHealth"
+          },
+          "title": "Data Health",
+          "type": "array"
+        },
+        "liq_events": {
+          "description": "只含已确认的，按 ts_ms 降序，同刻按 id 升序",
+          "items": {
+            "$ref": "#/$defs/HlLiqEvent"
+          },
+          "maxItems": 20,
+          "title": "Liq Events",
+          "type": "array"
+        },
+        "liq_map": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiqMap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "net_upnl_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Σ 浮盈亏 ÷ Σ 名义额 × 100",
+          "title": "Net Upnl Pct"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "HL 标记价",
+          "title": "Price"
+        },
+        "profile_rule_version": {
+          "description": "画像规则文件版本（实验规则）",
+          "minLength": 1,
+          "title": "Profile Rule Version",
+          "type": "string"
+        },
+        "quadrants": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PnlQuadrant"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "固定 4 行：long_profit、long_underwater、short_profit、short_underwater",
+          "title": "Quadrants"
+        },
+        "rule_version": {
+          "description": "hl_calc 规则文件版本",
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "smart_events": {
+          "description": "按 ts_ms 降序，同刻按 id 升序",
+          "items": {
+            "$ref": "#/$defs/SmartEvent"
+          },
+          "maxItems": 40,
+          "title": "Smart Events",
+          "type": "array"
+        },
+        "symbol": {
+          "description": "标的 base 币种代号，大写，如 \"BTC\"",
+          "pattern": "^[A-Z0-9]{1,20}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "tags": {
+          "description": "固定 5 行，顺序 smart / weak / mm / neutral / whale；画像中的地址不进标签行",
+          "items": {
+            "$ref": "#/$defs/TagGroup"
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "symbol",
+        "price",
+        "as_of_ms",
+        "rule_version",
+        "profile_rule_version",
+        "coverage",
+        "liq_map",
+        "quadrants",
+        "net_upnl_pct",
+        "cost_bands",
+        "tags",
+        "smart_events",
+        "liq_events",
+        "attributions",
+        "data_health"
+      ],
+      "title": "HlPositionsBlock",
+      "type": "object"
+    },
+    "LiqMagnet": {
+      "additionalProperties": false,
+      "description": "清算磁力：现价上下 `range_pct`% 以内待清算额的偏向。",
+      "properties": {
+        "bias": {
+          "description": "(up_w − dn_w) ÷ (up_w + dn_w)",
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Bias",
+          "type": "number"
+        },
+        "dn_px": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "下方最重一档的价位（档中点，且一定低于现价）；下方没有为 null",
+          "title": "Dn Px"
+        },
+        "dn_w_m": {
+          "description": "下方多头待清算额",
+          "minimum": 0,
+          "title": "Dn W M",
+          "type": "number"
+        },
+        "label": {
+          "enum": [
+            "up",
+            "down",
+            "balanced"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "range_pct": {
+          "exclusiveMinimum": 0,
+          "title": "Range Pct",
+          "type": "number"
+        },
+        "up_px": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "上方最重一档的价位（档中点，且一定高于现价）；上方没有为 null",
+          "title": "Up Px"
+        },
+        "up_w_m": {
+          "description": "上方空头待清算额",
+          "minimum": 0,
+          "title": "Up W M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bias",
+        "up_w_m",
+        "dn_w_m",
+        "up_px",
+        "dn_px",
+        "label",
+        "range_pct"
+      ],
+      "title": "LiqMagnet",
+      "type": "object"
+    },
+    "LiqMap": {
+      "additionalProperties": false,
+      "description": "清算地图（实测）。",
+      "properties": {
+        "bin_usd": {
+          "exclusiveMinimum": 0,
+          "title": "Bin Usd",
+          "type": "number"
+        },
+        "bins": {
+          "description": "非空档，按 px 升序",
+          "items": {
+            "$ref": "#/$defs/LiqMapBin"
+          },
+          "title": "Bins",
+          "type": "array"
+        },
+        "magnet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiqMagnet"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "待清算额合计低于门槛或覆盖率不足 70% 时为 null，不是「平衡」"
+        },
+        "min_pos_usd": {
+          "description": "只计名义额不小于它的仓位",
+          "exclusiveMinimum": 0,
+          "title": "Min Pos Usd",
+          "type": "number"
+        },
+        "range_pct": {
+          "description": "只输出现价 ±range_pct% 内的档",
+          "exclusiveMinimum": 0,
+          "title": "Range Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bin_usd",
+        "min_pos_usd",
+        "range_pct",
+        "bins",
+        "magnet"
+      ],
+      "title": "LiqMap",
+      "type": "object"
+    },
+    "LiqMapBin": {
+      "additionalProperties": false,
+      "description": "清算地图的一档：强平价落在 `[px, px + bin_usd)` 的仓位。",
+      "properties": {
+        "long_usd_m": {
+          "description": "多头待清算额（应在现价下方）",
+          "minimum": 0,
+          "title": "Long Usd M",
+          "type": "number"
+        },
+        "n": {
+          "description": "户数",
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "px": {
+          "description": "价位桶下沿",
+          "exclusiveMinimum": 0,
+          "title": "Px",
+          "type": "number"
+        },
+        "short_usd_m": {
+          "description": "空头待清算额（应在现价上方）",
+          "minimum": 0,
+          "title": "Short Usd M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "px",
+        "long_usd_m",
+        "short_usd_m",
+        "n"
+      ],
+      "title": "LiqMapBin",
+      "type": "object"
+    },
+    "PnlQuadrant": {
+      "additionalProperties": false,
+      "description": "盈亏四象限之一（按当前标记价重算浮盈亏）。",
+      "properties": {
+        "id": {
+          "enum": [
+            "long_profit",
+            "long_underwater",
+            "short_profit",
+            "short_underwater"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "n": {
+          "description": "户数",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "ntl_usd_m": {
+          "description": "名义额",
+          "minimum": 0,
+          "title": "Ntl Usd M",
+          "type": "number"
+        },
+        "share_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "占全部名义额的比例；没有仓位时为 null",
+          "title": "Share Pct"
+        },
+        "top_band_lo": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "名义额最大的成本带下沿（带宽同 cost_bands）；该象限没有仓位为 null",
+          "title": "Top Band Lo"
+        },
+        "upnl_usd_m": {
+          "description": "浮盈亏，亏损为负",
+          "title": "Upnl Usd M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "n",
+        "ntl_usd_m",
+        "upnl_usd_m",
+        "share_pct",
+        "top_band_lo"
+      ],
+      "title": "PnlQuadrant",
+      "type": "object"
+    },
+    "RecentMove": {
+      "additionalProperties": false,
+      "description": "某地址之前的一次动作。",
+      "properties": {
+        "action": {
+          "enum": [
+            "open",
+            "add",
+            "reduce",
+            "close",
+            "flip"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "delta_btc": {
+          "description": "变动数量的绝对值",
+          "minimum": 0,
+          "title": "Delta Btc",
+          "type": "number"
+        },
+        "side": {
+          "description": "动作后的持仓方向；平仓为被平掉的方向",
+          "enum": [
+            "long",
+            "short"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "ts_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ts_ms",
+        "action",
+        "side",
+        "delta_btc"
+      ],
+      "title": "RecentMove",
+      "type": "object"
+    },
+    "RecentPnl": {
+      "additionalProperties": false,
+      "description": "某地址近 7 天的已平回合统计。",
+      "properties": {
+        "pnl_usd": {
+          "description": "已实现净盈亏（扣手续费）",
+          "title": "Pnl Usd",
+          "type": "number"
+        },
+        "rounds_n": {
+          "minimum": 0,
+          "title": "Rounds N",
+          "type": "integer"
+        },
+        "win_rate_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "回合数为 0 时为 null",
+          "title": "Win Rate Pct"
+        }
+      },
+      "required": [
+        "pnl_usd",
+        "rounds_n",
+        "win_rate_pct"
+      ],
+      "title": "RecentPnl",
+      "type": "object"
+    },
+    "SmartEvent": {
+      "additionalProperties": false,
+      "description": "带标签或鲸标记的地址的一次动作（实测；标签是自定基线 · 实验规则）。",
+      "properties": {
+        "action": {
+          "enum": [
+            "open",
+            "add",
+            "reduce",
+            "close",
+            "flip"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "addr_id": {
+          "description": "地址的稳定标识：小写地址 sha256 的前 12 位",
+          "pattern": "^[0-9a-f]{12}$",
+          "title": "Addr Id",
+          "type": "string"
+        },
+        "addr_short": {
+          "description": "截断地址：前 6 位 + \"…\" + 后 4 位，如 \"0x12ab…9f3c\"",
+          "pattern": "^0x[0-9a-f]{4}…[0-9a-f]{4}$",
+          "title": "Addr Short",
+          "type": "string"
+        },
+        "confirmed": {
+          "description": "是否已被触发后的持仓轮询确认（仓位以实际为准）",
+          "title": "Confirmed",
+          "type": "boolean"
+        },
+        "d7": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecentPnl"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "画像未完成为 null"
+        },
+        "delta_btc": {
+          "description": "变动数量的绝对值；反手为旧仓与新仓之和",
+          "minimum": 0,
+          "title": "Delta Btc",
+          "type": "number"
+        },
+        "delta_usd_m": {
+          "description": "delta_btc × price",
+          "minimum": 0,
+          "title": "Delta Usd M",
+          "type": "number"
+        },
+        "entry_px": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "整仓均价；同上",
+          "title": "Entry Px"
+        },
+        "id": {
+          "description": "事件标识，见 `hl_event_id`",
+          "pattern": "^[0-9a-f]{12}:\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "is_whale": {
+          "title": "Is Whale",
+          "type": "boolean"
+        },
+        "leverage": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "确认轮询完成前为 null；已无仓位为 null",
+          "title": "Leverage"
+        },
+        "liq_px": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "强平价；同上，接口不给时也为 null",
+          "title": "Liq Px"
+        },
+        "pos_btc": {
+          "description": "动作后的仓位绝对值；平仓为 0",
+          "minimum": 0,
+          "title": "Pos Btc",
+          "type": "number"
+        },
+        "pos_usd_m": {
+          "description": "pos_btc × price",
+          "minimum": 0,
+          "title": "Pos Usd M",
+          "type": "number"
+        },
+        "price": {
+          "description": "成交均价（按数量加权）",
+          "exclusiveMinimum": 0,
+          "title": "Price",
+          "type": "number"
+        },
+        "recent": {
+          "description": "该地址之前的至多 5 次动作，按 ts_ms 降序",
+          "items": {
+            "$ref": "#/$defs/RecentMove"
+          },
+          "maxItems": 5,
+          "title": "Recent",
+          "type": "array"
+        },
+        "side": {
+          "description": "动作后的持仓方向；平仓为被平掉的方向",
+          "enum": [
+            "long",
+            "short"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "enum": [
+                "smart",
+                "weak",
+                "mm",
+                "neutral"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "画像未完成为 null（此时必为鲸）",
+          "title": "Tag"
+        },
+        "ts_ms": {
+          "description": "事件最后一笔成交的时刻",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "ts_ms",
+        "addr_id",
+        "addr_short",
+        "tag",
+        "is_whale",
+        "action",
+        "side",
+        "delta_btc",
+        "delta_usd_m",
+        "pos_btc",
+        "pos_usd_m",
+        "price",
+        "leverage",
+        "entry_px",
+        "liq_px",
+        "confirmed",
+        "recent",
+        "d7"
+      ],
+      "title": "SmartEvent",
+      "type": "object"
+    },
+    "TagGroup": {
+      "additionalProperties": false,
+      "description": "一个群体当前的持仓。",
+      "properties": {
+        "long_usd_m": {
+          "minimum": 0,
+          "title": "Long Usd M",
+          "type": "number"
+        },
+        "n": {
+          "description": "当前有仓位的户数",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "short_usd_m": {
+          "minimum": 0,
+          "title": "Short Usd M",
+          "type": "number"
+        },
+        "tag": {
+          "enum": [
+            "smart",
+            "weak",
+            "mm",
+            "neutral",
+            "whale"
+          ],
+          "title": "Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "n",
+        "long_usd_m",
+        "short_usd_m"
+      ],
+      "title": "TagGroup",
+      "type": "object"
+    }
+  },
+  "$id": "hl_positions-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/HlPositionsBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "hl_positions 块信封（hl_positions-1.0）",
+  "type": "object"
+}

@@ -1,0 +1,580 @@
+{
+  "$defs": {
+    "LeverageWeight": {
+      "additionalProperties": false,
+      "description": "一个假设的杠杆档及其权重。",
+      "properties": {
+        "lev": {
+          "description": "杠杆倍数",
+          "exclusiveMinimum": 1,
+          "title": "Lev",
+          "type": "number"
+        },
+        "w": {
+          "description": "权重，全部档合计为 1",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "W",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lev",
+        "w"
+      ],
+      "title": "LeverageWeight",
+      "type": "object"
+    },
+    "LiqBand": {
+      "additionalProperties": false,
+      "description": "一条估算带。",
+      "properties": {
+        "amount_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "估算名义额；未校准恒为 null",
+          "title": "Amount M"
+        },
+        "px_hi": {
+          "exclusiveMinimum": 0,
+          "title": "Px Hi",
+          "type": "number"
+        },
+        "px_lo": {
+          "exclusiveMinimum": 0,
+          "title": "Px Lo",
+          "type": "number"
+        },
+        "rel": {
+          "description": "相对强度 0–100，只在同一张图内可比",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Rel",
+          "type": "number"
+        },
+        "resonance": {
+          "description": "两档参数在同一个 $250 桶都进前 10%",
+          "title": "Resonance",
+          "type": "boolean"
+        },
+        "side": {
+          "description": "哪一侧的强平：long 在现价下方，short 在上方",
+          "enum": [
+            "long",
+            "short"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "strength": {
+          "enum": [
+            "high",
+            "med"
+          ],
+          "title": "Strength",
+          "type": "string"
+        }
+      },
+      "required": [
+        "px_lo",
+        "px_hi",
+        "side",
+        "rel",
+        "strength",
+        "amount_m",
+        "resonance"
+      ],
+      "title": "LiqBand",
+      "type": "object"
+    },
+    "LiqCalibration": {
+      "additionalProperties": false,
+      "description": "模型的校准状态（规格 7.4）。",
+      "properties": {
+        "as_of_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次校准的时刻；从未跑过为 null",
+          "title": "As Of Ms"
+        },
+        "days": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "参与校准的实际强平数据天数",
+          "title": "Days"
+        },
+        "lift": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "样本外带级命中提升倍数",
+          "title": "Lift"
+        },
+        "spearman": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "样本外桶级相关系数",
+          "title": "Spearman"
+        },
+        "status": {
+          "description": "calibrated 达到门槛；stale 曾达标但规则已变或结果过旧，按未校准对待",
+          "enum": [
+            "uncalibrated",
+            "calibrated",
+            "stale"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "as_of_ms",
+        "lift",
+        "spearman",
+        "days"
+      ],
+      "title": "LiqCalibration",
+      "type": "object"
+    },
+    "LiqEstBin": {
+      "additionalProperties": false,
+      "description": "相对强度的一档（按 $250 汇总），`px` 是下沿。",
+      "properties": {
+        "long_rel": {
+          "description": "相对强度 0–100，只在同一张图内可比",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Long Rel",
+          "type": "number"
+        },
+        "px": {
+          "exclusiveMinimum": 0,
+          "title": "Px",
+          "type": "number"
+        },
+        "short_rel": {
+          "description": "相对强度 0–100，只在同一张图内可比",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Short Rel",
+          "type": "number"
+        }
+      },
+      "required": [
+        "px",
+        "long_rel",
+        "short_rel"
+      ],
+      "title": "LiqEstBin",
+      "type": "object"
+    },
+    "LiqEstBlock": {
+      "additionalProperties": false,
+      "description": "liq_est 块 payload。",
+      "properties": {
+        "as_of_ms": {
+          "description": "模型推进到的 5 分钟桶的结束时刻",
+          "minimum": 0,
+          "title": "As Of Ms",
+          "type": "integer"
+        },
+        "calibration": {
+          "$ref": "#/$defs/LiqCalibration"
+        },
+        "disclaimer": {
+          "description": "口径说明，卡片必须展示",
+          "minLength": 1,
+          "title": "Disclaimer",
+          "type": "string"
+        },
+        "model_share_pct": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "major 档在场名义额 ÷ 参与场所 OI 合计 × 100（模型自检用，不应超过 100）",
+          "title": "Model Share Pct"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "币安 U 本位永续最近一根已收盘 1 分钟条的收盘价",
+          "title": "Price"
+        },
+        "profiles": {
+          "description": "固定两档，顺序 short、major",
+          "items": {
+            "$ref": "#/$defs/LiqProfile"
+          },
+          "title": "Profiles",
+          "type": "array"
+        },
+        "rule_version": {
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "swept": {
+          "description": "近 72 小时被扫的 high / med 带，按 ts_ms 降序；同一条带连续被扫只记一条",
+          "items": {
+            "$ref": "#/$defs/SweptBand"
+          },
+          "maxItems": 60,
+          "title": "Swept",
+          "type": "array"
+        },
+        "symbol": {
+          "description": "标的 base 币种代号，大写，如 \"BTC\"",
+          "pattern": "^[A-Z0-9]{1,20}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "unavailable": {
+          "description": "未接入的条目，如 defi_liq",
+          "items": {
+            "$ref": "#/$defs/UnavailableItem"
+          },
+          "title": "Unavailable",
+          "type": "array"
+        },
+        "venues_used": {
+          "description": "参与合成的场所，顺序同 CEX_VENUES",
+          "items": {
+            "enum": [
+              "binance",
+              "bybit",
+              "okx"
+            ],
+            "type": "string"
+          },
+          "title": "Venues Used",
+          "type": "array"
+        }
+      },
+      "required": [
+        "symbol",
+        "price",
+        "as_of_ms",
+        "rule_version",
+        "venues_used",
+        "model_share_pct",
+        "calibration",
+        "profiles",
+        "swept",
+        "unavailable",
+        "disclaimer"
+      ],
+      "title": "LiqEstBlock",
+      "type": "object"
+    },
+    "LiqProfile": {
+      "additionalProperties": false,
+      "description": "一档参数的估算结果。",
+      "properties": {
+        "bands": {
+          "description": "每侧至多 5 条，按 px_lo 降序",
+          "items": {
+            "$ref": "#/$defs/LiqBand"
+          },
+          "maxItems": 10,
+          "title": "Bands",
+          "type": "array"
+        },
+        "bins": {
+          "description": "现价 ±15% 内的非空档，按 px 升序",
+          "items": {
+            "$ref": "#/$defs/LiqEstBin"
+          },
+          "title": "Bins",
+          "type": "array"
+        },
+        "half_life_h": {
+          "exclusiveMinimum": 0,
+          "title": "Half Life H",
+          "type": "number"
+        },
+        "id": {
+          "enum": [
+            "short",
+            "major"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "leverage": {
+          "description": "按 lev 升序",
+          "items": {
+            "$ref": "#/$defs/LeverageWeight"
+          },
+          "minItems": 1,
+          "title": "Leverage",
+          "type": "array"
+        },
+        "mmr": {
+          "description": "实际参与计算的场所，顺序 binance、bybit、okx",
+          "items": {
+            "$ref": "#/$defs/VenueMmr"
+          },
+          "title": "Mmr",
+          "type": "array"
+        },
+        "window_h": {
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "window_h",
+        "half_life_h",
+        "leverage",
+        "mmr",
+        "bands",
+        "bins"
+      ],
+      "title": "LiqProfile",
+      "type": "object"
+    },
+    "SweptBand": {
+      "additionalProperties": false,
+      "description": "一条被价格扫掉的估算带，与当时实际强平额对照。",
+      "properties": {
+        "actual_lower_bound": {
+          "description": "实际额含抽样流（币安），只是下限",
+          "title": "Actual Lower Bound",
+          "type": "boolean"
+        },
+        "actual_usd_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "触及前后 5 分钟的实际强平额（同侧、各所合计）；没有强平数据为 null",
+          "title": "Actual Usd M"
+        },
+        "model_usd_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "模型预计额；未校准恒为 null",
+          "title": "Model Usd M"
+        },
+        "profile": {
+          "enum": [
+            "short",
+            "major"
+          ],
+          "title": "Profile",
+          "type": "string"
+        },
+        "px": {
+          "description": "被扫的价位（该带最重一档的下沿）",
+          "exclusiveMinimum": 0,
+          "title": "Px",
+          "type": "number"
+        },
+        "rel": {
+          "description": "被扫前的相对强度",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Rel",
+          "type": "number"
+        },
+        "side": {
+          "enum": [
+            "long",
+            "short"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "ts_ms": {
+          "description": "扫除开始的那个 5 分钟桶的结束时刻",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ts_ms",
+        "px",
+        "side",
+        "profile",
+        "rel",
+        "model_usd_m",
+        "actual_usd_m",
+        "actual_lower_bound"
+      ],
+      "title": "SweptBand",
+      "type": "object"
+    },
+    "UnavailableItem": {
+      "additionalProperties": false,
+      "description": "一个「未接入 / 不可用」的条目：前端显示原因，不许留空洞。",
+      "properties": {
+        "id": {
+          "description": "稳定标识，如 \"defi_liq\"、\"venue_disabled:okx\"",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "reason": {
+          "description": "不可用的原因",
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "title": {
+          "description": "中文标题",
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "reason"
+      ],
+      "title": "UnavailableItem",
+      "type": "object"
+    },
+    "VenueMmr": {
+      "additionalProperties": false,
+      "description": "某所用的维持保证金率。",
+      "properties": {
+        "mmr": {
+          "description": "小数，0.004 表示 0.4%",
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Mmr",
+          "type": "number"
+        },
+        "venue": {
+          "enum": [
+            "binance",
+            "bybit",
+            "okx"
+          ],
+          "title": "Venue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "venue",
+        "mmr"
+      ],
+      "title": "VenueMmr",
+      "type": "object"
+    }
+  },
+  "$id": "liq_est-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/LiqEstBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "liq_est 块信封（liq_est-1.0）",
+  "type": "object"
+}

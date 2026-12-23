@@ -84,11 +84,11 @@ test("终端页：KPI 与四卡有数据，实时价随推送变化，停推后�
   await replayMarket(env);
   await openTerminal(page);
 
-  // KPI 条：各格都有值，占位卡不留空洞。
+  // KPI 条：各格都有值，占位卡不留空洞（HL 清算磁力读链上服务的块，见 chain.spec.ts）。
   await expect(page.getByText("MA55 趋势滤网")).toBeVisible();
   await expect(page.getByText("期权波动率 DVOL")).toBeVisible();
   await expect(page.getByText("做市商 GEX / Flip")).toBeVisible();
-  await expect(page.getByText("第 3–4 期")).toHaveCount(2);
+  await expect(page.getByText("第 3–4 期")).toHaveCount(1);
   const livePrice = page.getByTestId("live-price");
   await expect(livePrice).toHaveText(/\d{1,3}(,\d{3})+/);
 

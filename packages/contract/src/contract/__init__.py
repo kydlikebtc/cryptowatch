@@ -3,7 +3,9 @@
 模块间只通过这里导出的名字交互；信封的构建 / 解析 / 哈希只有 `contract.envelope` 一份实现。
 """
 
+from contract import chain_exports
 from contract.base import CrossPrio, Exchange, ExpiryDate, FrozenModel, StageCode, Symbol, Tone
+from contract.chain_exports import *  # noqa: F403 —— 只并入它的 __all__
 from contract.core import CoreBlock, DataHealth
 from contract.derivatives import (
     FUNDING_VENUES,
@@ -285,3 +287,5 @@ __all__ = [
     "sentinel_event_id",
     "verify_content_hash",
 ]
+
+__all__ += chain_exports.__all__

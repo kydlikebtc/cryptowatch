@@ -1,0 +1,36 @@
+/* 梯度图里链上侧条目的样式：推算类用虚线，单独过期的一侧压暗 */
+
+/* 推算类（清算估算带、CEX 估算批次）：虚线框 + 空心色标，与实测条目一眼可分 */
+.lchip--est,
+.lchip--est.lchip--high {
+  background: transparent;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--cat, var(--text-3)) 70%, var(--line-strong));
+}
+.lcats__btn--est {
+  background: transparent;
+  border-style: dashed;
+}
+.lchip--est .lchip__mark,
+.lcats__btn--est .lchip__mark {
+  background: transparent;
+  border: 1px dashed var(--cat, var(--text-3));
+}
+
+/* 「已发生」一列窄，链上条目又多带一个金额：不够宽时让位给名称，金额在明细里 */
+@media (max-width: 1800px) {
+  .lrow__cell--past .lchip__amt {
+    display: none;
+  }
+}
+
+/* 两侧里只有一侧过期：只压暗那一侧的条目与类别开关（整张卡都过期时由 panel--stale 负责） */
+.lchip--stale,
+.lcats__btn.is-stale {
+  opacity: 0.5;
+}
+.lchip--stale:hover,
+.lchip--stale:focus-visible,
+.lchip--stale.is-open {
+  opacity: 0.85;
+}

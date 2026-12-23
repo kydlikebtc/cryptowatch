@@ -8,6 +8,7 @@ dependencies = [
     "common",
     "netkit",
     "publish",
+    "sentinelkit",
     "httpx[socks]>=0.29",
     # WS 客户端：websockets 的 asyncio 实现自带断线重连迭代；经 SOCKS 代理连接需要 python-socks。
     "websockets>=17.0",
@@ -22,6 +23,7 @@ contract = { workspace = true }
 common = { workspace = true }
 netkit = { workspace = true }
 publish = { workspace = true }
+sentinelkit = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

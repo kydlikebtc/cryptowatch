@@ -1,0 +1,121 @@
+"""被追踪大户足迹、大额成交与强平泳道。"""
+
+from __future__ import annotations
+
+import pytest
+
+from chain.calc.panorama.footprints import build_big, build_hl
+from chain.calc.panorama.grid import build_grid
+from chain.calc.panorama.lanes import build_liq_lanes
+from chain.domain import BigTradeCell, CexVenue, LiqMinute, TakerSide, TradeTier
+from chain.testing import NOW_MS
+
+from .helpers import MIN, liq, rules, tracked
+
+GRID = build_grid(rules().views[1], NOW_MS)
+LAST = NOW_MS - 5 * MIN
+MIN_POS = 1_000_000.0
+
+
+@pytest.mark.parametrize(
+    ("side", "size", "prev", "flow"),
+    [
+        ("buy", 20.0, 0.0, (20.0, 0.0, 0.0, 0.0)),
+        ("buy", 5.0, 20.0, (5.0, 0.0, 0.0, 0.0)),
+        ("sell", 5.0, 20.0, (0.0, 5.0, 0.0, 0.0)),
+        ("sell", 20.0, 20.0, (0.0, 20.0, 0.0, 0.0)),
+        ("sell", 50.0, 20.0, (0.0, 20.0, 30.0, 0.0)),
+        ("sell", 20.0, 0.0, (0.0, 0.0, 20.0, 0.0)),
+        ("buy", 5.0, -20.0, (0.0, 0.0, 0.0, 5.0)),
+        ("buy", 35.0, -20.0, (15.0, 0.0, 0.0, 20.0)),
+    ],
+)
+def test_each_action_lands_in_its_component(
+    side: TakerSide, size: float, prev: float, flow: tuple[float, ...]
+) -> None:
+    cells = build_hl([tracked(LAST, side, size, prev)], GRID, MIN_POS, 4)
+    assert cells == ((47, 97_000.0, *flow),)
+
+
+def test_threshold_checks_the_position_before_and_after() -> None:
+    small = tracked(LAST, "buy", 1.0, 5.0)
+    closing = tracked(LAST, "sell", 10.4, 10.4, tid=2)
+    growing = tracked(LAST, "buy", 6.0, 5.0, tid=3)
+    cells = build_hl([small, closing, growing], GRID, MIN_POS, 4)
+    assert cells == ((47, 97_000.0, 6.0, 10.4, 0.0, 0.0),)
+
+
+def test_rounding_noise_does_not_become_a_flip() -> None:
+    cells = build_hl([tracked(LAST, "sell", 30.3, 10.1 + 20.2)], GRID, MIN_POS, 4)
+    assert cells == ((47, 97_000.0, 0.0, 30.3, 0.0, 0.0),)
+
+
+def test_trades_outside_the_view_are_ignored() -> None:
+    rows = [tracked(GRID.start_ms - 1, "buy", 20.0, 0.0), tracked(NOW_MS, "buy", 20.0, 0.0)]
+    assert build_hl(rows, GRID, MIN_POS, 4) == ()
+
+
+def _big(
+    open_ms: int, px: float, tier: TradeTier, buy: float, sell: float, venue: CexVenue = "binance"
+) -> BigTradeCell:
+    return BigTradeCell(venue, "BTC", open_ms, px, tier, buy, sell, 1)
+
+
+def test_big_cells_merge_venues_minutes_and_fine_bins_but_not_tiers() -> None:
+    rows = [
+        _big(LAST, 97_000.0, 1, 2.0, 0.0),
+        _big(LAST + MIN, 97_150.0, 1, 1.0, 3.0, "okx"),
+        _big(LAST, 97_200.0, 1, 1.0, 0.0),
+        _big(LAST, 97_050.0, 3, 0.0, 12.0),
+        _big(NOW_MS, 97_050.0, 3, 0.0, 99.0),
+    ]
+    cells = build_big(rows, ("binance", "okx"), GRID, 4)
+    assert sorted(cells) == [
+        (47, 97_000.0, 1, 3.0, 3.0),
+        (47, 97_000.0, 3, 0.0, 12.0),
+        (47, 97_200.0, 1, 1.0, 0.0),
+    ]
+    assert all(isinstance(c[2], int) for c in cells)
+
+
+def test_disabled_venues_do_not_contribute() -> None:
+    rows = [_big(LAST, 97_000.0, 1, 2.0, 0.0, "okx")]
+    assert build_big(rows, ("binance",), GRID, 4) == ()
+    lanes = build_liq_lanes([liq(LAST, 1e6, 0.0, venue="bybit")], ("binance",), GRID, 4)
+    assert lanes.long_usd_m == (None,) * 48
+
+
+def test_liquidations_are_summed_in_millions() -> None:
+    rows = [
+        *(liq(LAST + i * MIN, 1_250_000.0, 0.0) for i in range(5)),
+        *(liq(LAST + i * MIN, 250_000.0, 100_000.0, venue="binance") for i in range(5)),
+    ]
+    lanes = build_liq_lanes(rows, ("binance", "bybit"), GRID, 4)
+    assert lanes.long_usd_m[47] == 7.5
+    assert lanes.short_usd_m[47] == 0.5
+    assert lanes.long_usd_m[:47] == (None,) * 47
+    assert lanes.lower_bound is False
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [liq(LAST + i * MIN, 1.0, 1.0, lower_bound=True) for i in range(5)],
+        [liq(LAST + i * MIN, 1.0, 1.0, complete=i != 2) for i in range(5)],
+        [liq(LAST + i * MIN, 1.0, 1.0) for i in range(4)],
+    ],
+    ids=["抽样流", "断流", "缺分钟"],
+)
+def test_incomplete_streams_are_lower_bounds(rows: list[LiqMinute]) -> None:
+    lanes = build_liq_lanes(rows, ("bybit",), GRID, 4)
+    assert lanes.lower_bound is True
+
+
+def test_quiet_minutes_are_zero_and_missing_source_is_null() -> None:
+    quiet = [liq(LAST + i * MIN, 0.0, 0.0) for i in range(5)]
+    assert build_liq_lanes(quiet, ("bybit",), GRID, 4).long_usd_m[47] == 0.0
+    sources: tuple[list[LiqMinute] | None, ...] = (None, [])
+    for source in sources:
+        lanes = build_liq_lanes(source, ("bybit",), GRID, 4)
+        assert lanes.long_usd_m == lanes.short_usd_m == (None,) * 48
+        assert lanes.lower_bound is None

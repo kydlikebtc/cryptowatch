@@ -138,6 +138,7 @@ dependencies = [
     { name = "publish" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "python-socks" },
     { name = "sentinelkit" },
     { name = "sqlalchemy" },
     { name = "websockets" },
@@ -152,6 +153,7 @@ requires-dist = [
     { name = "publish", editable = "packages/publish" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-settings", specifier = ">=2.16" },
+    { name = "python-socks", extras = ["asyncio"], specifier = ">=2.7" },
     { name = "sentinelkit", editable = "packages/sentinelkit" },
     { name = "sqlalchemy", specifier = ">=2.1" },
     { name = "websockets", specifier = ">=17.0" },
@@ -640,6 +642,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-socks" },
+    { name = "sentinelkit" },
     { name = "sqlalchemy" },
     { name = "websockets" },
 ]
@@ -654,6 +657,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-settings", specifier = ">=2.16" },
     { name = "python-socks", extras = ["asyncio"], specifier = ">=2.7" },
+    { name = "sentinelkit", editable = "packages/sentinelkit" },
     { name = "sqlalchemy", specifier = ">=2.1" },
     { name = "websockets", specifier = ">=17.0" },
 ]
@@ -1177,6 +1181,7 @@ dependencies = [
     { name = "common" },
     { name = "contract" },
     { name = "httpx" },
+    { name = "netkit" },
     { name = "pydantic" },
 ]
 
@@ -1185,6 +1190,7 @@ requires-dist = [
     { name = "common", editable = "packages/common" },
     { name = "contract", editable = "packages/contract" },
     { name = "httpx", specifier = ">=0.29" },
+    { name = "netkit", editable = "packages/netkit" },
     { name = "pydantic", specifier = ">=2.14" },
 ]
 

@@ -1,0 +1,33 @@
+{
+  "rule_version": "chain-ladder-rules-v1",
+  "bucket_usd": 50,
+  "view_pct": 15,
+  "strength_high_min": 70,
+  "past_window_h": 72,
+  "categories": [
+    { "id": "hl_liq", "name": "HL 清算密集位（实测）", "side": "upcoming" },
+    { "id": "hl_cost", "name": "HL 成本带（实测）", "side": "upcoming" },
+    { "id": "liq_est", "name": "清算估算带（模型）", "side": "upcoming" },
+    { "id": "hl_liq_past", "name": "HL 大户强平", "side": "past" },
+    { "id": "hl_smart", "name": "聪明钱动向（实验规则）", "side": "past" },
+    { "id": "liq_est_swept", "name": "已扫的估算带", "side": "past" },
+    { "id": "cex_batch", "name": "CEX 估算批次", "side": "past" }
+  ],
+  "priority": {
+    "hl_liq": [82, 78, 74, 70, 66],
+    "hl_cost": [72, 68, 64],
+    "liq_est": {
+      "short": { "high": 66, "med": 54 },
+      "major": { "high": 72, "med": 58 }
+    },
+    "liq_est_resonance_bonus": 4,
+    "hl_liq_past": 74,
+    "hl_smart": {
+      "by_tag": { "smart": 68, "weak": 56, "mm": 46, "neutral": 52 },
+      "untagged": 52,
+      "whale_bonus": 6
+    },
+    "liq_est_swept": 46,
+    "cex_batch": { "high": 64, "mid": 56, "low": 46 }
+  }
+}

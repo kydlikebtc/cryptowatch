@@ -1,0 +1,282 @@
+/* ---------- 主战区全景图 ---------- */
+.pano {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.pano-bar {
+  display: grid;
+  gap: 0.45rem;
+}
+.pano-row,
+.pano-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+}
+.pano-group {
+  gap: 0.3rem;
+}
+.pano-row__name {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.pano-seg .seg__face {
+  padding: 0.16rem 0.55rem;
+  font-size: 0.88rem;
+}
+.pano-cats > summary {
+  width: fit-content;
+  color: var(--text-2);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.pano-cats > .lcats__side {
+  margin-top: 0.4rem;
+}
+
+/* 类别色：与梯度图用同一组色板；每侧（未发生 / 已发生）各自从头取色 */
+.pano-cat--0 {
+  --cat: var(--f3);
+}
+.pano-cat--1 {
+  --cat: var(--f4);
+}
+.pano-cat--2 {
+  --cat: var(--f6);
+}
+.pano-cat--3 {
+  --cat: var(--f2);
+}
+.pano-cat--4 {
+  --cat: var(--f5);
+}
+.pano-cat--5 {
+  --cat: var(--f1);
+}
+.pano-cat--6 {
+  --cat: var(--f7);
+}
+.pano-cat--7 {
+  --cat: var(--f8);
+}
+.pano-key {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: var(--cat);
+}
+.pano-key--est {
+  background: transparent;
+  border: 1px dashed var(--cat);
+}
+
+/* 画布：SVG 用宽高属性撑开尺寸，两张位图绝对定位铺在下面 */
+.pano-host {
+  min-width: 0;
+  overflow: hidden;
+}
+.pano-frame-box {
+  position: relative;
+  width: fit-content;
+  cursor: crosshair;
+  /* 触屏上竖向滑动留给页面滚动，横向拖动与双指捏合由图自己处理 */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pano-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pano-svg {
+  position: relative;
+  display: block;
+  font-family: var(--font-ui);
+}
+
+.pano-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.pano-frame {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.pano-ax {
+  fill: var(--text-3);
+  font-family: var(--font-num);
+  font-size: 0.78rem;
+}
+.pano-ax--day {
+  fill: var(--text);
+  font-weight: 600;
+}
+.pano-ttl,
+.pano-off,
+.pano-lbl,
+.pano-notice {
+  paint-order: stroke;
+  stroke: var(--bg-raise);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.pano-ttl {
+  fill: var(--text-2);
+  font-size: 0.78rem;
+}
+.pano-ttl--real {
+  fill: var(--text-3);
+}
+.pano-ttl--est {
+  fill: var(--warn);
+}
+.pano-ttl--na {
+  fill: var(--text-3);
+}
+.pano-off {
+  fill: var(--text);
+  font-family: var(--font-num);
+  font-size: 0.76rem;
+}
+.pano-notice {
+  fill: var(--text-2);
+  font-size: 0.88rem;
+}
+
+.pano-line {
+  stroke: var(--cat);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+.pano-line--high {
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+.pano-line--est {
+  stroke-dasharray: 5 4;
+}
+.pano-lbl {
+  fill: var(--text);
+  font-size: 0.78rem;
+}
+.pano-mark {
+  fill: var(--cat);
+  stroke: var(--bg-raise);
+  stroke-width: 1;
+}
+.pano-mark--est {
+  fill: var(--bg-raise);
+  stroke: var(--cat);
+  stroke-width: 1.5;
+}
+
+.pano-price {
+  --tone: var(--accent);
+}
+.pano-price--delayed {
+  --tone: var(--warn);
+}
+.pano-price--close {
+  --tone: var(--text-3);
+}
+.pano-price__line {
+  stroke: var(--tone);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.pano-price__tag {
+  fill: var(--tone);
+  stroke: var(--bg-raise);
+  stroke-width: 2;
+}
+.pano-price__text {
+  fill: var(--bg);
+  font-family: var(--font-num);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.pano-cursor {
+  pointer-events: none;
+}
+.pano-cross {
+  stroke: var(--text-2);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+/* 光标标签压在轴刻度上，要有实底，否则两行数字叠在一起 */
+.pano-cross__bg {
+  fill: var(--bg-sunken);
+  stroke: var(--line-strong);
+}
+.pano-cross__text {
+  fill: var(--text);
+  font-family: var(--font-num);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.pano-tip {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+.pano-tip__sec + .pano-tip__sec {
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+.pano-tip__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.pano-tip__kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.pano-tip__kv dt {
+  flex: none;
+  color: var(--text-3);
+}
+.pano-tip__kv dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.pano-basis {
+  flex: none;
+  padding: 0 0.35em;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.pano-basis--inferred {
+  border-style: dashed;
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+@media (max-width: 760px) {
+  /* 触屏上按钮要够大 */
+  .pano-group .btn--mini,
+  .pano-seg .seg__face {
+    min-height: 2rem;
+    line-height: 1.6rem;
+  }
+}

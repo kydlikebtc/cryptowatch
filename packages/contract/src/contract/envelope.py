@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from common.logging import get_logger
 from contract.base import FrozenModel, Ms
+from contract.cex_positions import CexPositionsBlock
 from contract.core import CoreBlock
 from contract.derivatives import DerivativesBlock
 from contract.errors import (
@@ -24,10 +25,13 @@ from contract.errors import (
     EnvelopeValidationError,
     UnknownBlockError,
 )
+from contract.hl_positions import HlPositionsBlock
 from contract.ladder import LadderBlock
+from contract.liq_est import LiqEstBlock
 from contract.macro import MacroBlock
 from contract.market import MarketBlock
 from contract.options import OptionsBlock
+from contract.panorama import PanoramaBlock
 from contract.pivots import PivotsBlock
 from contract.range import RangeBlock
 from contract.sentinels import SentinelsBlock
@@ -88,7 +92,21 @@ BLOCK_SPECS: Final[Mapping[str, BlockSpec]] = _specs(
     BlockSpec("range", "range-1.0", RangeBlock, BlockEnvelope[RangeBlock], 60),
     BlockSpec("pivots", "pivots-1.0", PivotsBlock, BlockEnvelope[PivotsBlock], 900),
     BlockSpec("sentinels", "sentinels-1.0", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60),
-)
+    BlockSpec(
+        "hl_positions", "hl_positions-1.0", HlPositionsBlock, BlockEnvelope[HlPositionsBlock], 60
+    ),
+    BlockSpec(
+        "cex_positions", "cex_positions-1.0", CexPositionsBlock,
+        BlockEnvelope[CexPositionsBlock], 300,
+    ),
+    BlockSpec("liq_est", "liq_est-1.0", LiqEstBlock, BlockEnvelope[LiqEstBlock], 300),
+    BlockSpec("panorama", "panorama-1.0", PanoramaBlock, BlockEnvelope[PanoramaBlock], 60),
+    # 下面两块的 payload 复用既有模型：与 market 服务的 ladder / sentinels 块各发各的，由前端合并。
+    BlockSpec("chain_ladder", "chain_ladder-1.0", LadderBlock, BlockEnvelope[LadderBlock], 60),
+    BlockSpec(
+        "chain_sentinels", "chain_sentinels-1.0", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60
+    ),
+)  # fmt: skip
 
 
 def _spec(block: str) -> BlockSpec:

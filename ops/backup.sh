@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# 在线备份：三个 SQLite 库（sqlite3 .backup，不停服）+ 中继的块文件，按天归档并轮转。
+# 在线备份：四个 SQLite 库（sqlite3 .backup，不停服）+ 中继的块文件，按天归档并轮转。
 #
 # 必填环境变量（没有默认值，缺失即报错退出）：
 #   RELAY_DB_PATH             中继库文件路径，如 /data/relay/relay.db
 #   SQUEEZE_DB_PATH           妖币雷达库文件路径，如 /data/squeeze/squeeze.db
 #   MARKET_DB_PATH            行情服务库文件路径，如 /data/market/market.db
+#   CHAIN_DB_PATH             链上服务库文件路径，如 /data/chain/chain.db
 #   RELAY_BLOCKS_DIR          块文件目录，如 /data/relay/blocks
 #   BACKUP_DIR                备份根目录；每天一个子目录 YYYY-MM-DD（UTC）
 #   BACKUP_KEEP_DAYS          保留最近多少天的备份目录（正整数）
@@ -51,7 +52,7 @@ require_env() {
 }
 
 validate_config() {
-  require_env RELAY_DB_PATH SQUEEZE_DB_PATH MARKET_DB_PATH RELAY_BLOCKS_DIR BACKUP_DIR \
+  require_env RELAY_DB_PATH SQUEEZE_DB_PATH MARKET_DB_PATH CHAIN_DB_PATH RELAY_BLOCKS_DIR BACKUP_DIR \
     BACKUP_KEEP_DAYS BACKUP_SQLITE_TIMEOUT_MS
   if ! printf '%s' "${BACKUP_KEEP_DAYS}" | grep -Eq '^[1-9][0-9]*$'; then
     die_config "BACKUP_KEEP_DAYS 必须是正整数，当前为 ${BACKUP_KEEP_DAYS}"
@@ -63,7 +64,7 @@ validate_config() {
     die_config "BACKUP_DATE 必须是 YYYY-MM-DD，当前为 ${BACKUP_DAY}"
   fi
   # 路径会被拼进 sqlite3 的点命令，单引号会破坏引用，直接拒绝。
-  case "${RELAY_DB_PATH}${SQUEEZE_DB_PATH}${MARKET_DB_PATH}${BACKUP_DIR}" in
+  case "${RELAY_DB_PATH}${SQUEEZE_DB_PATH}${MARKET_DB_PATH}${CHAIN_DB_PATH}${BACKUP_DIR}" in
     *"'"*) die_config "路径中不允许出现单引号" ;;
   esac
   if ! command -v sqlite3 >/dev/null 2>&1; then die_config "找不到 sqlite3 命令"; fi
@@ -82,7 +83,10 @@ backup_db() {
     log error "db.missing" "name=${name}" "src=${src}"
     return 1
   fi
-  if ! sqlite3 "${src}" ".timeout ${BACKUP_SQLITE_TIMEOUT_MS}" ".backup '${tmp}'" >/dev/null 2>"${TMP_DIR}/${name}.err"; then
+  # 先开一个读事务固定快照再拷：.backup 是逐段拷的，中途只要别的进程提交过就从头再来，
+  # 拷一遍的时间长过写入间隔（链上服务每几秒落一次库）时永远拷不完。
+  if ! sqlite3 "${src}" ".timeout ${BACKUP_SQLITE_TIMEOUT_MS}" "BEGIN" "SELECT count(*) FROM sqlite_master" \
+    ".backup '${tmp}'" >/dev/null 2>"${TMP_DIR}/${name}.err"; then
     log error "db.backup_failed" "name=${name}" "src=${src}" "stderr=$(cat "${TMP_DIR}/${name}.err")"
     return 1
   fi
@@ -150,6 +154,7 @@ main() {
   backup_db relay "${RELAY_DB_PATH}" || failures=$((failures + 1))
   backup_db squeeze "${SQUEEZE_DB_PATH}" || failures=$((failures + 1))
   backup_db market "${MARKET_DB_PATH}" || failures=$((failures + 1))
+  backup_db chain "${CHAIN_DB_PATH}" || failures=$((failures + 1))
   backup_blocks || failures=$((failures + 1))
   rotate || {
     log error "rotate.failed" "backup_dir=${BACKUP_DIR}"

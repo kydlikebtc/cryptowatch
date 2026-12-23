@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 
 import type { LadderItem } from "../../../contract/index.ts";
-import { fmtAge, fmtDateTime, fmtUsdM } from "../../../lib/format.ts";
+import { fmtAge, fmtDateTime } from "../../../lib/format.ts";
 import { fmtLevel } from "../../../lib/formatMarket.ts";
 import { dirText } from "../dir.ts";
 import { DirMark } from "../DirMark.tsx";
+import { ladderAmountText } from "./amount.ts";
+import type { CategoryStyle } from "./categories.ts";
 import type { LadderEntry } from "./layout.ts";
 
 const SIDE_TEXT: Readonly<Record<LadderItem["side"], string>> = {
@@ -24,31 +26,36 @@ export interface ChipHandlers {
 
 export interface LadderChipProps extends ChipHandlers {
   readonly entry: LadderEntry;
-  /** 类别在 categories 里的序号，决定色标。 */
-  readonly catIndex: number;
-  readonly catName: string;
+  /** 所属类别：名字、色标，以及是不是推算类、数据是否过期。 */
+  readonly cat: CategoryStyle;
   readonly open: boolean;
   /** 用来算已发生条目「距今多久」。 */
   readonly nowMs: number;
 }
 
-/** 读屏用的完整描述；已发生的条目带上方向与距今多久。 */
-function chipLabel(item: LadderItem, catName: string, nowMs: number): string {
-  const parts = [item.label, fmtLevel(item.price), catName, SIDE_TEXT[item.side]];
+/** 读屏用的完整描述；已发生的条目带上方向与距今多久，来源过期的在末尾说明。 */
+function chipLabel(item: LadderItem, cat: CategoryStyle, nowMs: number): string {
+  const parts = [item.label, fmtLevel(item.price), cat.name, SIDE_TEXT[item.side]];
   if (item.dir !== null) parts.push(dirText(item.dir, "bias"));
   if (item.time_ms !== null) parts.push(fmtAge(nowMs - item.time_ms));
+  if (cat.stale) parts.push("数据过期");
   return parts.join("，");
 }
 
+function chipClass(item: LadderItem, { color, estimate, stale }: CategoryStyle, open: boolean): string {
+  const flags = `${estimate ? " lchip--est" : ""}${stale ? " lchip--stale" : ""}${open ? " is-open" : ""}`;
+  return `lchip lchip--${item.side} lchip--${item.strength} lcat--${color}${flags}`;
+}
+
 /** 梯度图上的一个条目。悬停 / 聚焦显示明细，点击固定（触屏用）。 */
-export function LadderChip({ entry, catIndex, catName, open, nowMs, onHover, onToggle }: LadderChipProps) {
+export function LadderChip({ entry, cat, open, nowMs, onHover, onToggle }: LadderChipProps) {
   const { id, item } = entry;
   return (
     <button
       type="button"
-      className={`lchip lchip--${item.side} lchip--${item.strength} lcat--${catIndex}${open ? " is-open" : ""}`}
+      className={chipClass(item, cat, open)}
       aria-expanded={open}
-      aria-label={chipLabel(item, catName, nowMs)}
+      aria-label={chipLabel(item, cat, nowMs)}
       onMouseEnter={() => {
         onHover(id);
       }}
@@ -69,7 +76,7 @@ export function LadderChip({ entry, catIndex, catName, open, nowMs, onHover, onT
       {item.dir === null ? null : <DirMark dir={item.dir} />}
       <span className="lchip__label">{item.label}</span>
       <span className="lchip__px num">{fmtLevel(item.price)}</span>
-      {item.amount_m === null ? null : <span className="lchip__amt num">{fmtUsdM(item.amount_m)}</span>}
+      {item.amount_m === null ? null : <span className="lchip__amt num">{ladderAmountText(item.cat, item.amount_m)}</span>}
       {item.time_ms === null ? null : <span className="lchip__age">{fmtAge(nowMs - item.time_ms)}</span>}
     </button>
   );
@@ -119,7 +126,7 @@ export function LadderDetail({ item, catName, nowMs }: LadderDetailProps) {
         )}
         {item.amount_m === null ? null : (
           <DetailRow label="名义金额">
-            <span className="num">{fmtUsdM(item.amount_m)}</span>
+            <span className="num">{ladderAmountText(item.cat, item.amount_m)}</span>
           </DetailRow>
         )}
         {item.kv.map(([key, value]) => (

@@ -7,10 +7,14 @@ import type { PriceTick } from "../../../contract/index.ts";
 import { TerminalPage } from "../../../pages/TerminalPage.tsx";
 import { blockFixture, rawLegacyFixture } from "../../../test/fixtures.ts";
 import { FIXTURE_NOW_MS, fakeServices, renderWithApp } from "../../../test/render.tsx";
-import { panel, renderTerminal } from "../../../test/terminal.tsx";
+import type { FakeOptions } from "../../../test/render.tsx";
+import { panel, renderTerminal as renderPage } from "../../../test/terminal.tsx";
 
 const ladder = blockFixture("ladder");
 const TICK: PriceTick = { symbol: "BTC", price: 97_433.1, ts_ms: FIXTURE_NOW_MS - 500 };
+
+/** 这个文件只看行情侧：链上侧的块固定为没有数据；两块合并的用例在 LadderMerge.test.tsx。 */
+const renderTerminal = (opts: FakeOptions = {}) => renderPage({ chain_ladder: null, ...opts });
 
 function withPayload(patch: Partial<typeof ladder.payload>) {
   return { ...ladder, payload: { ...ladder.payload, ...patch } };

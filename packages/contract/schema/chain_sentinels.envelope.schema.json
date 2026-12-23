@@ -1,0 +1,264 @@
+{
+  "$defs": {
+    "CatCount": {
+      "additionalProperties": false,
+      "description": "一个类别近 24 小时的事件数。",
+      "properties": {
+        "cat": {
+          "enum": [
+            "structure",
+            "market",
+            "derivatives",
+            "positioning",
+            "options",
+            "system"
+          ],
+          "title": "Cat",
+          "type": "string"
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "name": {
+          "description": "类别中文名",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cat",
+        "name",
+        "n"
+      ],
+      "title": "CatCount",
+      "type": "object"
+    },
+    "SentinelEvent": {
+      "additionalProperties": false,
+      "description": "一条哨兵事件。",
+      "properties": {
+        "cat": {
+          "enum": [
+            "structure",
+            "market",
+            "derivatives",
+            "positioning",
+            "options",
+            "system"
+          ],
+          "title": "Cat",
+          "type": "string"
+        },
+        "context": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "上下文行：当前 4H 箱体 / 破位状态的一句话；结构数据不可用时为 null",
+          "title": "Context"
+        },
+        "dedup_key": {
+          "description": "去重键：同一键在冷却期内不重复出事件",
+          "minLength": 1,
+          "title": "Dedup Key",
+          "type": "string"
+        },
+        "dir": {
+          "description": "1 偏多 / 向上，-1 偏空 / 向下，0 无方向",
+          "enum": [
+            1,
+            -1,
+            0
+          ],
+          "title": "Dir",
+          "type": "integer"
+        },
+        "id": {
+          "description": "见 sentinel_event_id",
+          "pattern": "^[0-9a-f]{16}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kv": {
+          "description": "明细：[[键, 值], ...]，都是已格式化的字符串",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Kv",
+          "type": "array"
+        },
+        "lines": {
+          "description": "要点行，每行一句，不含换行",
+          "items": {
+            "type": "string"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "事件产生时的现价；取不到为 null",
+          "title": "Price"
+        },
+        "rule_id": {
+          "description": "规则标识，如 \"box_breakout\"",
+          "minLength": 1,
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "rule_version": {
+          "description": "哨兵规则文件版本",
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warn",
+            "alert"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "title": {
+          "description": "标题，一行",
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "ts_ms": {
+          "description": "事件产生时刻（引擎那一轮的时刻）",
+          "minimum": 0,
+          "title": "Ts Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "ts_ms",
+        "cat",
+        "rule_id",
+        "rule_version",
+        "dir",
+        "severity",
+        "price",
+        "title",
+        "lines",
+        "context",
+        "kv",
+        "dedup_key"
+      ],
+      "title": "SentinelEvent",
+      "type": "object"
+    },
+    "SentinelsBlock": {
+      "additionalProperties": false,
+      "description": "sentinels 块 payload。",
+      "properties": {
+        "counts_24h": {
+          "description": "各类别近 24 小时的事件数（含未进 events 的），固定 6 类，顺序同 SENTINEL_CATS",
+          "items": {
+            "$ref": "#/$defs/CatCount"
+          },
+          "title": "Counts 24H",
+          "type": "array"
+        },
+        "events": {
+          "description": "最近 40 条事件，按 ts_ms 降序（最新在前），同刻按 id 升序",
+          "items": {
+            "$ref": "#/$defs/SentinelEvent"
+          },
+          "maxItems": 40,
+          "title": "Events",
+          "type": "array"
+        },
+        "rule_version": {
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "events",
+        "counts_24h",
+        "rule_version"
+      ],
+      "title": "SentinelsBlock",
+      "type": "object"
+    }
+  },
+  "$id": "chain_sentinels-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/SentinelsBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "chain_sentinels 块信封（chain_sentinels-1.0）",
+  "type": "object"
+}

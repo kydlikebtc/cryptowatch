@@ -1,0 +1,4 @@
+{"recv_ms":0,"msg":{"channel":"error","data":"Error parsing JSON into valid websocket request: {\"method\": \"subscribe\", \"subscription\": {\"type\": \"webData2\", \"user\": \"0x0000000000000000000000000000000000000000\"}}"}}
+{"recv_ms":0,"msg":{"channel":"error","data":"Error parsing JSON into valid websocket request: {\"method\": \"subscribe\", \"subscription\": {\"type\": \"clearinghouseState\", \"user\": \"0xabc\"}}"}}
+{"recv_ms":0,"msg":{"channel":"error","data":"Already subscribed: {\"type\":\"trades\",\"coin\":\"BTC\"}"}}
+{"recv_ms":0,"msg":{"channel":"error","data":"Already unsubscribed: {\"type\":\"trades\",\"coin\":\"BTC\"}"}}

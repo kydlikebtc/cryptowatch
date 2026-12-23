@@ -1,0 +1,681 @@
+{
+  "block": "chain_sentinels",
+  "cadence_s": 60,
+  "content_hash": "a5c34bf167b2b586f075277f08563f9d67d45632eb769480f027333eda4f3f08",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "counts_24h": [
+      {
+        "cat": "structure",
+        "n": 0,
+        "name": "结构"
+      },
+      {
+        "cat": "market",
+        "n": 3,
+        "name": "行情"
+      },
+      {
+        "cat": "derivatives",
+        "n": 0,
+        "name": "衍生品"
+      },
+      {
+        "cat": "positioning",
+        "n": 12,
+        "name": "持仓"
+      },
+      {
+        "cat": "options",
+        "n": 0,
+        "name": "期权"
+      },
+      {
+        "cat": "system",
+        "n": 0,
+        "name": "系统"
+      }
+    ],
+    "events": [
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_smart_move:a3d5f30c3eec:906117880402",
+        "dir": -1,
+        "id": "9d88e9752296e930",
+        "kv": [
+          [
+            "标签",
+            "常盈利 · 实验规则"
+          ],
+          [
+            "动作",
+            "开仓"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "0xb5a0…9fbe 变动 142.5 BTC（$13.9M）",
+          "当前持仓 142.5 BTC，已按实际仓位确认"
+        ],
+        "price": 97422.2,
+        "rule_id": "hl_smart_move",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "HL 常盈利地址开仓（空头）",
+        "ts_ms": 1797674060000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "cex_batch_state:bybit:long:1797566400000:stopping_out",
+        "dir": -1,
+        "id": "b4ad15ba729be5b1",
+        "kv": [
+          [
+            "场所",
+            "Bybit"
+          ],
+          [
+            "方向",
+            "多头"
+          ],
+          [
+            "成本区",
+            "98,110 – 98,540"
+          ],
+          [
+            "口径",
+            "估算"
+          ],
+          [
+            "状态",
+            "疑似止损"
+          ]
+        ],
+        "lines": [
+          "留存 28%"
+        ],
+        "price": 98340.0,
+        "rule_id": "cex_batch_state",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "Bybit多头批次：疑似止损（估算）",
+        "ts_ms": 1797670800000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_liq_magnet:up:1797668700000",
+        "dir": 1,
+        "id": "c17a8ffa5b0c8873",
+        "kv": [
+          [
+            "上一状态",
+            "平衡"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "上方空头待清算额明显多于下方多头",
+          "已连续 3 轮成立"
+        ],
+        "price": 97317.5,
+        "rule_id": "hl_liq_magnet",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "HL 清算磁力转为偏上方",
+        "ts_ms": 1797668700000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_smart_move:e4034cf67411:906098771301",
+        "dir": 1,
+        "id": "6991acb022be23ae",
+        "kv": [
+          [
+            "标签",
+            "常盈利 · 实验规则"
+          ],
+          [
+            "动作",
+            "反手"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "0xe8f3…d444 变动 312 BTC（$30.4M）",
+          "当前持仓 196 BTC，已按实际仓位确认"
+        ],
+        "price": 97400.7,
+        "rule_id": "hl_smart_move",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "HL 常盈利鲸地址反手（多头）",
+        "ts_ms": 1797662900000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "cex_batch_new:binance:long:1797656400000",
+        "dir": 1,
+        "id": "87f70c085620e336",
+        "kv": [
+          [
+            "场所",
+            "币安"
+          ],
+          [
+            "方向",
+            "多头"
+          ],
+          [
+            "成本区",
+            "97,180 – 97,390"
+          ],
+          [
+            "口径",
+            "估算"
+          ]
+        ],
+        "lines": [
+          "规模不少于 1,050 BTC（$102.2M）",
+          "估算成本中值 97,300"
+        ],
+        "price": 97300.0,
+        "rule_id": "cex_batch_new",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "币安出现新的多头批次（估算）",
+        "ts_ms": 1797660000000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_whale_liq:9b9f3148313f:1797656540000",
+        "dir": 1,
+        "id": "61c73d2f87cd131a",
+        "kv": [
+          [
+            "方向",
+            "空头"
+          ],
+          [
+            "名义额",
+            "$2.1M"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "0x4c51…8fe7 的 21.4 BTC 空头仓位在 97,312.1 被强平",
+          "名义额 $2.1M，伤害比例 83%"
+        ],
+        "price": 97312.1,
+        "rule_id": "hl_whale_liq",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "HL 大户空头被强平",
+        "ts_ms": 1797656540000
+      },
+      {
+        "cat": "market",
+        "context": null,
+        "dedup_key": "big_taker_trade:binance:buy:1797656480000",
+        "dir": 1,
+        "id": "512de4b5c49ead8e",
+        "kv": [
+          [
+            "场所",
+            "币安"
+          ],
+          [
+            "方向",
+            "主动买"
+          ]
+        ],
+        "lines": [
+          "单笔母单名义额不低于 $1.0M",
+          "拆单与冰山单识别不出来，做市对冲单会被计入"
+        ],
+        "price": 97304.9,
+        "rule_id": "big_taker_trade",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "币安出现大额主动买入",
+        "ts_ms": 1797656480000
+      },
+      {
+        "cat": "market",
+        "context": null,
+        "dedup_key": "liq_est_sweep:short:short:97250:1797656400000",
+        "dir": 1,
+        "id": "5dce26643efb7ab0",
+        "kv": [
+          [
+            "模型预计额",
+            "未校准"
+          ],
+          [
+            "实际强平额",
+            "≥ $3.6M"
+          ],
+          [
+            "口径",
+            "模型估算"
+          ]
+        ],
+        "lines": [
+          "短线带价位 97,250，扫前相对强度 53",
+          "前后 5 分钟实际强平额 ≥ $3.6M"
+        ],
+        "price": 97250.0,
+        "rule_id": "liq_est_sweep",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "模型：空头清算估算带被扫",
+        "ts_ms": 1797656400000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "cex_batch_state:bybit:short:1797613200000:cleared",
+        "dir": 1,
+        "id": "1219fd54844d79be",
+        "kv": [
+          [
+            "场所",
+            "Bybit"
+          ],
+          [
+            "方向",
+            "空头"
+          ],
+          [
+            "成本区",
+            "97,480 – 97,760"
+          ],
+          [
+            "口径",
+            "估算"
+          ],
+          [
+            "状态",
+            "已出清"
+          ]
+        ],
+        "lines": [
+          "留存 7%，以止盈为主"
+        ],
+        "price": 97610.0,
+        "rule_id": "cex_batch_state",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "Bybit空头批次：已出清（估算）",
+        "ts_ms": 1797627600000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "cex_batch_new:binance:short:1797624000000",
+        "dir": -1,
+        "id": "db9c7c62ebf87510",
+        "kv": [
+          [
+            "场所",
+            "币安"
+          ],
+          [
+            "方向",
+            "空头"
+          ],
+          [
+            "成本区",
+            "96,640 – 97,010"
+          ],
+          [
+            "口径",
+            "估算"
+          ]
+        ],
+        "lines": [
+          "规模不少于 1,640 BTC（$158.8M）",
+          "估算成本中值 96,820"
+        ],
+        "price": 96820.0,
+        "rule_id": "cex_batch_new",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "币安出现新的空头批次（估算）",
+        "ts_ms": 1797627600000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_whale_liq:8b32064f1c9a:1797623900000",
+        "dir": -1,
+        "id": "574b85bc9b8639ae",
+        "kv": [
+          [
+            "方向",
+            "多头"
+          ],
+          [
+            "名义额",
+            "$12.4M"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "0xd2ea…e470 的 128.6 BTC 多头仓位在 96,648.9 被强平",
+          "名义额 $12.4M，伤害比例 88%"
+        ],
+        "price": 96648.9,
+        "rule_id": "hl_whale_liq",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "alert",
+        "title": "HL 大户多头被强平",
+        "ts_ms": 1797623900000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_whale_liq:83ae11f235da:1797623720000",
+        "dir": -1,
+        "id": "5b346d029d2f34b1",
+        "kv": [
+          [
+            "方向",
+            "多头"
+          ],
+          [
+            "名义额",
+            "$5.6M"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "0x9322…6904 的 57.8 BTC 多头仓位在 96,757.8 被强平",
+          "名义额 $5.6M，伤害比例 88%"
+        ],
+        "price": 96757.8,
+        "rule_id": "hl_whale_liq",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "HL 大户多头被强平",
+        "ts_ms": 1797623720000
+      },
+      {
+        "cat": "market",
+        "context": null,
+        "dedup_key": "liq_est_sweep:short:long:96750:1797623700000",
+        "dir": -1,
+        "id": "c668cbe668770518",
+        "kv": [
+          [
+            "模型预计额",
+            "未校准"
+          ],
+          [
+            "实际强平额",
+            "≥ $16.9M"
+          ],
+          [
+            "口径",
+            "模型估算"
+          ]
+        ],
+        "lines": [
+          "短线带价位 96,750，扫前相对强度 71",
+          "前后 5 分钟实际强平额 ≥ $16.9M"
+        ],
+        "price": 96750.0,
+        "rule_id": "liq_est_sweep",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "模型：多头清算估算带被扫",
+        "ts_ms": 1797623700000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "cex_batch_new:bybit:short:1797613200000",
+        "dir": -1,
+        "id": "154adf896d0b4fc7",
+        "kv": [
+          [
+            "场所",
+            "Bybit"
+          ],
+          [
+            "方向",
+            "空头"
+          ],
+          [
+            "成本区",
+            "97,480 – 97,760"
+          ],
+          [
+            "口径",
+            "估算"
+          ]
+        ],
+        "lines": [
+          "规模不少于 640 BTC（$62.5M）",
+          "估算成本中值 97,610"
+        ],
+        "price": 97610.0,
+        "rule_id": "cex_batch_new",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "Bybit出现新的空头批次（估算）",
+        "ts_ms": 1797616800000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_smart_move:a3d5f30c3eec:905964310028",
+        "dir": -1,
+        "id": "8b2616ac41b2d092",
+        "kv": [
+          [
+            "标签",
+            "常盈利 · 实验规则"
+          ],
+          [
+            "动作",
+            "平仓"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "0xb5a0…9fbe 变动 64.3 BTC（$6.3M）",
+          "当前持仓 0 BTC，已按实际仓位确认"
+        ],
+        "price": 97819.2,
+        "rule_id": "hl_smart_move",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "HL 常盈利地址平仓（多头）",
+        "ts_ms": 1797604220000
+      },
+      {
+        "cat": "system",
+        "context": null,
+        "dedup_key": "chain_data_health:hl_429:1797576000000",
+        "dir": 0,
+        "id": "a3c24cb0f4b52c4c",
+        "kv": [
+          [
+            "数据源",
+            "hyperliquid.info"
+          ]
+        ],
+        "lines": [
+          "已全体暂停 5 秒，随后半速运行 60 秒"
+        ],
+        "price": null,
+        "rule_id": "chain_data_health",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "HL 接口触发限流",
+        "ts_ms": 1797576000000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "cex_batch_new:bybit:long:1797566400000",
+        "dir": 1,
+        "id": "812ddc1950e1a663",
+        "kv": [
+          [
+            "场所",
+            "Bybit"
+          ],
+          [
+            "方向",
+            "多头"
+          ],
+          [
+            "成本区",
+            "98,110 – 98,540"
+          ],
+          [
+            "口径",
+            "估算"
+          ]
+        ],
+        "lines": [
+          "规模不少于 1,180 BTC（$116.0M）",
+          "估算成本中值 98,340"
+        ],
+        "price": 98340.0,
+        "rule_id": "cex_batch_new",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "Bybit出现新的多头批次（估算）",
+        "ts_ms": 1797570000000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "cex_batch_new:binance:long:1797566400000",
+        "dir": 1,
+        "id": "b5f2f52ec604b33b",
+        "kv": [
+          [
+            "场所",
+            "币安"
+          ],
+          [
+            "方向",
+            "多头"
+          ],
+          [
+            "成本区",
+            "98,050 – 98,560"
+          ],
+          [
+            "口径",
+            "估算"
+          ]
+        ],
+        "lines": [
+          "规模不少于 3,120 BTC（$306.7M）",
+          "估算成本中值 98,310"
+        ],
+        "price": 98310.0,
+        "rule_id": "cex_batch_new",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "币安出现新的多头批次（估算）",
+        "ts_ms": 1797570000000
+      },
+      {
+        "cat": "positioning",
+        "context": null,
+        "dedup_key": "hl_smart_move:83ae11f235da:905880147390",
+        "dir": 1,
+        "id": "5bcece63b45996c6",
+        "kv": [
+          [
+            "标签",
+            "常亏损 · 实验规则"
+          ],
+          [
+            "动作",
+            "开仓"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "lines": [
+          "0x9322…6904 变动 57.8 BTC（$5.7M）",
+          "当前持仓 57.8 BTC，已按实际仓位确认"
+        ],
+        "price": 98493.1,
+        "rule_id": "hl_smart_move",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "warn",
+        "title": "HL 常亏损地址开仓（多头）",
+        "ts_ms": 1797566420000
+      },
+      {
+        "cat": "market",
+        "context": null,
+        "dedup_key": "liq_est_sweep:short:long:95900:1797493800000",
+        "dir": -1,
+        "id": "163e7bed7bd40323",
+        "kv": [
+          [
+            "模型预计额",
+            "未校准"
+          ],
+          [
+            "实际强平额",
+            "≥ $7.8M"
+          ],
+          [
+            "口径",
+            "模型估算"
+          ]
+        ],
+        "lines": [
+          "短线带价位 95,900，扫前相对强度 49",
+          "前后 5 分钟实际强平额 ≥ $7.8M"
+        ],
+        "price": 95900.0,
+        "rule_id": "liq_est_sweep",
+        "rule_version": "chain-sentinel-rules-v1",
+        "severity": "info",
+        "title": "模型：多头清算估算带被扫",
+        "ts_ms": 1797493800000
+      }
+    ],
+    "rule_version": "chain-sentinel-rules-v1"
+  },
+  "schema_version": "chain_sentinels-1.0"
+}

@@ -202,7 +202,7 @@ export async function replayMarket(env: StackEnv, options: MarketReplayOptions =
 }
 
 /**
- * 在 sentinels 样例最前面加一条新事件，其余事件原样保留；信封用契约包重新封好（重算内容哈希）。
+ * 在某个哨兵块的样例最前面加一条新事件，其余事件原样保留；信封用契约包重新封好（重算内容哈希）。
  * 第三个参数决定新事件的时刻：`now` = 此刻（刚发生的事件，页面会高亮）；`stale` = 比样例里最新的一条
  * 晚一分钟（样例时刻早已过去：模拟重启补算带出来的历史事件，页面只列出、不当作新事件）。
  */
@@ -213,8 +213,9 @@ from pathlib import Path
 
 from contract import build_envelope, dump_envelope, parse_envelope, sentinel_event_id
 
-path = Path(sys.argv[1]) / "sentinels.envelope.json"
-envelope = parse_envelope("sentinels", path.read_bytes())
+block = sys.argv[4]
+path = Path(sys.argv[1]) / f"{block}.envelope.json"
+envelope = parse_envelope(block, path.read_bytes())
 events = envelope.payload.events
 ts_ms = events[0].ts_ms + 60_000
 if sys.argv[3] == "now":
@@ -230,7 +231,7 @@ extra = events[0].model_copy(
 )
 payload = envelope.payload.model_copy(update={"events": (extra, *events)})
 sealed = build_envelope(
-    "sentinels", payload, generated_ms=envelope.generated_ms, cadence_s=envelope.cadence_s
+    block, payload, generated_ms=envelope.generated_ms, cadence_s=envelope.cadence_s
 )
 path.write_bytes(dump_envelope(sealed))
 `;
@@ -242,18 +243,21 @@ export interface TempFixtures {
 
 /** 新增事件的时刻：`now` 是此刻刚发生，`stale` 是样例时刻（早已过去）。 */
 export type ExtraEventWhen = "now" | "stale";
+/** 新增事件放进哪个块：行情侧或链上侧。 */
+export type SentinelFixtureBlock = "sentinels" | "chain_sentinels";
 
-/** 复制一份夹具到临时目录，并让其中的 sentinels 块多出一条标题为 `title` 的新事件；用完调 `remove`。 */
+/** 复制一份夹具到临时目录，并让其中的哨兵块多出一条标题为 `title` 的新事件；用完调 `remove`。 */
 export async function fixturesWithExtraSentinel(
   env: StackEnv,
   title: string,
   when: ExtraEventWhen = "now",
+  block: SentinelFixtureBlock = "sentinels",
 ): Promise<TempFixtures> {
   const dir = await mkdtemp(path.join(tmpdir(), "crypto-desk-e2e-fixtures-"));
   const remove = (): Promise<void> => rm(dir, { recursive: true, force: true });
   try {
     await cp(FIXTURES_DIR, dir, { recursive: true });
-    await execFileAsync(pythonBin(), ["-c", EXTRA_SENTINEL_SCRIPT, dir, title, when], { cwd: REPO_ROOT, env });
+    await execFileAsync(pythonBin(), ["-c", EXTRA_SENTINEL_SCRIPT, dir, title, when, block], { cwd: REPO_ROOT, env });
   } catch (error) {
     await remove();
     throw error;

@@ -97,12 +97,10 @@ describe("终端页 · KPI 条", () => {
     expect(within(kpi("BTC 现价")).getByTestId("live-price")).toHaveTextContent("98,001.00");
   });
 
-  it("Scorer 与 HL 清算磁力是占位卡，注明期次", async () => {
+  it("Scorer 是占位卡，注明期次", async () => {
     await renderTerminal();
-    for (const name of ["Scorer 综合评分", "HL 清算磁力"]) {
-      expect(kpi(name)).toHaveTextContent("第 3–4 期");
-      expect(kpi(name)).toHaveTextContent("规划中");
-    }
+    expect(kpi("Scorer 综合评分")).toHaveTextContent("第 3–4 期");
+    expect(kpi("Scorer 综合评分")).toHaveTextContent("规划中");
   });
 
   it("没有痛点磁吸时不显示该卡；空值显示「—」而不是 0", async () => {

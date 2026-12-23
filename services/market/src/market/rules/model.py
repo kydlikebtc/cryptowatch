@@ -1,26 +1,22 @@
 """自定基线规则表的模型（P1 规格里所有「自定基线 / 配置」的阈值都在这里，不许写死在计算器里）。
 
 规则文件是本模型的 JSON（`rules/v1.json`），带 `rule_version`；换规则 = 换文件并改版本号。
+规则基类 `RuleModel` 与取值约束 `Pos` / `PosInt` 在 `sentinelkit.rulemodel`，这里原样再导出。
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from contract import Tone
+from sentinelkit.rulemodel import Pos as Pos
+from sentinelkit.rulemodel import PosInt as PosInt
+from sentinelkit.rulemodel import RuleModel as RuleModel
 
 Direction = Literal["up", "down", "flat"]
-Pos = Annotated[float, Field(gt=0)]
-PosInt = Annotated[int, Field(gt=0)]
 Priority = Annotated[int, Field(ge=0, le=100)]
-
-
-class RuleModel(BaseModel):
-    """规则模型基类：不可变、禁止多余字段。"""
-
-    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
 
 class KpiRules(RuleModel):

@@ -1,4 +1,4 @@
-"""推送通道（P2 规格 4.4）。
+"""推送通道（P2 规格 4.4）。实现在 `sentinelkit.notify`，这里保留 market 的导入路径与签名。
 
 types.py       Channel 协议与 SendResult
 dispatcher.py  调度器：过滤、有界队列、落库去重、关闭与排空（对外入口）

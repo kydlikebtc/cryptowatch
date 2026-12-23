@@ -1,0 +1,2137 @@
+{
+ "facades": {
+  "chain.calc.cex": [
+   "BatchState",
+   "CexBlockInputs",
+   "CexHour",
+   "CostZone",
+   "VenueReplay",
+   "aggregate_hours",
+   "build_cex_block",
+   "build_tilt",
+   "initial_batch_state",
+   "replay_venue",
+   "step_batches",
+   "venue_batches"
+  ],
+  "chain.calc.hl": [
+   "HlBlockInputs",
+   "LiqSuspect",
+   "Move",
+   "MoverIdentity",
+   "MovesState",
+   "build_agg_sample",
+   "build_cost_bands",
+   "build_coverage",
+   "build_hl_block",
+   "build_liq_map",
+   "build_magnet",
+   "build_quadrants",
+   "build_tag_groups",
+   "classify_move",
+   "confirm_liquidation",
+   "confirm_moves",
+   "detect_suspect",
+   "diff_position",
+   "initial_moves_state",
+   "net_upnl_pct",
+   "split_fresh",
+   "step_moves",
+   "to_liq_event",
+   "to_position_cur",
+   "to_smart_events",
+   "tracked_trades",
+   "update_cohorts"
+  ],
+  "chain.calc.liq_est": [
+   "Bucket5m",
+   "BucketMinute",
+   "CalibrationInputs",
+   "CalibrationResult",
+   "LiqEstInputs",
+   "LiqEstState",
+   "SweptLot",
+   "build_buckets",
+   "build_liq_est_block",
+   "calibrate",
+   "initial_liq_est_state",
+   "mmr_by_venue",
+   "nnls",
+   "step_liq_est"
+  ],
+  "chain.calc.panorama": [
+   "PanoramaInputs",
+   "build_panorama_block"
+  ],
+  "chain.domain": [
+   "AddressSource",
+   "BUDGET_CATEGORIES",
+   "BigTradeCell",
+   "BudgetCategory",
+   "BudgetMinute",
+   "BudgetUsage",
+   "CEX_BIG_SOURCES",
+   "CEX_REST_SOURCES",
+   "CalcStateRecord",
+   "CexVenue",
+   "ChangeCause",
+   "DataRes",
+   "Delivery",
+   "HL_TIERS",
+   "HlAccountState",
+   "HlAddress",
+   "HlAggSample",
+   "HlCohortRow",
+   "HlCtx",
+   "HlFill",
+   "HlLeaderRow",
+   "HlLiqEventRow",
+   "HlPosition",
+   "HlPositionChange",
+   "HlPositionCur",
+   "HlProfile",
+   "HlTag",
+   "HlTier",
+   "HlTrackedTrade",
+   "HlTrade",
+   "LeaderWindow",
+   "LeaderboardResult",
+   "LiqEventStatus",
+   "LiqMinute",
+   "LiqOrder",
+   "LiqPriceKind",
+   "MarginMode",
+   "MarketKind",
+   "MetricPoint",
+   "MktBar1m",
+   "MmrTier",
+   "MoveAction",
+   "OiPoint",
+   "PositionSide",
+   "RatioKind",
+   "RatioPoint",
+   "SRC_HL_INFO",
+   "SRC_HL_LEADERBOARD",
+   "SRC_HL_WS",
+   "SRC_MARKET_DB",
+   "SmokeResult",
+   "SourceHealth",
+   "StreamGap",
+   "TakerPoint",
+   "TakerSide",
+   "TrackedPosition",
+   "TradeTier"
+  ],
+  "chain.profile": [
+   "ProfileService",
+   "Round",
+   "build_profile",
+   "classify",
+   "is_perp_fill",
+   "is_whale",
+   "select_targets",
+   "split_rounds"
+  ],
+  "chain.rules": [
+   "BudgetRules",
+   "CexRules",
+   "ChainLadderRules",
+   "ChainRules",
+   "FreshnessRules",
+   "HlCalcRules",
+   "HlUniverseRules",
+   "LiqEstRules",
+   "PanoramaRules",
+   "ProfileRules",
+   "RETENTION_TABLES",
+   "RULE_FILES",
+   "load_cex_rules",
+   "load_chain_ladder",
+   "load_chain_rules",
+   "load_chain_sentinels",
+   "load_hl_calc",
+   "load_hl_universe",
+   "load_liq_est_rules",
+   "load_panorama_rules",
+   "load_profiles",
+   "parse_cex_rules",
+   "parse_chain_ladder",
+   "parse_chain_sentinels",
+   "parse_hl_calc",
+   "parse_hl_universe",
+   "parse_liq_est_rules",
+   "parse_panorama_rules",
+   "parse_profiles"
+  ],
+  "chain.sentinel": [
+   "CHAIN_DATA_KINDS",
+   "ChainDataKind",
+   "ChainSnapshot",
+   "available_kinds",
+   "default_registry"
+  ],
+  "chain.testing": [
+   "BASE_PRICE",
+   "FakeBigTradeStream",
+   "FakeBinance",
+   "FakeBudget",
+   "FakeBybit",
+   "FakeCexCollector",
+   "FakeHlInfo",
+   "FakeHlStream",
+   "FakeLeaderboard",
+   "FakeMarketReader",
+   "FakeOkx",
+   "ManualClock",
+   "MemoryChainStore",
+   "NOW_MS",
+   "assert_no_full_address",
+   "default_rules",
+   "full_addresses_in",
+   "make_account",
+   "make_address_row",
+   "make_bar",
+   "make_bars",
+   "make_ctx",
+   "make_fill",
+   "make_leader_row",
+   "make_oi_points",
+   "make_position",
+   "make_position_cur",
+   "make_ratio_points",
+   "make_settings",
+   "make_tracked",
+   "make_trade",
+   "synthetic_address"
+  ],
+  "chain.universe": [
+   "AccountObservation",
+   "BudgetState",
+   "EventDebouncer",
+   "QueueState",
+   "Task",
+   "TaskKind",
+   "TradeDiscovery",
+   "UniverseRunner",
+   "UniverseSink",
+   "UniverseSnapshot",
+   "WeightBudget",
+   "assign_tiers",
+   "plan",
+   "select_census"
+  ]
+ },
+ "open": {
+  "chain.calc.cex.batches": {
+   "initial_batch_state": "(venue: 'CexVenue', rules: 'CexRules') -> 'BatchState'",
+   "step_batches": "(state: 'BatchState', hours: 'Sequence[CexHour]', rules: 'CexRules') -> 'BatchState'",
+   "venue_batches": "(state: 'BatchState', price: 'float | None', *, hl_cost_bands: 'Sequence[CostBand] | None', peers: 'Mapping[CexVenue, BatchState]', rules: 'CexRules') -> 'VenueBatches'"
+  },
+  "chain.calc.cex.block": {
+   "build_cex_block": "(inputs: 'CexBlockInputs', rules: 'CexRules') -> 'CexPositionsBlock'",
+   "replay_venue": "(hours: 'Sequence[CexHour]', rules: 'CexRules') -> 'VenueReplay'"
+  },
+  "chain.calc.cex.hours": {
+   "aggregate_hours": "(venue: 'CexVenue', bars: 'Sequence[MktBar1m]', oi: 'Sequence[OiPoint]', taker: 'Sequence[TakerPoint]', *, start_ms: 'int', end_ms: 'int', rules: 'CexRules') -> 'tuple[CexHour, ...]'"
+  },
+  "chain.calc.cex.tilt": {
+   "build_tilt": "(ratios: 'Mapping[tuple[CexVenue, RatioKind], Sequence[RatioPoint]]', *, venues: 'Sequence[CexVenue]', now_ms: 'int', rules: 'CexRules') -> 'CexTilt'"
+  },
+  "chain.calc.cex.types": {
+   "Batch": {
+    "fields": [
+     "side: BatchSide",
+     "first_ms: int",
+     "last_ms: int",
+     "hours: int",
+     "size_base: float",
+     "size_usd: float",
+     "cost: CostZone",
+     "range_lo: float",
+     "range_hi: float",
+     "cvd_base: float | None",
+     "vol_base: float",
+     "confidence: BatchConfidence",
+     "remaining_base: float",
+     "retained_method: RetainedMethod",
+     "oi_at_end: float",
+     "reductions: tuple[Reduction, ...]",
+     "status: BatchStatus",
+     "status_since_ms: int",
+     "cleared_reason: ClearedReason | None = None"
+    ],
+    "methods": {}
+   },
+   "BatchState": {
+    "fields": [
+     "venue: CexVenue",
+     "rule_version: str",
+     "cursor_ms: int",
+     "last_close: float | None",
+     "atr: float | None",
+     "atr_seed: tuple[float, ...]",
+     "deltas: tuple[HourDelta, ...]",
+     "lots: tuple[Lot, ...]",
+     "batches: tuple[Batch, ...]"
+    ],
+    "methods": {}
+   },
+   "CexBlockInputs": {
+    "fields": [
+     "symbol: str",
+     "now_ms: int",
+     "price: float | None",
+     "venues: tuple[CexVenue, ...]",
+     "states: Mapping[CexVenue, BatchState]",
+     "ratios: Mapping[tuple[CexVenue, RatioKind], tuple[RatioPoint, ...]]",
+     "hl_cost_bands: tuple[CostBand, ...] | None"
+    ],
+    "methods": {}
+   },
+   "CexHour": {
+    "fields": [
+     "venue: CexVenue",
+     "open_ms: int",
+     "open: float",
+     "high: float",
+     "low: float",
+     "close: float",
+     "vol_base: float",
+     "vwap: float",
+     "cvd_base: float | None",
+     "oi_start: float | None",
+     "oi_end: float | None",
+     "oi_res: DataRes | None",
+     "cost_long: CostZone | None",
+     "cost_short: CostZone | None",
+     "cost_any: CostZone | None"
+    ],
+    "methods": {
+     "d_oi": "property -> float | None"
+    }
+   },
+   "CostZone": {
+    "fields": [
+     "lo: float",
+     "mid: float",
+     "hi: float"
+    ],
+    "methods": {}
+   },
+   "HourDelta": {
+    "fields": [
+     "open_ms: int",
+     "d_oi: float",
+     "oi_end: float"
+    ],
+    "methods": {}
+   },
+   "Lot": {
+    "fields": [
+     "open_ms: int",
+     "side: PositionSide",
+     "size_base: float",
+     "remaining_base: float",
+     "cost_mid: float"
+    ],
+    "methods": {}
+   },
+   "Reduction": {
+    "fields": [
+     "open_ms: int",
+     "amount_base: float",
+     "where: str"
+    ],
+    "methods": {}
+   },
+   "VenueReplay": {
+    "fields": [
+     "venue: CexVenue",
+     "start_ms: int",
+     "end_ms: int",
+     "hours_n: int",
+     "valid_hours_n: int",
+     "baseline_base: float | None",
+     "baseline_oi_pct: float | None",
+     "batches_n: int",
+     "concurrent_median: float | None",
+     "unknown_hours_pct: float | None",
+     "retention: tuple[tuple[int, float | None], ...]",
+     "status_hours: tuple[tuple[BatchStatus, int], ...]"
+    ],
+    "methods": {}
+   }
+  },
+  "chain.calc.hl.block": {
+   "build_hl_block": "(inputs: 'HlBlockInputs', rules: 'HlCalcRules', profile_rules: 'ProfileRules', freshness: 'FreshnessRules') -> 'HlPositionsBlock'"
+  },
+  "chain.calc.hl.cost_bands": {
+   "build_cost_bands": "(fresh: 'Sequence[TrackedPosition]', price: 'float', cohorts: 'Sequence[HlCohortRow]', changes: 'Sequence[HlPositionChange]', *, now_ms: 'int', rules: 'HlCalcRules') -> 'tuple[CostBand, ...]'",
+   "update_cohorts": "(open_row: 'HlCohortRow | None', cur: 'HlPositionCur', band_width_usd: 'float') -> 'tuple[HlCohortRow, ...]'"
+  },
+  "chain.calc.hl.coverage": {
+   "build_agg_sample": "(fresh: 'Sequence[TrackedPosition]', ctx: 'HlCtx | None', *, symbol: 'str', now_ms: 'int') -> 'HlAggSample'",
+   "build_coverage": "(fresh: 'Sequence[TrackedPosition]', stale: 'Sequence[TrackedPosition]', ctx: 'HlCtx | None', *, hot_n: 'int', universe_n: 'int', was_ok: 'bool', rules: 'HlCalcRules') -> 'HlCoverage'",
+   "split_fresh": "(positions: 'Sequence[TrackedPosition]', now_ms: 'int', freshness: 'FreshnessRules') -> 'tuple[tuple[TrackedPosition, ...], tuple[TrackedPosition, ...]]'"
+  },
+  "chain.calc.hl.liq_map": {
+   "build_liq_map": "(fresh: 'Sequence[TrackedPosition]', price: 'float', coverage_pct: 'float | None', rules: 'HlCalcRules') -> 'LiqMap'",
+   "build_magnet": "(bins: 'Sequence[LiqMapBin]', price: 'float', coverage_pct: 'float | None', rules: 'HlCalcRules') -> 'LiqMagnet | None'"
+  },
+  "chain.calc.hl.liquidation": {
+   "confirm_liquidation": "(suspect: 'LiqSuspect', fills: 'Sequence[HlFill]') -> 'HlLiqEventRow'",
+   "detect_suspect": "(prev: 'HlPositionCur | None', cur: 'HlPositionCur', *, price_lo: 'float', price_hi: 'float', rules: 'HlCalcRules') -> 'LiqSuspect | None'",
+   "to_liq_event": "(row: 'HlLiqEventRow') -> 'HlLiqEvent'"
+  },
+  "chain.calc.hl.moves": {
+   "classify_move": "(prev_size: 'float', new_size: 'float') -> 'MoveAction'",
+   "confirm_moves": "(state: 'MovesState', account: 'HlAccountState', symbol: 'str', rules: 'ProfileRules') -> 'MovesState'",
+   "initial_moves_state": "(rules: 'ProfileRules') -> 'MovesState'",
+   "step_moves": "(state: 'MovesState', trades: 'Sequence[HlTrackedTrade]', watch: 'Mapping[str, MoverIdentity]', *, now_ms: 'int', window_h: 'float', rules: 'ProfileRules') -> 'MovesState'",
+   "to_smart_events": "(state: 'MovesState', watch: 'Mapping[str, MoverIdentity]', *, now_ms: 'int', window_h: 'float', max_events: 'int', rules: 'ProfileRules') -> 'tuple[SmartEvent, ...]'",
+   "tracked_trades": "(trade: 'HlTrade', sizes: 'Mapping[str, float]') -> 'tuple[HlTrackedTrade, ...]'"
+  },
+  "chain.calc.hl.positions": {
+   "diff_position": "(prev: 'HlPositionCur | None', cur: 'HlPositionCur', *, mark_price: 'float', cause: 'ChangeCause') -> 'HlPositionChange | None'",
+   "to_position_cur": "(state: 'HlAccountState', symbol: 'str') -> 'HlPositionCur'"
+  },
+  "chain.calc.hl.quadrants": {
+   "build_quadrants": "(fresh: 'Sequence[TrackedPosition]', price: 'float', band_width_usd: 'float') -> 'tuple[PnlQuadrant, ...]'",
+   "build_tag_groups": "(fresh: 'Sequence[TrackedPosition]', price: 'float | None') -> 'tuple[TagGroup, ...]'",
+   "net_upnl_pct": "(fresh: 'Sequence[TrackedPosition]', price: 'float') -> 'float | None'"
+  },
+  "chain.calc.hl.types": {
+   "HlBlockInputs": {
+    "fields": [
+     "symbol: str",
+     "now_ms: int",
+     "ctx: HlCtx | None",
+     "positions: tuple[TrackedPosition, ...]",
+     "hot_n: int",
+     "universe_n: int",
+     "was_ok: bool",
+     "cohorts: tuple[HlCohortRow, ...]",
+     "changes: tuple[HlPositionChange, ...]",
+     "smart_events: tuple[SmartEvent, ...]",
+     "liq_events: tuple[HlLiqEventRow, ...]",
+     "attributions: tuple[str, ...]",
+     "health: tuple[SourceHealth, ...]"
+    ],
+    "methods": {}
+   },
+   "LiqSuspect": {
+    "fields": [
+     "row: HlLiqEventRow",
+     "from_ms: int",
+     "to_ms: int"
+    ],
+    "methods": {}
+   },
+   "Move": {
+    "fields": [
+     "address: str",
+     "first_tid: int",
+     "taker_dir: TakerSide",
+     "first_ms: int",
+     "last_ms: int",
+     "prev_size: float",
+     "new_size: float",
+     "traded_base: float",
+     "traded_usd: float",
+     "confirmed: bool = False",
+     "leverage: float | None = None",
+     "entry_px: float | None = None",
+     "liq_px: float | None = None"
+    ],
+    "methods": {}
+   },
+   "MoverIdentity": {
+    "fields": [
+     "tag: HlTag | None",
+     "is_whale: bool",
+     "d7: RecentPnl | None"
+    ],
+    "methods": {}
+   },
+   "MovesState": {
+    "fields": [
+     "rule_version: str",
+     "cursor_ms: int",
+     "moves: tuple[Move, ...]"
+    ],
+    "methods": {}
+   }
+  },
+  "chain.calc.ladder": {
+   "build_chain_ladder": "(*, price: 'float | None', hl: 'HlPositionsBlock | None', cex: 'CexPositionsBlock | None', liq_est: 'LiqEstBlock | None', now_ms: 'int', rules: 'ChainLadderRules') -> 'LadderBlock'"
+  },
+  "chain.calc.liq_est.block": {
+   "build_liq_est_block": "(inputs: 'LiqEstInputs', rules: 'LiqEstRules') -> 'LiqEstBlock'"
+  },
+  "chain.calc.liq_est.buckets": {
+   "build_buckets": "(venue: 'CexVenue', bars: 'Sequence[MktBar1m]', marks: 'Sequence[MktBar1m]', oi: 'Sequence[OiPoint]', *, start_ms: 'int', end_ms: 'int', rules: 'LiqEstRules') -> 'tuple[Bucket5m, ...]'",
+   "mmr_by_venue": "(tiers: 'Sequence[MmrTier]', venues: 'Sequence[CexVenue]', rules: 'LiqEstRules') -> 'dict[CexVenue, float]'"
+  },
+  "chain.calc.liq_est.calibrate": {
+   "calibrate": "(inputs: 'CalibrationInputs', rules: 'LiqEstRules') -> 'CalibrationResult'",
+   "nnls": "(rows: 'Sequence[Sequence[float]]', target: 'Sequence[float]') -> 'tuple[float, ...]'"
+  },
+  "chain.calc.liq_est.model": {
+   "initial_liq_est_state": "(rules: 'LiqEstRules') -> 'LiqEstState'",
+   "step_liq_est": "(state: 'LiqEstState', buckets: 'Sequence[Bucket5m]', mmr: 'Mapping[CexVenue, float]', rules: 'LiqEstRules') -> 'LiqEstState'"
+  },
+  "chain.calc.liq_est.types": {
+   "Bucket5m": {
+    "fields": [
+     "venue: CexVenue",
+     "open_ms: int",
+     "high: float",
+     "low: float",
+     "oi_start: float | None",
+     "oi_end: float | None",
+     "oi_res: DataRes | None",
+     "taker_buy_share: float | None",
+     "minutes: tuple[BucketMinute, ...]"
+    ],
+    "methods": {}
+   },
+   "BucketMinute": {
+    "fields": [
+     "typical: float",
+     "vol_base: float"
+    ],
+    "methods": {}
+   },
+   "CalibrationInputs": {
+    "fields": [
+     "symbol: str",
+     "now_ms: int",
+     "buckets: tuple[Bucket5m, ...]",
+     "mmr: Mapping[CexVenue, float]",
+     "liq_minutes: tuple[LiqMinute, ...]",
+     "liq_orders: tuple[LiqOrder, ...]"
+    ],
+    "methods": {}
+   },
+   "CalibrationResult": {
+    "fields": [
+     "status: CalibrationStatus",
+     "rule_version: str",
+     "as_of_ms: int",
+     "days: int",
+     "lift: float | None",
+     "spearman: float | None",
+     "discounts: tuple[tuple[CexVenue, float], ...]",
+     "weights: tuple[tuple[LiqProfileId, tuple[tuple[float, float], ...]], ...]",
+     "half_life_h: float | None",
+     "taker_clip: tuple[float, float] | None",
+     "noise_oi_pct: float | None",
+     "reasons: tuple[str, ...]"
+    ],
+    "methods": {}
+   },
+   "LiqEstInputs": {
+    "fields": [
+     "symbol: str",
+     "now_ms: int",
+     "price: float | None",
+     "state: LiqEstState | None",
+     "oi_base: Mapping[CexVenue, float]",
+     "mmr: Mapping[CexVenue, float]",
+     "liq_minutes: tuple[LiqMinute, ...] | None",
+     "liq_orders: tuple[LiqOrder, ...]",
+     "calibration: CalibrationResult | None"
+    ],
+    "methods": {}
+   },
+   "LiqEstState": {
+    "fields": [
+     "rule_version: str",
+     "cursor_ms: int",
+     "swept: tuple[SweptLot, ...]"
+    ],
+    "methods": {}
+   },
+   "SweptLot": {
+    "fields": [
+     "ts_ms: int",
+     "px: float",
+     "side: PositionSide",
+     "profile: LiqProfileId",
+     "model_usd: float",
+     "rel: float"
+    ],
+    "methods": {}
+   }
+  },
+  "chain.calc.panorama.block": {
+   "build_panorama_block": "(inputs: 'PanoramaInputs', rules: 'PanoramaRules') -> 'PanoramaBlock'"
+  },
+  "chain.calc.panorama.types": {
+   "PanoramaInputs": {
+    "fields": [
+     "symbol: str",
+     "now_ms: int",
+     "bars: Mapping[str, tuple[MktBar1m, ...]]",
+     "oi: Mapping[CexVenue, tuple[OiPoint, ...]]",
+     "venues: tuple[CexVenue, ...]",
+     "tracked_trades: tuple[HlTrackedTrade, ...] | None",
+     "liq_minutes: tuple[LiqMinute, ...] | None",
+     "big_cells: tuple[BigTradeCell, ...]",
+     "big_since_ms: int | None"
+    ],
+    "methods": {}
+   }
+  },
+  "chain.collectors.cex": {
+   "build_big_trade_streams": "(settings: 'Settings', rules: 'BigRules', clock: 'Clock') -> 'tuple[BigTradeStream, ...]'",
+   "build_cex_collectors": "(settings: 'Settings', rules: 'CexRules', clock: 'Clock') -> 'tuple[CexCollector, ...]'",
+   "smoke": "async (settings: 'Settings', rules: 'CexRules', clock: 'Clock') -> 'tuple[SmokeResult, ...]'"
+  },
+  "chain.collectors.hl": {
+   "build_info_source": "(settings: 'Settings', budget: 'HlBudget', weights: 'WeightRules', clock: 'Clock') -> 'HlInfoSource'",
+   "build_leaderboard_source": "(settings: 'Settings', clock: 'Clock') -> 'HlLeaderboardSource'",
+   "build_stream": "(settings: 'Settings', clock: 'Clock') -> 'HlStream'",
+   "smoke": "async (settings: 'Settings', budget: 'HlBudget', clock: 'Clock') -> 'tuple[SmokeResult, ...]'"
+  },
+  "chain.marketdb": {
+   "open_market_reader": "(db_url: 'str | None', clock: 'Clock') -> 'MarketReader'"
+  },
+  "chain.profile.rounds": {
+   "Round": {
+    "fields": [
+     "symbol: str",
+     "side: PositionSide",
+     "open_ms: int | None",
+     "close_ms: int",
+     "net_pnl_usd: float",
+     "fills_n: int",
+     "liquidated: bool"
+    ],
+    "methods": {}
+   },
+   "build_profile": "(address: 'str', fills: 'Sequence[HlFill]', *, window_days: 'int', as_of_ms: 'int', cursor_ms: 'int', rules: 'ProfileRules') -> 'HlProfile'",
+   "classify": "(profile: 'HlProfile', rules: 'ProfileRules') -> 'HlTag'",
+   "is_perp_fill": "(fill: 'HlFill') -> 'bool'",
+   "is_whale": "(btc_ntl_usd: 'float | None', rules: 'ProfileRules') -> 'bool'",
+   "select_targets": "(addresses: 'Sequence[HlAddress]', profiles: 'Sequence[HlProfile]', now_ms: 'int', rules: 'ProfileRules') -> 'tuple[str, ...]'",
+   "split_rounds": "(fills: 'Sequence[HlFill]') -> 'tuple[Round, ...]'"
+  },
+  "chain.profile.service": {
+   "ProfileService": {
+    "methods": {
+     "__init__": "(self, *, info: 'HlInfoSource', store: 'ChainStore', rules: 'ProfileRules', clock: 'Clock') -> 'None'",
+     "refresh": "async (self, address: 'str') -> 'tuple[HlProfile, HlProfile]'"
+    }
+   }
+  },
+  "chain.sentinel.registry": {
+   "default_registry": "() -> 'Registry[ChainSnapshot, ChainDataKind]'"
+  },
+  "chain.storage": {
+   "open_store": "(db_url: 'str') -> 'ChainStore'"
+  },
+  "chain.universe.budget": {
+   "WeightBudget": {
+    "methods": {
+     "__init__": "(self, rules: 'BudgetRules', clock: 'Clock', *, sleep: 'Callable[[float], Awaitable[None]] | None' = None) -> 'None'",
+     "acquire": "async (self, cost: 'int', category: 'str') -> 'None'",
+     "drain_minutes": "(self) -> 'tuple[BudgetMinute, ...]'",
+     "note_dropped": "(self, count: 'int' = 1) -> 'None'",
+     "note_rate_limited": "(self) -> 'None'",
+     "state": "(self) -> 'BudgetState'",
+     "usage": "(self) -> 'BudgetUsage'"
+    }
+   }
+  },
+  "chain.universe.discovery": {
+   "EventDebouncer": {
+    "methods": {
+     "__init__": "(self, rules: 'EventRules') -> 'None'",
+     "pop_due": "(self, now_ms: 'int') -> 'tuple[tuple[str, ...], int]'",
+     "touch": "(self, address: 'str', now_ms: 'int') -> 'None'"
+    }
+   },
+   "TradeDiscovery": {
+    "methods": {
+     "__init__": "(self, rules: 'ProbeRules') -> 'None'",
+     "observe": "(self, trade: 'HlTrade', known: 'Container[str]') -> 'tuple[str, ...]'"
+    }
+   }
+  },
+  "chain.universe.plan": {
+   "assign_tiers": "(addresses: 'Sequence[HlAddress]', now_ms: 'int', rules: 'HlUniverseRules') -> 'tuple[HlAddress, ...]'",
+   "plan": "(now_ms: 'int', addresses: 'Sequence[HlAddress]', budget_state: 'BudgetState', queues: 'QueueState', rules: 'HlUniverseRules') -> 'list[Task]'",
+   "select_census": "(rows: 'Iterable[HlLeaderRow]', now_ms: 'int', rules: 'HlUniverseRules') -> 'tuple[HlAddress, ...]'"
+  },
+  "chain.universe.runner": {
+   "UniverseRunner": {
+    "methods": {
+     "__init__": "(self, *, symbol: 'str', info: 'HlInfoSource', stream: 'HlStream', leaderboard: 'HlLeaderboardSource', store: 'ChainStore', budget: 'WeightBudget', rules: 'HlUniverseRules', profile_rules: 'ProfileRules', clock: 'Clock', sink: 'UniverseSink') -> 'None'",
+     "apply_tag": "(self, address: 'str', tag: 'HlTag', tag_version: 'str') -> 'None'",
+     "import_addresses": "async (self, addresses: 'Sequence[str]') -> 'int'",
+     "run": "async (self) -> 'None'",
+     "run_once": "async (self, budget_weight: 'int') -> 'None'",
+     "set_profile_queue": "(self, addresses: 'Sequence[str]') -> 'None'",
+     "snapshot": "(self) -> 'UniverseSnapshot'"
+    }
+   },
+   "UniverseSink": {
+    "methods": {
+     "on_account": "async (self, observation: 'AccountObservation') -> 'None'",
+     "on_gap": "async (self, gap: 'StreamGap') -> 'None'",
+     "on_trade": "async (self, trade: 'HlTrade', sizes: 'Mapping[str, float]') -> 'None'",
+     "refresh_profile": "async (self, address: 'str') -> 'None'"
+    }
+   }
+  },
+  "chain.universe.types": {
+   "AccountObservation": {
+    "fields": [
+     "prev: HlPositionCur | None",
+     "state: HlAccountState",
+     "cur: HlPositionCur",
+     "cause: Literal['poll', 'trade']",
+     "mark_price: float | None",
+     "price_lo: float | None",
+     "price_hi: float | None"
+    ],
+    "methods": {}
+   },
+   "BudgetState": {
+    "fields": [
+     "available: float",
+     "spent_60s: tuple[tuple[BudgetCategory, int], ...]",
+     "paused_until_ms: int | None",
+     "rate_factor: float"
+    ],
+    "methods": {}
+   },
+   "QueueState": {
+    "fields": [
+     "events: tuple[str, ...] = ()",
+     "probes: tuple[str, ...] = ()",
+     "census: tuple[str, ...] = ()",
+     "profiles: tuple[str, ...] = ()",
+     "in_flight: frozenset[str] = frozenset()"
+    ],
+    "methods": {}
+   },
+   "Task": {
+    "fields": [
+     "category: BudgetCategory",
+     "kind: TaskKind",
+     "address: str",
+     "cost: int",
+     "due_ms: int"
+    ],
+    "methods": {}
+   },
+   "TaskKind": [
+    "account",
+    "fills"
+   ],
+   "UniverseSnapshot": {
+    "fields": [
+     "ts_ms: int",
+     "ctx: HlCtx | None",
+     "positions: tuple[TrackedPosition, ...]",
+     "tier_counts: tuple[tuple[HlTier, int], ...]",
+     "universe_n: int",
+     "dropped_events_1h: int",
+     "leaderboard_last_ok_ms: int | None"
+    ],
+    "methods": {}
+   }
+  }
+ },
+ "settings": {
+  "binance_fapi_base_url": "CHAIN_BINANCE_FAPI_BASE_URL",
+  "binance_fapi_ws_url": "CHAIN_BINANCE_FAPI_WS_URL",
+  "bybit_base_url": "CHAIN_BYBIT_BASE_URL",
+  "bybit_ws_url": "CHAIN_BYBIT_WS_URL",
+  "cex_interval_s": "CHAIN_CEX_INTERVAL_S",
+  "cex_venues": "CHAIN_CEX_VENUES",
+  "db_url": "CHAIN_DB_URL",
+  "hl_base_url": "CHAIN_HL_BASE_URL",
+  "hl_enabled": "CHAIN_HL_ENABLED",
+  "hl_leaderboard_url": "CHAIN_HL_LEADERBOARD_URL",
+  "hl_ws_url": "CHAIN_HL_WS_URL",
+  "http_backoff_base_s": "CHAIN_HTTP_BACKOFF_BASE_S",
+  "http_backoff_jitter": "CHAIN_HTTP_BACKOFF_JITTER",
+  "http_backoff_max_s": "CHAIN_HTTP_BACKOFF_MAX_S",
+  "http_health_fail_threshold": "CHAIN_HTTP_HEALTH_FAIL_THRESHOLD",
+  "http_health_stale_cycles": "CHAIN_HTTP_HEALTH_STALE_CYCLES",
+  "http_max_retries": "CHAIN_HTTP_MAX_RETRIES",
+  "http_proxy": "CHAIN_HTTP_PROXY",
+  "http_retry_after_max_s": "CHAIN_HTTP_RETRY_AFTER_MAX_S",
+  "http_symbol_error_statuses": "CHAIN_HTTP_SYMBOL_ERROR_STATUSES",
+  "http_timeout_s": "CHAIN_HTTP_TIMEOUT_S",
+  "http_user_agent": "CHAIN_HTTP_USER_AGENT",
+  "interval_s": "CHAIN_INTERVAL_S",
+  "market_db_url": "CHAIN_MARKET_DB_URL",
+  "notify_feishu_secret": "NOTIFY_FEISHU_SECRET",
+  "notify_feishu_webhook": "NOTIFY_FEISHU_WEBHOOK",
+  "notify_min_severity": "NOTIFY_MIN_SEVERITY",
+  "notify_telegram_bot_token": "NOTIFY_TELEGRAM_BOT_TOKEN",
+  "notify_telegram_chat_id": "NOTIFY_TELEGRAM_CHAT_ID",
+  "notify_wecom_webhook": "NOTIFY_WECOM_WEBHOOK",
+  "okx_base_url": "CHAIN_OKX_BASE_URL",
+  "okx_ws_url": "CHAIN_OKX_WS_URL",
+  "publish_backoff_s": "CHAIN_PUBLISH_BACKOFF_S",
+  "publish_retries": "CHAIN_PUBLISH_RETRIES",
+  "publish_timeout_s": "CHAIN_PUBLISH_TIMEOUT_S",
+  "relay_ingest_secret": "RELAY_INGEST_SECRET",
+  "relay_ingest_url": "RELAY_INGEST_URL",
+  "retention_days": "CHAIN_RETENTION_DAYS",
+  "rules_dir": "CHAIN_RULES_DIR",
+  "status_path": "CHAIN_STATUS_PATH",
+  "symbol": "CHAIN_SYMBOL",
+  "ws_open_timeout_s": "CHAIN_WS_OPEN_TIMEOUT_S",
+  "ws_ping_interval_s": "CHAIN_WS_PING_INTERVAL_S",
+  "ws_ping_timeout_s": "CHAIN_WS_PING_TIMEOUT_S",
+  "ws_reconnect_max_s": "CHAIN_WS_RECONNECT_MAX_S"
+ },
+ "strict": {
+  "chain.calc.mathx": {
+   "Quadrant": [
+    "open_long",
+    "close_long",
+    "open_short",
+    "close_short",
+    "unknown"
+   ],
+   "clamp": "(value: 'float', lo: 'float', hi: 'float') -> 'float'",
+   "floor_bin": "(value: 'float', width: 'float') -> 'float'",
+   "mean_std": "(values: 'Sequence[float]') -> 'tuple[float, float] | None'",
+   "percentile": "(values: 'Sequence[float]', pct: 'float') -> 'float | None'",
+   "percentile_rank": "(values: 'Sequence[float]', value: 'float') -> 'float | None'",
+   "quadrant": "(price_delta: 'float', oi_delta: 'float', cvd: 'float | None') -> 'Quadrant'",
+   "round_sig": "(value: 'float', digits: 'int') -> 'float'",
+   "weighted_mean": "(pairs: 'Sequence[tuple[float, float]]') -> 'float | None'",
+   "weighted_quantile": "(pairs: 'Sequence[tuple[float, float]]', q: 'float') -> 'float | None'",
+   "wilder_atr": "(bars: 'Sequence[tuple[float, float, float]]', period: 'int') -> 'tuple[float | None, ...]'",
+   "zscore": "(values: 'Sequence[float]', value: 'float') -> 'float | None'"
+  },
+  "chain.calc.state_codec": {
+   "dump_state": "(state: 'object') -> 'str'",
+   "load_state": "(state_type: 'type[T]', payload: 'str') -> 'T'"
+  },
+  "chain.domain_cex": {
+   "BigTradeCell": {
+    "fields": [
+     "venue: CexVenue",
+     "symbol: str",
+     "open_ms: int",
+     "price_bin: float",
+     "tier: TradeTier",
+     "buy_base: float",
+     "sell_base: float",
+     "n: int"
+    ],
+    "methods": {}
+   },
+   "DataRes": [
+    "5m",
+    "1h"
+   ],
+   "LiqMinute": {
+    "fields": [
+     "venue: CexVenue",
+     "symbol: str",
+     "open_ms: int",
+     "long_usd: float",
+     "short_usd: float",
+     "complete: bool",
+     "lower_bound: bool"
+    ],
+    "methods": {}
+   },
+   "LiqOrder": {
+    "fields": [
+     "venue: CexVenue",
+     "symbol: str",
+     "ts_ms: int",
+     "side: PositionSide",
+     "size_base: float",
+     "price: float",
+     "price_kind: LiqPriceKind"
+    ],
+    "methods": {}
+   },
+   "LiqPriceKind": [
+    "bankruptcy",
+    "fill_avg"
+   ],
+   "MarketKind": [
+    "spot",
+    "perp",
+    "mark"
+   ],
+   "MktBar1m": {
+    "fields": [
+     "venue: str",
+     "market: MarketKind",
+     "symbol: str",
+     "open_ms: int",
+     "open: float",
+     "high: float",
+     "low: float",
+     "close: float",
+     "vol_base: float",
+     "buy_base: float | None = None",
+     "sell_base: float | None = None"
+    ],
+    "methods": {
+     "net_base": "property -> float | None",
+     "typical": "property -> float"
+    }
+   },
+   "MmrTier": {
+    "fields": [
+     "venue: CexVenue",
+     "symbol: str",
+     "tier: int",
+     "notional_cap_usd: float",
+     "mmr: float",
+     "max_leverage: float",
+     "as_of_ms: int",
+     "source: Literal['api', 'manual']"
+    ],
+    "methods": {}
+   },
+   "OiPoint": {
+    "fields": [
+     "venue: CexVenue",
+     "symbol: str",
+     "ts_ms: int",
+     "oi_base: float",
+     "oi_usd: float",
+     "res: DataRes"
+    ],
+    "methods": {}
+   },
+   "RatioPoint": {
+    "fields": [
+     "venue: CexVenue",
+     "symbol: str",
+     "kind: RatioKind",
+     "ts_ms: int",
+     "period: DataRes",
+     "long_share: float"
+    ],
+    "methods": {}
+   },
+   "TakerPoint": {
+    "fields": [
+     "venue: CexVenue",
+     "symbol: str",
+     "ts_ms: int",
+     "res: DataRes",
+     "buy_base: float",
+     "sell_base: float"
+    ],
+    "methods": {}
+   },
+   "TradeTier": [
+    "1",
+    "2",
+    "3"
+   ]
+  },
+  "chain.domain_hl": {
+   "BudgetCategory": [
+    "event",
+    "hot",
+    "probe",
+    "warm",
+    "profile",
+    "tail",
+    "cold"
+   ],
+   "BudgetUsage": {
+    "fields": [
+     "ts_ms: int",
+     "used_60s: int",
+     "by_category: Mapping[str, int]",
+     "rate_per_s: float",
+     "capacity: float",
+     "paused_until_ms: int | None",
+     "half_speed_until_ms: int | None",
+     "n_429_24h: int"
+    ],
+    "methods": {}
+   },
+   "HlAccountState": {
+    "fields": [
+     "address: str",
+     "ts_ms: int",
+     "account_value_usd: float",
+     "total_ntl_usd: float",
+     "maint_margin_usd: float",
+     "withdrawable_usd: float",
+     "positions: tuple[HlPosition, ...]",
+     "n_positions: int"
+    ],
+    "methods": {}
+   },
+   "HlCtx": {
+    "fields": [
+     "symbol: str",
+     "ts_ms: int",
+     "mark_price: float",
+     "oracle_price: float",
+     "mid_price: float | None",
+     "oi_base: float",
+     "funding_rate_pct: float",
+     "day_volume_usd: float | None = None"
+    ],
+    "methods": {}
+   },
+   "HlFill": {
+    "fields": [
+     "address: str",
+     "symbol: str",
+     "ts_ms: int",
+     "price: float",
+     "size_base: float",
+     "side: TakerSide",
+     "dir: str",
+     "start_position_base: float",
+     "closed_pnl_usd: float",
+     "fee_usd: float | None",
+     "crossed: bool",
+     "oid: int",
+     "tid: int",
+     "hash: str",
+     "liq_user: str | None = None",
+     "liq_method: str | None = None"
+    ],
+    "methods": {}
+   },
+   "HlLeaderRow": {
+    "fields": [
+     "address: str",
+     "account_value_usd: float",
+     "display_name: str | None",
+     "day: LeaderWindow",
+     "week: LeaderWindow",
+     "month: LeaderWindow",
+     "all_time: LeaderWindow"
+    ],
+    "methods": {}
+   },
+   "HlPosition": {
+    "fields": [
+     "address: str",
+     "symbol: str",
+     "ts_ms: int",
+     "size_base: float",
+     "entry_price: float",
+     "position_usd: float",
+     "unrealized_usd: float",
+     "liq_price: float | None",
+     "margin_mode: MarginMode",
+     "leverage: float",
+     "margin_used_usd: float",
+     "funding_since_open_usd: float"
+    ],
+    "methods": {
+     "side": "property -> PositionSide"
+    }
+   },
+   "HlTrade": {
+    "fields": [
+     "symbol: str",
+     "ts_ms: int",
+     "price: float",
+     "size_base: float",
+     "taker_side: TakerSide",
+     "buyer: str",
+     "seller: str",
+     "tid: int",
+     "hash: str"
+    ],
+    "methods": {}
+   },
+   "LeaderWindow": {
+    "fields": [
+     "pnl_usd: float",
+     "roi_pct: float",
+     "vlm_usd: float"
+    ],
+    "methods": {}
+   },
+   "LeaderboardResult": {
+    "fields": [
+     "rows: tuple[HlLeaderRow, ...]",
+     "validator: str | None",
+     "not_modified: bool"
+    ],
+    "methods": {}
+   },
+   "MarginMode": [
+    "cross",
+    "isolated"
+   ],
+   "StreamGap": {
+    "fields": [
+     "symbol: str",
+     "from_ms: int",
+     "to_ms: int"
+    ],
+    "methods": {}
+   },
+   "TakerSide": [
+    "buy",
+    "sell"
+   ]
+  },
+  "chain.domain_hl_rows": {
+   "AddressSource": [
+    "leaderboard",
+    "trades",
+    "seed",
+    "manual"
+   ],
+   "ChangeCause": [
+    "poll",
+    "trade",
+    "liq"
+   ],
+   "HlAddress": {
+    "fields": [
+     "address: str",
+     "source: AddressSource",
+     "first_seen_ms: int",
+     "tier: HlTier",
+     "pinned: bool = False",
+     "last_polled_ms: int | None = None",
+     "last_ok_ms: int | None = None",
+     "fail_count: int = 0",
+     "suspended_until_ms: int | None = None",
+     "btc_size: float | None = None",
+     "btc_ntl_usd: float | None = None",
+     "account_value_usd: float | None = None",
+     "month_pnl_usd: float | None = None",
+     "month_roi_pct: float | None = None",
+     "month_vlm_usd: float | None = None",
+     "tag: HlTag | None = None",
+     "is_whale: bool = False",
+     "tag_version: str | None = None"
+    ],
+    "methods": {}
+   },
+   "HlAggSample": {
+    "fields": [
+     "ts_ms: int",
+     "symbol: str",
+     "long_base: float",
+     "short_base: float",
+     "tracked_n: int",
+     "coverage_pct: float | None",
+     "mark_price: float | None",
+     "oi_base: float | None"
+    ],
+    "methods": {}
+   },
+   "HlCohortRow": {
+    "fields": [
+     "band_lo: float",
+     "side: PositionSide",
+     "address: str",
+     "first_ms: int",
+     "first_size_base: float",
+     "closed_ms: int | None = None"
+    ],
+    "methods": {}
+   },
+   "HlLiqEventRow": {
+    "fields": [
+     "ts_ms: int",
+     "address: str",
+     "symbol: str",
+     "side: PositionSide",
+     "size_base: float",
+     "price: float",
+     "ntl_usd: float",
+     "status: LiqEventStatus",
+     "method: str | None = None",
+     "closed_pnl_usd: float | None = None",
+     "prev_account_value_usd: float | None = None"
+    ],
+    "methods": {}
+   },
+   "HlPositionChange": {
+    "fields": [
+     "ts_ms: int",
+     "address: str",
+     "symbol: str",
+     "prev_size: float",
+     "new_size: float",
+     "entry_price: float | None",
+     "liq_price: float | None",
+     "mark_price: float",
+     "account_value_usd: float | None",
+     "cause: ChangeCause"
+    ],
+    "methods": {}
+   },
+   "HlPositionCur": {
+    "fields": [
+     "address: str",
+     "symbol: str",
+     "ts_ms: int",
+     "position: HlPosition | None",
+     "account_value_usd: float",
+     "total_ntl_usd: float",
+     "maint_margin_usd: float",
+     "withdrawable_usd: float",
+     "n_positions: int"
+    ],
+    "methods": {
+     "size_base": "property -> float"
+    }
+   },
+   "HlProfile": {
+    "fields": [
+     "address: str",
+     "window_days: int",
+     "as_of_ms: int",
+     "rounds_n: int",
+     "win_rate_pct: float | None",
+     "net_pnl_usd: float",
+     "vlm_usd: float",
+     "liq_n: int",
+     "maker_pct: float | None",
+     "fills_n: int",
+     "tag: HlTag | None",
+     "rule_version: str",
+     "cursor_ms: int"
+    ],
+    "methods": {}
+   },
+   "HlTier": [
+    "hot",
+    "warm",
+    "tail",
+    "cold"
+   ],
+   "HlTrackedTrade": {
+    "fields": [
+     "tid: int",
+     "address: str",
+     "symbol: str",
+     "ts_ms: int",
+     "side: TakerSide",
+     "action: MoveAction",
+     "size_base: float",
+     "price: float",
+     "prev_size_base: float"
+    ],
+    "methods": {
+     "new_size_base": "property -> float"
+    }
+   },
+   "LiqEventStatus": [
+    "suspected",
+    "confirmed",
+    "rejected"
+   ],
+   "TrackedPosition": {
+    "fields": [
+     "position: HlPosition",
+     "tier: HlTier",
+     "tag: HlTag | None",
+     "is_whale: bool",
+     "account_value_usd: float | None",
+     "last_ok_ms: int"
+    ],
+    "methods": {}
+   }
+  },
+  "chain.domain_store": {
+   "BudgetMinute": {
+    "fields": [
+     "ts_ms: int",
+     "used: int",
+     "peak_60s: int",
+     "by_category: Mapping[str, int]",
+     "n_429: int",
+     "dropped: int"
+    ],
+    "methods": {}
+   },
+   "CalcStateRecord": {
+    "fields": [
+     "key: str",
+     "rule_version: str",
+     "cursor_ms: int",
+     "payload: str",
+     "saved_ms: int"
+    ],
+    "methods": {}
+   },
+   "MetricPoint": {
+    "fields": [
+     "metric: str",
+     "symbol: str",
+     "ts_ms: int",
+     "value: float | None",
+     "rule_version: str"
+    ],
+    "methods": {}
+   },
+   "SmokeResult": {
+    "fields": [
+     "name: str",
+     "ok: bool",
+     "detail: str",
+     "latency_ms: int | None = None"
+    ],
+    "methods": {}
+   }
+  },
+  "chain.errors": {
+   "ConfigError": {
+    "base": "Exception"
+   },
+   "MarketDbError": {
+    "base": "Exception"
+   },
+   "StorageError": {
+    "base": "Exception"
+   }
+  },
+  "chain.ports": {
+   "BigTradeStream": {
+    "methods": {
+     "aclose": "async (self) -> 'None'",
+     "cells": "(self, symbol: 'str') -> 'AsyncIterator[BigTradeCell]'",
+     "health": "(self) -> 'SourceHealth'",
+     "venue": "property -> CexVenue"
+    }
+   },
+   "CexCollector": {
+    "methods": {
+     "aclose": "async (self) -> 'None'",
+     "health": "(self) -> 'SourceHealth'",
+     "venue": "property -> CexVenue"
+    }
+   },
+   "HlBudget": {
+    "methods": {
+     "acquire": "async (self, cost: 'int', category: 'str') -> 'None'",
+     "note_rate_limited": "(self) -> 'None'",
+     "usage": "(self) -> 'BudgetUsage'"
+    }
+   },
+   "HlInfoSource": {
+    "methods": {
+     "aclose": "async (self) -> 'None'",
+     "fetch_account": "async (self, address: 'str', *, category: 'str') -> 'HlAccountState'",
+     "fetch_ctx": "async (self, symbol: 'str') -> 'HlCtx'",
+     "fetch_fills": "async (self, address: 'str', start_ms: 'int', end_ms: 'int', *, category: 'str') -> 'list[HlFill]'",
+     "health": "(self) -> 'SourceHealth'"
+    }
+   },
+   "HlLeaderboardSource": {
+    "methods": {
+     "aclose": "async (self) -> 'None'",
+     "fetch": "async (self, validator: 'str | None') -> 'LeaderboardResult'",
+     "health": "(self) -> 'SourceHealth'"
+    }
+   },
+   "HlStream": {
+    "methods": {
+     "accounts": "(self, addresses: 'Sequence[str]') -> 'AsyncIterator[HlAccountState]'",
+     "aclose": "async (self) -> 'None'",
+     "ctx": "(self, symbol: 'str') -> 'AsyncIterator[HlCtx]'",
+     "health": "(self) -> 'SourceHealth'",
+     "trades": "(self, symbol: 'str') -> 'AsyncIterator[HlTrade | StreamGap]'"
+    }
+   },
+   "LiqOrderSource": {
+    "methods": {
+     "fetch_liq_orders": "async (self, symbol: 'str', since_ms: 'int') -> 'list[LiqOrder]'"
+    }
+   },
+   "MarketReader": {
+    "methods": {
+     "bars_1m": "(self, venue: 'str', market: 'str', symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[MktBar1m, ...]'",
+     "close": "(self) -> 'None'",
+     "health": "(self) -> 'SourceHealth'",
+     "latest_bar_ms": "(self, venue: 'str', market: 'str', symbol: 'str') -> 'int | None'",
+     "liq_minutes": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[LiqMinute, ...]'"
+    }
+   },
+   "MmrTierSource": {
+    "methods": {
+     "fetch_mmr_tiers": "async (self, symbol: 'str') -> 'list[MmrTier]'"
+    }
+   },
+   "OiHistorySource": {
+    "methods": {
+     "fetch_oi_history": "async (self, symbol: 'str', start_ms: 'int', end_ms: 'int', res: 'str') -> 'list[OiPoint]'"
+    }
+   },
+   "RatioSource": {
+    "methods": {
+     "fetch_ratios": "async (self, symbol: 'str', kind: 'str', start_ms: 'int', end_ms: 'int', period: 'str') -> 'list[RatioPoint]'",
+     "ratio_kinds": "property -> frozenset[str]"
+    }
+   },
+   "TakerVolumeSource": {
+    "methods": {
+     "fetch_taker": "async (self, symbol: 'str', start_ms: 'int', end_ms: 'int', res: 'str') -> 'list[TakerPoint]'"
+    }
+   }
+  },
+  "chain.ports_store": {
+   "CexStore": {
+    "methods": {
+     "big_trades": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[BigTradeCell, ...]'",
+     "first_big_trade_ms": "(self, symbol: 'str') -> 'int | None'",
+     "insert_liq_orders": "(self, orders: 'Sequence[LiqOrder]') -> 'int'",
+     "liq_orders": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[LiqOrder, ...]'",
+     "mmr_tiers": "(self, symbol: 'str') -> 'tuple[MmrTier, ...]'",
+     "oi_points": "(self, venue: 'CexVenue', symbol: 'str', res: 'DataRes', start_ms: 'int', end_ms: 'int') -> 'tuple[OiPoint, ...]'",
+     "prune_cex": "(self, cutoff_ms: 'int') -> 'int'",
+     "ratio_points": "(self, venue: 'CexVenue', symbol: 'str', kind: 'RatioKind', period: 'DataRes', start_ms: 'int', end_ms: 'int') -> 'tuple[RatioPoint, ...]'",
+     "replace_mmr_tiers": "(self, venue: 'CexVenue', symbol: 'str', tiers: 'Sequence[MmrTier]') -> 'int'",
+     "taker_points": "(self, venue: 'CexVenue', symbol: 'str', res: 'DataRes', start_ms: 'int', end_ms: 'int') -> 'tuple[TakerPoint, ...]'",
+     "upsert_big_trades": "(self, cells: 'Sequence[BigTradeCell]') -> 'int'",
+     "upsert_oi": "(self, points: 'Sequence[OiPoint]') -> 'int'",
+     "upsert_ratios": "(self, points: 'Sequence[RatioPoint]') -> 'int'",
+     "upsert_taker": "(self, points: 'Sequence[TakerPoint]') -> 'int'"
+    }
+   },
+   "ChainStore": {
+    "methods": {}
+   },
+   "HlStore": {
+    "methods": {
+     "addresses": "(self) -> 'tuple[HlAddress, ...]'",
+     "agg_samples": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[HlAggSample, ...]'",
+     "cohorts": "(self) -> 'tuple[HlCohortRow, ...]'",
+     "fills": "(self, address: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[HlFill, ...]'",
+     "hl_liq_events": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[HlLiqEventRow, ...]'",
+     "insert_agg_sample": "(self, sample: 'HlAggSample') -> 'None'",
+     "insert_position_changes": "(self, rows: 'Sequence[HlPositionChange]') -> 'int'",
+     "insert_tracked_trades": "(self, rows: 'Sequence[HlTrackedTrade]') -> 'int'",
+     "position_changes": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[HlPositionChange, ...]'",
+     "positions": "(self, symbol: 'str') -> 'tuple[HlPositionCur, ...]'",
+     "profiles": "(self, window_days: 'int | None' = None) -> 'tuple[HlProfile, ...]'",
+     "tracked_trades": "(self, symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[HlTrackedTrade, ...]'",
+     "upsert_addresses": "(self, rows: 'Sequence[HlAddress]') -> 'int'",
+     "upsert_cohorts": "(self, rows: 'Sequence[HlCohortRow]') -> 'int'",
+     "upsert_fills": "(self, rows: 'Sequence[HlFill]') -> 'int'",
+     "upsert_hl_liq_events": "(self, rows: 'Sequence[HlLiqEventRow]') -> 'int'",
+     "upsert_positions": "(self, rows: 'Sequence[HlPositionCur]') -> 'int'",
+     "upsert_profiles": "(self, rows: 'Sequence[HlProfile]') -> 'int'"
+    }
+   },
+   "OpsStore": {
+    "methods": {
+     "budget_minutes": "(self, start_ms: 'int', end_ms: 'int') -> 'tuple[BudgetMinute, ...]'",
+     "close": "(self) -> 'None'",
+     "delete_calc_states": "(self, prefix: 'str' = '') -> 'int'",
+     "deliveries_for": "(self, event_ids: 'Sequence[str]') -> 'tuple[Delivery, ...]'",
+     "get_meta": "(self, key: 'str') -> 'str | None'",
+     "insert_metric_points": "(self, points: 'Sequence[MetricPoint]') -> 'int'",
+     "insert_sentinel_events": "(self, events: 'Sequence[SentinelEvent]') -> 'int'",
+     "latest_sentinel_events": "(self, limit: 'int') -> 'tuple[SentinelEvent, ...]'",
+     "load_calc_state": "(self, key: 'str') -> 'CalcStateRecord | None'",
+     "metric_points": "(self, metric: 'str', symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[MetricPoint, ...]'",
+     "prune": "(self, cutoffs: 'Mapping[str, int]') -> 'Mapping[str, int]'",
+     "prune_sentinel_events": "(self, cutoff_ms: 'int') -> 'int'",
+     "record_delivery": "(self, delivery: 'Delivery') -> 'None'",
+     "save_calc_state": "(self, record: 'CalcStateRecord') -> 'None'",
+     "sentinel_events": "(self, start_ms: 'int', end_ms: 'int') -> 'tuple[SentinelEvent, ...]'",
+     "sentinel_events_by_key": "(self, dedup_key: 'str', since_ms: 'int') -> 'tuple[SentinelEvent, ...]'",
+     "set_meta": "(self, key: 'str', value: 'str') -> 'None'",
+     "upsert_budget_minutes": "(self, rows: 'Sequence[BudgetMinute]') -> 'int'"
+    }
+   }
+  },
+  "chain.rules.bundle": {
+   "ChainRules": {
+    "fields": [
+     "universe: HlUniverseRules",
+     "hl_calc: HlCalcRules",
+     "profiles: ProfileRules",
+     "cex: CexRules",
+     "liq_est: LiqEstRules",
+     "panorama: PanoramaRules",
+     "ladder: ChainLadderRules",
+     "sentinels: EngineCfg"
+    ],
+    "methods": {}
+   },
+   "load_chain_rules": "(rules_dir: 'Path | None' = None) -> 'ChainRules'"
+  },
+  "chain.rules.cex": {
+   "BaselineRules": {
+    "fields": [
+     "window_days",
+     "percentile",
+     "min_oi_pct",
+     "min_hours"
+    ],
+    "methods": {}
+   },
+   "BatchCostRules": {
+    "fields": [
+     "lo_pct",
+     "hi_pct"
+    ],
+    "methods": {}
+   },
+   "BatchDisplayRules": {
+    "fields": [
+     "max_items",
+     "status_labels"
+    ],
+    "methods": {}
+   },
+   "BatchMergeRules": {
+    "fields": [
+     "max_gap_h",
+     "mid_atr_ratio"
+    ],
+    "methods": {}
+   },
+   "BatchStatusRules": {
+    "fields": [
+     "buffer_width_ratio",
+     "buffer_atr_ratio",
+     "red_window_h",
+     "cleared_max",
+     "expire_h",
+     "stop_red_min",
+     "profit_red_min",
+     "holding_min",
+     "fresh_h",
+     "cleared_show_h"
+    ],
+    "methods": {}
+   },
+   "CexRules": {
+    "fields": [
+     "rule_version",
+     "oi_side_factor",
+     "hours",
+     "baseline",
+     "direction",
+     "cost",
+     "merge",
+     "status",
+     "lots",
+     "display",
+     "resonance",
+     "tilt",
+     "fetch",
+     "unavailable",
+     "venue_disabled_reason"
+    ],
+    "methods": {}
+   },
+   "DirectionRules": {
+    "fields": [
+     "flat_atr_ratio",
+     "conf_high",
+     "conf_mid"
+    ],
+    "methods": {}
+   },
+   "FetchRules": {
+    "fields": [
+     "delay_s",
+     "retries",
+     "retry_gap_s"
+    ],
+    "methods": {}
+   },
+   "HourRules": {
+    "fields": [
+     "cvd_min_minutes",
+     "atr_period",
+     "oi_tolerance_min"
+    ],
+    "methods": {}
+   },
+   "LotRules": {
+    "fields": [
+     "window_h"
+    ],
+    "methods": {}
+   },
+   "ResonanceRules": {
+    "fields": [
+     "top_n",
+     "min_overlap_pct"
+    ],
+    "methods": {}
+   },
+   "TiltBaseline": {
+    "fields": [
+     "period",
+     "window_days"
+    ],
+    "methods": {
+     "expected_samples": "property -> int"
+    }
+   },
+   "TiltRules": {
+    "fields": [
+     "baseline",
+     "min_sample_ratio",
+     "z_min",
+     "notes"
+    ],
+    "methods": {}
+   },
+   "load_cex_rules": "(path: 'Path | None' = None) -> 'CexRules'",
+   "parse_cex_rules": "(raw: 'str | bytes') -> 'CexRules'"
+  },
+  "chain.rules.hl_calc": {
+   "CostBandRules": {
+    "fields": [
+     "width_usd",
+     "range_pct",
+     "max_bands",
+     "mixed_diff_pct",
+     "cohort_min_n",
+     "flow_window_h",
+     "labels"
+    ],
+    "methods": {}
+   },
+   "CoverageRules": {
+    "fields": [
+     "census_below_pct",
+     "ok_min_pct",
+     "degraded_stale_pct"
+    ],
+    "methods": {}
+   },
+   "HlCalcRules": {
+    "fields": [
+     "rule_version",
+     "coverage",
+     "liq_map",
+     "magnet",
+     "cost_band",
+     "liq_detect",
+     "events"
+    ],
+    "methods": {}
+   },
+   "HlEventListRules": {
+    "fields": [
+     "max_smart",
+     "max_liq",
+     "window_h"
+    ],
+    "methods": {}
+   },
+   "LiqDetectRules": {
+    "fields": [
+     "min_drop_pct",
+     "px_tolerance_pct",
+     "min_ntl_usd"
+    ],
+    "methods": {}
+   },
+   "LiqMapRules": {
+    "fields": [
+     "min_pos_usd",
+     "bin_usd",
+     "range_pct"
+    ],
+    "methods": {}
+   },
+   "MagnetRules": {
+    "fields": [
+     "range_pct",
+     "threshold",
+     "min_usd",
+     "min_coverage_pct"
+    ],
+    "methods": {}
+   },
+   "load_hl_calc": "(path: 'Path | None' = None) -> 'HlCalcRules'",
+   "parse_hl_calc": "(raw: 'str | bytes') -> 'HlCalcRules'"
+  },
+  "chain.rules.hl_universe": {
+   "BudgetRules": {
+    "fields": [
+     "server_limit_per_min",
+     "target_share",
+     "external_reserve_per_min",
+     "burst",
+     "pause_s",
+     "half_speed_s",
+     "half_speed_factor",
+     "weights",
+     "quotas_per_min",
+     "priority"
+    ],
+    "methods": {
+     "rate_per_min": "property -> float",
+     "rate_per_s": "property -> float"
+    }
+   },
+   "CensusRules": {
+    "fields": [
+     "interval_min",
+     "min_account_value_usd"
+    ],
+    "methods": {}
+   },
+   "CtxRules": {
+    "fields": [
+     "max_age_s",
+     "fallback_poll_s"
+    ],
+    "methods": {}
+   },
+   "EventRules": {
+    "fields": [
+     "debounce_s",
+     "max_per_min"
+    ],
+    "methods": {}
+   },
+   "FailureRules": {
+    "fields": [
+     "max_consecutive",
+     "suspend_h"
+    ],
+    "methods": {}
+   },
+   "FreshnessRules": {
+    "fields": [
+     "hot",
+     "warm",
+     "tail"
+    ],
+    "methods": {
+     "limit_s": "(self, tier: 'HlTier') -> 'int | None'"
+    }
+   },
+   "HlUniverseRules": {
+    "fields": [
+     "rule_version",
+     "budget",
+     "event",
+     "probe",
+     "census",
+     "tiers",
+     "freshness_s",
+     "ctx",
+     "failure",
+     "user_stream",
+     "pinned",
+     "seed",
+     "retention_days"
+    ],
+    "methods": {}
+   },
+   "ProbeRules": {
+    "fields": [
+     "max_per_min",
+     "window_min",
+     "cum_usd",
+     "single_usd",
+     "admit_usd",
+     "lru_max"
+    ],
+    "methods": {}
+   },
+   "QuotaRules": {
+    "fields": [
+     "event",
+     "hot",
+     "probe",
+     "warm",
+     "profile",
+     "tail"
+    ],
+    "methods": {
+     "of": "(self, category: 'BudgetCategory') -> 'int | None'",
+     "total": "property -> int"
+    }
+   },
+   "RetentionRules": {
+    "fields": [
+     "changes",
+     "agg_samples",
+     "tracked_trades",
+     "fills",
+     "cohorts_closed",
+     "liq_events",
+     "budget_minutes"
+    ],
+    "methods": {}
+   },
+   "SeedRules": {
+    "fields": [
+     "enabled",
+     "attribution"
+    ],
+    "methods": {}
+   },
+   "TierRules": {
+    "fields": [
+     "hot_n",
+     "warm_n",
+     "min_usd",
+     "retier_s",
+     "demote_ratio",
+     "hot_s",
+     "warm_s",
+     "tail_s",
+     "cold_recheck_days"
+    ],
+    "methods": {
+     "interval_s": "(self, tier: 'HlTier') -> 'float'"
+    }
+   },
+   "UserStreamRules": {
+    "fields": [
+     "max_addresses"
+    ],
+    "methods": {}
+   },
+   "WeightRules": {
+    "fields": [
+     "account",
+     "ctx",
+     "fills_page",
+     "fills_extra_per_rows",
+     "fills_extra"
+    ],
+    "methods": {}
+   },
+   "load_hl_universe": "(path: 'Path | None' = None) -> 'HlUniverseRules'",
+   "parse_hl_universe": "(raw: 'str | bytes') -> 'HlUniverseRules'"
+  },
+  "chain.rules.ladder": {
+   "ChainLadderCat": [
+    "hl_liq",
+    "hl_cost",
+    "liq_est",
+    "hl_liq_past",
+    "hl_smart",
+    "liq_est_swept",
+    "cex_batch"
+   ],
+   "ChainLadderRules": {
+    "fields": [
+     "rule_version",
+     "bucket_usd",
+     "view_pct",
+     "strength_high_min",
+     "past_window_h",
+     "categories",
+     "priority"
+    ],
+    "methods": {}
+   },
+   "LadderCatRules": {
+    "fields": [
+     "id",
+     "name",
+     "side"
+    ],
+    "methods": {}
+   },
+   "LadderPriorityRules": {
+    "fields": [
+     "hl_liq",
+     "hl_cost",
+     "liq_est",
+     "liq_est_resonance_bonus",
+     "hl_liq_past",
+     "hl_smart",
+     "liq_est_swept",
+     "cex_batch"
+    ],
+    "methods": {}
+   },
+   "SmartPriorityRules": {
+    "fields": [
+     "by_tag",
+     "untagged",
+     "whale_bonus"
+    ],
+    "methods": {}
+   },
+   "load_chain_ladder": "(path: 'Path | None' = None) -> 'ChainLadderRules'",
+   "parse_chain_ladder": "(raw: 'str | bytes') -> 'ChainLadderRules'"
+  },
+  "chain.rules.liq_est": {
+   "BandRules": {
+    "fields": [
+     "model_bin_usd",
+     "smooth_bins",
+     "range_pct",
+     "high_pct",
+     "med_pct",
+     "max_per_side",
+     "out_bin_usd"
+    ],
+    "methods": {}
+   },
+   "CalibrationGrid": {
+    "fields": [
+     "half_life_h",
+     "taker_clip",
+     "noise_oi_pct"
+    ],
+    "methods": {}
+   },
+   "CalibrationRules": {
+    "fields": [
+     "fit_venue",
+     "train_days",
+     "test_days",
+     "min_lift",
+     "min_spearman",
+     "min_days",
+     "volatile_day_pct",
+     "min_volatile_days",
+     "hit_ratio",
+     "hit_window_h",
+     "hit_baseline_days",
+     "random_draws",
+     "random_seed",
+     "max_age_days",
+     "grid"
+    ],
+    "methods": {}
+   },
+   "LeverageTier": {
+    "fields": [
+     "lev",
+     "w"
+    ],
+    "methods": {}
+   },
+   "LiqEstRules": {
+    "fields": [
+     "rule_version",
+     "step_min",
+     "profiles",
+     "noise",
+     "taker_share",
+     "mmr_fallback",
+     "mmr_refresh_h",
+     "min_history_ratio",
+     "bands",
+     "resonance",
+     "swept",
+     "calibration",
+     "unavailable",
+     "disclaimer",
+     "disclaimer_calibrated"
+    ],
+    "methods": {}
+   },
+   "LiqProfileRules": {
+    "fields": [
+     "window_h",
+     "half_life_h",
+     "leverage"
+    ],
+    "methods": {}
+   },
+   "MmrFallback": {
+    "fields": [
+     "mmr",
+     "source",
+     "verified"
+    ],
+    "methods": {}
+   },
+   "NoiseRules": {
+    "fields": [
+     "oi_pct",
+     "min_base"
+    ],
+    "methods": {}
+   },
+   "ProfileResonanceRules": {
+    "fields": [
+     "bin_usd",
+     "top_pct"
+    ],
+    "methods": {}
+   },
+   "SweptRules": {
+    "fields": [
+     "window_h",
+     "actual_window_min",
+     "max_items"
+    ],
+    "methods": {}
+   },
+   "TakerShareRules": {
+    "fields": [
+     "lo",
+     "hi",
+     "default"
+    ],
+    "methods": {}
+   },
+   "load_liq_est_rules": "(path: 'Path | None' = None) -> 'LiqEstRules'",
+   "parse_liq_est_rules": "(raw: 'str | bytes') -> 'LiqEstRules'"
+  },
+  "chain.rules.panorama": {
+   "BigRules": {
+    "fields": [
+     "tiers_usd",
+     "store_bin_usd"
+    ],
+    "methods": {}
+   },
+   "HlFootprintRules": {
+    "fields": [
+     "min_pos_usd"
+    ],
+    "methods": {}
+   },
+   "PanoramaRules": {
+    "fields": [
+     "rule_version",
+     "primary",
+     "net_series",
+     "views",
+     "quad_min_col_min",
+     "hl",
+     "big",
+     "max_cells",
+     "sig_digits",
+     "max_bytes"
+    ],
+    "methods": {}
+   },
+   "SeriesRef": {
+    "fields": [
+     "venue",
+     "market"
+    ],
+    "methods": {
+     "key": "property -> str"
+    }
+   },
+   "ViewRules": {
+    "fields": [
+     "id",
+     "col_min",
+     "cols",
+     "bin_usd"
+    ],
+    "methods": {}
+   },
+   "load_panorama_rules": "(path: 'Path | None' = None) -> 'PanoramaRules'",
+   "parse_panorama_rules": "(raw: 'str | bytes') -> 'PanoramaRules'"
+  },
+  "chain.rules.profiles": {
+   "MarketMakerRules": {
+    "fields": [
+     "min_fills",
+     "min_maker_pct",
+     "min_rounds"
+    ],
+    "methods": {}
+   },
+   "MoveRules": {
+    "fields": [
+     "min_usd",
+     "merge_window_s",
+     "mismatch_pct",
+     "recent_max"
+    ],
+    "methods": {}
+   },
+   "ProfileRules": {
+    "fields": [
+     "rule_version",
+     "stage",
+     "window_days",
+     "short_window_days",
+     "mm",
+     "smart",
+     "weak",
+     "whale",
+     "moves",
+     "select"
+    ],
+    "methods": {}
+   },
+   "SelectRules": {
+    "fields": [
+     "leaderboard_top_n",
+     "leaderboard_bottom_n",
+     "max_addresses",
+     "refresh_h"
+    ],
+    "methods": {}
+   },
+   "SmartRules": {
+    "fields": [
+     "min_rounds",
+     "min_win_rate_pct",
+     "min_net_pnl_usd",
+     "max_liq_n"
+    ],
+    "methods": {}
+   },
+   "WeakRules": {
+    "fields": [
+     "min_rounds",
+     "max_win_rate_pct",
+     "max_net_pnl_usd",
+     "min_liq_n"
+    ],
+    "methods": {}
+   },
+   "WhaleRules": {
+    "fields": [
+     "min_usd"
+    ],
+    "methods": {}
+   },
+   "load_profiles": "(path: 'Path | None' = None) -> 'ProfileRules'",
+   "parse_profiles": "(raw: 'str | bytes') -> 'ProfileRules'"
+  },
+  "chain.sentinel.snapshot": {
+   "ChainDataKind": [
+    "hl",
+    "cex",
+    "liq_est",
+    "big_trades",
+    "health"
+   ],
+   "ChainSnapshot": {
+    "fields": [
+     "now_ms: int",
+     "hl: HlPositionsBlock | None",
+     "cex: CexPositionsBlock | None",
+     "liq_est: LiqEstBlock | None",
+     "new_big_trades: tuple[BigTradeCell, ...]",
+     "health: tuple[SourceHealth, ...]",
+     "magnet_label_rounds: int",
+     "coverage_low_since_ms: int | None",
+     "leaderboard_last_ok_ms: int | None",
+     "marketdb_bad_since_ms: int | None",
+     "hl_429_10m: int"
+    ],
+    "methods": {}
+   },
+   "available_kinds": "(snapshot: 'ChainSnapshot') -> 'frozenset[ChainDataKind]'"
+  }
+ }
+}

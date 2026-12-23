@@ -1,0 +1,64 @@
+{
+  "rule_version": "hl-universe-rules-v1",
+  "budget": {
+    "server_limit_per_min": 1200,
+    "target_share": 0.75,
+    "external_reserve_per_min": 40,
+    "burst": 200,
+    "pause_s": 5,
+    "half_speed_s": 60,
+    "half_speed_factor": 0.5,
+    "weights": {
+      "account": 2,
+      "ctx": 20,
+      "fills_page": 20,
+      "fills_extra_per_rows": 20,
+      "fills_extra": 1
+    },
+    "quotas_per_min": {
+      "event": 180,
+      "hot": 300,
+      "probe": 40,
+      "warm": 240,
+      "profile": 20,
+      "tail": 80
+    },
+    "priority": ["event", "hot", "probe", "warm", "profile", "tail", "cold"]
+  },
+  "event": { "debounce_s": 8, "max_per_min": 90 },
+  "probe": {
+    "max_per_min": 20,
+    "window_min": 60,
+    "cum_usd": 50000,
+    "single_usd": 25000,
+    "admit_usd": 50000,
+    "lru_max": 50000
+  },
+  "census": { "interval_min": 60, "min_account_value_usd": 100000 },
+  "tiers": {
+    "hot_n": 300,
+    "warm_n": 1200,
+    "min_usd": 50000,
+    "retier_s": 900,
+    "demote_ratio": 1.1,
+    "hot_s": 120,
+    "warm_s": 600,
+    "tail_s": 1800,
+    "cold_recheck_days": 7
+  },
+  "freshness_s": { "hot": 180, "warm": 900, "tail": 2700 },
+  "ctx": { "max_age_s": 180, "fallback_poll_s": 60 },
+  "failure": { "max_consecutive": 5, "suspend_h": 24 },
+  "user_stream": { "max_addresses": 10 },
+  "pinned": [],
+  "seed": { "enabled": false, "attribution": "" },
+  "retention_days": {
+    "changes": 90,
+    "agg_samples": 90,
+    "tracked_trades": 8,
+    "fills": 35,
+    "cohorts_closed": 14,
+    "liq_events": 180,
+    "budget_minutes": 7
+  }
+}

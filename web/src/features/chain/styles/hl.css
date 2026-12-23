@@ -1,0 +1,355 @@
+/* 链上持仓层 · Hyperliquid（实测） */
+
+/* ---------- 覆盖率 ---------- */
+.cov {
+  display: grid;
+  gap: 0.7rem;
+}
+.cov__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.25rem 1.25rem;
+  align-items: center;
+}
+.cov__figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+}
+.cov__pct {
+  font-size: 1.85rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.cov__track {
+  display: grid;
+  gap: 0.3rem;
+}
+.cov__scale,
+.cov__hint {
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.cov__hint {
+  grid-column: 1 / -1;
+}
+.cov__bad {
+  color: var(--warn);
+}
+.cov__fail {
+  display: block;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 清算磁力 ---------- */
+.mag {
+  display: grid;
+  gap: 0.35rem;
+}
+.mag__head,
+.mag__sides {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.6rem;
+}
+.mag__sides {
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+.mag__label {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.mag__side {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.45rem;
+}
+
+/* ---------- 清算地图 ---------- */
+.lmap__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+.lmap,
+.lmap__tops {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+/* 画布按窄屏宽度设计：再宽也不放大，免得字号跟着变大 */
+.lmap__svg {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  height: auto;
+  touch-action: pan-y;
+}
+.lmap__zone {
+  fill: color-mix(in srgb, var(--text-3) 12%, transparent);
+}
+.lmap__grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.lmap__tick,
+.lmap__amt {
+  fill: var(--text-3);
+  font-family: var(--font-num);
+  font-size: 10.5px;
+}
+.lmap__amt {
+  fill: var(--text-2);
+}
+.lmap__bar--long {
+  fill: var(--up);
+}
+.lmap__bar--short {
+  fill: var(--down);
+}
+.lmap__bar.is-active {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.lmap__price {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.lmap__pricetext {
+  fill: var(--text);
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.lmap__read {
+  min-height: 2.6em;
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
+.lmap__toptitle {
+  margin-bottom: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+/* ---------- 四象限 ---------- */
+.quad__net {
+  font-size: 0.95rem;
+}
+.quad {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.quad__tile {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.quad__name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.quad__swatch {
+  flex: none;
+  width: 0.7rem;
+  height: 0.7rem;
+}
+.quad__share {
+  margin-left: auto;
+}
+.quad__ntl {
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.quad__kv {
+  display: grid;
+  gap: 0.05rem;
+  font-size: 0.86rem;
+}
+.quad__kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.quad__kv dt {
+  color: var(--text-3);
+}
+
+/* ---------- 成本带 ---------- */
+.cband__row.is-price > * {
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raise));
+  font-weight: 650;
+}
+.cband__flow > * {
+  padding-top: 0;
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raise));
+  color: var(--text-2);
+  font-size: 0.86rem;
+  white-space: normal;
+}
+.cband__row.is-price > * {
+  border-bottom: 0;
+}
+.cband__bar {
+  min-width: 8rem;
+}
+.cband__state {
+  padding-left: 0.45em;
+  border-left: 3px solid var(--text-3);
+}
+.cband__state--long {
+  border-left-color: var(--up);
+}
+.cband__state--short {
+  border-left-color: var(--down);
+}
+
+/* ---------- 动向与强平列表 ---------- */
+.ctags th,
+.ctags td {
+  padding-block: 0.15rem;
+}
+/* 字段排布看列表自身的宽度，不看视口：同一视口里它可能在半栏，也可能占整行 */
+.smoves {
+  display: grid;
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.smove,
+.hliq {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+.smove:last-child,
+.hliq:last-child {
+  border-bottom: 0;
+}
+.smove__head,
+.hliq__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.5rem;
+}
+.smove__usd {
+  color: var(--text-2);
+}
+.smove__time {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.hliq__ntl {
+  font-weight: 650;
+}
+.smove__kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem 0.9rem;
+  font-size: 0.88rem;
+}
+@container (min-width: 30rem) {
+  .smove__kv {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .smove__kv--six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .smove__wide {
+    grid-column: span 2;
+  }
+}
+@container (min-width: 46rem) {
+  .smove__kv {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .smove__kv--six {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.smove__kv > div {
+  min-width: 0;
+}
+.smove__kv dt {
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+.smove__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.9rem;
+  color: var(--text-2);
+  font-size: 0.84rem;
+}
+.smove__addr {
+  color: var(--text-3);
+}
+.smove__recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6rem;
+  min-width: 0;
+}
+.smove__recent > span {
+  color: var(--text-3);
+}
+.smove__recent ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.8rem;
+}
+.ctag {
+  padding: 0 0.4em;
+  border: 1px solid var(--tag, var(--line-strong));
+  border-radius: var(--radius);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.ctag--smart {
+  --tag: var(--f2);
+}
+.ctag--weak {
+  --tag: var(--f7);
+}
+.ctag--mm {
+  --tag: var(--f8);
+}
+.ctag--whale {
+  --tag: var(--f4);
+}
+.ctag--pending {
+  border-style: dashed;
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .cov__head,
+  .lmap__cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

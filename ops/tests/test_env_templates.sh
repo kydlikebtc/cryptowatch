@@ -130,5 +130,44 @@ else
   printf '跳过：没有 %s，未做服务配置的装载检查\n' "${MARKET_PYTHON}"
 fi
 
+# ---------------------------------------------------------------- P3：链上服务的变量
+readonly CHAIN_DEV_VARS="CHAIN_CEX_INTERVAL_S CHAIN_CEX_VENUES CHAIN_DB_URL CHAIN_HL_ENABLED CHAIN_HTTP_PROXY CHAIN_INTERVAL_S CHAIN_MARKET_DB_URL CHAIN_RETENTION_DAYS CHAIN_RULES_DIR CHAIN_STATUS_PATH CHAIN_SYMBOL"
+chain_names="$(grep -oE '^#? ?CHAIN_[A-Z0-9_]+=' "${OPS_DIR}/dev.env.example" | tr -d '# =' | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//' || true)"
+check "开发模板：列出本地会用到的 CHAIN_* 变量（实际：${chain_names:-无}）" test "${chain_names}" = "${CHAIN_DEV_VARS}"
+check "开发模板：只读市场库指向行情服务写的那个库" \
+  test "$(value_of "${OPS_DIR}/dev.env.example" CHAIN_MARKET_DB_URL)" = "$(value_of "${OPS_DIR}/dev.env.example" MARKET_DB_URL)"
+check "开发模板：链上服务用自己的库" \
+  test "$(value_of "${OPS_DIR}/dev.env.example" CHAIN_DB_URL)" = "sqlite:///data/chain.db"
+check "生产模板：说明了剔除 OKX 的写法" grep -q 'binance,bybit' "${OPS_DIR}/.env.example"
+for file in "${OPS_DIR}/.env.example" "${OPS_DIR}/dev.env.example" "${OPS_DIR}/compose.yml" "${REPO_DIR}/Makefile" "${REPO_DIR}/README.md"; do
+  check_not "$(basename "${file}")：没有完整的钱包地址" grep -Eqi '0x[0-9a-f]{40}' "${file}"
+done
+
+chain_settings_ok() {
+  # chain_settings_ok <python 表达式>：导入生成的文件后装载 chain.config.Settings，st 是装载结果。
+  # 先清掉继承来的同类变量，保证结果只取决于模板。
+  env -u NOTIFY_TELEGRAM_BOT_TOKEN -u NOTIFY_TELEGRAM_CHAT_ID -u NOTIFY_FEISHU_WEBHOOK \
+    -u NOTIFY_FEISHU_SECRET -u NOTIFY_WECOM_WEBHOOK -u NOTIFY_MIN_SEVERITY \
+    bash -c '
+      set -euo pipefail
+      for name in $(env | grep -oE "^CHAIN_[A-Z0-9_]+" || true); do unset "${name}"; done
+      set -a; . "$1"; set +a
+      LOG_LEVEL=CRITICAL "$2" -c "
+import sys
+from chain.config import Settings
+st = Settings()
+fields = Settings.model_fields
+sys.exit(0 if eval(sys.argv[1]) else 1)  # noqa: S307 - 表达式全部来自本测试文件
+" "$3"
+    ' _ "${GENERATED}" "${MARKET_PYTHON}" "$1"
+}
+if [ -x "${MARKET_PYTHON}" ]; then
+  check "生成的文件能被 chain 配置装载" chain_settings_ok "True"
+  check "开发模板写的取值与 chain 代码里的默认值一致" \
+    chain_settings_ok "all(getattr(st, n) == fields[n].default for n in ('db_url', 'symbol', 'interval_s', 'cex_interval_s', 'cex_venues', 'hl_enabled', 'retention_days', 'status_path', 'rules_dir', 'http_proxy'))"
+  check "chain 默认不启用任何推送渠道" \
+    chain_settings_ok "(st.notify_telegram_bot_token, st.notify_feishu_webhook, st.notify_wecom_webhook) == (None, None, None)"
+fi
+
 printf '\n通过 %d，失败 %d\n' "${passed}" "${failed}"
 test "${failed}" -eq 0

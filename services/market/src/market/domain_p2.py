@@ -16,6 +16,8 @@ from types import MappingProxyType
 from typing import Final, Literal
 
 from market.domain import MarketKind, Venue
+from sentinelkit.delivery import Delivery, DeliveryStatus
+from sentinelkit.reexport import rehome
 
 __all__ = [
     "TIMEFRAMES",
@@ -264,26 +266,4 @@ class CalcStateRecord:
     saved_ms: int
 
 
-DeliveryStatus = Literal["sent", "failed", "skipped"]
-
-
-@dataclass(frozen=True, slots=True)
-class Delivery:
-    """一条事件在一个渠道上的投递结果（每个 `(event_id, channel)` 只有一行，后写覆盖先写）。
-
-    Attributes:
-        event_id: `SentinelEvent.id`。
-        channel: 渠道名："telegram" | "feishu" | "wecom"。
-        status: sent 已送达；failed 重试耗尽仍失败；skipped 被渠道过滤（严重度 / 类别）或规则
-            标记为不外推。三种都算「已处理」，重启后不再重发。
-        attempts: 实际发送次数（skipped 为 0）。
-        ts_ms: 最后一次尝试 / 判定的时刻。
-        error: 失败的简短原因（不含令牌、不含 webhook 地址）；成功为 None。
-    """
-
-    event_id: str
-    channel: str
-    status: DeliveryStatus
-    attempts: int
-    ts_ms: int
-    error: str | None = None
+rehome(__name__, Delivery)  # 投递记录的定义在 sentinelkit（推送层共用），对外名字仍是本模块

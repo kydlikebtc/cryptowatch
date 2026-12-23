@@ -1,0 +1,17 @@
+{
+  "rule_version": "hl-profile-rules-v1",
+  "stage": "experimental",
+  "window_days": 30,
+  "short_window_days": 7,
+  "mm": { "min_fills": 10000, "min_maker_pct": 80, "min_rounds": 200 },
+  "smart": { "min_rounds": 10, "min_win_rate_pct": 60, "min_net_pnl_usd": 100000, "max_liq_n": 0 },
+  "weak": { "min_rounds": 10, "max_win_rate_pct": 40, "max_net_pnl_usd": -50000, "min_liq_n": 2 },
+  "whale": { "min_usd": 10000000 },
+  "moves": { "min_usd": 250000, "merge_window_s": 8, "mismatch_pct": 5, "recent_max": 5 },
+  "select": {
+    "leaderboard_top_n": 200,
+    "leaderboard_bottom_n": 200,
+    "max_addresses": 1500,
+    "refresh_h": 24
+  }
+}

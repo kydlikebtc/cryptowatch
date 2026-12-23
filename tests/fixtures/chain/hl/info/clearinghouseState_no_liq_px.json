@@ -1,0 +1,42 @@
+{
+ "marginSummary": {
+  "accountValue": "25330.731816",
+  "totalNtlPos": "12467.98553",
+  "totalRawUsd": "12862.746286",
+  "totalMarginUsed": "12467.98553"
+ },
+ "crossMarginSummary": {
+  "accountValue": "25330.731816",
+  "totalNtlPos": "12467.98553",
+  "totalRawUsd": "12862.746286",
+  "totalMarginUsed": "12467.98553"
+ },
+ "crossMaintenanceMarginUsed": "155.849819",
+ "withdrawable": "12862.746286",
+ "assetPositions": [
+  {
+   "type": "oneWay",
+   "position": {
+    "coin": "BTC",
+    "szi": "0.26341",
+    "leverage": {
+     "type": "cross",
+     "value": 1
+    },
+    "entryPx": "47297.8",
+    "positionValue": "12467.98553",
+    "unrealizedPnl": "9.267731",
+    "returnOnEquity": "0.0007438752",
+    "liquidationPx": null,
+    "marginUsed": "12467.98553",
+    "maxLeverage": 40,
+    "cumFunding": {
+     "allTime": "11597.0843",
+     "sinceOpen": "0.0",
+     "sinceChange": "0.0"
+    }
+   }
+  }
+ ],
+ "time": 1798016846057
+}

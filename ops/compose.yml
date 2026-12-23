@@ -6,6 +6,8 @@
 #   edge    caddy ↔ relay 的公开端口。
 #   ingest  internal 网络，只有 relay 与两个计算侧服务（squeeze、market）；写入口只在这张网上被使用，且不映射到宿主。
 #   egress  只有 squeeze 与 market，用来访问交易所等外部数据源。
+# P3 起计算侧多一个 chain：同样接 ingest 与 egress 两张网，固定地址也在中继的白名单里；
+# 它另外以只读方式挂 market 的数据卷（只读 1 分钟 K 线与强平桶，从不写入）。
 # relay 没有任何 ports 映射；它还用 RELAY_INGEST_ALLOW_IPS 只放行 squeeze 与 market 的固定地址，
 # 用 RELAY_TRUSTED_PROXIES 只信任 caddy 传来的 X-Forwarded-For。
 
@@ -41,7 +43,7 @@ services:
       RELAY_CODE_PREFIX: ${RELAY_CODE_PREFIX:?请在 ops/.env 里设置 RELAY_CODE_PREFIX}
       RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
       # 逗号分隔：只放行两个计算侧服务在 ingest 网络上的固定地址。
-      RELAY_INGEST_ALLOW_IPS: ${SQUEEZE_INGEST_IP:-172.30.20.20},${MARKET_INGEST_IP:-172.30.20.21}
+      RELAY_INGEST_ALLOW_IPS: ${SQUEEZE_INGEST_IP:-172.30.20.20},${MARKET_INGEST_IP:-172.30.20.21},${CHAIN_INGEST_IP:-172.30.20.22}
       RELAY_COOKIE_SECURE: ${RELAY_COOKIE_SECURE:-true}
       RELAY_EVICTION_POLICY: ${RELAY_EVICTION_POLICY:-least_recently_active}
       RELAY_TRUSTED_PROXIES: ${CADDY_EDGE_IP:-172.30.10.10}
@@ -145,6 +147,75 @@ services:
     # 收到 SIGTERM 后留时间收尾（关 WS 连接、提交未落库的成交桶、关库），超时才强杀。
     stop_grace_period: ${MARKET_STOP_GRACE_PERIOD:-30s}
 
+  # 链上服务（P3）：Hyperliquid 逐户持仓（实测）、三所估算批次与清算估算带、全景图，发布六个块；
+  # 自己的哨兵事件推到与 market 相同的 NOTIFY_* 渠道。
+  # 升级时中继必须先换成认识新块的版本，否则上报被拒收（unknown_block）；整套一起 up 时由 depends_on 保证先后。
+  chain:
+    <<: *python
+    command: ["python", "-m", "chain", "run"]
+    depends_on:
+      relay:
+        condition: service_healthy
+      # 只要求 market 先启动、不等它健康：行情库读不到时只有依赖它的模块输出 null，持仓层照常工作。
+      market:
+        condition: service_started
+    environment:
+      CHAIN_DB_URL: sqlite:////data/chain.db
+      # 行情服务的库，经下面的只读挂载打开；库还没建好、行情服务没在跑时按「读不到」处理，恢复后自动接上。
+      CHAIN_MARKET_DB_URL: sqlite:////market/market.db
+      CHAIN_SYMBOL: ${CHAIN_SYMBOL:-BTC}
+      CHAIN_HTTP_PROXY: ${CHAIN_HTTP_PROXY:-}
+      CHAIN_HTTP_USER_AGENT: ${CHAIN_HTTP_USER_AGENT:-chain-collector/0.1}
+      CHAIN_INTERVAL_S: ${CHAIN_INTERVAL_S:-60}
+      CHAIN_CEX_INTERVAL_S: ${CHAIN_CEX_INTERVAL_S:-300}
+      CHAIN_CEX_VENUES: ${CHAIN_CEX_VENUES:-binance,bybit,okx}
+      CHAIN_HL_ENABLED: ${CHAIN_HL_ENABLED:-true}
+      CHAIN_RETENTION_DAYS: ${CHAIN_RETENTION_DAYS:-220}
+      # 规则文件覆盖目录，是容器里的路径；留空用镜像自带的规则。
+      CHAIN_RULES_DIR: ${CHAIN_RULES_DIR:-}
+      # 数据源主机覆盖项：留空用采集器自带的官方地址。
+      CHAIN_HL_BASE_URL: ${CHAIN_HL_BASE_URL:-}
+      CHAIN_HL_WS_URL: ${CHAIN_HL_WS_URL:-}
+      CHAIN_HL_LEADERBOARD_URL: ${CHAIN_HL_LEADERBOARD_URL:-}
+      CHAIN_BINANCE_FAPI_BASE_URL: ${CHAIN_BINANCE_FAPI_BASE_URL:-}
+      CHAIN_BINANCE_FAPI_WS_URL: ${CHAIN_BINANCE_FAPI_WS_URL:-}
+      CHAIN_BYBIT_BASE_URL: ${CHAIN_BYBIT_BASE_URL:-}
+      CHAIN_BYBIT_WS_URL: ${CHAIN_BYBIT_WS_URL:-}
+      CHAIN_OKX_BASE_URL: ${CHAIN_OKX_BASE_URL:-}
+      CHAIN_OKX_WS_URL: ${CHAIN_OKX_WS_URL:-}
+      RELAY_INGEST_URL: http://relay:${RELAY_INGEST_PORT:-8081}
+      RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
+      # 每轮结束把「上次成功采集 / 发布」的时刻、覆盖率与近一小时 HL 权重写到这里，探活脚本读它。
+      CHAIN_STATUS_PATH: /data/chain.status.json
+      # 下面两个只给探活脚本用（ops/chain-healthcheck.py），服务本身不读。
+      CHAIN_HEALTH_STATUS_PATH: /data/chain.status.json
+      CHAIN_HEALTH_MAX_AGE_S: ${CHAIN_HEALTH_MAX_AGE_S:-300}
+      # 推送渠道与 market 共用同一组变量（各服务各自去重，同一事件每个渠道只发一次）；说明见 market 服务。
+      NOTIFY_TELEGRAM_BOT_TOKEN: ${NOTIFY_TELEGRAM_BOT_TOKEN:-}
+      NOTIFY_TELEGRAM_CHAT_ID: ${NOTIFY_TELEGRAM_CHAT_ID:-}
+      NOTIFY_FEISHU_WEBHOOK: ${NOTIFY_FEISHU_WEBHOOK:-}
+      NOTIFY_FEISHU_SECRET: ${NOTIFY_FEISHU_SECRET:-}
+      NOTIFY_WECOM_WEBHOOK: ${NOTIFY_WECOM_WEBHOOK:-}
+      NOTIFY_MIN_SEVERITY: ${NOTIFY_MIN_SEVERITY:-warn}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      ingest:
+        ipv4_address: ${CHAIN_INGEST_IP:-172.30.20.22}
+      egress: {}
+    volumes:
+      - chain_data:/data
+      # 只读：chain 不写行情库。WAL 库的只读挂载只用文件权限在本机模拟验证过，容器里的行为见 README「P3 未核实项」。
+      - market_data:/market:ro
+    # 同 market：看状态文件里「上次成功采集」与「上次成功发布」的时刻。
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/chain-healthcheck.py"]
+      interval: 60s
+      timeout: 5s
+      start_period: 180s
+      retries: 3
+    # 收尾依次是：等在途一轮发完、停采集、落库内存里的数据、发完推送队列、关连接，每一步都有自己的上限，合计约 40 秒。
+    stop_grace_period: ${CHAIN_STOP_GRACE_PERIOD:-45s}
+
   caddy:
     image: crypto-desk/web:${IMAGE_TAG:-local}
     build:
@@ -186,6 +257,7 @@ services:
       RELAY_DB_PATH: /data/relay/relay.db
       SQUEEZE_DB_PATH: /data/squeeze/squeeze.db
       MARKET_DB_PATH: /data/market/market.db
+      CHAIN_DB_PATH: /data/chain/chain.db
       RELAY_BLOCKS_DIR: /data/relay/blocks
       BACKUP_DIR: /backup
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:?请在 ops/.env 里设置 BACKUP_KEEP_DAYS}
@@ -194,6 +266,7 @@ services:
       - relay_data:/data/relay
       - squeeze_data:/data/squeeze
       - market_data:/data/market
+      - chain_data:/data/chain
       # 默认写进命名卷；把 BACKUP_TARGET 设成宿主机绝对路径（属主需为 10001）可直接落到宿主目录。
       - ${BACKUP_TARGET:-backup_data}:/backup
     healthcheck:
@@ -215,6 +288,7 @@ volumes:
   relay_data: {}
   squeeze_data: {}
   market_data: {}
+  chain_data: {}
   backup_data: {}
   caddy_data: {}
   caddy_config: {}

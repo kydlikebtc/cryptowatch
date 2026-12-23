@@ -1,0 +1,136 @@
+{
+  "说明": [
+    "动向判定的人工夹具：每例是一个地址的一串成交加一次确认轮询，期望值全部手算，供评审核对。",
+    "start = 成交前缓存的带符号仓位；trades = [距起点毫秒, 该地址的方向, 数量, 价格, tid]；",
+    "account = 之后那次轮询的真实仓位（size 为 0 表示已无仓位）；expect = 确认之后对外事件应有的值。",
+    "动作后仓位为 0 时 side 是被平掉的方向；反手的 delta 是旧仓与新仓之和。"
+  ],
+  "cases": [
+    {
+      "name": "开多：从 0 一笔买入",
+      "start": 0.0,
+      "trades": [[0, "buy", 5.0, 97000.0, 11]],
+      "account": { "offset_ms": 9000, "size": 5.0, "entry": 97000.0, "leverage": 10.0, "liq": 88200.0 },
+      "expect": { "action": "open", "side": "long", "delta": 5.0, "pos": 5.0, "price": 97000.0, "leverage": 10.0, "entry": 97000.0, "liq": 88200.0, "mismatch": false }
+    },
+    {
+      "name": "开空：三笔合并，价格按数量加权",
+      "start": 0.0,
+      "trades": [[0, "sell", 2.0, 97100.0, 21], [1500, "sell", 1.0, 97070.0, 22], [6000, "sell", 1.0, 96990.0, 23]],
+      "account": { "offset_ms": 15000, "size": -4.0, "entry": 97065.0, "leverage": 20.0, "liq": 101300.0 },
+      "expect": { "action": "open", "side": "short", "delta": 4.0, "pos": 4.0, "price": 97065.0, "leverage": 20.0, "entry": 97065.0, "liq": 101300.0, "mismatch": false }
+    },
+    {
+      "name": "开多：1 倍杠杆，接口不给强平价",
+      "start": 0.0,
+      "trades": [[0, "buy", 10.0, 96500.0, 31]],
+      "account": { "offset_ms": 9000, "size": 10.0, "entry": 96500.0, "leverage": 1.0, "liq": null },
+      "expect": { "action": "open", "side": "long", "delta": 10.0, "pos": 10.0, "price": 96500.0, "leverage": 1.0, "entry": 96500.0, "liq": null, "mismatch": false }
+    },
+    {
+      "name": "加多：10 加到 14",
+      "start": 10.0,
+      "trades": [[0, "buy", 4.0, 97200.0, 41]],
+      "account": { "offset_ms": 9000, "size": 14.0, "entry": 95800.0, "leverage": 5.0, "liq": 78000.0 },
+      "expect": { "action": "add", "side": "long", "delta": 4.0, "pos": 14.0, "price": 97200.0, "leverage": 5.0, "entry": 95800.0, "liq": 78000.0, "mismatch": false }
+    },
+    {
+      "name": "加空：-6 加到 -9",
+      "start": -6.0,
+      "trades": [[0, "sell", 3.0, 97300.0, 51]],
+      "account": { "offset_ms": 9000, "size": -9.0, "entry": 98100.0, "leverage": 10.0, "liq": 106900.0 },
+      "expect": { "action": "add", "side": "short", "delta": 3.0, "pos": 9.0, "price": 97300.0, "leverage": 10.0, "entry": 98100.0, "liq": 106900.0, "mismatch": false }
+    },
+    {
+      "name": "加多：同一毫秒吃掉三个对手单，tid 与成交先后相反",
+      "start": 20.0,
+      "trades": [[0, "buy", 1.0, 97000.0, 63], [0, "buy", 2.0, 97010.0, 62], [0, "buy", 3.0, 97020.0, 61]],
+      "account": { "offset_ms": 9000, "size": 26.0, "entry": 96000.0, "leverage": 10.0, "liq": 87300.0 },
+      "expect": { "action": "add", "side": "long", "delta": 6.0, "pos": 26.0, "price": 97013.333333, "leverage": 10.0, "entry": 96000.0, "liq": 87300.0, "mismatch": false }
+    },
+    {
+      "name": "减多：20 减到 12",
+      "start": 20.0,
+      "trades": [[0, "sell", 8.0, 97400.0, 71]],
+      "account": { "offset_ms": 9000, "size": 12.0, "entry": 95000.0, "leverage": 10.0, "liq": 86000.0 },
+      "expect": { "action": "reduce", "side": "long", "delta": 8.0, "pos": 12.0, "price": 97400.0, "leverage": 10.0, "entry": 95000.0, "liq": 86000.0, "mismatch": false }
+    },
+    {
+      "name": "减空：-30 减到 -25",
+      "start": -30.0,
+      "trades": [[0, "buy", 5.0, 96900.0, 81]],
+      "account": { "offset_ms": 9000, "size": -25.0, "entry": 99000.0, "leverage": 3.0, "liq": 128000.0 },
+      "expect": { "action": "reduce", "side": "short", "delta": 5.0, "pos": 25.0, "price": 96900.0, "leverage": 3.0, "entry": 99000.0, "liq": 128000.0, "mismatch": false }
+    },
+    {
+      "name": "减多：两笔合并",
+      "start": 9.0,
+      "trades": [[0, "sell", 2.0, 97000.0, 91], [7999, "sell", 3.0, 97050.0, 92]],
+      "account": { "offset_ms": 17000, "size": 4.0, "entry": 96100.0, "leverage": 25.0, "liq": 92600.0 },
+      "expect": { "action": "reduce", "side": "long", "delta": 5.0, "pos": 4.0, "price": 97030.0, "leverage": 25.0, "entry": 96100.0, "liq": 92600.0, "mismatch": false }
+    },
+    {
+      "name": "平多：全部卖出",
+      "start": 7.0,
+      "trades": [[0, "sell", 7.0, 97500.0, 101]],
+      "account": { "offset_ms": 9000, "size": 0.0, "entry": null, "leverage": null, "liq": null },
+      "expect": { "action": "close", "side": "long", "delta": 7.0, "pos": 0.0, "price": 97500.0, "leverage": null, "entry": null, "liq": null, "mismatch": false }
+    },
+    {
+      "name": "平空：全部买回",
+      "start": -12.5,
+      "trades": [[0, "buy", 12.5, 96800.0, 111]],
+      "account": { "offset_ms": 9000, "size": 0.0, "entry": null, "leverage": null, "liq": null },
+      "expect": { "action": "close", "side": "short", "delta": 12.5, "pos": 0.0, "price": 96800.0, "leverage": null, "entry": null, "liq": null, "mismatch": false }
+    },
+    {
+      "name": "平多：0.1 + 0.2 之类的浮点残差不算剩仓",
+      "start": 6.3,
+      "trades": [[0, "sell", 2.1, 97000.0, 121], [100, "sell", 2.1, 97000.0, 122], [200, "sell", 2.1, 97000.0, 123]],
+      "account": { "offset_ms": 9000, "size": 0.0, "entry": null, "leverage": null, "liq": null },
+      "expect": { "action": "close", "side": "long", "delta": 6.3, "pos": 0.0, "price": 97000.0, "leverage": null, "entry": null, "liq": null, "mismatch": false }
+    },
+    {
+      "name": "反手：多 5 变空 3",
+      "start": 5.0,
+      "trades": [[0, "sell", 8.0, 97250.0, 131]],
+      "account": { "offset_ms": 9000, "size": -3.0, "entry": 97250.0, "leverage": 10.0, "liq": 106000.0 },
+      "expect": { "action": "flip", "side": "short", "delta": 8.0, "pos": 3.0, "price": 97250.0, "leverage": 10.0, "entry": 97250.0, "liq": 106000.0, "mismatch": false }
+    },
+    {
+      "name": "反手：空 4 变多 6",
+      "start": -4.0,
+      "trades": [[0, "buy", 10.0, 97100.0, 141]],
+      "account": { "offset_ms": 9000, "size": 6.0, "entry": 97100.0, "leverage": 8.0, "liq": 85900.0 },
+      "expect": { "action": "flip", "side": "long", "delta": 10.0, "pos": 6.0, "price": 97100.0, "leverage": 8.0, "entry": 97100.0, "liq": 85900.0, "mismatch": false }
+    },
+    {
+      "name": "反手：先平掉多单、窗口内继续卖成空单，合成一次反手",
+      "start": 4.0,
+      "trades": [[0, "sell", 4.0, 97000.0, 151], [3000, "sell", 4.0, 96900.0, 152]],
+      "account": { "offset_ms": 12000, "size": -4.0, "entry": 96900.0, "leverage": 10.0, "liq": 105600.0 },
+      "expect": { "action": "flip", "side": "short", "delta": 8.0, "pos": 4.0, "price": 96950.0, "leverage": 10.0, "entry": 96900.0, "liq": 105600.0, "mismatch": false }
+    },
+    {
+      "name": "预测与实际不符：缓存以为没有仓位（预测开仓 10），实际已有 100，以实际为准改判加仓",
+      "start": 0.0,
+      "trades": [[0, "buy", 10.0, 97000.0, 161]],
+      "account": { "offset_ms": 9000, "size": 110.0, "entry": 95200.0, "leverage": 5.0, "liq": 77000.0 },
+      "expect": { "action": "add", "side": "long", "delta": 10.0, "pos": 110.0, "price": 97000.0, "leverage": 5.0, "entry": 95200.0, "liq": 77000.0, "mismatch": true }
+    },
+    {
+      "name": "预测与实际不符：预测平仓，实际还剩 6，以实际为准改判减仓",
+      "start": 10.0,
+      "trades": [[0, "sell", 10.0, 97000.0, 171]],
+      "account": { "offset_ms": 9000, "size": 6.0, "entry": 96000.0, "leverage": 10.0, "liq": 87000.0 },
+      "expect": { "action": "reduce", "side": "long", "delta": 10.0, "pos": 6.0, "price": 97000.0, "leverage": 10.0, "entry": 96000.0, "liq": 87000.0, "mismatch": true }
+    },
+    {
+      "name": "小偏差（2.5%）：仓位取实际值，动作不改判、不记不符日志",
+      "start": 0.0,
+      "trades": [[0, "buy", 20.0, 97000.0, 181]],
+      "account": { "offset_ms": 9000, "size": 20.5, "entry": 97000.0, "leverage": 10.0, "liq": 88000.0 },
+      "expect": { "action": "open", "side": "long", "delta": 20.0, "pos": 20.5, "price": 97000.0, "leverage": 10.0, "entry": 97000.0, "liq": 88000.0, "mismatch": false }
+    }
+  ]
+}

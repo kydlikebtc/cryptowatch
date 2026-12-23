@@ -207,6 +207,12 @@ describe.each([
   ["range", ENVELOPE_SCHEMAS.range, 17],
   ["pivots", ENVELOPE_SCHEMAS.pivots, 6],
   ["sentinels", ENVELOPE_SCHEMAS.sentinels, 4],
+  ["hl_positions", ENVELOPE_SCHEMAS.hl_positions, 13],
+  ["cex_positions", ENVELOPE_SCHEMAS.cex_positions, 9],
+  ["liq_est", ENVELOPE_SCHEMAS.liq_est, 9],
+  ["panorama", ENVELOPE_SCHEMAS.panorama, 8],
+  ["chain_ladder", ENVELOPE_SCHEMAS.chain_ladder, 5],
+  ["chain_sentinels", ENVELOPE_SCHEMAS.chain_sentinels, 4],
 ] as const)("%s 的键集合与 JSON Schema 一致", (block, zodSchema, minObjects) => {
   const root = jsonSchema(block) as Json;
   const visits: Visit[] = [];

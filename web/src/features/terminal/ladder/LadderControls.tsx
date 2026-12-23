@@ -1,34 +1,38 @@
-import type { LadderCategory, LadderSide } from "../../../contract/index.ts";
+import type { LadderSide } from "../../../contract/index.ts";
+import type { CategoryStyle } from "./categories.ts";
 
 const SIDE_LABEL: Readonly<Record<LadderSide, string>> = { upcoming: "未发生", past: "已发生" };
 const SIDE_ORDER: readonly LadderSide[] = ["upcoming", "past"];
 
 export interface CategoryBarProps {
-  readonly categories: readonly LadderCategory[];
+  readonly categories: readonly CategoryStyle[];
   readonly counts: ReadonlyMap<string, number>;
   readonly off: ReadonlySet<string>;
   readonly onToggle: (id: string) => void;
 }
 
+function buttonClass({ color, estimate, stale }: CategoryStyle): string {
+  return `lcats__btn lcat--${color}${estimate ? " lcats__btn--est" : ""}${stale ? " is-stale" : ""}`;
+}
+
 /**
  * 类别开关：点一下隐藏 / 显示该类别的全部条目。
- * 按「未发生 / 已发生」两侧分组；色标序号取类别在 categories 里的位置，和条目上的一致。
+ * 按「未发生 / 已发生」两侧分组；色标、虚线（推算类）与压暗（数据过期）和条目上的一致。
  */
 export function CategoryBar({ categories, counts, off, onToggle }: CategoryBarProps) {
-  const indexed = categories.map((category, index) => ({ category, index }));
-  const sides = SIDE_ORDER.filter((side) => indexed.some((entry) => entry.category.side === side));
+  const sides = SIDE_ORDER.filter((side) => categories.some((category) => category.side === side));
   return (
     <div className="lcats" role="group" aria-label="类别开关">
       {sides.map((side) => (
         <div key={side} className="lcats__side">
           {sides.length > 1 ? <span className="lcats__sidelabel">{SIDE_LABEL[side]}</span> : null}
-          {indexed
-            .filter((entry) => entry.category.side === side)
-            .map(({ category, index }) => (
+          {categories
+            .filter((category) => category.side === side)
+            .map((category) => (
               <button
                 key={category.id}
                 type="button"
-                className={`lcats__btn lcat--${index}`}
+                className={buttonClass(category)}
                 aria-pressed={!off.has(category.id)}
                 onClick={() => {
                   onToggle(category.id);

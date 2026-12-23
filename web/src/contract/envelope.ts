@@ -1,11 +1,15 @@
 import { z } from "zod";
 
+import { CexPositionsBlockSchema } from "./cexPositions.ts";
 import { CoreBlockSchema } from "./core.ts";
 import { DerivativesBlockSchema } from "./derivatives.ts";
+import { HlPositionsBlockSchema } from "./hlPositions.ts";
 import { LadderBlockSchema } from "./ladder.ts";
+import { LiqEstBlockSchema } from "./liqEst.ts";
 import { MacroBlockSchema } from "./macro.ts";
 import { MarketBlockSchema } from "./market.ts";
 import { OptionsBlockSchema } from "./options.ts";
+import { PanoramaBlockSchema } from "./panorama.ts";
 import { PivotsBlockSchema } from "./pivots.ts";
 import { EpochMs, NonEmptyString, PositiveInt } from "./primitives.ts";
 import { RangeBlockSchema } from "./range.ts";
@@ -29,6 +33,12 @@ export const SUPPORTED_SCHEMA_MAJORS = {
   range: [1],
   pivots: [1],
   sentinels: [1],
+  hl_positions: [1],
+  cex_positions: [1],
+  liq_est: [1],
+  panorama: [1],
+  chain_ladder: [1],
+  chain_sentinels: [1],
 } as const;
 
 const SCHEMA_VERSION_PATTERN = /^([a-z][a-z0-9_]*)-(\d+)\.(\d+)$/;
@@ -62,6 +72,14 @@ export const RangeEnvelopeSchema = envelopeSchema(RangeBlockSchema);
 export const PivotsEnvelopeSchema = envelopeSchema(PivotsBlockSchema);
 export const SentinelsEnvelopeSchema = envelopeSchema(SentinelsBlockSchema);
 
+export const HlPositionsEnvelopeSchema = envelopeSchema(HlPositionsBlockSchema);
+export const CexPositionsEnvelopeSchema = envelopeSchema(CexPositionsBlockSchema);
+export const LiqEstEnvelopeSchema = envelopeSchema(LiqEstBlockSchema);
+export const PanoramaEnvelopeSchema = envelopeSchema(PanoramaBlockSchema);
+/** 链上持仓层的梯度条目与哨兵事件，payload 结构与 ladder / sentinels 相同。 */
+export const ChainLadderEnvelopeSchema = envelopeSchema(LadderBlockSchema);
+export const ChainSentinelsEnvelopeSchema = envelopeSchema(SentinelsBlockSchema);
+
 export type SqueezeEnvelope = z.infer<typeof SqueezeEnvelopeSchema>;
 export type CoreEnvelope = z.infer<typeof CoreEnvelopeSchema>;
 export type MarketEnvelope = z.infer<typeof MarketEnvelopeSchema>;
@@ -73,8 +91,14 @@ export type MacroEnvelope = z.infer<typeof MacroEnvelopeSchema>;
 export type RangeEnvelope = z.infer<typeof RangeEnvelopeSchema>;
 export type PivotsEnvelope = z.infer<typeof PivotsEnvelopeSchema>;
 export type SentinelsEnvelope = z.infer<typeof SentinelsEnvelopeSchema>;
+export type HlPositionsEnvelope = z.infer<typeof HlPositionsEnvelopeSchema>;
+export type CexPositionsEnvelope = z.infer<typeof CexPositionsEnvelopeSchema>;
+export type LiqEstEnvelope = z.infer<typeof LiqEstEnvelopeSchema>;
+export type PanoramaEnvelope = z.infer<typeof PanoramaEnvelopeSchema>;
+export type ChainLadderEnvelope = z.infer<typeof ChainLadderEnvelopeSchema>;
+export type ChainSentinelsEnvelope = z.infer<typeof ChainSentinelsEnvelopeSchema>;
 
-/** BTC 终端页用到的块（P1 的六个 + P2 的结构引擎与哨兵三个）。 */
+/** BTC 终端页用到的块（P1 的六个 + P2 的结构引擎与哨兵三个 + P3 链上持仓层六个）。 */
 export const TERMINAL_BLOCK_NAMES = [
   "market",
   "derivatives",
@@ -85,6 +109,12 @@ export const TERMINAL_BLOCK_NAMES = [
   "range",
   "pivots",
   "sentinels",
+  "hl_positions",
+  "cex_positions",
+  "liq_est",
+  "panorama",
+  "chain_ladder",
+  "chain_sentinels",
 ] as const;
 export type TerminalBlockName = (typeof TERMINAL_BLOCK_NAMES)[number];
 
@@ -103,6 +133,12 @@ export interface EnvelopeByBlock {
   readonly range: RangeEnvelope;
   readonly pivots: PivotsEnvelope;
   readonly sentinels: SentinelsEnvelope;
+  readonly hl_positions: HlPositionsEnvelope;
+  readonly cex_positions: CexPositionsEnvelope;
+  readonly liq_est: LiqEstEnvelope;
+  readonly panorama: PanoramaEnvelope;
+  readonly chain_ladder: ChainLadderEnvelope;
+  readonly chain_sentinels: ChainSentinelsEnvelope;
 }
 
 /** 信封共有的字段（不关心 payload 时用）。 */
@@ -120,6 +156,12 @@ export const ENVELOPE_SCHEMAS = {
   range: RangeEnvelopeSchema,
   pivots: PivotsEnvelopeSchema,
   sentinels: SentinelsEnvelopeSchema,
+  hl_positions: HlPositionsEnvelopeSchema,
+  cex_positions: CexPositionsEnvelopeSchema,
+  liq_est: LiqEstEnvelopeSchema,
+  panorama: PanoramaEnvelopeSchema,
+  chain_ladder: ChainLadderEnvelopeSchema,
+  chain_sentinels: ChainSentinelsEnvelopeSchema,
 } as const;
 
 const SCHEMAS = ENVELOPE_SCHEMAS;

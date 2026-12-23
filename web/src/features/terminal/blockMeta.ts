@@ -16,6 +16,12 @@ export const TERMINAL_BLOCK_LABEL: Readonly<Record<TerminalBlockName, string>> =
   range: "动态箱体与波段",
   pivots: "拐点",
   sentinels: "哨兵",
+  hl_positions: "HL 持仓层",
+  cex_positions: "CEX 估算持仓",
+  liq_est: "清算估算带",
+  panorama: "主战区全景",
+  chain_ladder: "链上梯度",
+  chain_sentinels: "链上哨兵",
 };
 
 export interface BlockView<N extends TerminalBlockName> {

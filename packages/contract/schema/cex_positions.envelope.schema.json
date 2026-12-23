@@ -1,0 +1,769 @@
+{
+  "$defs": {
+    "BatchItem": {
+      "additionalProperties": false,
+      "description": "一个估算批次：显著增仓的小时（或相邻几个小时合并）。",
+      "properties": {
+        "cleared_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "stop",
+                "profit",
+                "flat"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "只有 cleared 有值",
+          "title": "Cleared Reason"
+        },
+        "confidence": {
+          "description": "方向置信度：|主动净量| ÷ 成交量分档",
+          "enum": [
+            "high",
+            "mid",
+            "low"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "cost_hi": {
+          "description": "估算成本区上沿（加权 85% 分位）",
+          "exclusiveMinimum": 0,
+          "title": "Cost Hi",
+          "type": "number"
+        },
+        "cost_lo": {
+          "description": "估算成本区下沿（加权 15% 分位）",
+          "exclusiveMinimum": 0,
+          "title": "Cost Lo",
+          "type": "number"
+        },
+        "cost_mid": {
+          "description": "估算成本中值（加权均值；分布极端偏斜时可能略超出 cost_lo–cost_hi）",
+          "exclusiveMinimum": 0,
+          "title": "Cost Mid",
+          "type": "number"
+        },
+        "cross_venue": {
+          "description": "同一小时另有场所出现同向批次",
+          "title": "Cross Venue",
+          "type": "boolean"
+        },
+        "first_ms": {
+          "description": "首小时的开盘时刻",
+          "minimum": 0,
+          "title": "First Ms",
+          "type": "integer"
+        },
+        "hl_resonance": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "成本区与同方向的 HL 头部成本带重叠 ≥ 50%；HL 数据不可用为 null",
+          "title": "Hl Resonance"
+        },
+        "hours": {
+          "description": "合并进来的显著小时数",
+          "minimum": 1,
+          "title": "Hours",
+          "type": "integer"
+        },
+        "id": {
+          "description": "\"{venue}:{side}:{首小时开盘时刻}\"",
+          "pattern": "^(binance|bybit|okx):(long|short|unknown):\\d+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "pnl_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "现价相对成本中值的盈亏；方向不明为 null",
+          "title": "Pnl Pct"
+        },
+        "range_hi": {
+          "description": "整小时最高价（对照用）",
+          "exclusiveMinimum": 0,
+          "title": "Range Hi",
+          "type": "number"
+        },
+        "range_lo": {
+          "description": "整小时最低价（对照用）",
+          "exclusiveMinimum": 0,
+          "title": "Range Lo",
+          "type": "number"
+        },
+        "retained_method": {
+          "description": "lots 按在场 lot 分摊；net_oi 缺买卖量时退化为 OI 净变化",
+          "enum": [
+            "lots",
+            "net_oi"
+          ],
+          "title": "Retained Method",
+          "type": "string"
+        },
+        "retained_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "留存比例；算不出为 null",
+          "title": "Retained Pct"
+        },
+        "side": {
+          "description": "主动方的方向；价格与主动量反向或缺买卖量为 unknown",
+          "enum": [
+            "long",
+            "short",
+            "unknown"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "size_btc": {
+          "description": "OI 净增量，单边；是下限（不少于）",
+          "exclusiveMinimum": 0,
+          "title": "Size Btc",
+          "type": "number"
+        },
+        "size_usd_m": {
+          "description": "Σ 小时 ΔOI × 该小时成交均价",
+          "minimum": 0,
+          "title": "Size Usd M",
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "cleared",
+            "expired",
+            "unlabeled",
+            "stopping_out",
+            "underwater_holding",
+            "underwater_reducing",
+            "taking_profit",
+            "in_profit_holding",
+            "in_profit_reduced",
+            "back_to_cost",
+            "fresh",
+            "contested"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "status_label": {
+          "description": "中文标签（规则文件）",
+          "minLength": 1,
+          "title": "Status Label",
+          "type": "string"
+        },
+        "status_since_ms": {
+          "description": "进入当前状态的那根 1H 的收盘时刻",
+          "minimum": 0,
+          "title": "Status Since Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "side",
+        "first_ms",
+        "hours",
+        "size_btc",
+        "size_usd_m",
+        "cost_lo",
+        "cost_mid",
+        "cost_hi",
+        "range_lo",
+        "range_hi",
+        "confidence",
+        "retained_pct",
+        "retained_method",
+        "pnl_pct",
+        "status",
+        "status_label",
+        "status_since_ms",
+        "cleared_reason",
+        "cross_venue",
+        "hl_resonance"
+      ],
+      "title": "BatchItem",
+      "type": "object"
+    },
+    "CexPositionsBlock": {
+      "additionalProperties": false,
+      "description": "cex_positions 块 payload。",
+      "properties": {
+        "as_of_ms": {
+          "description": "本轮计算的时刻",
+          "minimum": 0,
+          "title": "As Of Ms",
+          "type": "integer"
+        },
+        "batches": {
+          "description": "固定顺序 binance、bybit、okx",
+          "items": {
+            "$ref": "#/$defs/VenueBatches"
+          },
+          "title": "Batches",
+          "type": "array"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "币安 U 本位永续最近一根已收盘 1 分钟条的收盘价",
+          "title": "Price"
+        },
+        "rule_version": {
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "symbol": {
+          "description": "标的 base 币种代号，大写，如 \"BTC\"",
+          "pattern": "^[A-Z0-9]{1,20}$",
+          "title": "Symbol",
+          "type": "string"
+        },
+        "tilt": {
+          "$ref": "#/$defs/CexTilt"
+        },
+        "unavailable": {
+          "description": "cex_account_level（逐户口径未接入）、被剔除的场所（venue_disabled:）与启用着但数据断更的场所（venue_stale:，它的 lots 为 null）",
+          "items": {
+            "$ref": "#/$defs/UnavailableItem"
+          },
+          "title": "Unavailable",
+          "type": "array"
+        }
+      },
+      "required": [
+        "symbol",
+        "price",
+        "as_of_ms",
+        "rule_version",
+        "tilt",
+        "batches",
+        "unavailable"
+      ],
+      "title": "CexPositionsBlock",
+      "type": "object"
+    },
+    "CexTilt": {
+      "additionalProperties": false,
+      "description": "大户倾向（比例口径）。",
+      "properties": {
+        "consensus": {
+          "$ref": "#/$defs/TiltConsensus"
+        },
+        "derived": {
+          "description": "固定 2 行：binance、okx",
+          "items": {
+            "$ref": "#/$defs/TiltDerived"
+          },
+          "title": "Derived",
+          "type": "array"
+        },
+        "notes": {
+          "description": "各所「大户」的定义与口径说明",
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "rows": {
+          "description": "固定 7 行，顺序见 TILT_ROWS",
+          "items": {
+            "$ref": "#/$defs/TiltRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rows",
+        "derived",
+        "consensus",
+        "notes"
+      ],
+      "title": "CexTilt",
+      "type": "object"
+    },
+    "TiltConsensus": {
+      "additionalProperties": false,
+      "description": "跨所共识：比较两所 top_position 口径各自的 z 值，不比较原始比值。",
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "enum": [
+                "aligned_long",
+                "aligned_short",
+                "split",
+                "neutral"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "缺任一所的 z 值时为 null",
+          "title": "Label"
+        },
+        "z_binance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Z Binance"
+        },
+        "z_min": {
+          "description": "判定门槛：|z| 不小于它才算偏向（自定基线）",
+          "exclusiveMinimum": 0,
+          "title": "Z Min",
+          "type": "number"
+        },
+        "z_okx": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Z Okx"
+        }
+      },
+      "required": [
+        "label",
+        "z_binance",
+        "z_okx",
+        "z_min"
+      ],
+      "title": "TiltConsensus",
+      "type": "object"
+    },
+    "TiltDerived": {
+      "additionalProperties": false,
+      "description": "由三个口径推出的指标（只有币安与 OKX 有大户口径）。",
+      "properties": {
+        "divergence_pp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "大户账户占比 − 全体账户占比，百分点",
+          "title": "Divergence Pp"
+        },
+        "net_long_index": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "净多指数 2p − 1；只是指数，不能换算成币数量",
+          "title": "Net Long Index"
+        },
+        "size_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "户均仓位比：大户里平均一个多头户的仓位是一个空头户的几倍",
+          "title": "Size Ratio"
+        },
+        "venue": {
+          "enum": [
+            "binance",
+            "bybit",
+            "okx"
+          ],
+          "title": "Venue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "venue",
+        "size_ratio",
+        "divergence_pp",
+        "net_long_index"
+      ],
+      "title": "TiltDerived",
+      "type": "object"
+    },
+    "TiltRow": {
+      "additionalProperties": false,
+      "description": "一所一口径的多头占比。",
+      "properties": {
+        "as_of_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "数据点时刻；停更时明显早于块的 as_of_ms",
+          "title": "As Of Ms"
+        },
+        "d1h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "较 1 小时前的变化，百分点",
+          "title": "D1H"
+        },
+        "d24h": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "较 24 小时前的变化，百分点",
+          "title": "D24H"
+        },
+        "kind": {
+          "enum": [
+            "top_position",
+            "top_account",
+            "all_account"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "long_share_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "多头占比（多 ÷ (多 + 空)）",
+          "title": "Long Share Pct"
+        },
+        "pctl": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "在自身历史里的分位；样本不足或已停更为 null",
+          "title": "Pctl"
+        },
+        "venue": {
+          "enum": [
+            "binance",
+            "bybit",
+            "okx"
+          ],
+          "title": "Venue",
+          "type": "string"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "相对自身历史的 z 值；样本不足、标准差为 0 或已停更时为 null",
+          "title": "Z"
+        }
+      },
+      "required": [
+        "venue",
+        "kind",
+        "long_share_pct",
+        "d1h",
+        "d24h",
+        "pctl",
+        "z",
+        "as_of_ms"
+      ],
+      "title": "TiltRow",
+      "type": "object"
+    },
+    "UnavailableItem": {
+      "additionalProperties": false,
+      "description": "一个「未接入 / 不可用」的条目：前端显示原因，不许留空洞。",
+      "properties": {
+        "id": {
+          "description": "稳定标识，如 \"defi_liq\"、\"venue_disabled:okx\"",
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "reason": {
+          "description": "不可用的原因",
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "title": {
+          "description": "中文标题",
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "reason"
+      ],
+      "title": "UnavailableItem",
+      "type": "object"
+    },
+    "VenueBatches": {
+      "additionalProperties": false,
+      "description": "一所的估算批次。",
+      "properties": {
+        "baseline_btc": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "显著小时的 ΔOI 门槛；积累中为 null",
+          "title": "Baseline Btc"
+        },
+        "items": {
+          "description": "规模最大的至多 6 个，按 size_btc 降序；已归档（expired）的不列",
+          "items": {
+            "$ref": "#/$defs/BatchItem"
+          },
+          "maxItems": 6,
+          "title": "Items",
+          "type": "array"
+        },
+        "lots": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VenueLots"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "在场 OI 汇总；没有样本，或该所数据断更（unavailable 有 venue_stale）时为 null"
+        },
+        "state": {
+          "description": "warming 积累中（有效小时不足）；disabled 已被配置剔除",
+          "enum": [
+            "ok",
+            "warming",
+            "disabled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "valid_hours": {
+          "description": "基线窗口内的有效小时数",
+          "minimum": 0,
+          "title": "Valid Hours",
+          "type": "integer"
+        },
+        "venue": {
+          "enum": [
+            "binance",
+            "bybit",
+            "okx"
+          ],
+          "title": "Venue",
+          "type": "string"
+        }
+      },
+      "required": [
+        "venue",
+        "state",
+        "baseline_btc",
+        "valid_hours",
+        "items",
+        "lots"
+      ],
+      "title": "VenueBatches",
+      "type": "object"
+    },
+    "VenueLots": {
+      "additionalProperties": false,
+      "description": "该所全部在场 lot 的汇总（估算）；含不显著、不对外展示的增仓小时。",
+      "properties": {
+        "long_btc": {
+          "minimum": 0,
+          "title": "Long Btc",
+          "type": "number"
+        },
+        "long_in_profit_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "成本中值低于现价的多头 lot 占比（按数量）；没有多头 lot 为 null",
+          "title": "Long In Profit Pct"
+        },
+        "short_btc": {
+          "minimum": 0,
+          "title": "Short Btc",
+          "type": "number"
+        },
+        "short_in_profit_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "空头同理（成本中值高于现价）",
+          "title": "Short In Profit Pct"
+        },
+        "window_h": {
+          "description": "lot 的跟踪窗口，小时",
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "number"
+        }
+      },
+      "required": [
+        "long_btc",
+        "short_btc",
+        "long_in_profit_pct",
+        "short_in_profit_pct",
+        "window_h"
+      ],
+      "title": "VenueLots",
+      "type": "object"
+    }
+  },
+  "$id": "cex_positions-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/CexPositionsBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "cex_positions 块信封（cex_positions-1.0）",
+  "type": "object"
+}

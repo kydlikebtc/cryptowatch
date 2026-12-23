@@ -66,6 +66,7 @@ test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_backup.sh
 	bash ops/tests/test_gen_dev_env.sh
 	bash ops/tests/test_market_healthcheck.sh
+	bash ops/tests/test_chain_healthcheck.sh
 	bash ops/tests/test_compose.sh
 	bash ops/tests/test_env_templates.sh
 	bash ops/tests/test_makefile.sh
@@ -88,12 +89,16 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/tests/test_backup.sh
 	bash -n ops/tests/test_gen_dev_env.sh
 	bash -n ops/tests/test_market_healthcheck.sh
+	bash -n ops/tests/test_chain_healthcheck.sh
 	bash -n ops/tests/test_compose.sh
 	bash -n ops/tests/test_env_templates.sh
 	bash -n ops/tests/test_makefile.sh
 	$(UV) run ruff check ops/market-healthcheck.py
 	$(UV) run ruff format --check ops/market-healthcheck.py
 	$(UV) run mypy --strict ops/market-healthcheck.py
+	$(UV) run ruff check ops/chain-healthcheck.py
+	$(UV) run ruff format --check ops/chain-healthcheck.py
+	$(UV) run mypy --strict ops/chain-healthcheck.py
 	@if command -v shellcheck >/dev/null 2>&1; then \
 		shellcheck ops/backup.sh ops/gen-dev-env.sh ops/tests/*.sh; \
 	else \
@@ -162,6 +167,55 @@ notify-test: $(ENV_FILE) ## 推送自检：向已配置的渠道发一条测试�
 		echo "用法：make notify-test CHANNEL=<telegram|feishu|wecom>（先在 $(ENV_FILE) 里填好该渠道的 NOTIFY_* 变量）" >&2; \
 		exit 2; }
 	$(WITH_ENV) $(UV) run python -m market notify-test --channel "$(CHANNEL)"
+
+# ---------------------------------------------------------------- 链上服务（P3）
+# 只访问公开只读接口，不需要任何密钥；直连不了时在 $(ENV_FILE) 里填 CHAIN_HTTP_PROXY。
+# 交易所估算、清算估算带与全景图要读本地行情库（CHAIN_MARKET_DB_URL），先用 `make market-backfill` 备好、
+# 再让 `make market-run` 一起跑着；Hyperliquid 持仓不依赖它。
+# 下面几个参数都可省略（省略时按命令自己的默认值）；它们是 make 的参数，不要写进 $(ENV_FILE)：
+#   make chain-seed-import SEED_FILE=data/seed.txt           （SEED_FILE 必填）
+#   make chain-budget-report BUDGET_HOURS=6 REPORT_OUT=data/budget.json
+#   make cex-replay CEX_REPLAY_DAYS=30 REPORT_OUT=data/cex-replay.json
+#   make liq-calibrate LIQ_CALIBRATE_DAYS=67 REPORT_OUT=data/liq-calibrate.json
+SEED_FILE ?=
+BUDGET_HOURS ?=
+CEX_REPLAY_DAYS ?=
+LIQ_CALIBRATE_DAYS ?=
+REPORT_OUT ?=
+REPORT_ARGS = $(if $(REPORT_OUT), --out "$(REPORT_OUT)")
+
+.PHONY: chain-run chain-once chain-backfill chain-seed-import chain-smoke chain-budget-report \
+	cex-replay liq-calibrate seed-chain
+
+chain-run: $(ENV_FILE) ## 链上服务常驻：按周期发布六个块（会访问外网，需先起中继）
+	$(WITH_ENV) $(UV) run python -m chain run
+
+chain-once: $(ENV_FILE) ## 链上服务采集计算一轮并发布后退出（会访问外网，需先起中继）
+	$(WITH_ENV) $(UV) run python -m chain once
+
+chain-backfill: $(ENV_FILE) ## 回补三所的 OI、多空比、主动买卖量历史（会访问外网，可重复执行）
+	$(WITH_ENV) $(UV) run python -m chain backfill
+
+chain-seed-import: $(ENV_FILE) ## 导入冷启动种子地址（SEED_FILE=路径；默认关，要先在规则文件里启用）
+	@test -n "$(SEED_FILE)" || { \
+		echo "用法：make chain-seed-import SEED_FILE=<每行「地址[,BTC 仓位]」的文本文件>（先在规则文件里启用种子并写明署名，见 README）" >&2; \
+		exit 2; }
+	$(WITH_ENV) $(UV) run python -m chain seed-import --file "$(SEED_FILE)"
+
+chain-smoke: $(ENV_FILE) ## 对链上服务用到的每个外部接口各发一次最小请求（会访问外网）
+	$(WITH_ENV) $(UV) run python -m chain smoke
+
+chain-budget-report: $(ENV_FILE) ## Hyperliquid 权重占用报告（读本地库，不联网；可选 BUDGET_HOURS、REPORT_OUT）
+	$(WITH_ENV) $(UV) run python -m chain budget-report$(if $(BUDGET_HOURS), --hours "$(BUDGET_HOURS)")$(REPORT_ARGS)
+
+cex-replay: $(ENV_FILE) ## 用本地历史回放三所的估算批次，给出统计（可选 CEX_REPLAY_DAYS、REPORT_OUT）
+	$(WITH_ENV) $(UV) run python -m chain cex-replay$(if $(CEX_REPLAY_DAYS), --days "$(CEX_REPLAY_DAYS)")$(REPORT_ARGS)
+
+liq-calibrate: $(ENV_FILE) ## 用实际强平校准清算估算带，结果写进 chain.db（可选 LIQ_CALIBRATE_DAYS、REPORT_OUT）
+	$(WITH_ENV) $(UV) run python -m chain liq-calibrate$(if $(LIQ_CALIBRATE_DAYS), --days "$(LIQ_CALIBRATE_DAYS)")$(REPORT_ARGS)
+
+seed-chain: $(ENV_FILE) ## 只灌链上服务的六个块（样例夹具；`make seed` 不含它们，需先起中继）
+	$(WITH_ENV) $(UV) run python -m chain replay --fixtures $(FIXTURES_DIR)
 
 # ---------------------------------------------------------------- 端到端与构建
 # 自带本地栈：临时目录里起中继（托管 web/dist）、现场发码、回放夹具；不读 $(ENV_FILE)。

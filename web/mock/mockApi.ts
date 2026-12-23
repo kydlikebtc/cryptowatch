@@ -4,6 +4,7 @@
  *
  * 环境变量：
  *   MOCK_SCENARIO = ok（默认）| delayed | stale | no_data | error
+ *   MOCK_CHAIN    = 取值同上，只作用于链上服务的六个块；不设则跟随 MOCK_SCENARIO（用来看「只有一块」「一块过期」）
  *   MOCK_CODE     = 可登录的演示订阅码（默认 DEMO-0000-0000，纯占位，不是任何真实订阅码）
  *   MOCK_PRICE    = live（默认，每秒跳动）| frozen（只给一次，用来看「价格延迟」）| off（没有实时价）
  *   MOCK_SENTINEL_S = 每隔多少秒冒出一条新的哨兵事件（默认 20；0 关闭）。只在 ok 场景下生效。
@@ -14,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import type { Plugin } from "vite";
 
+import { CHAIN_BLOCK_NAMES, isChainBlock, shiftChainPayload } from "./mockChain.ts";
 import { createSentinelFeed } from "./mockSentinels.ts";
 import type { SentinelFeed, SentinelsPayload } from "./mockSentinels.ts";
 
@@ -29,6 +31,7 @@ const BLOCK_NAMES = [
   "range",
   "pivots",
   "sentinels",
+  ...CHAIN_BLOCK_NAMES,
 ] as const;
 type BlockName = (typeof BLOCK_NAMES)[number];
 
@@ -63,8 +66,9 @@ const AGE_FACTOR: Readonly<Record<Scenario, number>> = {
   error: 0,
 };
 
-function scenario(): Scenario {
-  const raw = process.env["MOCK_SCENARIO"] ?? "ok";
+function scenario(name = ""): Scenario {
+  const chain = isChainBlock(name) ? process.env["MOCK_CHAIN"] : undefined;
+  const raw = chain ?? process.env["MOCK_SCENARIO"] ?? "ok";
   return raw in AGE_FACTOR ? (raw as Scenario) : "ok";
 }
 
@@ -75,11 +79,12 @@ function demoCode(): string {
 function loadEnvelope(name: BlockName): Envelope {
   const path = fileURLToPath(new URL(`${name}.envelope.json`, FIXTURE_DIR));
   const envelope = JSON.parse(readFileSync(path, "utf8")) as Envelope;
-  const ageMs = AGE_FACTOR[scenario()] * envelope.cadence_s * 1000;
+  const ageMs = AGE_FACTOR[scenario(name)] * envelope.cadence_s * 1000;
   const generatedMs = Math.round(Date.now() - ageMs);
   // 夹具里的时间戳是写死的；整体平移到「现在」附近，页面上的相对时间才合理。
   // 注意：平移后 content_hash 与 payload 不再对应，仅供本地看界面用。
-  const shifted = shiftTimestamps(envelope.payload, generatedMs - envelope.generated_ms);
+  const shift = isChainBlock(name) ? shiftChainPayload : shiftTimestamps;
+  const shifted = shift(envelope.payload, generatedMs - envelope.generated_ms);
   return { ...envelope, generated_ms: generatedMs, payload: shifted as Envelope["payload"] };
 }
 
@@ -168,8 +173,8 @@ function loginFailure(code: string): string | null {
 
 function blockRefusal(name: string): { status: number; error: string } | null {
   if (!isBlockName(name)) return { status: 404, error: "not_found" };
-  if (scenario() === "no_data") return { status: 503, error: "no_data" };
-  if (scenario() === "error") return { status: 500, error: "internal" };
+  if (scenario(name) === "no_data") return { status: 503, error: "no_data" };
+  if (scenario(name) === "error") return { status: 500, error: "internal" };
   return null;
 }
 

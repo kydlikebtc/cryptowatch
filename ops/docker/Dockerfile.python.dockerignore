@@ -10,6 +10,7 @@
 ops/*
 !ops/backup.sh
 !ops/market-healthcheck.py
+!ops/chain-healthcheck.py
 **/__pycache__
 **/*.pyc
 **/tests

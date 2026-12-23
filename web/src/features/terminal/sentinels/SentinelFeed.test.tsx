@@ -7,11 +7,14 @@ import { PREFS_KEY } from "../../../lib/prefs.ts";
 import { stubAudioContext, stubNotification } from "../../../test/browserAlerts.ts";
 import { blockFixture } from "../../../test/fixtures.ts";
 import { FIXTURE_NOW_MS } from "../../../test/render.tsx";
-import type { FakeServices } from "../../../test/render.tsx";
-import { panel, renderTerminal } from "../../../test/terminal.tsx";
+import type { FakeOptions, FakeServices } from "../../../test/render.tsx";
+import { panel, renderTerminal as renderPage } from "../../../test/terminal.tsx";
 
 const sentinels = blockFixture("sentinels");
 const EVENTS = sentinels.payload.events;
+
+/** 这个文件只看行情侧：链上侧的块固定为没有数据；两块合并的用例在 SentinelMerge.test.tsx。 */
+const renderTerminal = (opts: FakeOptions = {}) => renderPage({ chain_sentinels: null, ...opts });
 
 function withEvents(events: readonly SentinelEvent[]) {
   return { ...sentinels, payload: { ...sentinels.payload, events: [...events] } };

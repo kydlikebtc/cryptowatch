@@ -1,0 +1,165 @@
+"""liq_est 块 payload（P3 规格 9.3，`liq_est-1.0`，cadence 300s）：清算估算带。
+
+**模型估算，不是真实持仓**：把 OI 正增量当作新开仓、按假设的杠杆分布推算强平价并按价位累加。
+强度（`rel`）只在同一张图内可比。未校准（`calibration.status != "calibrated"`）时任何金额都是
+null——本模型强制，前端、梯度条目、哨兵文案都不许自行折算美元。
+
+方向：`side="long"` 是**多头的强平价位**（在现价下方），`side="short"` 是空头的（在上方）。
+数据不足（OI 历史没覆盖窗口、只读市场库不可用）时：`venues_used` 为空、`model_share_pct` 为 null，
+两档的 `bands` / `bins` 为空数组，前端显示「积累中」。
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Final, Literal, Self
+
+from pydantic import Field, model_validator
+
+from contract.base import FrozenModel, Ms, NonNegFloat, NonNegInt, PosFloat, Share, Symbol
+from contract.chain_base import CEX_VENUES, CexVenue, PositionSide, UnavailableItem
+
+LiqProfileId = Literal["short", "major"]
+"""两档参数：short 短线带（窗口 3 天），major 大级别带（窗口 30 天）。"""
+CalibrationStatus = Literal["uncalibrated", "calibrated", "stale"]
+BandStrength = Literal["high", "med"]
+
+LIQ_PROFILES: Final[tuple[LiqProfileId, ...]] = ("short", "major")
+MAX_BANDS_PER_SIDE: Final = 5
+MAX_SWEPT: Final = 60
+
+Rel = Annotated[float, Field(ge=0, le=100, description="相对强度 0–100，只在同一张图内可比")]
+
+
+class LiqCalibration(FrozenModel):
+    """模型的校准状态（规格 7.4）。"""
+
+    status: CalibrationStatus = Field(
+        description="calibrated 达到门槛；stale 曾达标但规则已变或结果过旧，按未校准对待"
+    )
+    as_of_ms: Ms | None = Field(description="最近一次校准的时刻；从未跑过为 null")
+    lift: NonNegFloat | None = Field(description="样本外带级命中提升倍数")
+    spearman: Annotated[float, Field(ge=-1, le=1)] | None = Field(description="样本外桶级相关系数")
+    days: NonNegInt | None = Field(description="参与校准的实际强平数据天数")
+
+
+class LeverageWeight(FrozenModel):
+    """一个假设的杠杆档及其权重。"""
+
+    lev: Annotated[float, Field(gt=1)] = Field(description="杠杆倍数")
+    w: Share = Field(description="权重，全部档合计为 1")
+
+
+class VenueMmr(FrozenModel):
+    """某所用的维持保证金率。"""
+
+    venue: CexVenue
+    mmr: Annotated[float, Field(gt=0, lt=1)] = Field(description="小数，0.004 表示 0.4%")
+
+
+class LiqBand(FrozenModel):
+    """一条估算带。"""
+
+    px_lo: PosFloat
+    px_hi: PosFloat
+    side: PositionSide = Field(description="哪一侧的强平：long 在现价下方，short 在上方")
+    rel: Rel
+    strength: BandStrength
+    amount_m: NonNegFloat | None = Field(description="估算名义额；未校准恒为 null")
+    resonance: bool = Field(description="两档参数在同一个 $250 桶都进前 10%")
+
+    @model_validator(mode="after")
+    def _bounds(self) -> Self:
+        if self.px_lo >= self.px_hi:
+            raise ValueError("估算带须满足 px_lo < px_hi")
+        return self
+
+
+class LiqEstBin(FrozenModel):
+    """相对强度的一档（按 $250 汇总），`px` 是下沿。"""
+
+    px: PosFloat
+    long_rel: Rel
+    short_rel: Rel
+
+
+class LiqProfile(FrozenModel):
+    """一档参数的估算结果。"""
+
+    id: LiqProfileId
+    window_h: PosFloat
+    half_life_h: PosFloat
+    leverage: tuple[LeverageWeight, ...] = Field(min_length=1, description="按 lev 升序")
+    mmr: tuple[VenueMmr, ...] = Field(description="实际参与计算的场所，顺序 binance、bybit、okx")
+    bands: tuple[LiqBand, ...] = Field(
+        max_length=2 * MAX_BANDS_PER_SIDE, description="每侧至多 5 条，按 px_lo 降序"
+    )
+    bins: tuple[LiqEstBin, ...] = Field(description="现价 ±15% 内的非空档，按 px 升序")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        lows = [b.px_lo for b in self.bands]
+        if lows != sorted(lows, reverse=True):
+            raise ValueError("bands 必须按 px_lo 降序")
+        for side in ("long", "short"):
+            if sum(1 for b in self.bands if b.side == side) > MAX_BANDS_PER_SIDE:
+                raise ValueError(f"bands 每侧至多 {MAX_BANDS_PER_SIDE} 条")
+        prices = [b.px for b in self.bins]
+        if prices != sorted(set(prices)):
+            raise ValueError("bins 必须按 px 严格升序")
+        return self
+
+
+class SweptBand(FrozenModel):
+    """一条被价格扫掉的估算带，与当时实际强平额对照。"""
+
+    ts_ms: Ms = Field(description="扫除开始的那个 5 分钟桶的结束时刻")
+    px: PosFloat = Field(description="被扫的价位（该带最重一档的下沿）")
+    side: PositionSide
+    profile: LiqProfileId
+    rel: Rel = Field(description="被扫前的相对强度")
+    model_usd_m: NonNegFloat | None = Field(description="模型预计额；未校准恒为 null")
+    actual_usd_m: NonNegFloat | None = Field(
+        description="触及前后 5 分钟的实际强平额（同侧、各所合计）；没有强平数据为 null"
+    )
+    actual_lower_bound: bool = Field(description="实际额含抽样流（币安），只是下限")
+
+
+class LiqEstBlock(FrozenModel):
+    """liq_est 块 payload。"""
+
+    symbol: Symbol
+    price: PosFloat | None = Field(description="币安 U 本位永续最近一根已收盘 1 分钟条的收盘价")
+    as_of_ms: Ms = Field(description="模型推进到的 5 分钟桶的结束时刻")
+    rule_version: str = Field(min_length=1)
+    venues_used: tuple[CexVenue, ...] = Field(description="参与合成的场所，顺序同 CEX_VENUES")
+    model_share_pct: NonNegFloat | None = Field(
+        description="major 档在场名义额 ÷ 参与场所 OI 合计 × 100（模型自检用，不应超过 100）"
+    )
+    calibration: LiqCalibration
+    profiles: tuple[LiqProfile, ...] = Field(description="固定两档，顺序 short、major")
+    swept: tuple[SweptBand, ...] = Field(
+        max_length=MAX_SWEPT,
+        description="近 72 小时被扫的 high / med 带，按 ts_ms 降序；同一条带连续被扫只记一条",
+    )
+    unavailable: tuple[UnavailableItem, ...] = Field(description="未接入的条目，如 defi_liq")
+    disclaimer: str = Field(min_length=1, description="口径说明，卡片必须展示")
+
+    @model_validator(mode="after")
+    def _no_amount_unless_calibrated(self) -> Self:
+        if self.calibration.status == "calibrated":
+            return self
+        amounts = [b.amount_m for p in self.profiles for b in p.bands]
+        if any(a is not None for a in (*amounts, *(s.model_usd_m for s in self.swept))):
+            raise ValueError("未校准时 amount_m 与 model_usd_m 必须为 null")
+        return self
+
+    @model_validator(mode="after")
+    def _ordering(self) -> Self:
+        if tuple(p.id for p in self.profiles) != LIQ_PROFILES:
+            raise ValueError(f"profiles 必须依次为 {list(LIQ_PROFILES)}")
+        if self.venues_used != tuple(v for v in CEX_VENUES if v in self.venues_used):
+            raise ValueError("venues_used 必须按 CEX_VENUES 的顺序且不重复")
+        times = [s.ts_ms for s in self.swept]
+        if times != sorted(times, reverse=True):
+            raise ValueError("swept 必须按 ts_ms 降序")
+        return self

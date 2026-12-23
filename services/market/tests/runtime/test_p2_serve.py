@@ -45,6 +45,12 @@ def settings(clean_env: pytest.MonkeyPatch, tmp_path: Path) -> Settings:
 
 
 @pytest.fixture
+def once_settings(settings: Settings) -> Settings:
+    """只跑一轮时用：整轮的时间预算按主周期算，1 秒的周期在机器忙时不够，会有块按设计被跳过。"""
+    return settings.model_copy(update={"interval_s": 60})
+
+
+@pytest.fixture
 def fake_p2(
     calcs: CalcSpy, monkeypatch: pytest.MonkeyPatch, structure_rules: StructureRules
 ) -> FakeCalcs:
@@ -65,7 +71,7 @@ def burst() -> LiqBucket:
 
 
 async def test_once_waits_for_the_rebuild_and_publishes_all_nine_blocks(
-    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    once_settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
     dispatcher = FakeDispatcher()
@@ -77,7 +83,9 @@ async def test_once_waits_for_the_rebuild_and_publishes_all_nine_blocks(
         liq_streams=(liq,),
     )  # fmt: skip
 
-    code = await cli.serve(settings, forever=False, clock=clock, sources=sources, tuning=TUNING)
+    code = await cli.serve(
+        once_settings, forever=False, clock=clock, sources=sources, tuning=TUNING
+    )
 
     assert code == cli.EXIT_OK
     assert relay.names() == NINE
@@ -160,7 +168,7 @@ async def test_run_holds_the_rebuild_until_the_first_backfill_pass_is_over(
 
 
 async def test_serve_without_p2_behaves_exactly_as_before(
-    settings: Settings, calcs: CalcSpy, venues: Venues, clock: ManualClock, relay: Relay,
+    once_settings: Settings, calcs: CalcSpy, venues: Venues, clock: ManualClock, relay: Relay,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
     def forbidden(*args: Any) -> Any:
@@ -169,18 +177,18 @@ async def test_serve_without_p2_behaves_exactly_as_before(
     monkeypatch.setattr(cli, "build_dispatcher", forbidden)
     tuning = replace(TUNING, p2_enabled=False)
     code = await cli.serve(
-        settings, forever=False, clock=clock, sources=venues.sources(), tuning=tuning
+        once_settings, forever=False, clock=clock, sources=venues.sources(), tuning=tuning
     )
     assert code == cli.EXIT_OK
     assert relay.names() == ["options", "derivatives", "structure", "market", "ladder", "macro"]
 
 
 async def test_serve_runs_without_any_push_channel(
-    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay
+    once_settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay
 ) -> None:
     """一个渠道都没配（真实的装配入口返回 None）：P2 照常出块，只是不推。"""
     code = await cli.serve(
-        settings, forever=False, clock=clock, sources=venues.sources(), tuning=TUNING
+        once_settings, forever=False, clock=clock, sources=venues.sources(), tuning=TUNING
     )
     assert code == cli.EXIT_OK
     assert relay.names() == NINE

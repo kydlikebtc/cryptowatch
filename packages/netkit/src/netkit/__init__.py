@@ -43,6 +43,7 @@ from netkit.http import (
     build_async_client,
 )
 from netkit.ratelimit import TokenBucket
+from netkit.redact import describe_error, redact_userinfo
 
 __all__ = [
     "DEFAULT_GROUP",
@@ -67,4 +68,6 @@ __all__ = [
     "SourceHealth",
     "TokenBucket",
     "build_async_client",
+    "describe_error",
+    "redact_userinfo",
 ]

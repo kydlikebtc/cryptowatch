@@ -11,6 +11,7 @@ from typing import Any, Final
 from common.logging import configure, get_logger
 from contract.envelope import BlockEnvelope, canonical_json, dump_envelope
 from contract.samples.builder import build_core_envelope, build_squeeze_envelope
+from contract.samples.chain import build_p3_envelopes
 from contract.samples.terminal import (
     build_p2_envelopes,
     build_price_tick,
@@ -26,12 +27,13 @@ DEFAULT_FIXTURES_DIR: Final = (
 
 
 def build_all_envelopes() -> tuple[BlockEnvelope[Any], ...]:
-    """全部样例信封：P0 的 squeeze / core，P1 的六个块，P2 的三个块。"""
+    """全部样例信封：P0 的 squeeze / core，P1 的六个块，P2 的三个块，P3 的六个块。"""
     return (
         build_squeeze_envelope(),
         build_core_envelope(),
         *build_terminal_envelopes(),
         *build_p2_envelopes(),
+        *build_p3_envelopes(),
     )
 
 

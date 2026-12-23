@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Final, Protocol
 
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import WebSocketException
+from websockets.exceptions import InvalidProxy, WebSocketException
 
 from common.clock import Clock
 from common.logging import get_logger
@@ -28,6 +28,7 @@ from netkit import (
     RetryPolicy,
     TokenBucket,
     build_async_client,
+    describe_error,
 )
 
 __all__ = [
@@ -187,9 +188,8 @@ def websockets_connect(config: WsConfig) -> WsConnect:
 
 
 def _describe(exc: BaseException) -> str:
-    """异常的简短说明：类型名 + 消息（不含 URL 查询串之类的敏感信息，握手异常本身不带）。"""
-    text = str(exc).strip()
-    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+    """异常的简短说明，会随健康条目对外发布：代理地址无效时它的文本里有完整地址，只给类型名。"""
+    return type(exc).__name__ if isinstance(exc, InvalidProxy) else describe_error(exc)
 
 
 def aux_http_client(settings: Settings, clock: Clock, *, venue: str, source: str) -> HttpClient:

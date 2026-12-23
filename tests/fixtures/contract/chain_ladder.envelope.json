@@ -1,0 +1,1273 @@
+{
+  "block": "chain_ladder",
+  "cadence_s": 60,
+  "content_hash": "1882781949fd07abcd92858d824a98839e728f2e425c356ae99068b785204d62",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "bucket_usd": 50.0,
+    "categories": [
+      {
+        "id": "hl_liq",
+        "name": "HL 清算密集位（实测）",
+        "side": "upcoming"
+      },
+      {
+        "id": "hl_cost",
+        "name": "HL 成本带（实测）",
+        "side": "upcoming"
+      },
+      {
+        "id": "liq_est",
+        "name": "清算估算带（模型）",
+        "side": "upcoming"
+      },
+      {
+        "id": "hl_liq_past",
+        "name": "HL 大户强平",
+        "side": "past"
+      },
+      {
+        "id": "hl_smart",
+        "name": "聪明钱动向（实验规则）",
+        "side": "past"
+      },
+      {
+        "id": "liq_est_swept",
+        "name": "已扫的估算带",
+        "side": "past"
+      },
+      {
+        "id": "cex_batch",
+        "name": "CEX 估算批次",
+        "side": "past"
+      }
+    ],
+    "past": [
+      {
+        "amount_m": 5.693,
+        "cat": "hl_smart",
+        "detail": "开仓 57.8 BTC",
+        "dir": 1,
+        "kv": [
+          [
+            "地址",
+            "0x9322…6904"
+          ],
+          [
+            "标签",
+            "常亏损"
+          ],
+          [
+            "变动",
+            "$5.7M"
+          ],
+          [
+            "规则版本",
+            "hl-profile-rules-v1"
+          ],
+          [
+            "口径",
+            "实测 · 实验规则"
+          ]
+        ],
+        "label": "常亏损做多",
+        "price": 98493.1,
+        "priority": 56,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797566420000
+      },
+      {
+        "amount_m": 116.041,
+        "cat": "cex_batch",
+        "detail": "不少于 1,180 BTC，疑似止损",
+        "dir": 1,
+        "kv": [
+          [
+            "成本区",
+            "98,110 – 98,540"
+          ],
+          [
+            "留存",
+            "28%"
+          ],
+          [
+            "状态",
+            "疑似止损"
+          ],
+          [
+            "置信度",
+            "中"
+          ],
+          [
+            "规则版本",
+            "cex-rules-v1"
+          ]
+        ],
+        "label": "Bybit多头批次（估算）",
+        "price": 98340.0,
+        "priority": 56,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797566400000
+      },
+      {
+        "amount_m": 306.727,
+        "cat": "cex_batch",
+        "detail": "不少于 3,120 BTC，浮亏减仓",
+        "dir": 1,
+        "kv": [
+          [
+            "成本区",
+            "98,050 – 98,560"
+          ],
+          [
+            "留存",
+            "62%"
+          ],
+          [
+            "状态",
+            "浮亏减仓"
+          ],
+          [
+            "置信度",
+            "高"
+          ],
+          [
+            "规则版本",
+            "cex-rules-v1"
+          ]
+        ],
+        "label": "币安多头批次（估算）",
+        "price": 98310.0,
+        "priority": 64,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797566400000
+      },
+      {
+        "amount_m": 118.386,
+        "cat": "cex_batch",
+        "detail": "不少于 1,210 BTC，方向不明",
+        "dir": 0,
+        "kv": [
+          [
+            "成本区",
+            "97,720 – 97,960"
+          ],
+          [
+            "留存",
+            "—"
+          ],
+          [
+            "状态",
+            "方向不明"
+          ],
+          [
+            "置信度",
+            "低"
+          ],
+          [
+            "规则版本",
+            "cex-rules-v1"
+          ]
+        ],
+        "label": "币安方向不明批次（估算）",
+        "price": 97840.0,
+        "priority": 46,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797598800000
+      },
+      {
+        "amount_m": 13.883,
+        "cat": "hl_smart",
+        "detail": "开仓 142.5 BTC",
+        "dir": -1,
+        "kv": [
+          [
+            "地址",
+            "0xb5a0…9fbe"
+          ],
+          [
+            "标签",
+            "常盈利"
+          ],
+          [
+            "变动",
+            "$13.9M"
+          ],
+          [
+            "规则版本",
+            "hl-profile-rules-v1"
+          ],
+          [
+            "口径",
+            "实测 · 实验规则"
+          ]
+        ],
+        "label": "常盈利做空",
+        "price": 97422.2,
+        "priority": 68,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797674060000
+      },
+      {
+        "amount_m": 30.389,
+        "cat": "hl_smart",
+        "detail": "反手 312 BTC",
+        "dir": 1,
+        "kv": [
+          [
+            "地址",
+            "0xe8f3…d444"
+          ],
+          [
+            "标签",
+            "常盈利"
+          ],
+          [
+            "变动",
+            "$30.4M"
+          ],
+          [
+            "规则版本",
+            "hl-profile-rules-v1"
+          ],
+          [
+            "口径",
+            "实测 · 实验规则"
+          ]
+        ],
+        "label": "常盈利鲸做多",
+        "price": 97400.7,
+        "priority": 74,
+        "side": "support",
+        "strength": "high",
+        "time_ms": 1797662900000
+      },
+      {
+        "amount_m": 2.082,
+        "cat": "hl_liq_past",
+        "detail": "0x4c51…8fe7",
+        "dir": 1,
+        "kv": [
+          [
+            "名义额",
+            "$2.1M"
+          ],
+          [
+            "数量",
+            "21.4 BTC"
+          ],
+          [
+            "伤害",
+            "83%"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 空头被强平",
+        "price": 97312.1,
+        "priority": 74,
+        "side": "support",
+        "strength": "high",
+        "time_ms": 1797656540000
+      },
+      {
+        "amount_m": 102.165,
+        "cat": "cex_batch",
+        "detail": "不少于 1,050 BTC，成本区内博弈",
+        "dir": 1,
+        "kv": [
+          [
+            "成本区",
+            "97,180 – 97,390"
+          ],
+          [
+            "留存",
+            "95%"
+          ],
+          [
+            "状态",
+            "成本区内博弈"
+          ],
+          [
+            "置信度",
+            "中"
+          ],
+          [
+            "规则版本",
+            "cex-rules-v1"
+          ]
+        ],
+        "label": "币安多头批次（估算）",
+        "price": 97300.0,
+        "priority": 56,
+        "side": "support",
+        "strength": "med",
+        "time_ms": 1797656400000
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est_swept",
+        "detail": "短线带，扫前相对强度 53",
+        "dir": 1,
+        "kv": [
+          [
+            "实际强平额",
+            "≥ $3.6M"
+          ],
+          [
+            "模型预计额",
+            "未校准"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ]
+        ],
+        "label": "已扫空头估算带（模型）",
+        "price": 97250.0,
+        "priority": 46,
+        "side": "support",
+        "strength": "med",
+        "time_ms": 1797656400000
+      },
+      {
+        "amount_m": 158.785,
+        "cat": "cex_batch",
+        "detail": "不少于 1,640 BTC，浮亏扛单",
+        "dir": -1,
+        "kv": [
+          [
+            "成本区",
+            "96,640 – 97,010"
+          ],
+          [
+            "留存",
+            "81%"
+          ],
+          [
+            "状态",
+            "浮亏扛单"
+          ],
+          [
+            "置信度",
+            "高"
+          ],
+          [
+            "规则版本",
+            "cex-rules-v1"
+          ]
+        ],
+        "label": "币安空头批次（估算）",
+        "price": 96820.0,
+        "priority": 64,
+        "side": "support",
+        "strength": "med",
+        "time_ms": 1797624000000
+      },
+      {
+        "amount_m": 5.593,
+        "cat": "hl_liq_past",
+        "detail": "0x9322…6904",
+        "dir": -1,
+        "kv": [
+          [
+            "名义额",
+            "$5.6M"
+          ],
+          [
+            "数量",
+            "57.8 BTC"
+          ],
+          [
+            "伤害",
+            "88%"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 多头被强平",
+        "price": 96757.8,
+        "priority": 74,
+        "side": "support",
+        "strength": "high",
+        "time_ms": 1797623720000
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est_swept",
+        "detail": "短线带，扫前相对强度 71",
+        "dir": -1,
+        "kv": [
+          [
+            "实际强平额",
+            "≥ $16.9M"
+          ],
+          [
+            "模型预计额",
+            "未校准"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ]
+        ],
+        "label": "已扫多头估算带（模型）",
+        "price": 96750.0,
+        "priority": 46,
+        "side": "support",
+        "strength": "med",
+        "time_ms": 1797623700000
+      },
+      {
+        "amount_m": 12.429,
+        "cat": "hl_liq_past",
+        "detail": "0xd2ea…e470",
+        "dir": -1,
+        "kv": [
+          [
+            "名义额",
+            "$12.4M"
+          ],
+          [
+            "数量",
+            "128.6 BTC"
+          ],
+          [
+            "伤害",
+            "88%"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 多头被强平",
+        "price": 96648.9,
+        "priority": 74,
+        "side": "support",
+        "strength": "high",
+        "time_ms": 1797623900000
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est_swept",
+        "detail": "短线带，扫前相对强度 49",
+        "dir": -1,
+        "kv": [
+          [
+            "实际强平额",
+            "≥ $7.8M"
+          ],
+          [
+            "模型预计额",
+            "未校准"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ]
+        ],
+        "label": "已扫多头估算带（模型）",
+        "price": 95900.0,
+        "priority": 46,
+        "side": "support",
+        "strength": "med",
+        "time_ms": 1797493800000
+      }
+    ],
+    "price": 97405.0,
+    "upcoming": [
+      {
+        "amount_m": 132.471,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$132.5M"
+          ],
+          [
+            "户数",
+            "70"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 空头清算位",
+        "price": 115625.0,
+        "priority": 82,
+        "side": "resistance",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": 124.678,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$124.7M"
+          ],
+          [
+            "户数",
+            "95"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 空头清算位",
+        "price": 110875.0,
+        "priority": 78,
+        "side": "resistance",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": 115.912,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$115.9M"
+          ],
+          [
+            "户数",
+            "110"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 空头清算位",
+        "price": 108375.0,
+        "priority": 74,
+        "side": "resistance",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 57",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "30 天"
+          ],
+          [
+            "杠杆假设",
+            "5× / 10× / 25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "大级别带空头清算（模型）",
+        "price": 107000.0,
+        "priority": 58,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 103.249,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$103.2M"
+          ],
+          [
+            "户数",
+            "130"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 空头清算位",
+        "price": 105125.0,
+        "priority": 66,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 105.197,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$105.2M"
+          ],
+          [
+            "户数",
+            "85"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 空头清算位",
+        "price": 102375.0,
+        "priority": 70,
+        "side": "resistance",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 61，两档共振",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "3 天"
+          ],
+          [
+            "杠杆假设",
+            "25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "短线带空头清算（模型）",
+        "price": 101275.0,
+        "priority": 58,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 100，两档共振",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "30 天"
+          ],
+          [
+            "杠杆假设",
+            "5× / 10× / 25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "大级别带空头清算（模型）",
+        "price": 101250.0,
+        "priority": 76,
+        "side": "resistance",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": 143.185,
+        "cat": "hl_cost",
+        "detail": "空头浮盈",
+        "dir": null,
+        "kv": [
+          [
+            "区间",
+            "99,000 – 100,000"
+          ],
+          [
+            "多 / 空",
+            "$39.9M / $103.2M"
+          ],
+          [
+            "户数",
+            "182"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 成本带",
+        "price": 99500.0,
+        "priority": 68,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 47",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "3 天"
+          ],
+          [
+            "杠杆假设",
+            "25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "短线带空头清算（模型）",
+        "price": 99275.0,
+        "priority": 54,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 82",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "3 天"
+          ],
+          [
+            "杠杆假设",
+            "25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "短线带空头清算（模型）",
+        "price": 98525.0,
+        "priority": 66,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 142.211,
+        "cat": "hl_cost",
+        "detail": "空头浮盈",
+        "dir": null,
+        "kv": [
+          [
+            "区间",
+            "98,000 – 99,000"
+          ],
+          [
+            "多 / 空",
+            "$46.8M / $95.5M"
+          ],
+          [
+            "户数",
+            "225"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 成本带",
+        "price": 98500.0,
+        "priority": 64,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 359.424,
+        "cat": "hl_cost",
+        "detail": "现价争夺带",
+        "dir": null,
+        "kv": [
+          [
+            "区间",
+            "97,000 – 98,000"
+          ],
+          [
+            "多 / 空",
+            "$144.2M / $215.3M"
+          ],
+          [
+            "户数",
+            "955"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 成本带",
+        "price": 97500.0,
+        "priority": 72,
+        "side": "resistance",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 100",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "3 天"
+          ],
+          [
+            "杠杆假设",
+            "25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "短线带多头清算（模型）",
+        "price": 96550.0,
+        "priority": 66,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 227.927,
+        "cat": "hl_cost",
+        "detail": "多空混合",
+        "dir": null,
+        "kv": [
+          [
+            "区间",
+            "96,000 – 97,000"
+          ],
+          [
+            "多 / 空",
+            "$122.7M / $105.2M"
+          ],
+          [
+            "户数",
+            "274"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 成本带",
+        "price": 96500.0,
+        "priority": 72,
+        "side": "support",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 58",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "3 天"
+          ],
+          [
+            "杠杆假设",
+            "25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "短线带多头清算（模型）",
+        "price": 95300.0,
+        "priority": 54,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 183.121,
+        "cat": "hl_cost",
+        "detail": "多头浮盈支撑",
+        "dir": null,
+        "kv": [
+          [
+            "区间",
+            "94,000 – 95,000"
+          ],
+          [
+            "多 / 空",
+            "$120.8M / $62.3M"
+          ],
+          [
+            "户数",
+            "160"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 成本带",
+        "price": 94500.0,
+        "priority": 68,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 66，两档共振",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "3 天"
+          ],
+          [
+            "杠杆假设",
+            "25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "短线带多头清算（模型）",
+        "price": 93525.0,
+        "priority": 70,
+        "side": "support",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 88，两档共振",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "30 天"
+          ],
+          [
+            "杠杆假设",
+            "5× / 10× / 25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "大级别带多头清算（模型）",
+        "price": 93500.0,
+        "priority": 76,
+        "side": "support",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": 157.796,
+        "cat": "hl_cost",
+        "detail": "多头浮盈支撑",
+        "dir": null,
+        "kv": [
+          [
+            "区间",
+            "91,000 – 92,000"
+          ],
+          [
+            "多 / 空",
+            "$157.8M / $0.0M"
+          ],
+          [
+            "户数",
+            "120"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 成本带",
+        "price": 91500.0,
+        "priority": 64,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 105.197,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$105.2M"
+          ],
+          [
+            "户数",
+            "210"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 多头清算位",
+        "price": 90875.0,
+        "priority": 66,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": null,
+        "cat": "liq_est",
+        "detail": "相对强度 54",
+        "dir": null,
+        "kv": [
+          [
+            "窗口",
+            "30 天"
+          ],
+          [
+            "杠杆假设",
+            "5× / 10× / 25× / 50× / 100×"
+          ],
+          [
+            "覆盖场所",
+            "币安、Bybit、OKX"
+          ],
+          [
+            "规则版本",
+            "liq-est-rules-v1"
+          ],
+          [
+            "校准状态",
+            "未校准"
+          ]
+        ],
+        "label": "大级别带多头清算（模型）",
+        "price": 90000.0,
+        "priority": 58,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 120.782,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$120.8M"
+          ],
+          [
+            "户数",
+            "96"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 多头清算位",
+        "price": 87375.0,
+        "priority": 70,
+        "side": "support",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": 131.497,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$131.5M"
+          ],
+          [
+            "户数",
+            "150"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 多头清算位",
+        "price": 86125.0,
+        "priority": 74,
+        "side": "support",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": 157.796,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$157.8M"
+          ],
+          [
+            "户数",
+            "120"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 多头清算位",
+        "price": 83875.0,
+        "priority": 82,
+        "side": "support",
+        "strength": "high",
+        "time_ms": null
+      },
+      {
+        "amount_m": 142.211,
+        "cat": "hl_liq",
+        "detail": "被追踪地址的真实强平价分布",
+        "dir": null,
+        "kv": [
+          [
+            "待清算额",
+            "$142.2M"
+          ],
+          [
+            "户数",
+            "88"
+          ],
+          [
+            "口径",
+            "实测"
+          ]
+        ],
+        "label": "HL 多头清算位",
+        "price": 79375.0,
+        "priority": 78,
+        "side": "support",
+        "strength": "high",
+        "time_ms": null
+      }
+    ],
+    "view_pct": 15.0
+  },
+  "schema_version": "chain_ladder-1.0"
+}

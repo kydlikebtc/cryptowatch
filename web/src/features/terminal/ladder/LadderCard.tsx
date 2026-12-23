@@ -3,11 +3,20 @@ import { useEffect, useMemo, useState } from "react";
 import { useLivePrice, useNow } from "../../../app/hooks.ts";
 import { APP_CONFIG } from "../../../config.ts";
 import type { LadderBlock } from "../../../contract/index.ts";
-import { BlockPanel } from "../BlockPanel.tsx";
+import { createLogger } from "../../../lib/logger.ts";
+import { MarketChainPanel } from "../MarketChainPanel.tsx";
+import type { SourceSide } from "../sides.ts";
+import { styleCategories } from "./categories.ts";
 import { CategoryBar, ViewToggle } from "./LadderControls.tsx";
 import { LadderRows } from "./LadderRows.tsx";
 import { buildLadder } from "./layout.ts";
 import type { LadderLayout } from "./layout.ts";
+import { mergeLadders } from "./mergeLadder.ts";
+import type { MergedLadder } from "./mergeLadder.ts";
+
+import "./ladder-merge.css";
+
+const log = createLogger("terminal.ladder");
 
 function countByCategory(block: LadderBlock): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
@@ -73,7 +82,30 @@ function useLadderLayout(block: LadderBlock, off: ReadonlySet<string>, showAll: 
   return { live, price, clipping, layout };
 }
 
-function LadderBody({ block }: { readonly block: LadderBlock }) {
+/** 类别的色标与样式；staleSide 是单独过期的那一侧，它的类别标成过期。 */
+function useCategoryStyles({ block, sideOf }: MergedLadder, staleSide: SourceSide | null) {
+  return useMemo(() => {
+    const stale = [...sideOf].filter(([, side]) => side === staleSide).map(([id]) => id);
+    return styleCategories(block.categories, new Set(stale));
+  }, [block.categories, sideOf, staleSide]);
+}
+
+/** 两块撞了类别 id：契约不允许，图上看不出来（条目并进同一类），所以留一条日志。 */
+function useConflictLog(conflicts: readonly string[]): void {
+  useEffect(() => {
+    if (conflicts.length > 0) log.warn("ladder.category_conflict", { ids: conflicts });
+  }, [conflicts]);
+}
+
+interface LadderBodyProps {
+  readonly merged: MergedLadder;
+  readonly staleSide: SourceSide | null;
+}
+
+function LadderBody({ merged, staleSide }: LadderBodyProps) {
+  const { block } = merged;
+  useConflictLog(merged.conflicts);
+  const categories = useCategoryStyles(merged, staleSide);
   const nowMs = useNow(APP_CONFIG.health.tickMs);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
@@ -82,12 +114,12 @@ function LadderBody({ block }: { readonly block: LadderBlock }) {
   const counts = useMemo(() => countByCategory(block), [block]);
   // ladder-1.0 的 payload 没有「已发生」一侧：只画一列。
   const hasPast = block.past.length > 0 || block.categories.some((category) => category.side === "past");
-  const rowCtx = { ...open, categories: block.categories, step: layout.step, hasPast, nowMs, live };
+  const rowCtx = { ...open, categories, step: layout.step, hasPast, nowMs, live };
   return (
     <div className="ladder">
       <div className="ladder__bar">
         <CategoryBar
-          categories={block.categories}
+          categories={categories}
           counts={counts}
           off={off}
           onToggle={(id) => {
@@ -119,19 +151,36 @@ function LadderBody({ block }: { readonly block: LadderBlock }) {
   );
 }
 
-/** 价格梯度图：订阅 ladder 块，现价行随实时价移动。 */
-export function LadderCard() {
+const MARKET_NOTE =
+  "行情侧：左列是已经发生的结构（拐点、破位、背离与套单），右列是尚未触及的价位，优先级为月 > 周 > 日，POC > VAH / VAL，期权按该交割日 OI 占比。";
+const CHAIN_NOTE =
+  "链上侧：HL 清算密集位、成本带与大户强平是已跟踪地址的实测；虚线框的条目（清算估算带、CEX 估算批次）是用公开数据推算的，不是交易所的实际持仓或强平价；聪明钱动向为实验规则。";
+
+/** 卡片底部的口径：只说在场的那几侧。 */
+function noteText({ block, sideOf }: MergedLadder): string {
   const { perSideMax } = APP_CONFIG.terminal.ladder;
+  const sides = new Set(sideOf.values());
+  return [
+    sides.has("market") ? MARKET_NOTE : "",
+    sides.has("chain") ? CHAIN_NOTE : "",
+    sides.size > 1 ? "现价、桶宽与视野以行情侧为准。" : "",
+    `条目优先级为自定基线。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐；左列同一档里按发生时间从近到远排。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），其余为发生时刻。`,
+  ].join("");
+}
+
+/** 价格梯度图：行情侧（ladder）与链上侧（chain_ladder）两块合成一张图，现价行随实时价移动。 */
+export function LadderCard() {
   return (
-    <BlockPanel
-      name="ladder"
+    <MarketChainPanel
+      market="ladder"
+      chain="chain_ladder"
       title="价格梯度图"
       className="panel--ladder"
-      note={(block) =>
-        `左列是已经发生的结构（拐点、破位、背离与套单），同一档里按发生时间从近到远排；右列是尚未触及的价位。条目优先级为自定基线（月 > 周 > 日，POC > VAH / VAL，期权按该交割日 OI 占比）。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），其余为发生时刻。`
-      }
+      merge={mergeLadders}
+      staleHint="对应条目已压暗，价位可能已经变了。"
+      note={noteText}
     >
-      {(block) => <LadderBody block={block} />}
-    </BlockPanel>
+      {(merged, staleSide) => <LadderBody merged={merged} staleSide={staleSide} />}
+    </MarketChainPanel>
   );
 }

@@ -1,0 +1,72 @@
+{
+  "rule_version": "liq-est-rules-v1",
+  "step_min": 5,
+  "profiles": {
+    "short": {
+      "window_h": 72,
+      "half_life_h": 72,
+      "leverage": [
+        { "lev": 25, "w": 0.3 },
+        { "lev": 50, "w": 0.35 },
+        { "lev": 100, "w": 0.35 }
+      ]
+    },
+    "major": {
+      "window_h": 720,
+      "half_life_h": 336,
+      "leverage": [
+        { "lev": 5, "w": 0.15 },
+        { "lev": 10, "w": 0.3 },
+        { "lev": 25, "w": 0.3 },
+        { "lev": 50, "w": 0.15 },
+        { "lev": 100, "w": 0.1 }
+      ]
+    }
+  },
+  "noise": { "oi_pct": 0.02, "min_base": 10 },
+  "taker_share": { "lo": 0.3, "hi": 0.7, "default": 0.5 },
+  "mmr_fallback": {
+    "binance": { "mmr": 0.004, "source": "手工录入 2026-12-23，二手来源", "verified": false },
+    "bybit": { "mmr": 0.0033, "source": "公开档位接口第 1 档 2026-12-23", "verified": true },
+    "okx": { "mmr": 0.004, "source": "公开档位接口第 1 档 2026-12-23", "verified": true }
+  },
+  "mmr_refresh_h": 24,
+  "min_history_ratio": 0.8,
+  "bands": {
+    "model_bin_usd": 50,
+    "smooth_bins": 3,
+    "range_pct": 15,
+    "high_pct": 90,
+    "med_pct": 75,
+    "max_per_side": 5,
+    "out_bin_usd": 250
+  },
+  "resonance": { "bin_usd": 250, "top_pct": 10 },
+  "swept": { "window_h": 72, "actual_window_min": 5, "max_items": 60 },
+  "calibration": {
+    "fit_venue": "bybit",
+    "train_days": 30,
+    "test_days": 7,
+    "min_lift": 1.5,
+    "min_spearman": 0.3,
+    "min_days": 30,
+    "volatile_day_pct": 3,
+    "min_volatile_days": 5,
+    "hit_ratio": 3,
+    "hit_window_h": 72,
+    "hit_baseline_days": 7,
+    "random_draws": 20,
+    "random_seed": 20261223,
+    "max_age_days": 45,
+    "grid": {
+      "half_life_h": [36, 72, 168, 336],
+      "taker_clip": [[0.2, 0.8], [0.3, 0.7], [0.4, 0.6]],
+      "noise_oi_pct": [0.01, 0.02, 0.05]
+    }
+  },
+  "unavailable": [
+    { "id": "defi_liq", "title": "DeFi 清算位", "reason": "没有长期可用的免费数据源" }
+  ],
+  "disclaimer": "模型估算 · 未校准：由 OI 增量与假设杠杆分布推算，不是真实持仓，强度只在同一张图内可比",
+  "disclaimer_calibrated": "模型估算 · 已校准：由 OI 增量与拟合的杠杆分布推算，不是真实持仓"
+}

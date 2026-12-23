@@ -3,6 +3,7 @@ import { Num, Pct } from "../../components/Num.tsx";
 import type { MarketBlock, MaxpainPull, OptionsKpi } from "../../contract/index.ts";
 import { fmtAge, fmtRatio, toneOf } from "../../lib/format.ts";
 import { fmtExpiry, fmtHours, fmtLevel, fmtSigned, fmtUsdMSigned } from "../../lib/formatMarket.ts";
+import { HlMagnetKpi } from "../chain/index.ts";
 import { useBlockView } from "./blockMeta.ts";
 import type { BlockView } from "./blockMeta.ts";
 import { KpiCell } from "./KpiCell.tsx";
@@ -144,7 +145,7 @@ function KpiStatus({ view }: { readonly view: BlockView<"market"> }) {
   );
 }
 
-/** 终端页顶部的 KPI 条：现价（实时）、趋势滤网、期权波动率、GEX、痛点磁吸与两张占位卡。 */
+/** 终端页顶部的 KPI 条：现价（实时）、趋势滤网、期权波动率、GEX、痛点磁吸、评分占位卡与 HL 清算磁力（它自己订阅 hl_positions）。 */
 export function KpiBar() {
   const view = useBlockView("market");
   const live = useLivePrice();
@@ -158,7 +159,7 @@ export function KpiBar() {
       <GexKpi kpi={kpi} price={live.price ?? block?.price ?? null} />
       {block?.maxpain_pull ? <PullKpi pull={block.maxpain_pull} /> : null}
       <SoonKpi label="Scorer 综合评分" hint="多因子打分，尚未接入" />
-      <SoonKpi label="HL 清算磁力" hint="逐户持仓与清算地图，尚未接入" />
+      <HlMagnetKpi />
       <KpiStatus view={view} />
     </section>
   );

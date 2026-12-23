@@ -1,4 +1,6 @@
 import { APP_CONFIG } from "../../config.ts";
+import { ChainSection } from "../chain/index.ts";
+import { PanoramaCard } from "../panorama/index.ts";
 import { BasisCard } from "./BasisCard.tsx";
 import { FundingCard } from "./FundingCard.tsx";
 import { KpiBar } from "./KpiBar.tsx";
@@ -31,6 +33,7 @@ export function TerminalView() {
         </dl>
       </div>
       <KpiBar />
+      <PanoramaCard />
       <div className="term__struct">
         <WaveCard />
         <RangeCard frame="4h" />
@@ -49,6 +52,7 @@ export function TerminalView() {
           <SpotCard />
         </div>
       </div>
+      <ChainSection />
       <div className="term__wide">
         <StructureCard />
         <OptionsCard />
