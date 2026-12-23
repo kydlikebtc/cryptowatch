@@ -40,7 +40,9 @@ async def test_run_all_summaries(settings: Settings, load_fixture: Any, now_ms: 
 
     assert (hl["venue"], hl["ok"], hl["health"]["ok"]) == ("hyperliquid", True, True)
     assert hl["funding_8h_pct"] == pytest.approx(0.01)
-    assert hl["oi_usd_bn"] == pytest.approx(2.214, abs=1e-3)
+    # 冒烟摘要与入库的快照同口径（单边）：接口原值 47,140.85 BTC 的一半
+    assert hl["oi_base"] == pytest.approx(23570.43, abs=0.01)
+    assert hl["oi_usd_bn"] == pytest.approx(1.107, abs=1e-3)
 
     assert (deribit["venue"], deribit["ok"]) == ("deribit", True)
     assert (deribit["quotes"], deribit["expiries"]) == (190, 11)

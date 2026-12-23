@@ -27,6 +27,7 @@ from netkit import SourceHealth
 
 __all__ = [
     "HOURS_8",
+    "OI_BOTH_SIDES",
     "OI_VENUE_NAMES",
     "Bar1m",
     "BarHtf",
@@ -63,6 +64,9 @@ HtfInterval = Literal["1h", "4h", "1d", "1w"]
 OptionKind = Literal["call", "put"]
 
 HOURS_8: Final = 8.0
+
+OI_BOTH_SIDES: Final = 2.0
+"""双边未平仓量 ÷ 它 = 单边未平仓量：每张未平仓合约恰有一个多头和一个空头，把两侧相加就数了两遍。"""
 
 OI_VENUE_NAMES: Final[Mapping[Venue, OiVenue]] = MappingProxyType(
     {
@@ -159,12 +163,15 @@ class FlowHour:
 
 @dataclass(frozen=True, slots=True)
 class OiSnap:
-    """永续未平仓量快照。
+    """永续未平仓量快照，**一律单边口径**（一张合约只算一次，不是多空两侧之和）。
+
+    各所接口的口径不同，由采集器在产出快照之前折好：币安、OKX 的接口值就是单边；Bybit 取单边字段；
+    Hyperliquid 的接口值是两侧之和，由 `HlAssetCtx.to_oi` 折成单边。只有口径一致，全所合计才成立。
 
     Attributes:
         ts_ms: 交易所给的数据时刻；没有则为取数时刻。
-        oi_base: 未平仓量，标的币数量（张数 × 面值、币本位美元面值 ÷ 价格都已换算）。
-        oi_usd: 未平仓量，美元。
+        oi_base: 单边未平仓量，标的币数量（张数 × 面值、币本位美元面值 ÷ 价格都已换算）。
+        oi_usd: 单边未平仓量，美元。
     """
 
     venue: Venue
@@ -338,11 +345,12 @@ class DvolPoint:
 
 @dataclass(frozen=True, slots=True)
 class HlAssetCtx:
-    """Hyperliquid 全市场上下文里一个永续的条目。
+    """Hyperliquid 全市场上下文里一个永续的条目（保留接口原值，不做口径换算）。
 
     Attributes:
         funding_rate_pct: 当前**每小时**费率，百分数。
-        oi_base: 未平仓量，标的币数量。
+        oi_base: 接口原值，标的币数量，是**多空两侧之和（双边）**；`to_oi()` 换出的 `OiSnap` 才是
+            单边。不要拿它直接与别的场所相加或比较。
         mark_price / oracle_price: 标记价 / 预言机价，美元。
         mid_price: 盘口中间价；没有为 None。
         day_volume_usd: 近 24h 成交额，美元；没有为 None。
@@ -358,9 +366,9 @@ class HlAssetCtx:
     day_volume_usd: float | None = None
 
     def to_oi(self) -> OiSnap:
-        """换成通用的 OI 快照（美元按标记价折算）。"""
-        return OiSnap("hyperliquid", self.symbol, self.ts_ms, self.oi_base,
-                      self.oi_base * self.mark_price)  # fmt: skip
+        """换成通用的 OI 快照：双边原值 ÷ 2 折成单边，美元按标记价折算。"""
+        single = self.oi_base / OI_BOTH_SIDES
+        return OiSnap("hyperliquid", self.symbol, self.ts_ms, single, single * self.mark_price)
 
     def to_funding(self) -> FundingSnap:
         """换成通用的费率快照（结算间隔 1 小时）。"""

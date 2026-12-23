@@ -6,8 +6,11 @@
 - 响应：`[meta, ctxs]`；`meta.universe[i]` 与 `ctxs[i]` 按下标一一对应，
   已下架的标的仍占位并带 `isDelisted: true`。
 - `ctxs[i]` 字段都是数字字符串：`funding`（**每小时**费率的小数，文档：8 小时公式算出的费率
-  每小时支付八分之一）、`openInterest`（标的币数量）、`markPx`、`oraclePx`、
+  每小时支付八分之一）、`openInterest`（标的币数量，**多空两侧之和**，见下）、`markPx`、`oraclePx`、
   `midPx`（可为 null）、`dayNtlVlm`（近 24h 名义成交额，美元）。
+- `openInterest` 的单位与口径官方文档没写。按实时数据判断为双边：有持仓的合约折成最小下单单位后
+  全部是偶数，而单边口径的场所约一半是奇数（依据见同目录 README）。`HlAssetCtx.oi_base` 保留原值，
+  `HlAssetCtx.to_oi()` 换成通用快照时 ÷ 2 折成单边。
 - 限流：每 IP 每分钟 1200 权重，本请求权重 20 → 持续速率上限 1 次 / 秒。
 """
 
@@ -78,7 +81,7 @@ class HyperliquidCollector:
             symbol=sym,
             mark_price=ctx.mark_price,
             oracle_price=ctx.oracle_price,
-            oi_base=ctx.oi_base,
+            oi_two_sided_base=ctx.oi_base,
             funding_rate_pct=ctx.funding_rate_pct,
             has_mid=ctx.mid_price is not None,
         )

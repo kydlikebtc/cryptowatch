@@ -9,6 +9,7 @@
 - `backfill [--days N]`：回补 1m K 线（默认 `MARKET_BACKFILL_DAYS`），可断点续传。
 - `history-replay --from <UTC 日期> --to <UTC 日期> [--out <jsonl>] [--step-min N]`：
   用库里的历史逐步回放结构引擎与哨兵（P2 规格第 6 节），不发布、不推送。
+  和 `run` / `once` / `backfill` 一样，打开版本落后的库会先升级它；旧版服务还开着库时拒绝。
 - `notify-test --channel <telegram|feishu|wecom>`：向已配置的渠道发一条自检消息。
 
 退出码：0 成功；1 运行失败；2 配置错误。

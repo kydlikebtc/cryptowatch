@@ -36,10 +36,13 @@ def _apply_file_pragmas(dbapi_connection: object, _record: object) -> None:
 
 
 def _migrate_or_dispose(engine: Engine) -> None:
-    """升级表结构；失败（含「库比代码新」被拒绝）时先把连接池关掉再上抛，不留打开着的连接。"""
+    """升级表结构；失败（含被拒绝、被中断）时先把连接池关掉再上抛，不留打开着的连接。
+
+    留着的连接会一直持有共享锁，挡住下一次升级（升级要求独占，见 `migrate`）。
+    """
     try:
         migrate(engine)
-    except Exception:
+    except BaseException:
         engine.dispose()
         raise
 
@@ -50,7 +53,7 @@ def create_db_engine(url: str) -> Engine:
     SQLite 文件库先建好父目录并打开 WAL。
 
     Raises:
-        StorageError: URL 非法或数据库打不开。
+        StorageError: URL 非法或数据库打不开；库的版本比代码新；或版本落后、但还有别的进程开着它。
     """
     try:
         parsed = make_url(url)

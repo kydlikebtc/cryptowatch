@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from market.runtime.p2.states import META_KEY, load_states
 from market.runtime.tuning import Tuning
 from market.sentinel.registry import default_registry
 from market.sentinel.types import EngineCfg
+from market.storage import engine as engine_module
 from market.storage.repo import MarketRepo, open_repo
 
 from .conftest import RELAY, SECRET
@@ -294,3 +296,30 @@ def test_history_replay_command_writes_the_same_file_twice(
     assert cli.main(["history-replay", *window, "--step-min", "7"]) == cli.EXIT_FAILED
     late = ["--from", "2027-01-01", "--to", "2027-01-02"]
     assert cli.main(["history-replay", *late]) == cli.EXIT_FAILED
+
+
+def test_history_replay_refuses_to_upgrade_a_database_that_is_still_in_use(
+    env: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    structure_rules: StructureRules,
+) -> None:  # fmt: skip
+    """回放是分析工具：旧版服务还在写的库不许被它顺手升级（那之后写入的 OI 就再也对不上口径）。"""
+    path = tmp_path / "market.db"
+    store = open_repo(f"sqlite:///{path}")
+    seed_bars(store, MINUTES, spike_at=SPIKES)
+    store.close()
+    old = sqlite3.connect(path, isolation_level=None)  # 旧版服务：库停在版本 2，连接一直开着
+    old.execute("PRAGMA user_version = 2")
+    old.execute("INSERT INTO oi_snaps VALUES ('bybit', 'BTC', ?, 65640, 3e9)", (T0,))
+    pragmas = (*engine_module._FILE_PRAGMAS, "PRAGMA busy_timeout=50")
+    monkeypatch.setattr(engine_module, "_FILE_PRAGMAS", pragmas)
+    monkeypatch.setattr(cli_p2, "default_calcs", lambda: FakeCalcs(structure_rules).calcs())
+    out = tmp_path / "out.jsonl"
+    command = ["history-replay", "--from", "2026-12-18T12:00", "--to", "2026-12-20"]
+
+    assert cli.main([*command, "--out", str(out)]) == cli.EXIT_FAILED
+    assert not out.exists()
+    assert old.execute("SELECT oi_base FROM oi_snaps").fetchall() == [(65640.0,)]
+    assert old.execute("PRAGMA user_version").fetchone() == (2,)
+
+    old.close()  # 停掉旧服务之后可以正常回放
+    assert cli.main([*command, "--out", str(out)]) == cli.EXIT_OK

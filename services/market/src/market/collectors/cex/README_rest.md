@@ -36,10 +36,11 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 - **分页**：把 `[start, end)` 切成每段恰好一页的小窗口顺序请求，与各所返回的排序无关。
   35 天 = 50,400 根：币安 51 页（1000 / 页）、Bybit 51 页、OKX 504 页（100 / 页）、Coinbase 168 页（300 / 页）。
 - **主动买卖量**：只有币安有（K 线第 10 列 taker buy base；卖 = 成交量 − 买）。其余三所为 None。
-- **OI**：
+- **OI**（`OiSnap` 一律**单边**：一张合约只算一次，不是多空两侧之和）：
   - 币安 U 本位：`openInterest`（BTC）× `premiumIndex.markPrice`。
   - 币安币本位：`openInterest`（张）× `exchangeInfo.contractSize`（美元 / 张，BTCUSD 为 100）= 美元；÷ 标记价 = BTC。面值每个合约只查一次。
-  - Bybit：ticker 的 `openInterest`（BTC）与 `openInterestValue`（美元）。
+  - Bybit：ticker 的 `singleOpenInterest`（BTC）与 `singleOpenInterestValue`（美元）。同一条响应里的 `openInterest` /
+    `openInterestValue` 是多空两侧之和，不直接用；单边字段缺失时才取它们 ÷ 2，并记 `oi_single_side_missing`（warning）日志。
   - OKX：`oiCcy`（BTC）与 `oiUsd`；缺 `oiCcy` 时用 `oi`（张）× `ctVal × ctMult`（面值，0.01 BTC / 张），缺 `oiUsd` 时 × 标记价。
 - **费率**（`rate_pct` 为单期百分数）：
   - 币安：`premiumIndex.lastFundingRate`；间隔取 `fundingInfo.fundingIntervalHours`，未列出或端点失败时用默认 8 小时并记 `funding_interval_defaulted` 日志。
@@ -73,7 +74,7 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 | 币安 `GET /dapi/v1/premiumIndex` | `symbol` 或 `pair` | 10 | 返回数组 |
 | 币安 `GET /dapi/v1/exchangeInfo` | 无 | 1 | `symbols[].contractSize`；`rateLimits` 里权重上限 2400 / 分钟 |
 | Bybit `GET api.bybit.com/v5/market/kline` | `category=linear` `symbol` `interval=1` `start` `end` `limit`（≤1000） | IP 600 次 / 5 秒 | 降序；线性合约 `volume` 为 base 币 |
-| Bybit `GET /v5/market/tickers` | `category` `symbol` | 同上 | 线性：`markPrice` `indexPrice` `lastPrice` `openInterest` `openInterestValue` `fundingRate` `nextFundingTime` `fundingIntervalHour` |
+| Bybit `GET /v5/market/tickers` | `category` `symbol` | 同上 | 线性：`markPrice` `indexPrice` `lastPrice` `singleOpenInterest` `singleOpenInterestValue`（单边）`openInterest` `openInterestValue`（两侧之和，只作后备）`fundingRate` `nextFundingTime` `fundingIntervalHour` |
 | OKX `GET www.okx.com/api/v5/market/history-candles` | `instId` `bar=1m` `after` `before` `limit`（≤100） | 20 次 / 2 秒（IP） | 降序；`[ts,o,h,l,c,vol,volCcy,volCcyQuote,confirm]`，合约 `volCcy` 为 base 币 |
 | OKX `GET /api/v5/public/open-interest` | `instType=SWAP` `instId` | 20 次 / 2 秒（IP + instId） | `oi`（张）`oiCcy`（币）`oiUsd` |
 | OKX `GET /api/v5/public/funding-rate` | `instId` | 10 次 / 2 秒（IP + instId） | 间隔按 `nextFundingTime − fundingTime` |
@@ -93,8 +94,11 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
   实测换算结果 15.6k BTC / 7.3 亿美元，量级合理。
 - 币安 `fundingInfo` 未列出合约时的默认间隔（8 小时）文档没写，已做成参数；录制当天 BTCUSDT 在列表里。
 - 币安 `lastFundingRate` 文档没说明是「上一期已结算」还是「本期预测」，按当前费率使用。
-- Bybit ticker 的 `openInterest` / `openInterestValue` 单位、顶层 `time` 是否为毫秒：文档没写，按实测
-  （`openInterestValue ÷ openInterest ≈ 标记价`，`time` 为 13 位）。
+- 币安 `openInterest` 与 OKX `oi` / `oiCcy` 是单边还是双边：文档没写。按实时数据判断为单边：把各合约的持仓量折成最小下单单位，
+  两侧之和必为偶数，而币安 120 个合约里偶数占 49%、OKX 316 个合约里占 49%（2026-12-23）。
+- Bybit ticker 四个持仓量字段的单边 / 双边定义出自官方文档（REST 与 WS 的 ticker 页写法相同：both sides / single side，2026-12-23 核对），
+  实时数据也吻合（943 个合约里双边字段 96% 为偶数、单边字段 48%，且 952 个合约都带单边字段）。数量与金额的单位、顶层 `time` 是否为毫秒：文档没写，按实测
+  （`singleOpenInterestValue ÷ singleOpenInterest ≈ 标记价`，`time` 为 13 位）。WS 的 ticker 也有这四个字段，但本项目的 Bybit WS 只订成交与强平，不取持仓量。
 - Bybit K 线 `start` / `end`、Coinbase K 线 `start` / `end`（接受 Unix 秒）都是「按开盘时刻、两端含」：文档没写，按实测。
 - OKX `history-candles` 同时带 `after` 与 `before`（都是开区间）：文档只分别说明了两个参数，组合用法按实测。
 - Bybit 超过 IP 限流返回 HTTP 403 并要求停 10 分钟：`netkit.HttpClient` 把 403 当作「被拒」（不重试、计入健康），

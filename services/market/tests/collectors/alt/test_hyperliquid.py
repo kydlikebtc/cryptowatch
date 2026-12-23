@@ -54,7 +54,7 @@ async def test_fetch_asset_ctx_btc(collector: HyperliquidCollector, body: Any) -
     assert ctx.mark_price == 46973.0
     assert ctx.oracle_price == 46986.8
     assert ctx.mid_price == 46972.5
-    assert ctx.oi_base == pytest.approx(47140.85144)
+    assert ctx.oi_base == pytest.approx(47140.85144)  # 原始值：多空两侧之和
     # 接口给的是每小时费率的小数：0.0000125 → 0.00125%/小时 → 8 小时等效 0.01%。
     assert ctx.funding_rate_pct == pytest.approx(0.00125)
     assert ctx.day_volume_usd == pytest.approx(3536863948.6802973747)
@@ -67,7 +67,9 @@ async def test_generic_snapshots(collector: HyperliquidCollector, body: Any) -> 
     funding, oi, prices = ctx.to_funding(), ctx.to_oi(), ctx.to_prices()
     assert funding.interval_h == 1.0
     assert funding.rate_8h_pct == pytest.approx(0.01)
-    assert oi.oi_usd == pytest.approx(47140.85144 * 46973.0)
+    # 通用快照是单边口径：接口给的多空两侧之和 ÷ 2
+    assert oi.oi_base == pytest.approx(47140.85144 / 2)
+    assert oi.oi_usd == pytest.approx(47140.85144 / 2 * 46973.0)
     assert (prices.mark_price, prices.index_price) == (46973.0, 46986.8)
 
 

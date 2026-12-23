@@ -66,6 +66,8 @@ class BarHtfRow(Base):
 
 
 class OiSnapRow(Base):
+    """OI 快照。表结构版本 3 起所有场所一律单边口径（见 `market.storage.migrate`）。"""
+
     __tablename__ = "oi_snaps"
 
     venue: Mapped[str] = mapped_column(primary_key=True)

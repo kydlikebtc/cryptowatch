@@ -41,6 +41,13 @@ def _collector(settings: Settings, now_ms: int = NOW, page: int = 3) -> BybitRes
     return build_bybit_rest(settings, clock=FixedClock(now_ms), options=options)
 
 
+def _fallbacks(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    """单边字段缺失、退回双边值 ÷ 2 的日志：`(缺的字段, 退回用的字段)`，按出现顺序。"""
+    records = [r for r in caplog.records if r.getMessage() == "oi_single_side_missing"]
+    contexts = [getattr(record, "ctx", {}) for record in records]
+    return [(ctx["missing"], ctx["fallback"]) for ctx in contexts]
+
+
 def test_capabilities(settings: Settings) -> None:
     collector = _collector(settings)
     for proto in (Klines1mSource, OiSource, FundingSource, PriceSource):
@@ -85,11 +92,18 @@ async def test_unclosed_minute_is_dropped(settings: Settings, load: Any) -> None
 
 
 @respx.mock
-async def test_oi_and_funding_come_from_the_linear_ticker(settings: Settings, load: Any) -> None:
-    route = respx.get(TICKERS, params=LINEAR).respond(json=load("bybit", "tickers_linear"))
+async def test_oi_and_funding_come_from_the_linear_ticker(
+    settings: Settings, load: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    body = load("bybit", "tickers_linear")
+    route = respx.get(TICKERS, params=LINEAR).respond(json=body)
     collector = _collector(settings)
     oi = await collector.fetch_oi("BTC")
-    assert (oi.oi_base, oi.oi_usd, oi.ts_ms) == (66909.635, 3142946284.86, 1_797_658_823_320)
+    # 取单边字段；同一条响应里的 openInterest（66909.635）是多空两侧之和，恰为两倍
+    assert (oi.oi_base, oi.oi_usd, oi.ts_ms) == (33454.818, 1571473165.91, 1_797_658_823_320)
+    both_sides = float(body["result"]["list"][0]["openInterest"])
+    assert oi.oi_base * 2 == pytest.approx(both_sides, abs=0.002)  # 差在最小下单单位的舍入
+    assert _fallbacks(caplog) == []
     assert oi.oi_usd / oi.oi_base == pytest.approx(46973.0, rel=1e-4)  # ≈ 标记价
     funding = await collector.fetch_funding("BTC")
     assert funding.rate_pct == pytest.approx(0.01)
@@ -143,24 +157,64 @@ async def test_business_error_and_retryable_code(settings: Settings, load: Any) 
             httpx.Response(200, json=load("bybit", "tickers_linear")),
         ]
     )
-    assert (await collector.fetch_oi("BTC")).oi_base == 66909.635
+    assert (await collector.fetch_oi("BTC")).oi_base == 33454.818
     assert route.call_count == 2
     route.mock(return_value=httpx.Response(200, json=busy))
     with pytest.raises(HttpRequestError):
         await collector.fetch_oi("BTC")
 
 
+@pytest.mark.parametrize(
+    ("fields", "expected", "fallbacks"),
+    [
+        (  # 单边字段齐全：双边值再离谱也不看
+            {"singleOpenInterest": "5", "singleOpenInterestValue": "250",
+             "openInterest": "999", "openInterestValue": "99999"},
+            (5.0, 250.0), [],
+        ),
+        (  # 旧格式的响应只有双边值：各除以 2，两处都记日志
+            {"openInterest": "10", "openInterestValue": "500"},
+            (5.0, 250.0),
+            [("singleOpenInterest", "openInterest"),
+             ("singleOpenInterestValue", "openInterestValue")],
+        ),
+        (  # 只缺一项：只有那一项退回
+            {"singleOpenInterest": "5", "singleOpenInterestValue": "", "openInterest": "10",
+             "openInterestValue": "500"},
+            (5.0, 250.0), [("singleOpenInterestValue", "openInterestValue")],
+        ),
+        (  # 两个美元值都没有：单边币数量 × 标记价
+            {"singleOpenInterest": "5", "openInterest": "10"}, (5.0, 250.0), [],
+        ),
+        (  # 只剩双边币数量：先折成单边再乘标记价
+            {"openInterest": "10"}, (5.0, 250.0), [("singleOpenInterest", "openInterest")],
+        ),
+    ],
+)  # fmt: skip
+def test_oi_is_always_single_sided(
+    fields: dict[str, str], expected: tuple[float, float], fallbacks: list[tuple[str, str]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    """单边字段缺失时退回双边值 ÷ 2 并记日志，绝不把双边值原样当成单边。"""
+    oi = yp.parse_oi({**fields, "markPrice": "50"}, "BTC", 1)
+    assert (oi.oi_base, oi.oi_usd) == expected
+    assert _fallbacks(caplog) == fallbacks
+
+
 def test_parse_edge_cases() -> None:
-    item = {"openInterest": "10", "markPrice": "50", "fundingRate": "0.0001",
+    item = {"markPrice": "50", "fundingRate": "0.0001",
             "fundingIntervalHour": "4", "nextFundingTime": "0"}  # fmt: skip
-    oi = yp.parse_oi(item, "BTC", 1)
-    assert (oi.oi_base, oi.oi_usd) == (10.0, 500.0)  # 没有 openInterestValue 时按标记价折算
+    with pytest.raises(ResponseFormatError, match="openInterest"):  # 单边、双边都没有
+        yp.parse_oi(item, "BTC", 1)
     funding = yp.parse_funding(item, "BTC", 1)
     assert (funding.interval_h, funding.next_funding_ms) == (4.0, None)
     assert funding.rate_8h_pct == pytest.approx(0.02)
     assert yp.ticker_price({"markPrice": ""}, "markPrice") is None
     assert yp.ticker_price({"markPrice": "0"}, "markPrice") is None
-    for bad in ({"openInterest": "-1", "openInterestValue": "1"},):
+    for bad in (
+        {"openInterest": "-1", "openInterestValue": "1"},
+        {"singleOpenInterest": "1", "singleOpenInterestValue": "-1"},
+    ):
         with pytest.raises(ResponseFormatError, match="为负"):
             yp.parse_oi(bad, "BTC", 1)
     with pytest.raises(ResponseFormatError):

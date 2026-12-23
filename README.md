@@ -331,8 +331,9 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   两条腿的采样时刻相差超过 15 秒（`spot_pair_max_skew_s`）时不出值，避免把时间差算成溢价。
 - **资金费率**：统一折成 8 小时等效。币安取 `lastFundingRate`、Bybit 取 `fundingRate`、OKX 取当期 `fundingRate`（都是 8 小时一期）；
   Hyperliquid 每小时结算，×8。Δ1h / Δ4h / Δ24h 是 8 小时等效费率的差值（百分点），需要服务连续运行相应时长才有值。
-- **OI**：全部换算成 BTC 数量与美元。币安 U 本位 = 币数量 × 标记价；币安币本位 = 张数 × 100 美元面值，再 ÷ 标记价得 BTC；
-  Bybit 用接口给的币数量与美元值；OKX 用 `oiCcy` / `oiUsd`；Hyperliquid = 币数量 × 标记价。合计行是五个场所相加：
+- **OI**：全部换算成 BTC 数量与美元，并统一成**单边口径**（一张合约只算一次，不是多空两侧之和）。币安 U 本位 = 币数量 × 标记价；
+  币安币本位 = 张数 × 100 美元面值，再 ÷ 标记价得 BTC；Bybit 用接口的单边字段 `singleOpenInterest` / `singleOpenInterestValue`
+  （缺失时取双边值 ÷ 2 并记日志）；OKX 用 `oiCcy` / `oiUsd`；Hyperliquid 的接口值是两侧之和，÷ 2 后 × 标记价。合计行是五个场所相加：
   **任一场所缺当前值，合计的 OI 与变化量都是 null**（页面显示「—」），不拿部分场所之和冒充全所；Δ4h / Δ24h 同样要求五所的历史都在。
   合计行的 24h 归因只含有成交流的场所（币安、Bybit、OKX）。
 - **OI 24h 归因**：逐整点小时，按该小时价格方向（**该小时开盘价 → 收盘价**）× OI 方向归到开多 / 平多 / 开空 / 平空，累计 |ΔOI|（币数量）；该小时 CVD 与价格反向记不明。
@@ -407,6 +408,9 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 
   没有发现超出合理范围的偏差。
 
+  > 表中 Bybit 与 Hyperliquid 两行 OI，以及下面终端页的 OI 合计 `$13.00B`，是 2026-12-23 改成单边口径**之前**的读数（多空两侧之和），
+  > 按现在的口径这两行都是一半，合计相应变小；见「持仓量统一成单边口径」一节。
+
 - 用本机 Chrome 打开真实数据下的 `/terminal`：各卡数值与块一致、单位显示正确（如 OI `$13.00B`、GEX `−$5.7M`）。
   联调中改了一处显示：有成交流的场所在 OI 归因历史不足时原来也标「无成交流」，现在标「积累中」。
 - Playwright 端到端 10 条全部通过（P0 的 7 条 + 终端页 3 条，见 `web/e2e/terminal.spec.ts`）：登录进终端页看到 KPI 与四卡数据、
@@ -429,9 +433,9 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 
 - 币安 `openInterest` 的单位（U 本位按币数量、币本位按张数）、币本位 `contractSize` 的含义（按每张 100 美元）；
   `lastFundingRate` 是已结算值还是预测值；`/fapi/v2/ticker/price` 与 `aggTrade` 的文档页没能读到，字段靠实测。
-- Bybit ticker 的 `openInterest` / `openInterestValue` 单位与成交 `v` 字段单位（靠与 K 线对账确认）；OKX `history-candles` 同时带 `after` 与 `before` 的用法；
+- Bybit ticker 持仓量字段的单位（单边 / 双边的定义有官方文档）与成交 `v` 字段单位（靠与 K 线对账确认）；OKX `history-candles` 同时带 `after` 与 `before` 的用法；
   OKX `tradeId` 的连续性（官方没有承诺，不连续时会被判成缺口，偏保守）。
-- Hyperliquid `openInterest` 的单位（按币数量）；Deribit 未鉴权请求与 DefiLlama 免费接口的具体限流数值。
+- Hyperliquid `openInterest` 的单位（按币数量）与口径（按多空两侧之和），币安与 OKX 持仓量的口径（按单边）；Deribit 未鉴权请求与 DefiLlama 免费接口的具体限流数值。
 - **Deribit 期权 `open_interest` 可能有约 8 小时延迟**（该说明出自 ticker 接口的文档，汇总接口没单独写）。若属实，
   期权 OI、Max Pain、期权墙、GEX、P/C 都基于几小时前的持仓。
 - `market.config.DEFAULT_VENUE_LIMITS` 里各场所的限流默认值是保守的自定数字（都低于查到的官方上限），没有压测。
@@ -730,6 +734,8 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   得到的事件是全量回放里那个时刻之前事件的前缀（没有未来函数）。
 - **对生产库回放**：不要在线上容器里跑（会和常驻服务抢 CPU）。把备份出来的 `market.db` 拷到本机，复制一份 `.env.dev`
   并把其中的 `MARKET_DB_URL` 指向它，再执行 `make history-replay ENV_FILE=<那份文件> HISTORY_FROM=… HISTORY_TO=…`。
+- **会升级旧库**：回放本身不写库，但库的表结构版本落后时会先升级它（包括把持仓量历史折成单边），升级后旧版程序就打不开它了。
+  旧版服务还开着这个库时回放会拒绝执行；不想动原库就对副本回放。见「[持仓量统一成单边口径](#持仓量统一成单边口径2026-12-23)」。
 
 ### P2 部署与运维变更
 
@@ -796,7 +802,8 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   确认一个拐点后，下一段的候选极值只在**它之后**的 K 线里找（含影线，一直找到触发确认的那一根）；
   确认与极值落在同一根 K 线时，K 线内高低的先后无从得知，下一段从这一根的收盘价起算。
 - **CVD 背离**在 1H 上识别（回看 24 根）；出现后 6 根内等放量确认：确认的记 warn，到期没确认的记 info。
-- **套单**用 4H 的全所 OI：要求 OI 处于近 30 天的 P90 以上，且至少有 60 个 4H 样本（约 10 天连续的 OI 快照）才开始识别。
+- **套单**按场所分别识别（币安 / Bybit / OKX，单边口径）：某根 4H 内的 OI 增量不低于该所自己近 30 天 4H 增量的 P90 才算，
+  至少有 60 个 4H 样本（约 10 天连续的 OI 快照）才开始识别。
 - **哨兵的三条行情规则**：`price_spike` 看最近一根已收盘的 15 分钟 K 线，首开到尾收的涨跌 ≥ 1.5 倍 1H ATR14
   （ATR 只用这根 15 分钟 K 线开盘之前已收盘的 1H K 线）；`spot_cvd_extreme` 看 4 小时现货净买卖量相对近 30 日同一时段的 z 值
   （绝对值 ≥ 2.5，基线至少 20 天）；`liq_burst` 看 5 分钟强平额 ≥ 近 7 日同时段均值的 3 倍且不少于 100 万美元。
@@ -924,6 +931,39 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   与全量回放里对应时刻之前的部分逐字节相同。
 - **端到端**：17 条 Playwright 用例全部通过（原有 14 条 + 本次 3 条：窄屏 375px 下梯度图明细、
   发生已久的未见事件不高亮、离开终端页期间产生的事件回来后不高亮）。
+
+### 持仓量统一成单边口径（2026-12-23）
+
+原来 Bybit 与 Hyperliquid 存的是多空两侧之和，与币安、OKX 的单边值直接相加，这两行各偏高一倍，「全所 OI」合计偏高约四分之一。
+现在五个场所一律单边：用行情库副本核对同一时刻，合计由 276,202 BTC / $13.06B 变为 219,867 BTC / $10.39B，币安与 OKX 三行不变。
+
+- **历史自动换算**：表结构版本 2 → 3，把 `oi_snaps` 里 Bybit 与 Hyperliquid 的历史行 ÷ 2。改数据与改版本号在同一个事务里，
+  中途被打断、两个进程同时打开都不会除两次（都有测试）。历史与新采的数据同口径，OI 变化量不会在升级那一刻跳变。
+- **计算状态自动重建一次**：修订号 `r2` → `r3`，升级后第一次启动从零重建（本机 20 秒左右），不需要手工清表。
+- **升级顺序：先停旧的行情服务，再启动新版本**。任何打开行情库的新版命令（`run` / `once` / `backfill` / `history-replay`）都会先升级版本落后的库；
+  已经在跑的旧进程察觉不到升级，会继续写入双边值，那几行之后不会再被换算。所以**只要还有别的进程开着这个库，新版命令就拒绝升级**：
+  最多等 5 秒，然后以退出码 1 结束，日志里是 `db_upgrade_blocked`，库一行不改；停掉那个进程再重跑即可。
+  判断靠 SQLite 自己的锁，空闲的旧进程、开着这个库的 `sqlite3` 命令行都算；库已是当前版本时没有这个限制。
+  `docker compose up -d --build` 本来就是先停后起，不受影响。
+- **万一已经混进了双边行**：上面的锁只在同一台机器内有效，例如宿主机与容器虚拟机共用同一个库文件时就看不见对方。
+  症状是 Bybit、Hyperliquid 的持仓量在某一刻突然翻倍。先停掉所有进程并备份，查出翻倍的起止时刻
+  （起点就是日志 `oi_history_halved` 的时刻），确认这段时间里没有新版进程写入的单边行，再手工折半：
+
+  ```sql
+  UPDATE oi_snaps SET oi_base = oi_base / 2.0, oi_usd = oi_usd / 2.0
+   WHERE venue IN ('bybit', 'hyperliquid') AND ts_ms BETWEEN <起点，UTC 毫秒> AND <终点，UTC 毫秒>;
+  DELETE FROM calc_states;  -- 套单状态下次启动时按改正后的历史重建
+  ```
+
+- **读取方不要再折一次**：从表结构版本 3 起，`oi_snaps`（即 `Store.oi_snaps`）里五个场所的历史与新数据都已是单边，没有「生效时刻」要处理。
+  P4 规格给 `P_funding_8h` 定的 `oi_side_factor`（Bybit 0.5、Hyperliquid 0.5）针对的是接口原值，取自 `Store` 的数据应一律用 1.0，
+  否则这两所的权重只剩真实值的一半，而且不会报错；不经过 `Store` 的长历史，按实际取用的接口字段另定系数。
+- **不能直接回退**：旧代码遇到版本 3 的库会拒绝启动（报「拒绝降级运行」，不改动库）。升级前先备份；要回退就恢复那份备份。
+  反过来，用新版本打开升级前的备份会照常自动换算一次。
+- **没有改动的阈值**：费率状态的 `oi_flat_pct` 是百分比，套单的 `oi_pctl` 只与该所自己的历史比，归因的 `dominant_share` 是占比，都与口径无关；
+  唯一的绝对量 `oi.flat_oi_base` 默认为 0，不受影响，自己设过非零值的要按单边口径重新取。
+  合计行的变化百分比与 24h 归因会变：前者里 Bybit 与 Hyperliquid 的权重减半，后者里 Bybit 的权重减半（Hyperliquid 没有归因）。
+- **不回写的旧文字**：已落库的哨兵事件原样保留。换算前若有 Bybit 的 `new_trap` / `trap_state` 事件，正文里的 OI 增量仍是双边数字。
 
 ### P2 未核实项
 

@@ -519,7 +519,7 @@
               "type": "null"
             }
           ],
-          "description": "未平仓量，币数量（币本位 / 张数已换算）",
+          "description": "未平仓量，单边口径，币数量（币本位 / 张数已换算）",
           "title": "Oi Btc"
         },
         "oi_usd_m": {
@@ -532,11 +532,11 @@
               "type": "null"
             }
           ],
-          "description": "未平仓量，百万美元",
+          "description": "未平仓量，单边口径，百万美元",
           "title": "Oi Usd M"
         },
         "venue": {
-          "description": "\"total\" 是其余五行之和（某行缺失时按已有行合计）",
+          "description": "\"total\" 是其余五行之和（任一行缺数据则为 null）",
           "enum": [
             "total",
             "binance_usdm",

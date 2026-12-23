@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 
 from contract.samples import build_sentinel_events
 from market.domain import Bar1m, DvolPoint, OiSnap
 from market.domain_p2 import CalcStateRecord, Delivery, LiqBucket
 from market.storage import StorageError
+from market.storage import engine as engine_module
+from market.storage import migrate as migrate_module
 from market.storage.engine import create_db_engine
 from market.storage.migrate import SCHEMA_VERSION, migrate, schema_version
 from market.storage.repo import DVOL_EXTRA_KEEP_MS, HTF_EXTRA_KEEP_MS, MarketRepo, open_repo
@@ -96,12 +99,12 @@ def test_p1_database_is_upgraded_in_place_without_losing_rows(tmp_path: Path) ->
     try:
         assert _tables(repo) >= P2_TABLES
         assert _version(repo) == SCHEMA_VERSION
-        # 旧数据原样还在
+        # 旧数据还在；只有 Bybit / Hyperliquid 的 OI 折成了单边（见下面「单边口径」一节）
         assert repo.bars_1m("binance", "perp", "BTC", T0, T0 + MIN) == (
             Bar1m("binance", "perp", "BTC", T0, 1, 2, 0.5, 1.5, 10, 6, 4),
         )
         assert repo.oi_snaps("bybit", "BTC", T0, T0 + 1) == (
-            OiSnap("bybit", "BTC", T0, 1000, 97e6),
+            OiSnap("bybit", "BTC", T0, 500, 48.5e6),
         )
         assert repo.dvol_points("BTC", T0, T0 + 1) == (DvolPoint("BTC", T0, 48.5),)
         # 新表立即可用
@@ -213,3 +216,186 @@ def test_dvol_and_htf_history_outlive_the_common_retention(repo: MarketRepo) -> 
     assert len(repo.dvol_points("BTC", 0, now)) == 3  # 一年以上的历史还在
     assert len(repo.bars_htf("binance", "perp", "BTC", "1w", 10)) == 3
     assert repo.count_bars_1m("bybit", "perp", "BTC", 0, now) == 0
+
+
+# ------------------------------------------------------------ 版本 3：OI 统一成单边口径
+OI_ROWS = [
+    ("binance", "BTC", T0, 115_000.125, 5.4e9),
+    ("binance_coinm", "BTC", T0, 15_500.5, 7.3e8),
+    ("bybit", "BTC", T0, 67_071.3, 3.152e9),
+    ("bybit", "BTC", T0 + MIN, 66_909.635, 3_142_946_284.86),
+    ("bybit", "ETH", T0, 9.0, 27_000.0),
+    ("hyperliquid", "BTC", T0, 47_140.85144, 2.214e9),
+    ("okx", "BTC", T0, 31_604.2, 1.485e9),
+]
+SINGLE_SIDED = [
+    (venue, symbol, ts, base / 2, usd / 2)
+    if venue in ("bybit", "hyperliquid")
+    else (venue, symbol, ts, base, usd)
+    for venue, symbol, ts, base, usd in OI_ROWS
+]
+"""期望结果：双边口径的两所减半，币安与 OKX 的行逐位不变。"""
+
+
+def _v2_db(path: Path) -> str:
+    """上一版（`user_version = 2`）的库，OI 还是旧口径。"""
+    open_repo(f"sqlite:///{path}").close()
+    raw = sqlite3.connect(path)
+    raw.executemany("INSERT INTO oi_snaps VALUES (?,?,?,?,?)", OI_ROWS)
+    raw.execute("PRAGMA user_version = 2")
+    raw.commit()
+    raw.close()
+    return f"sqlite:///{path}"
+
+
+def _oi_and_version(path: Path) -> tuple[list[tuple[object, ...]], int]:
+    raw = sqlite3.connect(path)
+    try:
+        rows = raw.execute("SELECT * FROM oi_snaps ORDER BY venue, symbol, ts_ms").fetchall()
+        return rows, int(raw.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        raw.close()
+
+
+def test_two_sided_oi_history_is_halved_exactly_once(tmp_path: Path) -> None:
+    path = tmp_path / "market.db"
+    url = _v2_db(path)
+    for _ in range(3):  # 第一次打开迁移，之后每次打开都不再动数据
+        open_repo(url).close()
+        assert _oi_and_version(path) == (SINGLE_SIDED, SCHEMA_VERSION)
+
+
+@pytest.mark.parametrize("broken", ["before_version", "at_commit"])
+def test_interrupted_halving_rolls_back_and_retries_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    """数据改完、版本号还没写（或写了没提交）时中断：两样一起回滚，下次启动只除一次。"""
+    path = tmp_path / "market.db"
+    url = _v2_db(path)
+    real = migrate_module._set_version
+
+    def interrupted(conn: Connection, version: int) -> None:
+        rows = conn.exec_driver_sql("SELECT oi_base FROM oi_snaps WHERE venue='hyperliquid'")
+        assert rows.scalar_one() == 47_140.85144 / 2  # 中断发生在数据已经改过之后
+        if broken == "at_commit":
+            real(conn, version)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(migrate_module, "_set_version", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        open_repo(url)
+    assert _oi_and_version(path) == (OI_ROWS, 2)
+
+    monkeypatch.undo()
+    open_repo(url).close()
+    assert _oi_and_version(path) == (SINGLE_SIDED, SCHEMA_VERSION)
+
+
+def _set_busy_timeout(monkeypatch: pytest.MonkeyPatch, ms: int) -> None:
+    """改短等锁的上限（线上 5 秒），免得测试干等。"""
+    pragmas = (*engine_module._FILE_PRAGMAS, f"PRAGMA busy_timeout={ms}")
+    monkeypatch.setattr(engine_module, "_FILE_PRAGMAS", pragmas)
+
+
+def test_concurrent_openers_do_not_halve_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """两个新版进程同时打开旧库：后到的等前一个提交，再重读版本号，不再改数据，也不报错。
+
+    前一个进程提交之后连接一直开着（常驻服务就是这样）。
+    """
+    _set_busy_timeout(monkeypatch, 2000)
+    path = tmp_path / "market.db"
+    url = _v2_db(path)
+    first = sqlite3.connect(path, isolation_level=None)
+    first.execute("BEGIN IMMEDIATE")  # 先到的进程：已经改完数据与版本号，还没提交
+    first.execute(
+        "UPDATE oi_snaps SET oi_base = oi_base / 2, oi_usd = oi_usd / 2"
+        " WHERE venue IN ('bybit', 'hyperliquid')"
+    )
+    first.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    second = threading.Thread(target=lambda: open_repo(url).close())
+    second.start()
+    second.join(timeout=0.5)
+    assert second.is_alive()  # 正等着写锁
+    first.execute("COMMIT")
+    second.join(timeout=10)
+    first.close()
+    assert not second.is_alive()
+    assert _oi_and_version(path) == (SINGLE_SIDED, SCHEMA_VERSION)
+
+
+def test_oi_written_after_the_migration_is_left_alone(tmp_path: Path) -> None:
+    url = _v2_db(tmp_path / "market.db")
+    repo = open_repo(url)
+    fresh = OiSnap("bybit", "BTC", T0 + 2 * MIN, 33_454.818, 1_571_473_165.91)
+    repo.insert_oi([fresh])
+    repo.close()
+    again = open_repo(url)
+    try:
+        assert again.oi_snaps("bybit", "BTC", T0 + 2 * MIN, T0 + 3 * MIN) == (fresh,)
+    finally:
+        again.close()
+
+
+def _old_process(path: Path) -> sqlite3.Connection:
+    """还在跑的旧版进程：读写过库，此刻空闲（没有事务），连接一直开着。"""
+    raw = sqlite3.connect(path, isolation_level=None)
+    assert raw.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+    assert raw.execute("SELECT count(*) FROM oi_snaps").fetchone() == (len(OI_ROWS),)
+    return raw
+
+
+def test_upgrade_is_refused_while_an_old_process_still_has_the_database_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧进程不会再查版本号：此时升级，它之后写的双边值就再也没人折半。拒绝，并且一行不改。"""
+    _set_busy_timeout(monkeypatch, 50)
+    path = tmp_path / "market.db"
+    url = _v2_db(path)
+    old = _old_process(path)
+    with pytest.raises(StorageError, match="先停掉"):
+        open_repo(url)
+    assert _oi_and_version(path) == (OI_ROWS, 2)
+
+    late = ("bybit", "BTC", T0 + 2 * MIN, 65_642.0, 3.1e9)
+    old.execute("INSERT INTO oi_snaps VALUES (?,?,?,?,?)", late)  # 旧进程不受影响，照常写
+    old.close()
+    open_repo(url).close()  # 停掉之后再升级：连同最后写的那行，每行恰好折半一次
+    rows, version = _oi_and_version(path)
+    assert version == SCHEMA_VERSION
+    assert ("bybit", "BTC", T0 + 2 * MIN, 32_821.0, 1.55e9) in rows
+    assert [row for row in rows if row[2] != T0 + 2 * MIN] == SINGLE_SIDED
+
+
+def test_upgrade_does_not_keep_the_database_locked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """独占只到升级提交为止：升级它的常驻进程还开着库时，别的进程照常读写、照常打开。"""
+    _set_busy_timeout(monkeypatch, 50)
+    path = tmp_path / "market.db"
+    url = _v2_db(path)
+    service = open_repo(url)
+    try:
+        other = sqlite3.connect(path, timeout=0.05, isolation_level=None)
+        other.execute("DELETE FROM oi_snaps WHERE venue = 'okx'")
+        other.close()
+        replay = open_repo(url)  # 版本已是最新：不要求独占
+        assert len(replay.oi_snaps("bybit", "BTC", T0, T0 + 2 * MIN)) == 2
+        replay.close()
+        service.insert_oi([OiSnap("okx", "BTC", T0, 1.0, 1.0)])
+    finally:
+        service.close()
+
+
+def test_other_lock_failures_are_not_reported_as_a_running_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """只有「被占用」才提示停进程；别的数据库错误（这里让连接只读）照原样报。"""
+    path = tmp_path / "market.db"
+    url = _v2_db(path)
+    pragmas = (*engine_module._FILE_PRAGMAS, "PRAGMA query_only=1")
+    monkeypatch.setattr(engine_module, "_FILE_PRAGMAS", pragmas)
+    with pytest.raises(StorageError, match="数据库初始化失败"):
+        open_repo(url)
+    assert _oi_and_version(path) == (OI_ROWS, 2)

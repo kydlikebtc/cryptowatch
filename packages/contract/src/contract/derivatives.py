@@ -78,9 +78,11 @@ class OiFlow(FrozenModel):
 class OiRow(FrozenModel):
     """一个场所（或合计）的永续未平仓量。"""
 
-    venue: OiVenue = Field(description='"total" 是其余五行之和（某行缺失时按已有行合计）')
-    oi_btc: NonNegFloat | None = Field(description="未平仓量，币数量（币本位 / 张数已换算）")
-    oi_usd_m: NonNegFloat | None = Field(description="未平仓量，百万美元")
+    venue: OiVenue = Field(description='"total" 是其余五行之和（任一行缺数据则为 null）')
+    oi_btc: NonNegFloat | None = Field(
+        description="未平仓量，单边口径，币数量（币本位 / 张数已换算）"
+    )
+    oi_usd_m: NonNegFloat | None = Field(description="未平仓量，单边口径，百万美元")
     d4_btc: float | None = Field(description="oi_btc 较 4h 前的变化")
     d24_btc: float | None = Field(description="oi_btc 较 24h 前的变化")
     d24_pct: float | None = Field(description="d24_btc ÷ 24h 前的 oi_btc × 100")
