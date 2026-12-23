@@ -107,9 +107,9 @@ class MarketRepo(BarsRepo, SnapsRepo, P2Repo):
 
 
 def open_repo(url: str, *, book_keep: int = DEFAULT_BOOK_KEEP) -> MarketRepo:
-    """按 `MARKET_DB_URL` 打开仓储（建表、开 WAL）。
+    """按 `MARKET_DB_URL` 打开仓储（建表、开 WAL、把旧库升到当前版本）。
 
     Raises:
-        StorageError: URL 非法或数据库打不开。
+        StorageError: URL 非法、数据库打不开，或拒绝升级 / 降级（见 `market.storage.migrate`）。
     """
     return MarketRepo(create_db_engine(url), book_keep=book_keep)

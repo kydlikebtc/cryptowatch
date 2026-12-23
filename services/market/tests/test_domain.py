@@ -78,8 +78,10 @@ def test_hl_context_converts_to_generic_snapshots() -> None:
         funding_rate_pct=0.0039, mid_price=97_411.5,
     )  # fmt: skip
     oi, funding, prices = ctx.to_oi(), ctx.to_funding(), ctx.to_prices()
-    assert (oi.venue, oi.oi_base) == ("hyperliquid", 29_640.0)
-    assert oi.oi_usd == pytest.approx(29_640.0 * 97_410.0)
+    # 接口原值是多空两侧之和，通用快照折成单边：币数量与美元都是一半
+    assert (oi.venue, oi.oi_base) == ("hyperliquid", 14_820.0)
+    assert oi.oi_usd == pytest.approx(14_820.0 * 97_410.0)
+    assert ctx.oi_base == 29_640.0
     assert funding.interval_h == 1.0
     assert funding.rate_8h_pct == pytest.approx(0.0312)
     assert (prices.mark_price, prices.index_price, prices.last_price, prices.spot_price) == (

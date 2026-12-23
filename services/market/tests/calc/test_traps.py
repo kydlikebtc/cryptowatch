@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -148,6 +149,17 @@ def test_venue_without_flow_history_is_skipped_honestly() -> None:
     ctx = TrapCtx(oi_snaps([*BASE, 50.0], venue="bybit"), ())
     state, found = traps.rebuild("bybit", bars, ctx, TR)
     assert (found, state.cursor_ms) == ((), ms(ENTRY))
+
+
+def test_detection_does_not_depend_on_the_oi_basis() -> None:
+    """触发只跟该所自己的历史分位比：OI 整体减半（双边改单边）识别结果不变，只有数量减半。"""
+    bars = [*(perp(i) for i in range(ENTRY)), perp(ENTRY, 100.0, 20.0)]
+    both = oi_snaps([*BASE, 10.0])
+    single = [replace(snap, oi_base=snap.oi_base / 2) for snap in both]
+    _, (before,) = traps.rebuild("binance", bars, TrapCtx(both, ()), TR)
+    _, (after,) = traps.rebuild("binance", bars, TrapCtx(single, ()), TR)
+    assert (after.oi_delta_base, after.oi_p90_base) == (5.0, 5.0)
+    assert replace(after, oi_delta_base=10.0, oi_p90_base=10.0) == before
 
 
 # ---------------------------------------------------------------- 状态流转

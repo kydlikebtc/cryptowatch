@@ -61,7 +61,9 @@ class FundingRules(RuleModel):
 class OiRules(RuleModel):
     """OI 逐小时归因。"""
 
-    flat_oi_base: Annotated[float, Field(ge=0)] = Field(description="|小时 ΔOI| 小于它的小时不计入")
+    flat_oi_base: Annotated[float, Field(ge=0)] = Field(
+        description="|小时 ΔOI|（单边口径，标的币数量）小于它的小时不计入"
+    )
     min_hours: PosInt = Field(
         description="24 个小时里至少要有多少个小时可归因，否则 flow_24h 为 null"
     )

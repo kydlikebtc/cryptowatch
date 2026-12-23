@@ -34,6 +34,8 @@ async def test_round_stores_everything_each_venue_supports(
     assert len(repo.bars_htf("binance", "perp", "BTC", "1d", 100)) == 55
     for venue in ("binance", "binance_coinm", "bybit", "okx", "hyperliquid"):
         assert len(repo.oi_snaps(venue, "BTC", 0, end * 2)) == 1  # type: ignore[arg-type]
+    # Hyperliquid 接口给的是多空两侧之和（假场所给 250），入库折成单边
+    assert repo.oi_snaps("hyperliquid", "BTC", 0, end * 2)[0].oi_base == 125.0
     hl_funding = repo.funding_snaps("hyperliquid", "BTC", 0, end * 2)
     assert hl_funding[0].interval_h == 1.0
     assert repo.price_snaps("coinbase", "BTC", 0, end * 2)[0].spot_price is not None

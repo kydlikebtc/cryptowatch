@@ -51,7 +51,7 @@ async def smoke_hyperliquid(collector: HlCollector, symbol: str) -> dict[str, An
         "mark_price": ctx.mark_price,
         "oracle_price": ctx.oracle_price,
         "mid_price": ctx.mid_price,
-        "oi_base": round(ctx.oi_base, 2),
+        "oi_base": round(oi.oi_base, 2),
         "oi_usd_bn": round(oi.oi_usd / _USD_BN, 3),
         "funding_1h_pct": ctx.funding_rate_pct,
         "funding_8h_pct": funding.rate_8h_pct,

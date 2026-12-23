@@ -136,7 +136,7 @@ class OiSource(Protocol):
     """能提供永续未平仓量。"""
 
     async def fetch_oi(self, symbol: str) -> OiSnap:
-        """当前未平仓量，已换算成币数量与美元。"""
+        """当前未平仓量，**单边口径**，已换算成币数量与美元（接口给两侧之和的由采集器折半）。"""
         ...
 
 
@@ -324,9 +324,9 @@ class Store(P2Store, Protocol):
     # ------------------------------------------------------------ 快照
     def insert_oi(self, snaps: Sequence[OiSnap]) -> int: ...
 
-    def oi_snaps(
-        self, venue: Venue, symbol: str, start_ms: int, end_ms: int
-    ) -> tuple[OiSnap, ...]: ...
+    def oi_snaps(self, venue: Venue, symbol: str, start_ms: int, end_ms: int) -> tuple[OiSnap, ...]:
+        """OI 快照，所有场所、全部历史都已是**单边口径**：读取方不要再乘双边 → 单边的折算系数。"""
+        ...
 
     def insert_funding(self, snaps: Sequence[FundingSnap]) -> int: ...
 

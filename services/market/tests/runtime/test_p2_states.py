@@ -102,7 +102,7 @@ def test_only_changed_states_are_written(
 
 
 @pytest.mark.parametrize(
-    "problem", ["missing", "version", "revision", "garbage", "shape", "cursor"]
+    "problem", ["missing", "version", "revision", "old_oi_basis", "garbage", "shape", "cursor"]
 )
 def test_unusable_states_are_discarded_as_a_whole(
     repo: MarketRepo, structure_rules: StructureRules, advanced: P2States, problem: str
@@ -120,6 +120,11 @@ def test_unusable_states_are_discarded_as_a_whole(
     elif problem == "revision":  # 规则版本没变、计算口径修订过：旧状态同样不能接着用
         state = advanced.records()[0][1]
         repo.save_calc_state(CalcStateRecord(zigzag_key, version, 0, dump_state(state), END))
+    elif problem == "old_oi_basis":  # r2 的套单状态是按双边 OI 算的：整体重建，不能接着用
+        assert stamp != f"{version}#r2"
+        for key, state, cursor in advanced.records():
+            old = CalcStateRecord(key, f"{version}#r2", cursor, dump_state(state), END)
+            repo.save_calc_state(old)
     elif problem == "garbage":
         repo.save_calc_state(CalcStateRecord(zigzag_key, stamp, 0, "不是 JSON", END))
     elif problem == "shape":

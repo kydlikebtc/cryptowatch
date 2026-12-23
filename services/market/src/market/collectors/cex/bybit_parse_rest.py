@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Final
 
+from common.logging import get_logger
 from market.collectors.cex.common_rest import (
     PCT,
     as_list,
@@ -16,7 +17,7 @@ from market.collectors.cex.common_rest import (
     to_float,
     to_int,
 )
-from market.domain import Bar1m, FundingSnap, OiSnap
+from market.domain import OI_BOTH_SIDES, Bar1m, FundingSnap, OiSnap
 from netkit import ResponseFormatError
 
 __all__ = [
@@ -27,6 +28,8 @@ __all__ = [
     "ticker_item",
     "ticker_price",
 ]
+
+_log = get_logger(__name__).bind(venue="bybit")
 
 # K 线数组的列：开盘时刻、开、高、低、收、成交量（线性合约为 base 币）、成交额。
 _K_OPEN_MS: Final = 0
@@ -63,10 +66,44 @@ def ticker_item(result: Mapping[str, Any], what: str) -> Mapping[str, Any]:
     return first_item(result.get("list"), what)
 
 
+def _single_side(item: Mapping[str, Any], single: str, both: str, symbol: str) -> float | None:
+    """单边字段 `single` 的值；缺失时退回双边字段 `both` ÷ 2 并记日志；两个都没有为 None。"""
+    value = to_float(item.get(single))
+    if value is not None:
+        return value
+    two_sided = to_float(item.get(both))
+    if two_sided is None:
+        return None
+    value = two_sided / OI_BOTH_SIDES
+    _log.warning(
+        "oi_single_side_missing",
+        symbol=symbol,
+        missing=single,
+        raw=item.get(single),
+        fallback=both,
+        two_sided=two_sided,
+        used=value,
+    )
+    return value
+
+
 def parse_oi(item: Mapping[str, Any], symbol: str, ts_ms: int) -> OiSnap:
-    """线性合约 ticker：`openInterest` 是 base 币数量，`openInterestValue` 是美元价值。"""
-    oi_base = need_float(item.get("openInterest"), "bybit openInterest")
-    oi_usd = to_float(item.get("openInterestValue"))
+    """线性合约 ticker → **单边**未平仓量。
+
+    官方字段定义：`singleOpenInterest`（base 币数量）/ `singleOpenInterestValue`（美元）是单边，
+    `openInterest` / `openInterestValue` 是多空两侧之和。取前者；缺失时各自退回双边值 ÷ 2 并记
+    `oi_single_side_missing` 日志，绝不把双边值原样当单边用。美元值两个都没有时按标记价折算。
+
+    Raises:
+        ResponseFormatError: 单边、双边的币数量都缺失或非法，数值为负，或需要折算却没有标记价。
+    """
+    oi_base = _single_side(item, "singleOpenInterest", "openInterest", symbol)
+    if oi_base is None:
+        raise ResponseFormatError(
+            "bybit tickers: singleOpenInterest 与 openInterest 都缺失或非法，"
+            f"实际是 {item.get('singleOpenInterest')!r} / {item.get('openInterest')!r}"
+        )
+    oi_usd = _single_side(item, "singleOpenInterestValue", "openInterestValue", symbol)
     if oi_usd is None:
         oi_usd = oi_base * need_positive(item.get("markPrice"), "bybit markPrice")
     if oi_base < 0 or oi_usd < 0:
