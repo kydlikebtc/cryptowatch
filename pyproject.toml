@@ -2,9 +2,21 @@
 [project]
 name = "crypto-desk"
 version = "0.1.0"
-description = "加密交易台：契约包、公共包、共享网络组件、发布器、妖币雷达、行情终端、中继"
+description = "加密交易台：契约包、公共包、共享网络组件、发布器、哨兵引擎、量化函数库、妖币雷达、行情终端、中继、持仓服务、离线研究"
 requires-python = ">=3.12"
-dependencies = ["contract", "common", "netkit", "publish", "squeeze", "market", "relay"]
+dependencies = [
+    "contract",
+    "common",
+    "netkit",
+    "publish",
+    "sentinelkit",
+    "quant",
+    "squeeze",
+    "market",
+    "relay",
+    "chain",
+    "research",
+]
 
 [dependency-groups]
 dev = [
@@ -27,9 +39,13 @@ contract = { workspace = true }
 common = { workspace = true }
 netkit = { workspace = true }
 publish = { workspace = true }
+sentinelkit = { workspace = true }
+quant = { workspace = true }
 squeeze = { workspace = true }
 market = { workspace = true }
 relay = { workspace = true }
+chain = { workspace = true }
+research = { workspace = true }
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
@@ -40,9 +56,13 @@ src = [
     "packages/common/src",
     "packages/netkit/src",
     "packages/publish/src",
+    "packages/sentinelkit/src",
+    "packages/quant/src",
     "services/squeeze/src",
     "services/market/src",
     "services/relay/src",
+    "services/chain/src",
+    "services/research/src",
 ]
 extend-exclude = ["web", "ops"]
 
@@ -57,7 +77,19 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "tests/**" = ["S101", "S105", "S106"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["contract", "common", "netkit", "publish", "squeeze", "market", "relay"]
+known-first-party = [
+    "contract",
+    "common",
+    "netkit",
+    "publish",
+    "sentinelkit",
+    "quant",
+    "squeeze",
+    "market",
+    "relay",
+    "chain",
+    "research",
+]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
@@ -73,9 +105,13 @@ mypy_path = [
     "packages/common/src",
     "packages/netkit/src",
     "packages/publish/src",
+    "packages/sentinelkit/src",
+    "packages/quant/src",
     "services/squeeze/src",
     "services/market/src",
     "services/relay/src",
+    "services/chain/src",
+    "services/research/src",
     ".",
 ]
 # 根 tests/ 目前只有 JSON 夹具；将来放入 Python 文件时把 "tests" 加进来。
@@ -108,7 +144,19 @@ xfail_strict = true
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
 branch = true
-source_pkgs = ["contract", "common", "netkit", "publish", "squeeze", "market", "relay"]
+source_pkgs = [
+    "contract",
+    "common",
+    "netkit",
+    "publish",
+    "sentinelkit",
+    "quant",
+    "squeeze",
+    "market",
+    "relay",
+    "chain",
+    "research",
+]
 
 [tool.coverage.report]
 fail_under = 80

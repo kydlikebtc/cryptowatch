@@ -28,6 +28,7 @@ build/
 # 前端
 node_modules/
 web/dist/
+web/dist-admin/
 web/coverage/
 web/playwright-report/
 web/test-results/

@@ -1,0 +1,26 @@
+[project]
+name = "research"
+version = "0.1.0"
+description = "离线研究：长历史回补、因子与事件研究、定权（只有命令行，不常驻）"
+requires-python = ">=3.12"
+dependencies = [
+    "common",
+    "netkit",
+    "quant",
+    "httpx[socks]>=0.29",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "sqlalchemy>=2.1",
+]
+
+[tool.uv.sources]
+common = { workspace = true }
+netkit = { workspace = true }
+quant = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/research"]
