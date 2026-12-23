@@ -1,7 +1,7 @@
 {
   "block": "pivots",
   "cadence_s": 900,
-  "content_hash": "634cb29ba47c4bf24dad43bd6a6e876f228ca2d46994d002e6e8b6358a543df9",
+  "content_hash": "27a30b158bf242ec5215a275c7f51b544380a7a783f8b93c571469cd1185f38c",
   "generated_ms": 1797674400000,
   "payload": {
     "levels": [
@@ -141,9 +141,17 @@
     ],
     "rule_version": "structure-rules-v1",
     "suspected": {
+      "as_of_ms": null,
       "available": false,
-      "reason": "第 5 期"
+      "base_rate_all_pct": null,
+      "base_rate_rows_pct": null,
+      "combos": null,
+      "fired_high": 0,
+      "fired_low": 0,
+      "models": [],
+      "reason": "第 5 期",
+      "rule_version": null
     }
   },
-  "schema_version": "pivots-1.0"
+  "schema_version": "pivots-1.1"
 }

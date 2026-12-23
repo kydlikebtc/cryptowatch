@@ -1,0 +1,44 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "longAccount": "0.6663",
+    "longShortRatio": "1.9967",
+    "shortAccount": "0.3337",
+    "timestamp": 1798015500000
+  },
+  {
+    "symbol": "BTCUSDT",
+    "longAccount": "0.6658",
+    "longShortRatio": "1.9922",
+    "shortAccount": "0.3342",
+    "timestamp": 1798015800000
+  },
+  {
+    "symbol": "BTCUSDT",
+    "longAccount": "0.6664",
+    "longShortRatio": "1.9976",
+    "shortAccount": "0.3336",
+    "timestamp": 1798016100000
+  },
+  {
+    "symbol": "BTCUSDT",
+    "longAccount": "0.6663",
+    "longShortRatio": "1.9967",
+    "shortAccount": "0.3337",
+    "timestamp": 1798016400000
+  },
+  {
+    "symbol": "BTCUSDT",
+    "longAccount": "0.6662",
+    "longShortRatio": "1.9958",
+    "shortAccount": "0.3338",
+    "timestamp": 1798016700000
+  },
+  {
+    "symbol": "BTCUSDT",
+    "longAccount": "0.6665",
+    "longShortRatio": "1.9985",
+    "shortAccount": "0.3335",
+    "timestamp": 1798017000000
+  }
+]

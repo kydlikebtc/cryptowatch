@@ -27,6 +27,11 @@ export function rawLegacyFixture(name: string): unknown {
   return readJson(`tests/fixtures/contract/legacy/${name}.envelope.json`);
 }
 
+/** 既有块的 P4 可用态原始夹具（`tests/fixtures/contract/p4/`）：疑似拐点可用、宏观已接入。 */
+export function rawP4Fixture(block: "pivots" | "macro"): unknown {
+  return readJson(`tests/fixtures/contract/p4/${block}.envelope.json`);
+}
+
 /** 契约包导出的 JSON Schema。 */
 export function jsonSchema(block: BlockName): unknown {
   return readJson(`packages/contract/schema/${block}.envelope.schema.json`);
@@ -43,6 +48,11 @@ export function coreFixture(): CoreEnvelope {
 /** 任意块的夹具（已过 zod）。 */
 export function blockFixture<N extends BlockName>(block: N): EnvelopeByBlock[N] {
   return parseEnvelope(block, rawFixture(block));
+}
+
+/** 既有块的 P4 可用态夹具（已过 zod）。 */
+export function p4Fixture<N extends "pivots" | "macro">(block: N): EnvelopeByBlock[N] {
+  return parseEnvelope(block, rawP4Fixture(block));
 }
 
 export function rawPriceTick(): unknown {

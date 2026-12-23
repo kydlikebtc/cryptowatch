@@ -1,0 +1,598 @@
+{
+  "modules": {
+    "research.errors": {
+      "BackfillError": {},
+      "ResearchError": {},
+      "StorageError": {},
+      "StudyError": {}
+    },
+    "research.config": {
+      "ConfigError": {},
+      "Settings": {
+        "methods": {
+          "from_ms": "property -> int",
+          "runs_dir": "property -> Path"
+        },
+        "fields": [
+          "db_url?",
+          "data_dir?",
+          "from_date?",
+          "symbol?",
+          "http_proxy?",
+          "backfill_rate_share?"
+        ]
+      },
+      "load_settings": "() -> 'Settings'"
+    },
+    "research.commands": {
+      "BackfillArgs": {
+        "fields": [
+          "source: str",
+          "from_ms: int",
+          "to_ms: int | None"
+        ]
+      },
+      "CommandContext": {
+        "fields": [
+          "settings: Settings",
+          "clock: Clock"
+        ]
+      },
+      "EvalScorerArgs": {
+        "fields": [
+          "panel_id: str",
+          "scorer_file: Path",
+          "baseline_file: Path | None",
+          "unseal_holdout: bool"
+        ]
+      },
+      "ExportBarsArgs": {
+        "fields": [
+          "from_ms: int",
+          "to_ms: int",
+          "out: Path"
+        ]
+      },
+      "ExportPanelArgs": {
+        "fields": [
+          "panel_id: str",
+          "seedable: bool",
+          "out: Path"
+        ]
+      },
+      "FitScorerArgs": {
+        "fields": [
+          "panel_id: str",
+          "scorer_version: str"
+        ]
+      },
+      "ImportP2Args": {
+        "fields": [
+          "directory: Path"
+        ]
+      },
+      "ImportPanelArgs": {
+        "fields": [
+          "file: Path"
+        ]
+      },
+      "PanelBuildArgs": {
+        "fields": [
+          "from_ms: int",
+          "to_ms: int",
+          "panel_id: str | None"
+        ]
+      },
+      "PivotsInitArgs": {
+        "fields": [
+          "panel_id: str",
+          "out: Path"
+        ]
+      },
+      "StatusArgs": {
+        "fields": []
+      },
+      "StudyEventsArgs": {
+        "fields": [
+          "events_file: Path | None",
+          "windows_h: tuple[int, ...]",
+          "split_factor: str | None",
+          "panel_id: str | None",
+          "unseal_holdout: bool"
+        ]
+      },
+      "StudyFactorsArgs": {
+        "fields": [
+          "panel_id: str",
+          "windows_h: tuple[int, ...]",
+          "unseal_holdout: bool"
+        ]
+      }
+    },
+    "research.cli": {
+      "COMMANDS": "常量",
+      "Command": {
+        "fields": [
+          "path: tuple[str, ...]",
+          "help: str",
+          "handler: str",
+          "configure: Callable[[argparse.ArgumentParser], None]",
+          "build: Callable[[argparse.Namespace, Settings], object]"
+        ]
+      },
+      "build_parser": "() -> 'argparse.ArgumentParser'",
+      "main": "(argv: 'Sequence[str] | None' = None) -> 'int'",
+      "parse_time": "(text: 'str') -> 'int'",
+      "parse_windows": "(text: 'str') -> 'tuple[int, ...]'"
+    },
+    "research.reader": {
+      "ResearchReader": {
+        "methods": {
+          "__init__": "(self, repo: 'SeriesRepo', symbol: 'str') -> 'None'",
+          "bars": "(self, venue: 'str', market: 'str', tf: 'Tf', start_ms: 'int', end_ms: 'int') -> 'tuple[Bar, ...]'",
+          "points": "(self, metric: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[Point, ...]'",
+          "symbol": "property -> str"
+        }
+      },
+      "aggregate": "(bars: 'Sequence[Bar]', tf: 'Tf', until_ms: 'int') -> 'tuple[Bar, ...]'"
+    },
+    "research.backfill": {
+      "BackfillReport": {
+        "fields": [
+          "source: str",
+          "series: str",
+          "rows: int",
+          "pages: int",
+          "from_ms: int",
+          "to_ms: int",
+          "error: str | None"
+        ]
+      },
+      "backfill_series": "async (source: 'HistorySource', series: 'SeriesKey', repo: 'SeriesRepo', *, symbol: 'str', from_ms: 'int', to_ms: 'int', now_ms: 'int') -> 'BackfillReport'",
+      "build_sources": "(settings: 'Settings') -> 'tuple[HistorySource, ...]'",
+      "exit_code_of": "(reports: 'Sequence[BackfillReport]') -> 'int'",
+      "run_backfill": "(ctx: 'CommandContext', args: 'BackfillArgs') -> 'int'",
+      "run_status": "(ctx: 'CommandContext', args: 'StatusArgs') -> 'int'"
+    },
+    "research.panel": {
+      "build_panel": "(reader: 'SeriesReader', factors: 'FactorSet', baseline: 'BaselineSource', from_ms: 'int', to_ms: 'int') -> 'Iterator[PanelRow]'",
+      "panel_id_of": "(factor_set_version: 'str', data_hash: 'str') -> 'str'",
+      "run_panel_build": "(ctx: 'CommandContext', args: 'PanelBuildArgs') -> 'int'",
+      "series_data_hash": "(repo: 'SeriesRepo', symbol: 'str', factors: 'FactorSet', to_ms: 'int') -> 'str'"
+    },
+    "research.transfer": {
+      "export_bars": "(store: 'ResearchStore', symbol: 'str', from_ms: 'int', to_ms: 'int', out: 'Path', created_ms: 'int') -> 'Manifest'",
+      "run_export_bars": "(ctx: 'CommandContext', args: 'ExportBarsArgs') -> 'int'",
+      "run_export_panel": "(ctx: 'CommandContext', args: 'ExportPanelArgs') -> 'int'",
+      "run_import_p2": "(ctx: 'CommandContext', args: 'ImportP2Args') -> 'int'",
+      "run_import_panel": "(ctx: 'CommandContext', args: 'ImportPanelArgs') -> 'int'"
+    },
+    "research.collectors.base": {
+      "BarSeries": {
+        "methods": {
+          "key": "property -> str"
+        },
+        "fields": [
+          "venue: str",
+          "market: str",
+          "tf: StoredTf"
+        ]
+      },
+      "HistorySource": {
+        "methods": {
+          "aclose": "async (self) -> 'None'",
+          "fetch": "async (self, symbol: 'str', series: 'SeriesKey', start_ms: 'int', end_ms: 'int') -> 'Page'",
+          "name": "property -> str",
+          "series": "(self, symbol: 'str') -> 'tuple[SeriesKey, ...]'"
+        }
+      },
+      "Page": {
+        "fields": [
+          "bars: tuple[Bar, ...]",
+          "points: tuple[Point, ...]",
+          "next_ms: int | None"
+        ]
+      },
+      "PointSeries": {
+        "methods": {
+          "key": "property -> str"
+        },
+        "fields": [
+          "metric: str"
+        ]
+      },
+      "SeriesKey": "常量"
+    },
+    "research.storage.engine": {
+      "ResearchStore": {
+        "methods": {
+          "close": "(self) -> 'None'"
+        },
+        "fields": [
+          "engine: Engine",
+          "series: SeriesRepo",
+          "panels: PanelRepo",
+          "events: EventRepo",
+          "runs: RunRepo"
+        ]
+      },
+      "open_store": "(db_url: 'str') -> 'ResearchStore'"
+    },
+    "research.storage.series": {
+      "STORED_TFS": "常量",
+      "Cursor": {
+        "fields": [
+          "source: str",
+          "series: str",
+          "cursor_ms: int",
+          "updated_ms: int"
+        ]
+      },
+      "SeriesCoverage": {
+        "fields": [
+          "key: str",
+          "rows: int",
+          "first_ms: int | None",
+          "last_ms: int | None",
+          "missing: int | None",
+          "largest_gap_ms: int | None"
+        ]
+      },
+      "SeriesRepo": {
+        "methods": {
+          "__init__": "(self, engine: 'Engine') -> 'None'",
+          "coverage": "(self, symbol: 'str') -> 'tuple[SeriesCoverage, ...]'",
+          "cursor": "(self, source: 'str', series: 'str') -> 'Cursor | None'",
+          "read_bars": "(self, venue: 'str', market: 'str', symbol: 'str', tf: 'StoredTf', start_ms: 'int', end_ms: 'int') -> 'tuple[Bar, ...]'",
+          "read_points": "(self, metric: 'str', symbol: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[Point, ...]'",
+          "save_cursor": "(self, cursor: 'Cursor') -> 'None'",
+          "upsert_bars": "(self, venue: 'str', market: 'str', symbol: 'str', tf: 'StoredTf', bars: 'Sequence[Bar]') -> 'int'",
+          "upsert_points": "(self, metric: 'str', symbol: 'str', points: 'Sequence[Point]') -> 'int'"
+        }
+      },
+      "StoredTf": [
+        "15m",
+        "1h"
+      ]
+    },
+    "research.storage.panels": {
+      "PanelBaseline": {
+        "methods": {
+          "__init__": "(self, repo: 'PanelRepo', panel_id: 'str') -> 'None'",
+          "samples": "(self, factor_id: 'str', version: 'int', start_ms: 'int', end_ms: 'int') -> 'Sequence[BaselineSample]'"
+        }
+      },
+      "PanelMeta": {
+        "fields": [
+          "panel_id: str",
+          "symbol: str",
+          "origin: Origin",
+          "factor_set_version: str",
+          "data_hash: str",
+          "from_ms: int",
+          "to_ms: int",
+          "built_ms: int"
+        ]
+      },
+      "PanelRepo": {
+        "methods": {
+          "__init__": "(self, engine: 'Engine') -> 'None'",
+          "factor": "(self, panel_id: 'str', factor_id: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[FactorValue, ...]'",
+          "meta": "(self, panel_id: 'str') -> 'PanelMeta | None'",
+          "rows": "(self, panel_id: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[PanelRow, ...]'",
+          "save_meta": "(self, meta: 'PanelMeta') -> 'None'",
+          "save_rows": "(self, panel_id: 'str', rows: 'Sequence[PanelRow]') -> 'int'"
+        }
+      }
+    },
+    "research.storage.events": {
+      "EventRepo": {
+        "methods": {
+          "__init__": "(self, engine: 'Engine') -> 'None'",
+          "events": "(self, start_ms: 'int', end_ms: 'int') -> 'tuple[OutcomeEvent, ...]'",
+          "pivots": "(self, level: \"Literal['small', 'mid', 'large']\", start_ms: 'int', end_ms: 'int') -> 'tuple[PivotLine, ...]'",
+          "upsert_events": "(self, events: 'Sequence[OutcomeEvent]') -> 'int'",
+          "upsert_pivots": "(self, pivots: 'Sequence[PivotLine]') -> 'int'"
+        }
+      }
+    },
+    "research.storage.runs": {
+      "RunKind": [
+        "panel",
+        "factors",
+        "events",
+        "fit",
+        "eval",
+        "pivots"
+      ],
+      "RunRecord": {
+        "fields": [
+          "run_id: str",
+          "kind: RunKind",
+          "started_ms: int",
+          "finished_ms: int | None",
+          "code_rev: str",
+          "data_hash: str",
+          "params_json: str",
+          "n_hypotheses: int",
+          "holdout_unsealed: bool",
+          "summary_json: str | None"
+        ]
+      },
+      "RunRepo": {
+        "methods": {
+          "__init__": "(self, engine: 'Engine') -> 'None'",
+          "finish": "(self, run_id: 'str', finished_ms: 'int', n_hypotheses: 'int', summary_json: 'str') -> 'None'",
+          "get": "(self, run_id: 'str') -> 'RunRecord | None'",
+          "holdout_opens": "(self, data_hash: 'str | None' = None) -> 'int'",
+          "start": "(self, record: 'RunRecord') -> 'None'"
+        }
+      }
+    },
+    "research.study.splits": {
+      "EMBARGO_H": "常量",
+      "HOLDOUT_SHARE": "常量",
+      "Fold": {
+        "fields": [
+          "train_from_ms: int",
+          "train_to_ms: int",
+          "test_from_ms: int",
+          "test_to_ms: int"
+        ]
+      },
+      "Split": {
+        "fields": [
+          "dev_from_ms: int",
+          "dev_to_ms: int",
+          "holdout_from_ms: int",
+          "holdout_to_ms: int"
+        ]
+      },
+      "split_holdout": "(from_ms: 'int', to_ms: 'int', *, share: 'float' = 0.2, embargo_h: 'int' = 72) -> 'Split'",
+      "walk_forward": "(from_ms: 'int', to_ms: 'int', *, train_months: 'int' = 12, test_months: 'int' = 3, embargo_h: 'int' = 72) -> 'tuple[Fold, ...]'"
+    },
+    "research.study.report": {
+      "ReportHead": {
+        "fields": [
+          "n_hypotheses: int",
+          "holdout_opens: int",
+          "holdout_opens_all: int",
+          "data_hash: str",
+          "code_rev: str",
+          "span_ms: tuple[int, int]",
+          "n_bars: int",
+          "n_eff: int",
+          "market_note: str | None"
+        ]
+      },
+      "finish_run": "(ctx: 'CommandContext', store: 'ResearchStore', run: 'RunRecord', head: 'ReportHead', body: 'Mapping[str, Any]') -> 'Path'",
+      "head_lines": "(head: 'ReportHead') -> 'tuple[str, ...]'",
+      "start_run": "(ctx: 'CommandContext', store: 'ResearchStore', kind: 'RunKind', data_hash: 'str', params: 'Mapping[str, Any]', *, unseal_holdout: 'bool') -> 'RunRecord'"
+    },
+    "research.study.factors": {
+      "FactorCorrelation": {
+        "fields": [
+          "left: str",
+          "right: str",
+          "rho: float",
+          "n: int"
+        ]
+      },
+      "FactorStudy": {
+        "fields": [
+          "factor_id: str",
+          "window_h: int",
+          "segment: Literal['dev', 'holdout']",
+          "n: int",
+          "n_eff: float",
+          "ic: float | None",
+          "ic_monthly_mean: float | None",
+          "ic_monthly_std: float | None",
+          "icir: float | None",
+          "t_adj: float | None",
+          "p: float | None",
+          "fdr_pass: bool",
+          "autocorr_1: float | None",
+          "quantiles: tuple[QuantileReturn, ...]",
+          "stability: tuple[StabilityCut, ...]"
+        ]
+      },
+      "QuantileReturn": {
+        "fields": [
+          "bucket: int",
+          "n: int",
+          "avg_ret_pct: float",
+          "med_ret_pct: float"
+        ]
+      },
+      "StabilityCut": {
+        "fields": [
+          "cut: str",
+          "n: int",
+          "n_eff: float",
+          "ic: float | None"
+        ]
+      },
+      "correlation_clusters": "(pairs: 'Sequence[FactorCorrelation]', factors: 'FactorSet', *, threshold: 'float' = 0.7) -> 'tuple[tuple[str, ...], ...]'",
+      "run_study_factors": "(ctx: 'CommandContext', args: 'StudyFactorsArgs') -> 'int'",
+      "study_factor": "(factor_id: 'str', rows: 'Sequence[PanelRow]', labels: 'Mapping[int, Label]', window_h: 'int', segment: \"Literal['dev', 'holdout']\", above_ma55: 'Mapping[int, bool]') -> 'FactorStudy'"
+    },
+    "research.study.events": {
+      "EventStudy": {
+        "fields": [
+          "rule_id: str",
+          "rule_version: str",
+          "dir: Literal[1, -1, 0]",
+          "severity: str",
+          "window_h: int",
+          "tercile: Tercile | None",
+          "segment: Literal['dev', 'holdout']",
+          "n: int",
+          "n_eff: int",
+          "win_rate_pct: float | None",
+          "ci_low_pct: float | None",
+          "ci_high_pct: float | None",
+          "avg_ret_pct: float | None",
+          "med_ret_pct: float | None",
+          "avg_mfe_pct: float | None",
+          "avg_mae_pct: float | None",
+          "cluster_share_pct: float | None",
+          "edge_pct: float | None"
+        ]
+      },
+      "Tercile": [
+        "low",
+        "mid",
+        "high"
+      ],
+      "load_events": "(path: 'Path') -> 'tuple[OutcomeEvent, ...]'",
+      "run_study_events": "(ctx: 'CommandContext', args: 'StudyEventsArgs') -> 'int'",
+      "study_events": "(events: 'Sequence[OutcomeEvent]', labels: 'Mapping[tuple[str, int], Label]', grid_labels: 'Mapping[int, Sequence[Label]]', windows_h: 'Sequence[int]', segment: \"Literal['dev', 'holdout']\", terciles: 'Mapping[str, Tercile] | None' = None) -> 'tuple[EventStudy, ...]'"
+    },
+    "research.study.fit": {
+      "Screening": {
+        "fields": [
+          "factor_id: str",
+          "passed: bool",
+          "sign: int",
+          "icir: float | None",
+          "reasons: tuple[str, ...]"
+        ]
+      },
+      "allocate_weights": "(screened: 'Sequence[Screening]', clusters: 'Sequence[Sequence[str]]', factors: 'FactorSet', caps: 'Caps', satellite: 'Sequence[Weight]') -> 'tuple[Weight, ...]'",
+      "assemble_rules": "(base: 'ScorerRules', version: 'str', weights: 'Sequence[Weight]') -> 'ScorerRules'",
+      "run_fit_scorer": "(ctx: 'CommandContext', args: 'FitScorerArgs') -> 'int'",
+      "screen_factors": "(folds: 'Mapping[str, Sequence[FactorStudy]]', pooled: 'Mapping[str, FactorStudy]', factors: 'FactorSet') -> 'tuple[Screening, ...]'"
+    },
+    "research.study.evaluate": {
+      "BandReturn": {
+        "fields": [
+          "band: BandCode",
+          "n: int",
+          "avg_ret_pct: float | None",
+          "up_share_pct: float | None"
+        ]
+      },
+      "ScorerEvaluation": {
+        "fields": [
+          "scorer_version: str",
+          "config_hash: str",
+          "segment: Literal['dev', 'holdout']",
+          "window_h: int",
+          "n: int",
+          "n_eff: float",
+          "ic: float | None",
+          "t_adj: float | None",
+          "bands: tuple[BandReturn, ...]",
+          "monotonic: bool | None",
+          "turnover: float | None",
+          "null_share: float"
+        ]
+      },
+      "evaluate_scores": "(scores: 'Sequence[ScoreResult]', labels: 'Mapping[int, Label]', window_h: 'int', segment: \"Literal['dev', 'holdout']\") -> 'ScorerEvaluation'",
+      "run_eval_scorer": "(ctx: 'CommandContext', args: 'EvalScorerArgs') -> 'int'"
+    },
+    "research.study.pivots": {
+      "build_pivot_rows": "(reader: 'SeriesReader', panel: 'Mapping[int, PanelRow]', pivots: 'Sequence[ConfirmedPivot]', kind: 'PivotKind', from_ms: 'int', to_ms: 'int', rules: 'PivotRules') -> 'tuple[PivotRow, ...]'",
+      "run_pivots_init": "(ctx: 'CommandContext', args: 'PivotsInitArgs') -> 'int'"
+    }
+  },
+  "commands": {
+    "backfill": "research.backfill:run_backfill",
+    "status": "research.backfill:run_status",
+    "export bars": "research.transfer:run_export_bars",
+    "export panel": "research.transfer:run_export_panel",
+    "import p2": "research.transfer:run_import_p2",
+    "import market-panel": "research.transfer:run_import_panel",
+    "panel build": "research.panel:run_panel_build",
+    "study factors": "research.study.factors:run_study_factors",
+    "study events": "research.study.events:run_study_events",
+    "fit scorer": "research.study.fit:run_fit_scorer",
+    "eval scorer": "research.study.evaluate:run_eval_scorer",
+    "pivots init": "research.study.pivots:run_pivots_init"
+  },
+  "tables": {
+    "r_backfill_cursor": [
+      "source*",
+      "series*",
+      "cursor_ms",
+      "updated_ms"
+    ],
+    "r_bars": [
+      "venue*",
+      "market*",
+      "symbol*",
+      "tf*",
+      "open_ms*",
+      "open",
+      "high",
+      "low",
+      "close",
+      "vol_base",
+      "buy_base?",
+      "sell_base?"
+    ],
+    "r_events": [
+      "event_id*",
+      "rule_id",
+      "rule_version",
+      "cat",
+      "dir",
+      "severity",
+      "ts_ms",
+      "price?",
+      "source"
+    ],
+    "r_panel": [
+      "panel_id*",
+      "factor_id*",
+      "version*",
+      "ts_ms*",
+      "raw?",
+      "cat?",
+      "norm?",
+      "coverage?",
+      "baseline_n",
+      "seed_share",
+      "reason?",
+      "as_of_ms?"
+    ],
+    "r_panel_meta": [
+      "panel_id*",
+      "symbol",
+      "origin",
+      "factor_set_version",
+      "data_hash",
+      "from_ms",
+      "to_ms",
+      "built_ms"
+    ],
+    "r_pivots": [
+      "level*",
+      "kind*",
+      "extreme_ms*",
+      "price",
+      "confirmed_ms"
+    ],
+    "r_points": [
+      "metric*",
+      "symbol*",
+      "ts_ms*",
+      "avail_ms",
+      "value?",
+      "text?"
+    ],
+    "r_runs": [
+      "run_id*",
+      "kind",
+      "started_ms",
+      "finished_ms?",
+      "code_rev",
+      "data_hash",
+      "params_json",
+      "n_hypotheses",
+      "holdout_unsealed",
+      "summary_json?"
+    ]
+  }
+}

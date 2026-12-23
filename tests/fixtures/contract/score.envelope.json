@@ -1,0 +1,2084 @@
+{
+  "block": "score",
+  "cadence_s": 3600,
+  "content_hash": "e874528eeba4fafa07685f683e112878e1afe0627bbb0421193d34982b3b74b8",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "as_of_ms": 1797667200000,
+    "disclosure": {
+      "holdout_checked": false,
+      "hypotheses_tested": null,
+      "ic": null,
+      "live_days": 42,
+      "live_since_ms": 1794038400000,
+      "notes": [
+        "权重与方向是预设的，没有经过回测；分数是各因子按预设方向的合计，不代表历史胜率。",
+        "线上并行只能发现实现与口径问题，不构成统计显著性证明。",
+        "部分因子的历史口径与线上口径不同（如已结算费率 / 预测费率）。",
+        "稳定币市值因子的数据许可未确认，暂不计分。"
+      ],
+      "sample": null
+    },
+    "factor_set_version": "factors-v1",
+    "factors": [
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_zperp_24h",
+        "label": "永续净买 24h",
+        "layer": "core",
+        "norm": 0.4133,
+        "parity": "same",
+        "points": 3.0,
+        "raw": 1.24,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 6
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_zperp_7d",
+        "label": "永续净买 7日",
+        "layer": "core",
+        "norm": 0.2033,
+        "parity": "same",
+        "points": 0.0,
+        "raw": 0.61,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 6
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_zspot_24h",
+        "label": "现货净买 24h",
+        "layer": "core",
+        "norm": 0.6933,
+        "parity": "same",
+        "points": 10.0,
+        "raw": 2.08,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 10
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 30,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_zspot_4h",
+        "label": "现货净买 4h",
+        "layer": "core",
+        "norm": 0.38,
+        "parity": "same",
+        "points": 2.0,
+        "raw": 412.6,
+        "raw_unit": "btc",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 4
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_spot_perp24",
+        "label": "现货强于永续 24h",
+        "layer": "core",
+        "norm": -0.16,
+        "parity": "same",
+        "points": 0.0,
+        "raw": -0.48,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 4
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_taker_ratio_4h",
+        "label": "主动买占比 4h",
+        "layer": "core",
+        "norm": 0.42,
+        "parity": "same",
+        "points": 2.0,
+        "raw": 0.5231,
+        "raw_unit": "share",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 1,
+        "weight": 4
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 180,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_cb_premium",
+        "label": "Coinbase 溢价",
+        "layer": "core",
+        "norm": 0.36,
+        "parity": "same",
+        "points": 3.0,
+        "raw": 0.0189,
+        "raw_unit": "pct",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 6
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_cvd_px_gap",
+        "label": "净买与价格背离 24h",
+        "layer": "watch",
+        "norm": 0.2067,
+        "parity": "same",
+        "points": null,
+        "raw": 0.62,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 180,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "F",
+        "history_class": "A",
+        "id": "F_spot_share_24h",
+        "label": "现货成交占比 24h",
+        "layer": "watch",
+        "norm": -0.18,
+        "parity": "same",
+        "points": null,
+        "raw": 0.142,
+        "raw_unit": "share",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "A",
+        "id": "P_basis_z30",
+        "label": "基差 30日 z",
+        "layer": "core",
+        "norm": 0.18,
+        "parity": "same",
+        "points": 0.0,
+        "raw": 0.54,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": -1,
+        "weight": 6
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "A",
+        "id": "P_basis_chg_4h",
+        "label": "基差变化 4h",
+        "layer": "watch",
+        "norm": 0.2267,
+        "parity": "same",
+        "points": null,
+        "raw": 0.68,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 2190,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "A",
+        "id": "P_funding_8h",
+        "label": "资金费率（加权）",
+        "layer": "core",
+        "norm": 0.24,
+        "parity": "proxy",
+        "points": 0.0,
+        "raw": 0.0141,
+        "raw_unit": "pct",
+        "reason": null,
+        "seed_share": 0.83,
+        "sign": -1,
+        "weight": 10
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 2190,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "A",
+        "id": "P_funding_chg_24h",
+        "label": "费率变化 24h",
+        "layer": "watch",
+        "norm": 0.31,
+        "parity": "proxy",
+        "points": null,
+        "raw": 0.0052,
+        "raw_unit": "pp",
+        "reason": null,
+        "seed_share": 0.83,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_funding_disp",
+        "label": "费率跨所极差",
+        "layer": "watch",
+        "norm": 0.58,
+        "parity": "proxy",
+        "points": null,
+        "raw": 0.0225,
+        "raw_unit": "pp",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 180,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_oi_chg_4h",
+        "label": "OI 变化 4h",
+        "layer": "watch",
+        "norm": 0.35,
+        "parity": "same",
+        "points": null,
+        "raw": 1.06,
+        "raw_unit": "pct",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 180,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_oi_chg_24h",
+        "label": "OI 变化 24h",
+        "layer": "watch",
+        "norm": 0.47,
+        "parity": "same",
+        "points": null,
+        "raw": 2.75,
+        "raw_unit": "pct",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": "open_long",
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_oi_px_quadrant",
+        "label": "价仓四象限 4h",
+        "layer": "satellite",
+        "norm": null,
+        "parity": "same",
+        "points": 4.0,
+        "raw": null,
+        "raw_unit": "category",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 4
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 378,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_oi_to_vol",
+        "label": "OI ÷ 24h 成交额",
+        "layer": "watch",
+        "norm": 0.12,
+        "parity": "same",
+        "points": null,
+        "raw": 0.88,
+        "raw_unit": "x",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_ls_top_pos",
+        "label": "大户持仓多空比",
+        "layer": "watch",
+        "norm": 0.26,
+        "parity": "same",
+        "points": null,
+        "raw": 1.42,
+        "raw_unit": "ratio",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_ls_global",
+        "label": "全体账户多空比",
+        "layer": "watch",
+        "norm": -0.08,
+        "parity": "same",
+        "points": null,
+        "raw": 1.18,
+        "raw_unit": "ratio",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_ls_div",
+        "label": "大户 ÷ 全体多空比",
+        "layer": "watch",
+        "norm": 0.33,
+        "parity": "same",
+        "points": null,
+        "raw": 1.2034,
+        "raw_unit": "ratio",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "C",
+        "id": "P_liq_imb_1h",
+        "label": "强平多空失衡 1h",
+        "layer": "watch",
+        "norm": -0.36,
+        "parity": "same",
+        "points": null,
+        "raw": -0.36,
+        "raw_unit": "sign",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "P",
+        "history_class": "B",
+        "id": "P_trap_net",
+        "label": "被套仓位净偏向",
+        "layer": "watch",
+        "norm": 0.24,
+        "parity": "same",
+        "points": null,
+        "raw": 0.012,
+        "raw_unit": "share",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "A",
+        "id": "O_dvol_pct",
+        "label": "DVOL 1年分位",
+        "layer": "watch",
+        "norm": -0.24,
+        "parity": "same",
+        "points": null,
+        "raw": 38.0,
+        "raw_unit": "pctile",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "A",
+        "id": "O_dvol_chg_24h",
+        "label": "DVOL 变化 24h",
+        "layer": "watch",
+        "norm": 0.11,
+        "parity": "same",
+        "points": null,
+        "raw": 0.62,
+        "raw_unit": "points",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 2190,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "A",
+        "id": "O_rv_iv",
+        "label": "已实现 ÷ 隐含波动",
+        "layer": "watch",
+        "norm": -0.22,
+        "parity": "same",
+        "points": null,
+        "raw": 0.81,
+        "raw_unit": "ratio",
+        "reason": null,
+        "seed_share": 0.83,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "C",
+        "id": "O_maxpain_pull",
+        "label": "最大痛点吸引",
+        "layer": "satellite",
+        "norm": -0.178,
+        "parity": "same",
+        "points": 0.0,
+        "raw": -0.178,
+        "raw_unit": "sign",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 3
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "C",
+        "id": "O_flip_dist_atr",
+        "label": "距 Gamma 翻转价",
+        "layer": "satellite",
+        "norm": 0.1877,
+        "parity": "same",
+        "points": 0.0,
+        "raw": 0.5631,
+        "raw_unit": "atr",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 3
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "C",
+        "id": "O_gex_norm",
+        "label": "净 GEX（归一）",
+        "layer": "watch",
+        "norm": 0.1367,
+        "parity": "same",
+        "points": null,
+        "raw": 0.41,
+        "raw_unit": "x",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 126,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "C",
+        "id": "O_skew_25d_7d",
+        "label": "25Δ 偏度 7日",
+        "layer": "watch",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": 2.37,
+        "raw_unit": "points",
+        "reason": "short_baseline",
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 126,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "O",
+        "history_class": "C",
+        "id": "O_pc_ratio_oi",
+        "label": "持仓 P/C",
+        "layer": "watch",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": 0.62,
+        "raw_unit": "ratio",
+        "reason": "short_baseline",
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "V",
+        "history_class": "A",
+        "id": "V_mkt24h",
+        "label": "全市场量能 24h",
+        "layer": "watch",
+        "norm": 0.1429,
+        "parity": "same",
+        "points": null,
+        "raw": 1.17,
+        "raw_unit": "x",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "V",
+        "history_class": "A",
+        "id": "V_atr_pct_4h",
+        "label": "4H ATR ÷ 价格",
+        "layer": "watch",
+        "norm": -0.14,
+        "parity": "same",
+        "points": null,
+        "raw": 0.989,
+        "raw_unit": "pct",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "V",
+        "history_class": "A",
+        "id": "V_rv_ratio",
+        "label": "波动 24h ÷ 7日",
+        "layer": "watch",
+        "norm": -0.0759,
+        "parity": "same",
+        "points": null,
+        "raw": 0.92,
+        "raw_unit": "x",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "V",
+        "history_class": "A",
+        "id": "V_vol_rel_4h",
+        "label": "相对量能 4h",
+        "layer": "watch",
+        "norm": 0.2458,
+        "parity": "same",
+        "points": null,
+        "raw": 1.31,
+        "raw_unit": "x",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 540,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "V",
+        "history_class": "A",
+        "id": "V_range_compress",
+        "label": "24h 振幅 ÷ ATR",
+        "layer": "watch",
+        "norm": -0.4,
+        "parity": "same",
+        "points": null,
+        "raw": 1.94,
+        "raw_unit": "atr",
+        "reason": null,
+        "seed_share": 0.3,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "V",
+        "history_class": "C",
+        "id": "V_liq_burst",
+        "label": "强平放量 1h",
+        "layer": "watch",
+        "norm": -0.2741,
+        "parity": "same",
+        "points": null,
+        "raw": 0.74,
+        "raw_unit": "x",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "A",
+        "id": "S_ma55_dist",
+        "label": "距日线 MA55",
+        "layer": "core",
+        "norm": 0.189,
+        "parity": "same",
+        "points": 0.0,
+        "raw": 3.78,
+        "raw_unit": "pct",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 10
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "A",
+        "id": "S_mom_24h",
+        "label": "动量 24h",
+        "layer": "core",
+        "norm": 0.4867,
+        "parity": "same",
+        "points": 2.5,
+        "raw": 1.46,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 5
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "A",
+        "id": "S_mom_7d",
+        "label": "动量 7日",
+        "layer": "core",
+        "norm": 0.77,
+        "parity": "same",
+        "points": 5.0,
+        "raw": 2.31,
+        "raw_unit": "z",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 5
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": "above",
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_va_pos",
+        "label": "上周价值区位置",
+        "layer": "satellite",
+        "norm": null,
+        "parity": "proxy",
+        "points": 3.0,
+        "raw": null,
+        "raw_unit": "category",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 3
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_naked_poc_pull",
+        "label": "裸 POC 吸引",
+        "layer": "satellite",
+        "norm": 0.21,
+        "parity": "proxy",
+        "points": 0.0,
+        "raw": 0.21,
+        "raw_unit": "sign",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 3
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_range_pos_4h",
+        "label": "4H 箱内位置",
+        "layer": "watch",
+        "norm": 0.1518,
+        "parity": "same",
+        "points": null,
+        "raw": 57.59,
+        "raw_unit": "pctile",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_box_age_rel",
+        "label": "4H 箱龄 ÷ 中位",
+        "layer": "watch",
+        "norm": 0.1864,
+        "parity": "same",
+        "points": null,
+        "raw": 1.2273,
+        "raw_unit": "x",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_pivot_leg",
+        "label": "中级拐点回撤进度",
+        "layer": "watch",
+        "norm": -0.2336,
+        "parity": "same",
+        "points": null,
+        "raw": -0.2336,
+        "raw_unit": "sign",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_div_active",
+        "label": "未过期背离方向",
+        "layer": "watch",
+        "norm": -1.0,
+        "parity": "same",
+        "points": null,
+        "raw": -1.0,
+        "raw_unit": "sign",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": "none",
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_breakout_state",
+        "label": "4H 破位状态",
+        "layer": "watch",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": null,
+        "raw_unit": "category",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 0,
+        "cat": "mature",
+        "coverage": 1.0,
+        "family": "S",
+        "history_class": "B",
+        "id": "S_wave_phase",
+        "label": "波段阶段",
+        "layer": "watch",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": null,
+        "raw_unit": "category",
+        "reason": null,
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 0
+      },
+      {
+        "as_of_ms": 1797667200000,
+        "baseline_n": 2190,
+        "cat": null,
+        "coverage": 1.0,
+        "family": "E",
+        "history_class": "A",
+        "id": "E_stable_chg_7d",
+        "label": "稳定币市值 7日",
+        "layer": "core",
+        "norm": 0.55,
+        "parity": "same",
+        "points": null,
+        "raw": 0.42,
+        "raw_unit": "pct",
+        "reason": null,
+        "seed_share": 0.83,
+        "sign": 1,
+        "weight": 4
+      },
+      {
+        "as_of_ms": null,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": null,
+        "family": "E",
+        "history_class": "B",
+        "id": "E_btc_qqq",
+        "label": "BTC 相对纳指 7日",
+        "layer": "satellite",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": null,
+        "raw_unit": "pp",
+        "reason": "not_connected",
+        "seed_share": 0.0,
+        "sign": 1,
+        "weight": 4
+      },
+      {
+        "as_of_ms": null,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": null,
+        "family": "E",
+        "history_class": "A",
+        "id": "E_onchain_nrpl",
+        "label": "链上净实现盈亏",
+        "layer": "watch",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": null,
+        "raw_unit": "x",
+        "reason": "not_connected",
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": null,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": null,
+        "family": "E",
+        "history_class": "A",
+        "id": "E_onchain_cdd",
+        "label": "链上 CDD",
+        "layer": "watch",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": null,
+        "raw_unit": "points",
+        "reason": "not_connected",
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      },
+      {
+        "as_of_ms": null,
+        "baseline_n": 0,
+        "cat": null,
+        "coverage": null,
+        "family": "E",
+        "history_class": "C",
+        "id": "E_event_window",
+        "label": "宏观事件窗口",
+        "layer": "watch",
+        "norm": null,
+        "parity": "same",
+        "points": null,
+        "raw": null,
+        "raw_unit": "category",
+        "reason": "not_connected",
+        "seed_share": 0.0,
+        "sign": 0,
+        "weight": 0
+      }
+    ],
+    "history": [
+      {
+        "band": "strong_bull",
+        "score": 73,
+        "ts_ms": 1795089600000
+      },
+      {
+        "band": "strong_bull",
+        "score": 71,
+        "ts_ms": 1795104000000
+      },
+      {
+        "band": "strong_bull",
+        "score": 68,
+        "ts_ms": 1795118400000
+      },
+      {
+        "band": "strong_bull",
+        "score": 64,
+        "ts_ms": 1795132800000
+      },
+      {
+        "band": "strong_bull",
+        "score": 61,
+        "ts_ms": 1795147200000
+      },
+      {
+        "band": "strong_bull",
+        "score": 56,
+        "ts_ms": 1795161600000
+      },
+      {
+        "band": "strong_bull",
+        "score": 52,
+        "ts_ms": 1795176000000
+      },
+      {
+        "band": "bull",
+        "score": 47,
+        "ts_ms": 1795190400000
+      },
+      {
+        "band": "bull",
+        "score": 43,
+        "ts_ms": 1795204800000
+      },
+      {
+        "band": "bull",
+        "score": 38,
+        "ts_ms": 1795219200000
+      },
+      {
+        "band": "bull",
+        "score": 34,
+        "ts_ms": 1795233600000
+      },
+      {
+        "band": "bull",
+        "score": 30,
+        "ts_ms": 1795248000000
+      },
+      {
+        "band": "bull",
+        "score": 27,
+        "ts_ms": 1795262400000
+      },
+      {
+        "band": "bull",
+        "score": 24,
+        "ts_ms": 1795276800000
+      },
+      {
+        "band": "bull",
+        "score": 21,
+        "ts_ms": 1795291200000
+      },
+      {
+        "band": "bull",
+        "score": 19,
+        "ts_ms": 1795305600000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1795320000000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1795334400000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1795348800000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1795363200000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1795377600000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1795392000000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1795406400000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1795420800000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1795435200000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1795449600000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1795464000000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1795478400000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1795492800000
+      },
+      {
+        "band": "bull",
+        "score": 15,
+        "ts_ms": 1795507200000
+      },
+      {
+        "band": "neutral",
+        "score": 13,
+        "ts_ms": 1795521600000
+      },
+      {
+        "band": "neutral",
+        "score": 11,
+        "ts_ms": 1795536000000
+      },
+      {
+        "band": "neutral",
+        "score": 9,
+        "ts_ms": 1795550400000
+      },
+      {
+        "band": "neutral",
+        "score": 6,
+        "ts_ms": 1795564800000
+      },
+      {
+        "band": "neutral",
+        "score": 2,
+        "ts_ms": 1795579200000
+      },
+      {
+        "band": "neutral",
+        "score": -2,
+        "ts_ms": 1795593600000
+      },
+      {
+        "band": "neutral",
+        "score": -5,
+        "ts_ms": 1795608000000
+      },
+      {
+        "band": "neutral",
+        "score": -9,
+        "ts_ms": 1795622400000
+      },
+      {
+        "band": "neutral",
+        "score": -13,
+        "ts_ms": 1795636800000
+      },
+      {
+        "band": "bear",
+        "score": -17,
+        "ts_ms": 1795651200000
+      },
+      {
+        "band": "bear",
+        "score": -20,
+        "ts_ms": 1795665600000
+      },
+      {
+        "band": "bear",
+        "score": -23,
+        "ts_ms": 1795680000000
+      },
+      {
+        "band": "bear",
+        "score": -26,
+        "ts_ms": 1795694400000
+      },
+      {
+        "band": "bear",
+        "score": -28,
+        "ts_ms": 1795708800000
+      },
+      {
+        "band": "bear",
+        "score": -29,
+        "ts_ms": 1795723200000
+      },
+      {
+        "band": "bear",
+        "score": -30,
+        "ts_ms": 1795737600000
+      },
+      {
+        "band": "bear",
+        "score": -30,
+        "ts_ms": 1795752000000
+      },
+      {
+        "band": "bear",
+        "score": -29,
+        "ts_ms": 1795766400000
+      },
+      {
+        "band": "bear",
+        "score": -28,
+        "ts_ms": 1795780800000
+      },
+      {
+        "band": "bear",
+        "score": -26,
+        "ts_ms": 1795795200000
+      },
+      {
+        "band": "bear",
+        "score": -23,
+        "ts_ms": 1795809600000
+      },
+      {
+        "band": "bear",
+        "score": -20,
+        "ts_ms": 1795824000000
+      },
+      {
+        "band": "bear",
+        "score": -17,
+        "ts_ms": 1795838400000
+      },
+      {
+        "band": "neutral",
+        "score": -13,
+        "ts_ms": 1795852800000
+      },
+      {
+        "band": "neutral",
+        "score": -9,
+        "ts_ms": 1795867200000
+      },
+      {
+        "band": "neutral",
+        "score": -5,
+        "ts_ms": 1795881600000
+      },
+      {
+        "band": "neutral",
+        "score": -1,
+        "ts_ms": 1795896000000
+      },
+      {
+        "band": "neutral",
+        "score": 2,
+        "ts_ms": 1795910400000
+      },
+      {
+        "band": "neutral",
+        "score": 6,
+        "ts_ms": 1795924800000
+      },
+      {
+        "band": "neutral",
+        "score": 9,
+        "ts_ms": 1795939200000
+      },
+      {
+        "band": "neutral",
+        "score": 11,
+        "ts_ms": 1795953600000
+      },
+      {
+        "band": "neutral",
+        "score": 14,
+        "ts_ms": 1795968000000
+      },
+      {
+        "band": "bull",
+        "score": 15,
+        "ts_ms": 1795982400000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1795996800000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1796011200000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1796025600000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1796040000000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1796054400000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1796068800000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1796083200000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1796097600000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1796112000000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1796126400000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1796140800000
+      },
+      {
+        "band": "bull",
+        "score": 17,
+        "ts_ms": 1796155200000
+      },
+      {
+        "band": "bull",
+        "score": 18,
+        "ts_ms": 1796169600000
+      },
+      {
+        "band": "bull",
+        "score": 19,
+        "ts_ms": 1796184000000
+      },
+      {
+        "band": "bull",
+        "score": 21,
+        "ts_ms": 1796198400000
+      },
+      {
+        "band": "bull",
+        "score": 24,
+        "ts_ms": 1796212800000
+      },
+      {
+        "band": "bull",
+        "score": 27,
+        "ts_ms": 1796227200000
+      },
+      {
+        "band": "bull",
+        "score": 30,
+        "ts_ms": 1796241600000
+      },
+      {
+        "band": "bull",
+        "score": 34,
+        "ts_ms": 1796256000000
+      },
+      {
+        "band": "bull",
+        "score": 39,
+        "ts_ms": 1796270400000
+      },
+      {
+        "band": "bull",
+        "score": 43,
+        "ts_ms": 1796284800000
+      },
+      {
+        "band": "bull",
+        "score": 48,
+        "ts_ms": 1796299200000
+      },
+      {
+        "band": "strong_bull",
+        "score": 52,
+        "ts_ms": 1796313600000
+      },
+      {
+        "band": "strong_bull",
+        "score": 57,
+        "ts_ms": 1796328000000
+      },
+      {
+        "band": "strong_bull",
+        "score": 61,
+        "ts_ms": 1796342400000
+      },
+      {
+        "band": "strong_bull",
+        "score": 65,
+        "ts_ms": 1796356800000
+      },
+      {
+        "band": "strong_bull",
+        "score": 68,
+        "ts_ms": 1796371200000
+      },
+      {
+        "band": "strong_bull",
+        "score": 71,
+        "ts_ms": 1796385600000
+      },
+      {
+        "band": "strong_bull",
+        "score": 73,
+        "ts_ms": 1796400000000
+      },
+      {
+        "band": "strong_bull",
+        "score": 75,
+        "ts_ms": 1796414400000
+      },
+      {
+        "band": "strong_bull",
+        "score": 76,
+        "ts_ms": 1796428800000
+      },
+      {
+        "band": "strong_bull",
+        "score": 76,
+        "ts_ms": 1796443200000
+      },
+      {
+        "band": "strong_bull",
+        "score": 76,
+        "ts_ms": 1796457600000
+      },
+      {
+        "band": "strong_bull",
+        "score": 75,
+        "ts_ms": 1796472000000
+      },
+      {
+        "band": "strong_bull",
+        "score": 73,
+        "ts_ms": 1796486400000
+      },
+      {
+        "band": "strong_bull",
+        "score": 71,
+        "ts_ms": 1796500800000
+      },
+      {
+        "band": "strong_bull",
+        "score": 68,
+        "ts_ms": 1796515200000
+      },
+      {
+        "band": "strong_bull",
+        "score": 65,
+        "ts_ms": 1796529600000
+      },
+      {
+        "band": "strong_bull",
+        "score": 62,
+        "ts_ms": 1796544000000
+      },
+      {
+        "band": "strong_bull",
+        "score": 59,
+        "ts_ms": 1796558400000
+      },
+      {
+        "band": "strong_bull",
+        "score": 56,
+        "ts_ms": 1796572800000
+      },
+      {
+        "band": "strong_bull",
+        "score": 53,
+        "ts_ms": 1796587200000
+      },
+      {
+        "band": "strong_bull",
+        "score": 51,
+        "ts_ms": 1796601600000
+      },
+      {
+        "band": "bull",
+        "score": 48,
+        "ts_ms": 1796616000000
+      },
+      {
+        "band": "bull",
+        "score": 46,
+        "ts_ms": 1796630400000
+      },
+      {
+        "band": "bull",
+        "score": 45,
+        "ts_ms": 1796644800000
+      },
+      {
+        "band": "bull",
+        "score": 44,
+        "ts_ms": 1796659200000
+      },
+      {
+        "band": "bull",
+        "score": 43,
+        "ts_ms": 1796673600000
+      },
+      {
+        "band": "bull",
+        "score": 43,
+        "ts_ms": 1796688000000
+      },
+      {
+        "band": "bull",
+        "score": 43,
+        "ts_ms": 1796702400000
+      },
+      {
+        "band": "bull",
+        "score": 43,
+        "ts_ms": 1796716800000
+      },
+      {
+        "band": "bull",
+        "score": 44,
+        "ts_ms": 1796731200000
+      },
+      {
+        "band": "bull",
+        "score": 45,
+        "ts_ms": 1796745600000
+      },
+      {
+        "band": "bull",
+        "score": 46,
+        "ts_ms": 1796760000000
+      },
+      {
+        "band": "bull",
+        "score": 46,
+        "ts_ms": 1796774400000
+      },
+      {
+        "band": "bull",
+        "score": 47,
+        "ts_ms": 1796788800000
+      },
+      {
+        "band": "bull",
+        "score": 47,
+        "ts_ms": 1796803200000
+      },
+      {
+        "band": "bull",
+        "score": 47,
+        "ts_ms": 1796817600000
+      },
+      {
+        "band": "bull",
+        "score": 47,
+        "ts_ms": 1796832000000
+      },
+      {
+        "band": "bull",
+        "score": 46,
+        "ts_ms": 1796846400000
+      },
+      {
+        "band": "bull",
+        "score": 45,
+        "ts_ms": 1796860800000
+      },
+      {
+        "band": "bull",
+        "score": 43,
+        "ts_ms": 1796875200000
+      },
+      {
+        "band": "bull",
+        "score": 40,
+        "ts_ms": 1796889600000
+      },
+      {
+        "band": "bull",
+        "score": 37,
+        "ts_ms": 1796904000000
+      },
+      {
+        "band": "bull",
+        "score": 33,
+        "ts_ms": 1796918400000
+      },
+      {
+        "band": "bull",
+        "score": 29,
+        "ts_ms": 1796932800000
+      },
+      {
+        "band": "bull",
+        "score": 25,
+        "ts_ms": 1796947200000
+      },
+      {
+        "band": "bull",
+        "score": 20,
+        "ts_ms": 1796961600000
+      },
+      {
+        "band": "bull",
+        "score": 15,
+        "ts_ms": 1796976000000
+      },
+      {
+        "band": "neutral",
+        "score": 10,
+        "ts_ms": 1796990400000
+      },
+      {
+        "band": "neutral",
+        "score": 5,
+        "ts_ms": 1797004800000
+      },
+      {
+        "band": "neutral",
+        "score": 1,
+        "ts_ms": 1797019200000
+      },
+      {
+        "band": "neutral",
+        "score": -4,
+        "ts_ms": 1797033600000
+      },
+      {
+        "band": "neutral",
+        "score": -8,
+        "ts_ms": 1797048000000
+      },
+      {
+        "band": "neutral",
+        "score": -11,
+        "ts_ms": 1797062400000
+      },
+      {
+        "band": "neutral",
+        "score": -14,
+        "ts_ms": 1797076800000
+      },
+      {
+        "band": "bear",
+        "score": -16,
+        "ts_ms": 1797091200000
+      },
+      {
+        "band": "bear",
+        "score": -18,
+        "ts_ms": 1797105600000
+      },
+      {
+        "band": "bear",
+        "score": -19,
+        "ts_ms": 1797120000000
+      },
+      {
+        "band": "bear",
+        "score": -19,
+        "ts_ms": 1797134400000
+      },
+      {
+        "band": "bear",
+        "score": -19,
+        "ts_ms": 1797148800000
+      },
+      {
+        "band": "bear",
+        "score": -18,
+        "ts_ms": 1797163200000
+      },
+      {
+        "band": "bear",
+        "score": -17,
+        "ts_ms": 1797177600000
+      },
+      {
+        "band": "bear",
+        "score": -15,
+        "ts_ms": 1797192000000
+      },
+      {
+        "band": "neutral",
+        "score": -13,
+        "ts_ms": 1797206400000
+      },
+      {
+        "band": "neutral",
+        "score": -11,
+        "ts_ms": 1797220800000
+      },
+      {
+        "band": "neutral",
+        "score": -8,
+        "ts_ms": 1797235200000
+      },
+      {
+        "band": "neutral",
+        "score": -6,
+        "ts_ms": 1797249600000
+      },
+      {
+        "band": "neutral",
+        "score": -4,
+        "ts_ms": 1797264000000
+      },
+      {
+        "band": "neutral",
+        "score": -2,
+        "ts_ms": 1797278400000
+      },
+      {
+        "band": "neutral",
+        "score": 0,
+        "ts_ms": 1797292800000
+      },
+      {
+        "band": "neutral",
+        "score": 2,
+        "ts_ms": 1797307200000
+      },
+      {
+        "band": "neutral",
+        "score": 3,
+        "ts_ms": 1797321600000
+      },
+      {
+        "band": "neutral",
+        "score": 3,
+        "ts_ms": 1797336000000
+      },
+      {
+        "band": "neutral",
+        "score": 4,
+        "ts_ms": 1797350400000
+      },
+      {
+        "band": "neutral",
+        "score": 3,
+        "ts_ms": 1797364800000
+      },
+      {
+        "band": "neutral",
+        "score": 3,
+        "ts_ms": 1797379200000
+      },
+      {
+        "band": "neutral",
+        "score": 2,
+        "ts_ms": 1797393600000
+      },
+      {
+        "band": "neutral",
+        "score": 1,
+        "ts_ms": 1797408000000
+      },
+      {
+        "band": "neutral",
+        "score": 0,
+        "ts_ms": 1797422400000
+      },
+      {
+        "band": "neutral",
+        "score": -1,
+        "ts_ms": 1797436800000
+      },
+      {
+        "band": "neutral",
+        "score": -2,
+        "ts_ms": 1797451200000
+      },
+      {
+        "band": "neutral",
+        "score": -3,
+        "ts_ms": 1797465600000
+      },
+      {
+        "band": "neutral",
+        "score": -4,
+        "ts_ms": 1797480000000
+      },
+      {
+        "band": "neutral",
+        "score": -4,
+        "ts_ms": 1797494400000
+      },
+      {
+        "band": "neutral",
+        "score": -3,
+        "ts_ms": 1797508800000
+      },
+      {
+        "band": "neutral",
+        "score": -2,
+        "ts_ms": 1797523200000
+      },
+      {
+        "band": "neutral",
+        "score": -1,
+        "ts_ms": 1797537600000
+      },
+      {
+        "band": "neutral",
+        "score": 1,
+        "ts_ms": 1797552000000
+      },
+      {
+        "band": "neutral",
+        "score": 4,
+        "ts_ms": 1797566400000
+      },
+      {
+        "band": "neutral",
+        "score": 7,
+        "ts_ms": 1797580800000
+      },
+      {
+        "band": "neutral",
+        "score": 12,
+        "ts_ms": 1797595200000
+      },
+      {
+        "band": "bull",
+        "score": 16,
+        "ts_ms": 1797609600000
+      },
+      {
+        "band": "bull",
+        "score": 21,
+        "ts_ms": 1797624000000
+      },
+      {
+        "band": "bull",
+        "score": 27,
+        "ts_ms": 1797638400000
+      },
+      {
+        "band": "bull",
+        "score": 32,
+        "ts_ms": 1797652800000
+      },
+      {
+        "band": "bull",
+        "score": 38,
+        "ts_ms": 1797667200000
+      }
+    ],
+    "live": {
+      "band": "bull",
+      "band_label": "偏多",
+      "config_hash": "0f3a9c1d5e72",
+      "conflict": {
+        "active": false,
+        "reason": null
+      },
+      "core_coverage": 0.95,
+      "coverage": 0.92,
+      "n_total": 19,
+      "n_used": 17,
+      "score": 38,
+      "scorer_version": "scorer_v0_1",
+      "status": "experimental",
+      "top": [
+        {
+          "factor_id": "F_zspot_24h",
+          "label": "现货净买 24h",
+          "points": 10.0
+        },
+        {
+          "factor_id": "S_mom_7d",
+          "label": "动量 7日",
+          "points": 5.0
+        },
+        {
+          "factor_id": "P_oi_px_quadrant",
+          "label": "价仓四象限 4h",
+          "points": 4.0
+        },
+        {
+          "factor_id": "F_zperp_24h",
+          "label": "永续净买 24h",
+          "points": 3.0
+        },
+        {
+          "factor_id": "F_cb_premium",
+          "label": "Coinbase 溢价",
+          "points": 3.0
+        }
+      ],
+      "trained": null
+    },
+    "preview": {
+      "as_of_ms": 1797674400000,
+      "band": "bull",
+      "coverage": 0.92,
+      "score": 41
+    },
+    "range_30d": {
+      "max": 76,
+      "min": -30,
+      "p10": -17.0,
+      "p90": 61.1
+    },
+    "shadow": {
+      "band": "bull",
+      "band_label": "偏多",
+      "config_hash": "7b21e4d09c6f",
+      "conflict": {
+        "active": false,
+        "reason": null
+      },
+      "core_coverage": 0.95,
+      "coverage": 0.92,
+      "n_total": 11,
+      "n_used": 9,
+      "score": 18,
+      "scorer_version": "scorer_v1_0",
+      "status": "calibrated",
+      "top": [
+        {
+          "factor_id": "F_zspot_24h",
+          "label": "现货净买 24h",
+          "points": 10.0
+        },
+        {
+          "factor_id": "S_mom_7d",
+          "label": "动量 7日",
+          "points": 5.0
+        },
+        {
+          "factor_id": "P_oi_px_quadrant",
+          "label": "价仓四象限 4h",
+          "points": 4.0
+        }
+      ],
+      "trained": {
+        "from_ms": 1640995200000,
+        "run_id": "fit-20260701-sample",
+        "to_ms": 1782864000000
+      }
+    },
+    "symbol": "BTC"
+  },
+  "schema_version": "score-1.0"
+}

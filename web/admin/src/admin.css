@@ -1,0 +1,105 @@
+/* 设计令牌与通用组件样式与主站共用，这里只补后台独有的几样。 */
+@import "../../src/styles/tokens.css";
+@import "../../src/styles/base.css";
+@import "../../src/styles/layout.css";
+@import "../../src/styles/panel.css";
+@import "../../src/styles/controls.css";
+@import "../../src/styles/table.css";
+@import "../../src/styles/pages.css";
+
+/* 后台没有固定页脚。 */
+.app--admin {
+  padding-bottom: 0;
+}
+
+.adminform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+.adminform + .tblwrap,
+.adminform + .state,
+.notice + .tblwrap,
+.note + .tblwrap,
+.hints + .tblwrap {
+  margin-top: 0.75rem;
+}
+
+.btn--danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.field__input--mini {
+  height: 1.5rem;
+}
+
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.notice {
+  --tone: var(--info);
+  margin: 0.6rem 0 0;
+  padding: 0.4rem 0.7rem;
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  border-left: 3px solid var(--tone);
+  font-size: 0.92rem;
+}
+.notice--ok {
+  --tone: var(--up);
+}
+.notice--warn {
+  --tone: var(--warn);
+}
+.notice--error {
+  --tone: var(--danger);
+  color: var(--tone);
+}
+
+.hints {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.issued {
+  border-color: var(--accent);
+}
+.issued__code {
+  font-size: 1.05rem;
+  user-select: all;
+}
+
+/* 用户代理、错误详情这类长文本允许换行，不把表格撑出去。 */
+.cell--wrap {
+  display: inline-block;
+  max-width: 32rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.bignum {
+  font-size: 1.6rem;
+}
+
+.scorer {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.scorer__title {
+  margin-bottom: 0.5rem;
+  font-size: 0.95rem;
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+}
+.facts dt {
+  color: var(--text-3);
+}

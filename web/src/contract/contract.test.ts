@@ -153,7 +153,7 @@ function resolve(root: Json, node: Json): { node: Json; nullable: boolean } {
 function walk(root: Json, schemaNode: Json, zodNode: z.ZodType, path: string, out: Visit[]): void {
   const resolved = resolve(root, schemaNode);
   let zodInner = zodNode;
-  // 带默认值的键（ladder-1.1 为兼容 1.0 的 payload 加的）：JSON Schema 里仍是必填，剥掉默认值再比。
+  // 带默认值的键（ladder / pivots / macro 的 1.1 为兼容 1.0 的 payload 加的）：JSON Schema 里仍是必填，剥掉默认值再比。
   if (zodInner instanceof z.ZodDefault) zodInner = zodInner.unwrap() as z.ZodType;
   const zodNullable = zodInner instanceof z.ZodNullable;
   if (zodInner instanceof z.ZodNullable) zodInner = zodInner.unwrap() as z.ZodType;
@@ -203,10 +203,12 @@ describe.each([
   ["structure", ENVELOPE_SCHEMAS.structure, 7],
   ["options", ENVELOPE_SCHEMAS.options, 5],
   ["ladder", ENVELOPE_SCHEMAS.ladder, 5],
-  ["macro", ENVELOPE_SCHEMAS.macro, 3],
+  ["macro", ENVELOPE_SCHEMAS.macro, 4],
   ["range", ENVELOPE_SCHEMAS.range, 17],
-  ["pivots", ENVELOPE_SCHEMAS.pivots, 6],
+  ["pivots", ENVELOPE_SCHEMAS.pivots, 10],
   ["sentinels", ENVELOPE_SCHEMAS.sentinels, 4],
+  ["score", ENVELOPE_SCHEMAS.score, 14],
+  ["sentinel_stats", ENVELOPE_SCHEMAS.sentinel_stats, 5],
 ] as const)("%s 的键集合与 JSON Schema 一致", (block, zodSchema, minObjects) => {
   const root = jsonSchema(block) as Json;
   const visits: Visit[] = [];

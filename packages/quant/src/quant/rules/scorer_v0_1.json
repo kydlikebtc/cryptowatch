@@ -1,0 +1,68 @@
+{
+  "scorer_version": "scorer_v0_1",
+  "status": "experimental",
+  "factor_set_version": "factors-v1",
+  "target_h": 24,
+  "min_coverage": 0.6,
+  "tiers": [
+    { "abs_norm_gte": 0.67, "mult": 1.0 },
+    { "abs_norm_gte": 0.33, "mult": 0.5 }
+  ],
+  "weights": [
+    { "factor": "F_zperp_24h", "weight": 6, "sign": 1, "layer": "core" },
+    { "factor": "F_zperp_7d", "weight": 6, "sign": 1, "layer": "core" },
+    { "factor": "F_zspot_24h", "weight": 10, "sign": 1, "layer": "core" },
+    { "factor": "F_zspot_4h", "weight": 4, "sign": 1, "layer": "core" },
+    { "factor": "F_spot_perp24", "weight": 4, "sign": 1, "layer": "core" },
+    { "factor": "F_taker_ratio_4h", "weight": 4, "sign": 1, "layer": "core" },
+    { "factor": "F_cb_premium", "weight": 6, "sign": 1, "layer": "core" },
+    { "factor": "P_basis_z30", "weight": 6, "sign": -1, "layer": "core" },
+    { "factor": "P_funding_8h", "weight": 10, "sign": -1, "layer": "core" },
+    { "factor": "S_ma55_dist", "weight": 10, "sign": 1, "layer": "core" },
+    { "factor": "S_mom_24h", "weight": 5, "sign": 1, "layer": "core" },
+    { "factor": "S_mom_7d", "weight": 5, "sign": 1, "layer": "core" },
+    { "factor": "E_stable_chg_7d", "weight": 4, "sign": 1, "layer": "core" },
+    {
+      "factor": "P_oi_px_quadrant",
+      "weight": 4,
+      "sign": 1,
+      "layer": "satellite",
+      "cat_map": {
+        "open_long": 1.0,
+        "close_short": 0.5,
+        "close_long": -0.5,
+        "open_short": -1.0,
+        "unknown": 0.0
+      }
+    },
+    { "factor": "O_maxpain_pull", "weight": 3, "sign": 1, "layer": "satellite" },
+    { "factor": "O_flip_dist_atr", "weight": 3, "sign": 1, "layer": "satellite" },
+    {
+      "factor": "S_va_pos",
+      "weight": 3,
+      "sign": 1,
+      "layer": "satellite",
+      "cat_map": { "above": 1.0, "inside": 0.0, "below": -1.0 }
+    },
+    { "factor": "S_naked_poc_pull", "weight": 3, "sign": 1, "layer": "satellite" },
+    { "factor": "E_btc_qqq", "weight": 4, "sign": 1, "layer": "satellite" }
+  ],
+  "caps": { "single": 20, "family": 40, "satellite_each": 5, "satellite_total": 20 },
+  "bands": [
+    { "code": "strong_bear", "label": "强空", "min_score": -100, "max_score": -50 },
+    { "code": "bear", "label": "偏空", "min_score": -49, "max_score": -15 },
+    { "code": "neutral", "label": "中性", "min_score": -14, "max_score": 14 },
+    { "code": "bull", "label": "偏多", "min_score": 15, "max_score": 49 },
+    { "code": "strong_bull", "label": "强多", "min_score": 50, "max_score": 100 }
+  ],
+  "conflict": { "factor": "P_funding_8h", "pctile_hi": 90, "pctile_lo": 10 },
+  "notes": {
+    "base": [
+      "权重与方向是预设的，没有经过回测；分数是各因子按预设方向的合计，不代表历史胜率。"
+    ],
+    "shadow": "线上并行只能发现实现与口径问题，不构成统计显著性证明。",
+    "proxy": "部分因子的历史口径与线上口径不同（如已结算费率 / 预测费率）。",
+    "unlicensed": "稳定币市值因子的数据许可未确认，暂不计分。"
+  },
+  "provenance": null
+}

@@ -1,6 +1,7 @@
 import type { SentinelEvent } from "../../../contract/index.ts";
 import { fmtAge, fmtDateTime } from "../../../lib/format.ts";
 import { fmtLevel } from "../../../lib/formatMarket.ts";
+import { SentinelStatsBadge } from "../../sentinel-stats/SentinelStatsBadge.tsx";
 import { DirMark } from "../DirMark.tsx";
 import { SEVERITY_TEXT } from "./sentinelModel.ts";
 
@@ -50,7 +51,10 @@ export function SentinelItem({ event, catName, fresh, nowMs }: SentinelItemProps
         ))}
         <div className="sev__rule">
           <dt>规则</dt>
-          <dd>{event.rule_id}</dd>
+          <dd>
+            {event.rule_id}
+            <SentinelStatsBadge event={event} nowMs={nowMs} />
+          </dd>
         </div>
       </dl>
     </li>

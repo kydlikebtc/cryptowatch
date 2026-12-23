@@ -1,0 +1,46 @@
+{
+  "rule_version": "macro-v2",
+  "onchain": {
+    "pnl_title": "链上净实现盈亏",
+    "cdd_title": "休眠币 CDD",
+    "source": "Bitview",
+    "attribution": "链上数据：Bitview (bitview.space)，CC BY 4.0",
+    "note": "上一个完整 UTC 日；合计与分位由本站计算",
+    "fetch_days": 9,
+    "publish_delay_h": 3,
+    "stale_after_h": 36,
+    "unavailable_after_h": 72,
+    "sum_days": 7,
+    "pctile_days": 90,
+    "pctile_min_days": 45
+  },
+  "qqq": {
+    "title": "纳斯达克指数",
+    "note": "{venue} QQQUSDT 永续，非纳斯达克官方行情；周末与休市时段的读数来自永续盘口",
+    "bars_1h": 200,
+    "bars_1d": 30,
+    "max_age_h": 2,
+    "change_days": 7
+  },
+  "calendar": {
+    "title": "下一重要宏观事件",
+    "attribution": "日程来源：{agencies}",
+    "horizon_days": 45,
+    "max_events": 12,
+    "verified_max_age_h": 36,
+    "tz": "America/New_York",
+    "fomc_statement_local": "14:00",
+    "kinds": [
+      { "kind": "fomc", "title": "议息会议声明", "label": "议息会议", "importance": "high", "agency": "美联储" },
+      { "kind": "cpi", "title": "消费者价格指数", "label": "CPI", "importance": "high", "agency": "美国劳工统计局" },
+      { "kind": "nfp", "title": "非农就业", "label": "非农", "importance": "high", "agency": "美国劳工统计局" },
+      { "kind": "pce", "title": "个人消费支出价格指数", "label": "PCE", "importance": "high", "agency": "美国经济分析局" },
+      { "kind": "ppi", "title": "生产者价格指数", "label": "PPI", "importance": "med", "agency": "美国劳工统计局" },
+      { "kind": "gdp", "title": "国内生产总值", "label": "GDP", "importance": "med", "agency": "美国经济分析局" }
+    ]
+  },
+  "unconnected": [
+    { "id": "etf_flow", "title": "美股现货 ETF 净流", "reason": "未接入：没有可向订阅用户展示的免费来源" },
+    { "id": "kalshi_fed", "title": "Kalshi 隐含利率路径", "reason": "未接入：待数据授权" }
+  ]
+}

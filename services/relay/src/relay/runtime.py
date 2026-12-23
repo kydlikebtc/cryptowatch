@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 from common.clock import Clock, SystemClock
@@ -12,6 +12,7 @@ from relay.blocks import BlockStore
 from relay.broadcast import Broadcaster
 from relay.config import Settings, load_settings
 from relay.db import Database
+from relay.hooks import BlockObserver, IngestStats
 from relay.netutil import Network, parse_networks
 from relay.prices import PriceBoard
 from relay.ratelimit import LoginRateLimiter
@@ -34,6 +35,10 @@ class Runtime:
     replay_guard: ReplayGuard
     prices: PriceBoard
     price_replay_guard: ReplayGuard
+    # 块被接受后的旁路通知（归档、规则版本记录）；装配约定见 `relay.hooks`。
+    observers: tuple[BlockObserver, ...] = ()
+    # 可变计数不参与比较与哈希。
+    ingest_stats: IngestStats = field(default_factory=IngestStats, compare=False)
 
     def close(self) -> None:
         self.db.close()

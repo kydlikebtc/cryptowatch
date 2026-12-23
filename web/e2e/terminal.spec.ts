@@ -56,9 +56,10 @@ const DERIVATIVE_CARDS = ["资金费率", "全所 OI", "现货主动净买卖", 
  * 前端按「同内容只接受更新的生成时刻」处理，不会把时间往回拨——生产环境里生成时刻不会倒退，这是回放特有的情况。
  */
 const AGED_CARDS = DERIVATIVE_CARDS;
-/** 终端页读的九个块（P1 六个 + P2 三个）；妖币页一个都不该请求。 */
+/** 终端页读的块（P1 六个 + P2 三个 + P4 两个）；妖币页一个都不该请求。 */
 const TERMINAL_BLOCKS: readonly string[] = [
   "market", "derivatives", "structure", "options", "ladder", "macro", "range", "pivots", "sentinels",
+  "score", "sentinel_stats",
 ];
 /** 推完块之后等这么久再断言「没有发出请求」：事件流的广播是亚秒级的，留足余量。 */
 const NO_REQUEST_SETTLE_MS = 3_000;
@@ -88,7 +89,7 @@ test("终端页：KPI 与四卡有数据，实时价随推送变化，停推后�
   await expect(page.getByText("MA55 趋势滤网")).toBeVisible();
   await expect(page.getByText("期权波动率 DVOL")).toBeVisible();
   await expect(page.getByText("做市商 GEX / Flip")).toBeVisible();
-  await expect(page.getByText("第 3–4 期")).toHaveCount(2);
+  await expect(page.getByText("第 3–4 期")).toHaveCount(1);
   const livePrice = page.getByTestId("live-price");
   await expect(livePrice).toHaveText(/\d{1,3}(,\d{3})+/);
 

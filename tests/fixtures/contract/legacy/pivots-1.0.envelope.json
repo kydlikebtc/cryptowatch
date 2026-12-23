@@ -1,0 +1,149 @@
+{
+  "block": "pivots",
+  "cadence_s": 900,
+  "content_hash": "634cb29ba47c4bf24dad43bd6a6e876f228ca2d46994d002e6e8b6358a543df9",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "levels": [
+      {
+        "confirmed": [
+          {
+            "confirmed_ms": 1796774400000,
+            "extreme_ms": 1796731200000,
+            "kind": "high",
+            "price": 94480.0,
+            "swing_atr": null,
+            "swing_pct": null
+          },
+          {
+            "confirmed_ms": 1796947200000,
+            "extreme_ms": 1796904000000,
+            "kind": "low",
+            "price": 92150.0,
+            "swing_atr": 2.54,
+            "swing_pct": -2.47
+          },
+          {
+            "confirmed_ms": 1797422400000,
+            "extreme_ms": 1797321600000,
+            "kind": "high",
+            "price": 98240.0,
+            "swing_atr": 6.4,
+            "swing_pct": 6.61
+          },
+          {
+            "confirmed_ms": 1797537600000,
+            "extreme_ms": 1797494400000,
+            "kind": "low",
+            "price": 95800.0,
+            "swing_atr": 2.55,
+            "swing_pct": -2.48
+          },
+          {
+            "confirmed_ms": 1797624000000,
+            "extreme_ms": 1797566400000,
+            "kind": "high",
+            "price": 98600.0,
+            "swing_atr": 2.91,
+            "swing_pct": 2.92
+          }
+        ],
+        "level": "small",
+        "n": 2.0,
+        "pending": {
+          "kind": "low",
+          "ms": 1797609600000,
+          "need_atr": 2.0,
+          "price": 96420.0,
+          "retrace_atr": 0.9965
+        },
+        "timeframe": "4h",
+        "unit_usd": 963.4
+      },
+      {
+        "confirmed": [
+          {
+            "confirmed_ms": 1793664000000,
+            "extreme_ms": 1793145600000,
+            "kind": "high",
+            "price": 108400.0,
+            "swing_atr": null,
+            "swing_pct": null
+          },
+          {
+            "confirmed_ms": 1795651200000,
+            "extreme_ms": 1795219200000,
+            "kind": "low",
+            "price": 84300.0,
+            "swing_atr": 7.72,
+            "swing_pct": -22.23
+          },
+          {
+            "confirmed_ms": 1796774400000,
+            "extreme_ms": 1796256000000,
+            "kind": "high",
+            "price": 99850.0,
+            "swing_atr": 5.59,
+            "swing_pct": 18.45
+          },
+          {
+            "confirmed_ms": 1797120000000,
+            "extreme_ms": 1796860800000,
+            "kind": "low",
+            "price": 92150.0,
+            "swing_atr": 2.9,
+            "swing_pct": -7.71
+          }
+        ],
+        "level": "mid",
+        "n": 2.0,
+        "pending": {
+          "kind": "high",
+          "ms": 1797552000000,
+          "need_atr": 2.0,
+          "price": 98600.0,
+          "retrace_atr": 0.4671
+        },
+        "timeframe": "1d",
+        "unit_usd": 2612.0
+      },
+      {
+        "confirmed": [
+          {
+            "confirmed_ms": 1794182400000,
+            "extreme_ms": 1792972800000,
+            "kind": "high",
+            "price": 108400.0,
+            "swing_atr": null,
+            "swing_pct": null
+          },
+          {
+            "confirmed_ms": 1796601600000,
+            "extreme_ms": 1794787200000,
+            "kind": "low",
+            "price": 84300.0,
+            "swing_atr": 3.59,
+            "swing_pct": -22.23
+          }
+        ],
+        "level": "large",
+        "n": 1.5,
+        "pending": {
+          "kind": "high",
+          "ms": 1795996800000,
+          "need_atr": 1.5,
+          "price": 99850.0,
+          "retrace_atr": 0.3812
+        },
+        "timeframe": "1w",
+        "unit_usd": 6480.0
+      }
+    ],
+    "rule_version": "structure-rules-v1",
+    "suspected": {
+      "available": false,
+      "reason": "第 5 期"
+    }
+  },
+  "schema_version": "pivots-1.0"
+}

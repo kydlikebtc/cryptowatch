@@ -35,6 +35,7 @@ export function PrefsProvider({ children }: { readonly children: ReactNode }) {
       setSentinelAlert: (key, on) => {
         update((current) => ({ ...current, [key]: on }));
       },
+      alertsLocked: null,
     };
   }, [prefs, storage]);
 

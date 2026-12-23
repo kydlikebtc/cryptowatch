@@ -1,0 +1,12 @@
+{
+  "rule_version": "outcomes-v1",
+  "windows_h": [1, 4, 24, 72],
+  "settle_delay_min": 15,
+  "min_coverage_pct": 90,
+  "give_up_h": 48,
+  "exclude_cats": ["system"],
+  "min_n": 30,
+  "ok_n": 100,
+  "recent_days": 30,
+  "max_rows": 400
+}

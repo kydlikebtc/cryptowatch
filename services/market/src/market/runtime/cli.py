@@ -22,13 +22,14 @@ import asyncio
 import logging
 import signal
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
 from common.clock import Clock, SystemClock
 from common.logging import configure, get_logger
 from market.config import ConfigError, Settings, load_settings
+from market.p4.wiring import P4Inputs, P4Link, connect_p4
 from market.rules import MarketRules, RulesError, load_rules
 from market.runtime.backfill import BackfillKeeper, run_backfill
 from market.runtime.cli_p2 import P2_COMMANDS, add_p2_commands, run_p2_command
@@ -164,14 +165,17 @@ class _Runtime:
     tuning: Tuning
     p2_rules: P2Rules | None = None
     notify: NotifyRunner | None = None
+    p4: P4Link = field(default_factory=P4Link)
 
     def service(self, sources: Sources, pump: PricePump | None = None) -> Service:
         """按这组对象装配一轮编排（`sources` 可以是裁剪过的）。"""
-        return build_service(
+        service = build_service(
             self.settings, self.rules, sources, self.store, self.publisher, self.clock,
             self.tuning, pump, p2_rules=self.p2_rules,
             submit=None if self.notify is None else self.notify.submit,
         )  # fmt: skip
+        service.p4 = self.p4
+        return service
 
 
 async def _stop_p2(
@@ -289,20 +293,25 @@ async def serve(
     rules = load_rules(settings.rules_path)
     p2_rules = load_p2_rules(settings) if tuning.p2_enabled else None
     store = open_repo(settings.db_url)
+    injected = sources is not None
     if sources is None:
         optional = P2_COLLECTOR_FACTORIES if tuning.p2_enabled else ()
         sources = build_sources(settings, clock, optional=optional)
     client = build_http_client(settings)
+    structure = None if p2_rules is None else p2_rules.structure
+    p4_rest = None if injected else sources.rest  # 注入了采集器（测试）就不另外连网
+    p4 = connect_p4(P4Inputs(settings, rules, structure, store, clock, p4_rest))
     try:
         publisher = build_publisher(settings, client, clock)
         notify = _notify_runner(settings, store, p2_rules, clock, tuning)
         runtime = _Runtime(
-            settings, rules, sources, store, publisher, clock, tuning, p2_rules, notify
+            settings, rules, sources, store, publisher, clock, tuning, p2_rules, notify, p4
         )
         if not forever:
             return await _serve_once(runtime)
         return await _serve_forever(runtime, stop if stop is not None else asyncio.Event())
     finally:
+        await p4.aclose()
         await close_sources(sources)
         await client.aclose()
         store.close()

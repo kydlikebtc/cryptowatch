@@ -37,6 +37,8 @@ def settings(clean_env: pytest.MonkeyPatch, tmp_path: Path) -> Settings:
     clean_env.setenv("MARKET_INTERVAL_S", "1")
     clean_env.setenv("MARKET_PUBLISH_RETRIES", "0")
     clean_env.setenv("MARKET_PRICE_PUSH_INTERVAL_S", "0.02")
+    # 这里只看 P2 的九个块；P4 接上之后多出来的块在 test_p4_cycle.py 里测。
+    clean_env.setenv("MARKET_P4_ENABLED", "false")
     made = Settings()
     store = open_repo(made.db_url)
     seed_bars(store, (NOW_MS - T0) // MIN)

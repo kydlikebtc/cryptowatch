@@ -9,6 +9,7 @@ import { PrefsProvider } from "./app/PrefsProvider.tsx";
 import { ServicesContext, createDefaultServices } from "./app/servicesContext.ts";
 import { SessionProvider } from "./app/SessionProvider.tsx";
 import { consumeCodeFromHash } from "./data/auth.ts";
+import { ReplayProvider } from "./features/replay/ReplayProvider.tsx";
 import { createLogger, getRecentLogs } from "./lib/logger.ts";
 import { applyPrefs, loadPrefs } from "./lib/prefs.ts";
 
@@ -41,9 +42,11 @@ createRoot(container).render(
     <ServicesContext value={services}>
       <PrefsProvider>
         <BrowserRouter>
-          <SessionProvider initialCode={initialCode}>
-            <AppRoutes />
-          </SessionProvider>
+          <ReplayProvider>
+            <SessionProvider initialCode={initialCode}>
+              <AppRoutes />
+            </SessionProvider>
+          </ReplayProvider>
         </BrowserRouter>
       </PrefsProvider>
     </ServicesContext>

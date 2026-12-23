@@ -1,4 +1,4 @@
-import { act, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -41,6 +41,25 @@ function storedPrefs(): Record<string, unknown> {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("哨兵体检抽屉与列表", () => {
+  it("打开着抽屉时那条事件被挤出列表：抽屉不消失，关掉后焦点回到哨兵卡片", async () => {
+    const { services } = await renderTerminal();
+    const card = panel("哨兵");
+    const target = items(card).find((item) => item.textContent.includes("price_spike"))!;
+    await userEvent.click(within(target).getByRole("button", { name: /近 30 日/ }));
+    expect(screen.getByRole("dialog", { name: "哨兵体检" })).toHaveTextContent("price_spike");
+
+    await push(services, [newEvent(1, { rule_id: "box_breakout" })]);
+    expect(items(card)).toHaveLength(1);
+    expect(screen.getByRole("dialog", { name: "哨兵体检" })).toHaveTextContent("price_spike");
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(card.contains(document.activeElement)).toBe(true);
+  });
 });
 
 describe("终端页 · 哨兵流", () => {

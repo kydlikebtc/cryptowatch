@@ -18,6 +18,16 @@ export interface BlockState<N extends BlockName> {
   /** 最近一次与服务器对账成功（200 或 304）的本地时间。 */
   readonly fetchedAtMs: number | null;
   readonly refreshing: boolean;
+  /**
+   * 这份内容最后一次被确认仍然如此的时刻，只有历史回放会给：归档里内容不变（或被抽稀）时信封不会重发，
+   * 「生成于何时」与「当时还在不在更新」是两件事。没给就以信封的生成时刻为准（见 confirmedMsOf）。
+   */
+  readonly confirmedMs?: number | undefined;
+}
+
+/** 判断延迟 / 过期用的时刻；内容是哪一刻的，仍看信封的 generated_ms。没有数据为 null。 */
+export function confirmedMsOf<N extends BlockName>(state: BlockState<N>): number | null {
+  return state.envelope === null ? null : (state.confirmedMs ?? state.envelope.generated_ms);
 }
 
 export type BlocksState = { readonly [N in BlockName]: BlockState<N> };

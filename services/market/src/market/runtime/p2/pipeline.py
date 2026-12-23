@@ -25,7 +25,7 @@ from market.runtime.p2.live import LiveFrames
 from market.runtime.p2.runner import PART_SENTINELS, RoundResult, Runner
 from market.runtime.p2.snapshot import Extras
 from market.runtime.p2.states import Meta, P2States, save_meta, save_states
-from market.runtime.p2.step import PART_STRUCTURE
+from market.runtime.p2.step import PART_STRUCTURE, StepOutput
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS
 from market.sentinel.types import DataKind, Snapshot
 from market.storage import StorageError
@@ -73,6 +73,7 @@ class P2Result:
         new_events: 本轮新产生的事件（要外推、并触发 sentinels 立即发布）。
         failed: 抛了异常的部分。
         skipped: 没算的块 → 原因。
+        step: 这一步的计算器输出（P4 抽取结构序列用）；整轮跳过时为 None。
     """
 
     blocks: Mapping[str, BaseModel] = field(default_factory=lambda: MappingProxyType({}))
@@ -80,6 +81,7 @@ class P2Result:
     new_events: tuple[SentinelEvent, ...] = ()
     failed: tuple[str, ...] = ()
     skipped: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    step: StepOutput | None = None
 
 
 def _breakouts(states: P2States) -> tuple[BreakoutTrack, ...]:
@@ -281,4 +283,5 @@ class P2Pipeline:
             extras=self._ladder_extras(result, range_block, now_ms),
             new_events=result.events,
             failed=tuple(failed),
+            step=shown,
         )

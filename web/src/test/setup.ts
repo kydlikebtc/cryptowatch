@@ -13,5 +13,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetLogger();
-  window.localStorage.clear();
+  // 标了 node 环境的用例（dev:mock 的假中继）没有 window。
+  if (typeof window !== "undefined") window.localStorage.clear();
 });

@@ -12,4 +12,6 @@ export * from "./range.ts";
 export * from "./pivots.ts";
 export * from "./sentinels.ts";
 export * from "./macro.ts";
+export * from "./score.ts";
+export * from "./sentinelStats.ts";
 export * from "./envelope.ts";

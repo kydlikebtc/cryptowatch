@@ -1,0 +1,306 @@
+{
+  "block": "pivots",
+  "cadence_s": 900,
+  "content_hash": "53bd044a46afa9464215defce88036e58c5192e624db8cbc3d3a5b6198fd8d43",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "levels": [
+      {
+        "confirmed": [
+          {
+            "confirmed_ms": 1796774400000,
+            "extreme_ms": 1796731200000,
+            "kind": "high",
+            "price": 94480.0,
+            "swing_atr": null,
+            "swing_pct": null
+          },
+          {
+            "confirmed_ms": 1796947200000,
+            "extreme_ms": 1796904000000,
+            "kind": "low",
+            "price": 92150.0,
+            "swing_atr": 2.54,
+            "swing_pct": -2.47
+          },
+          {
+            "confirmed_ms": 1797422400000,
+            "extreme_ms": 1797321600000,
+            "kind": "high",
+            "price": 98240.0,
+            "swing_atr": 6.4,
+            "swing_pct": 6.61
+          },
+          {
+            "confirmed_ms": 1797537600000,
+            "extreme_ms": 1797494400000,
+            "kind": "low",
+            "price": 95800.0,
+            "swing_atr": 2.55,
+            "swing_pct": -2.48
+          },
+          {
+            "confirmed_ms": 1797624000000,
+            "extreme_ms": 1797566400000,
+            "kind": "high",
+            "price": 98600.0,
+            "swing_atr": 2.91,
+            "swing_pct": 2.92
+          }
+        ],
+        "level": "small",
+        "n": 2.0,
+        "pending": {
+          "kind": "low",
+          "ms": 1797609600000,
+          "need_atr": 2.0,
+          "price": 96420.0,
+          "retrace_atr": 0.9965
+        },
+        "timeframe": "4h",
+        "unit_usd": 963.4
+      },
+      {
+        "confirmed": [
+          {
+            "confirmed_ms": 1793664000000,
+            "extreme_ms": 1793145600000,
+            "kind": "high",
+            "price": 108400.0,
+            "swing_atr": null,
+            "swing_pct": null
+          },
+          {
+            "confirmed_ms": 1795651200000,
+            "extreme_ms": 1795219200000,
+            "kind": "low",
+            "price": 84300.0,
+            "swing_atr": 7.72,
+            "swing_pct": -22.23
+          },
+          {
+            "confirmed_ms": 1796774400000,
+            "extreme_ms": 1796256000000,
+            "kind": "high",
+            "price": 99850.0,
+            "swing_atr": 5.59,
+            "swing_pct": 18.45
+          },
+          {
+            "confirmed_ms": 1797120000000,
+            "extreme_ms": 1796860800000,
+            "kind": "low",
+            "price": 92150.0,
+            "swing_atr": 2.9,
+            "swing_pct": -7.71
+          }
+        ],
+        "level": "mid",
+        "n": 2.0,
+        "pending": {
+          "kind": "high",
+          "ms": 1797552000000,
+          "need_atr": 2.0,
+          "price": 98600.0,
+          "retrace_atr": 0.4671
+        },
+        "timeframe": "1d",
+        "unit_usd": 2612.0
+      },
+      {
+        "confirmed": [
+          {
+            "confirmed_ms": 1794182400000,
+            "extreme_ms": 1792972800000,
+            "kind": "high",
+            "price": 108400.0,
+            "swing_atr": null,
+            "swing_pct": null
+          },
+          {
+            "confirmed_ms": 1796601600000,
+            "extreme_ms": 1794787200000,
+            "kind": "low",
+            "price": 84300.0,
+            "swing_atr": 3.59,
+            "swing_pct": -22.23
+          }
+        ],
+        "level": "large",
+        "n": 1.5,
+        "pending": {
+          "kind": "high",
+          "ms": 1795996800000,
+          "need_atr": 1.5,
+          "price": 99850.0,
+          "retrace_atr": 0.3812
+        },
+        "timeframe": "1w",
+        "unit_usd": 6480.0
+      }
+    ],
+    "rule_version": "structure-rules-v1",
+    "suspected": {
+      "as_of_ms": 1797667200000,
+      "available": true,
+      "base_rate_all_pct": 4.6,
+      "base_rate_rows_pct": 16.2,
+      "combos": {
+        "active": 2,
+        "active_hits": [
+          {
+            "combo_id": "X2+X3+X5",
+            "kind": "high",
+            "label": "放量 + 长影线 + CVD 背离"
+          }
+        ],
+        "next_ms": 1797811200000,
+        "reestimated_ms": 1797206400000,
+        "rows_done": 797,
+        "rows_total": 812,
+        "total": 240
+      },
+      "fired_high": 1,
+      "fired_low": 0,
+      "models": [
+        {
+          "ci_high_pct": 36.9,
+          "ci_low_pct": 20.4,
+          "features": [
+            {
+              "hit": true,
+              "id": "X2",
+              "label": "放量",
+              "value": 2.41
+            },
+            {
+              "hit": true,
+              "id": "X3",
+              "label": "长影线",
+              "value": 1.87
+            },
+            {
+              "hit": false,
+              "id": "X4",
+              "label": "主动量反向",
+              "value": 218.4
+            }
+          ],
+          "fired": true,
+          "id": "M1",
+          "in_sample": false,
+          "kind": "high",
+          "label": "量价衰竭",
+          "lift": 1.72,
+          "n": 111,
+          "precision_pct": 27.9,
+          "sample_tag": "ok",
+          "score": 100,
+          "threshold": 100
+        },
+        {
+          "ci_high_pct": 38.7,
+          "ci_low_pct": 14.2,
+          "features": [
+            {
+              "hit": true,
+              "id": "X5",
+              "label": "CVD 背离",
+              "value": -1.0
+            },
+            {
+              "hit": false,
+              "id": "X6",
+              "label": "现货净量反向",
+              "value": 0.42
+            }
+          ],
+          "fired": false,
+          "id": "M2",
+          "in_sample": true,
+          "kind": "high",
+          "label": "CVD 背离",
+          "lift": 1.51,
+          "n": 45,
+          "precision_pct": 24.4,
+          "sample_tag": "low_confidence",
+          "score": 50,
+          "threshold": 100
+        },
+        {
+          "ci_high_pct": null,
+          "ci_low_pct": null,
+          "features": [
+            {
+              "hit": false,
+              "id": "X7",
+              "label": "OI 骤降",
+              "value": 61.0
+            },
+            {
+              "hit": null,
+              "id": "X12",
+              "label": "强平放量",
+              "value": null
+            },
+            {
+              "hit": true,
+              "id": "X2",
+              "label": "放量",
+              "value": 2.41
+            }
+          ],
+          "fired": false,
+          "id": "M3",
+          "in_sample": true,
+          "kind": "high",
+          "label": "杠杆出清",
+          "lift": null,
+          "n": 18,
+          "precision_pct": null,
+          "sample_tag": "insufficient",
+          "score": 40,
+          "threshold": 100
+        },
+        {
+          "ci_high_pct": null,
+          "ci_low_pct": null,
+          "features": [
+            {
+              "hit": false,
+              "id": "X8",
+              "label": "费率极值",
+              "value": 62.0
+            },
+            {
+              "hit": false,
+              "id": "X9",
+              "label": "基差极值",
+              "value": 0.54
+            },
+            {
+              "hit": false,
+              "id": "X11",
+              "label": "DVOL 急升",
+              "value": 0.31
+            }
+          ],
+          "fired": false,
+          "id": "M4",
+          "in_sample": true,
+          "kind": "high",
+          "label": "拥挤极值",
+          "lift": null,
+          "n": 0,
+          "precision_pct": null,
+          "sample_tag": "insufficient",
+          "score": 0,
+          "threshold": 100
+        }
+      ],
+      "reason": null,
+      "rule_version": "pivot-models-v1"
+    }
+  },
+  "schema_version": "pivots-1.1"
+}

@@ -1,0 +1,100 @@
+/* 哨兵历史统计 · 规则旁的徽标 */
+.sbadge {
+  --sb: var(--line-strong);
+  margin-left: 0.5rem;
+  padding: 0 0.45em;
+  background: transparent;
+  border: 1px solid var(--sb);
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 1em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+.sbadge:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+/* 样本不足、近 30 日没有样本：虚线框加弱化的字，一眼看出没有结论 */
+.sbadge--insufficient,
+.sbadge--none {
+  border-style: dashed;
+  color: var(--text-3);
+}
+.sbadge--ok {
+  --sb: var(--text-3);
+  color: var(--text);
+}
+.sbadge__age {
+  color: var(--warn);
+}
+
+/* 「哨兵体检」抽屉：两栏并排，需要比默认抽屉更宽 */
+.drawer:has(.shealth) .drawer__panel {
+  width: min(64rem, 100%);
+}
+.shealth {
+  display: grid;
+  gap: 1rem;
+}
+.shealth__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+.shealth__updated {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.shealth__age {
+  padding: 0.4rem 0.6rem;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  border-left: 3px solid var(--warn);
+  font-size: 0.92rem;
+}
+.shealth__cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.5rem;
+  align-items: start;
+}
+.shealth__col,
+.shealth__base {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.shealth__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  color: var(--text-2);
+}
+.shealth__title {
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 650;
+}
+.shealth__note {
+  color: var(--text-3);
+  font-size: 0.85rem;
+}
+.shealth__none {
+  padding: 1rem 0;
+}
+.shealth__ci {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.82em;
+}
+
+@media (max-width: 760px) {
+  .shealth__cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

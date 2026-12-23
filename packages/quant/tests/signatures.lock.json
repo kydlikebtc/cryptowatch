@@ -1,0 +1,1442 @@
+{
+  "modules": {
+    "quant.series": {
+      "DAY_MS": "常量",
+      "HOUR_MS": "常量",
+      "MINUTE_MS": "常量",
+      "OFFICIAL_STEP_H": "常量",
+      "OFFICIAL_STEP_MS": "常量",
+      "TF_MS": "常量",
+      "Bar": {
+        "methods": {
+          "net_base": "property -> float | None"
+        },
+        "fields": [
+          "open_ms: int",
+          "close_ms: int",
+          "open: float",
+          "high: float",
+          "low: float",
+          "close: float",
+          "vol_base: float",
+          "buy_base: float | None",
+          "sell_base: float | None",
+          "coverage: float"
+        ]
+      },
+      "Point": {
+        "fields": [
+          "ts_ms: int",
+          "avail_ms: int",
+          "value: float | None",
+          "text: str | None"
+        ]
+      },
+      "SeriesReader": {
+        "methods": {
+          "bars": "(self, venue: 'str', market: 'str', tf: 'Tf', start_ms: 'int', end_ms: 'int') -> 'tuple[Bar, ...]'",
+          "points": "(self, metric: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[Point, ...]'",
+          "symbol": "property -> str"
+        }
+      },
+      "Tf": [
+        "15m",
+        "1h",
+        "4h",
+        "1d",
+        "1w"
+      ],
+      "bucket_open": "(ts_ms: 'int', tf: 'Tf') -> 'int'",
+      "is_hour_grid": "(ts_ms: 'int') -> 'bool'",
+      "is_official": "(ts_ms: 'int') -> 'bool'",
+      "official_grid": "(start_ms: 'int', end_ms: 'int') -> 'range'",
+      "official_slot": "(ts_ms: 'int') -> 'int'"
+    },
+    "quant.asof": {
+      "AsOf": {
+        "methods": {
+          "__init__": "(self, reader: 'SeriesReader', asof_ms: 'int', *, strict: 'bool') -> 'None'",
+          "asof_ms": "property -> int",
+          "bars": "(self, venue: 'str', market: 'str', tf: 'Tf', start_ms: 'int', end_ms: 'int') -> 'tuple[Bar, ...]'",
+          "points": "(self, metric: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[Point, ...]'",
+          "strict": "property -> bool"
+        }
+      },
+      "LookaheadError": {}
+    },
+    "quant.rules": {
+      "CONFIG_HASH_LEN": "常量",
+      "RulesError": {},
+      "canonical_json": "(data: 'Mapping[str, Any]') -> 'str'",
+      "config_hash": "(data: 'Mapping[str, Any]') -> 'str'",
+      "ensure": "(problems: 'list[str]', *, name: 'str') -> 'None'",
+      "parse_json": "(raw: 'str | bytes', *, name: 'str') -> 'dict[str, Any]'",
+      "read_rules": "(filename: 'str', path: 'Path | None' = None) -> 'dict[str, Any]'",
+      "validate_model": "(model: 'type[M]', data: 'Mapping[str, Any]', *, name: 'str') -> 'M'"
+    },
+    "quant.norm": {
+      "NormResult": {
+        "fields": [
+          "norm: float | None",
+          "baseline_n: int",
+          "seed_share: float",
+          "reason: Reason | None"
+        ]
+      },
+      "linear_clip": "(x: 'float', scale: 'float') -> 'float'",
+      "log_ratio": "(x: 'float', cap: 'float') -> 'float | None'",
+      "normalize": "(raw: 'float', ts_ms: 'int', spec: 'NormSpec', history: 'Sequence[BaselineSample]') -> 'NormResult'",
+      "pctile_rank": "(x: 'float', sample: 'Sequence[float]') -> 'float | None'",
+      "robust_z_score": "(x: 'float', sample: 'Sequence[float]') -> 'float | None'"
+    },
+    "quant.labels": {
+      "DirectedReturn": {
+        "fields": [
+          "ret_pct: float",
+          "mfe_pct: float",
+          "mae_pct: float"
+        ]
+      },
+      "Label": {
+        "fields": [
+          "t_ms: int",
+          "window_h: int",
+          "entry_px: float",
+          "ret_pct: float",
+          "mfe_pct: float",
+          "mae_pct: float",
+          "used: int",
+          "expected: int"
+        ]
+      },
+      "LabelMiss": [
+        "no_entry",
+        "low_coverage",
+        "missing_last"
+      ],
+      "directed": "(label: 'Label', direction: 'Literal[1, -1]') -> 'DirectedReturn'",
+      "forward_label": "(bars_15m: 'Sequence[Bar]', t_ms: 'int', window_h: 'int', *, min_coverage: 'float', entry_px: 'float | None' = None) -> 'Label | LabelMiss'"
+    },
+    "quant.outcomes": {
+      "DEFAULT_OUTCOMES_FILE": "常量",
+      "BaselineStat": {
+        "fields": [
+          "period: Period",
+          "window_h: int",
+          "n: int",
+          "up_share_pct: float | None",
+          "avg_ret_pct: float | None",
+          "avg_abs_ret_pct: float | None"
+        ]
+      },
+      "Fill": {
+        "fields": [
+          "status: FillStatus",
+          "outcome: Outcome | None",
+          "reason: str | None"
+        ]
+      },
+      "FillStatus": [
+        "filled",
+        "not_due",
+        "retry",
+        "give_up"
+      ],
+      "Outcome": {
+        "fields": [
+          "event_id: str",
+          "window_h: int",
+          "ret_pct: float",
+          "mfe_pct: float",
+          "mae_pct: float",
+          "entry_px: float",
+          "used: int",
+          "expected: int",
+          "filled_ms: int"
+        ]
+      },
+      "OutcomeEvent": {
+        "fields": [
+          "event_id: str",
+          "rule_id: str",
+          "rule_version: str",
+          "cat: str",
+          "dir: Literal[1, -1, 0]",
+          "severity: str",
+          "ts_ms: int",
+          "price: float | None",
+          "source: OutcomeSource"
+        ]
+      },
+      "OutcomeRules": {
+        "fields": [
+          "rule_version",
+          "windows_h",
+          "settle_delay_min",
+          "min_coverage_pct",
+          "give_up_h",
+          "exclude_cats",
+          "min_n",
+          "ok_n",
+          "recent_days",
+          "max_rows"
+        ]
+      },
+      "OutcomeSource": [
+        "live",
+        "replay"
+      ],
+      "Period": [
+        "30d",
+        "all"
+      ],
+      "SampleTag": [
+        "insufficient",
+        "low_confidence",
+        "ok"
+      ],
+      "StatsRow": {
+        "fields": [
+          "rule_id: str",
+          "rule_version: str",
+          "dir: Literal[1, -1, 0]",
+          "severity: str",
+          "source: OutcomeSource",
+          "period: Period",
+          "n: int",
+          "by_window: tuple[WindowStats, ...]"
+        ]
+      },
+      "WindowStats": {
+        "fields": [
+          "window_h: int",
+          "filled: int",
+          "n_eff: int | None",
+          "sample_tag: SampleTag",
+          "win_rate_pct: float | None",
+          "ci_low_pct: float | None",
+          "ci_high_pct: float | None",
+          "avg_ret_pct: float | None",
+          "med_ret_pct: float | None",
+          "avg_mfe_pct: float | None",
+          "avg_mae_pct: float | None",
+          "avg_abs_ret_pct: float | None",
+          "edge_pct: float | None",
+          "cluster_share_pct: float | None"
+        ]
+      },
+      "aggregate": "(events: 'Sequence[OutcomeEvent]', outcomes: 'Sequence[Outcome]', baseline: 'Sequence[BaselineStat]', now_ms: 'int', rules: 'OutcomeRules') -> 'tuple[StatsRow, ...]'",
+      "baseline_stats": "(labels: 'Mapping[int, Sequence[Label]]', now_ms: 'int', rules: 'OutcomeRules') -> 'tuple[BaselineStat, ...]'",
+      "due_ms": "(ts_ms: 'int', window_h: 'int', rules: 'OutcomeRules') -> 'int'",
+      "fill": "(event: 'OutcomeEvent', window_h: 'int', bars_15m: 'Sequence[Bar]', now_ms: 'int', rules: 'OutcomeRules', *, first_open_after: 'float | None') -> 'Fill'",
+      "load_outcome_rules": "(path: 'Path | None' = None) -> 'OutcomeRules'",
+      "parse_outcome_rules": "(data: 'Mapping[str, Any]', *, name: 'str' = 'outcomes_v1.json') -> 'OutcomeRules'",
+      "sample_tag": "(filled: 'int', rules: 'OutcomeRules') -> 'SampleTag'"
+    },
+    "quant.exchange": {
+      "EXCHANGE_FORMAT": "常量",
+      "ExchangeError": {},
+      "Manifest": {
+        "fields": [
+          "format",
+          "symbol",
+          "from_ms",
+          "to_ms",
+          "data_hash",
+          "created_ms",
+          "series"
+        ]
+      },
+      "PanelLine": {
+        "fields": [
+          "symbol: str",
+          "factor_set_version: str",
+          "origin: Origin",
+          "value: FactorValue"
+        ]
+      },
+      "PivotLine": {
+        "fields": [
+          "level: Literal['small', 'mid', 'large']",
+          "kind: Literal['high', 'low']",
+          "price: float",
+          "extreme_ms: int",
+          "confirmed_ms: int"
+        ]
+      },
+      "SeriesFile": {
+        "fields": [
+          "kind",
+          "file",
+          "venue",
+          "market",
+          "tf",
+          "metric",
+          "rows",
+          "first_ms",
+          "last_ms",
+          "checksum"
+        ]
+      },
+      "data_hash": "(files: 'Sequence[SeriesFile]') -> 'str'",
+      "decode_bar": "(line: 'str', tf: 'Tf') -> 'Bar'",
+      "decode_event": "(line: 'str') -> 'OutcomeEvent'",
+      "decode_panel_line": "(line: 'str') -> 'PanelLine'",
+      "decode_pivot": "(line: 'str') -> 'PivotLine'",
+      "decode_point": "(line: 'str') -> 'Point'",
+      "dump_manifest": "(manifest: 'Manifest') -> 'str'",
+      "encode_bar": "(bar: 'Bar') -> 'str'",
+      "encode_event": "(event: 'OutcomeEvent') -> 'str'",
+      "encode_panel_line": "(line: 'PanelLine') -> 'str'",
+      "encode_pivot": "(pivot: 'PivotLine') -> 'str'",
+      "encode_point": "(point: 'Point') -> 'str'",
+      "lines_checksum": "(lines: 'Iterable[str]') -> 'str'",
+      "parse_manifest": "(text: 'str') -> 'Manifest'"
+    },
+    "quant.stats.wilson": {
+      "Z95": "常量",
+      "wilson_interval": "(hits: 'float', n: 'float', *, z: 'float' = 1.959963984540054) -> 'tuple[float, float] | None'"
+    },
+    "quant.stats.rank": {
+      "average_ranks": "(values: 'Sequence[float]') -> 'tuple[float, ...]'",
+      "spearman": "(x: 'Sequence[float]', y: 'Sequence[float]') -> 'float | None'"
+    },
+    "quant.stats.newey_west": {
+      "NeweyWest": {
+        "fields": [
+          "mean: float",
+          "se: float",
+          "t: float",
+          "n: int",
+          "lag: int"
+        ]
+      },
+      "newey_west_mean": "(values: 'Sequence[float]', lag: 'int') -> 'NeweyWest | None'",
+      "overlap_lag": "(horizon_h: 'int', step_h: 'int' = 4) -> 'int'"
+    },
+    "quant.stats.fdr": {
+      "bh_adjusted": "(p_values: 'Sequence[float]') -> 'tuple[float, ...]'",
+      "bh_reject": "(p_values: 'Sequence[float]', q: 'float') -> 'tuple[bool, ...]'"
+    },
+    "quant.stats.binom": {
+      "binom_sf": "(hits: 'int', n: 'int', p0: 'float') -> 'float'"
+    },
+    "quant.stats.effn": {
+      "cluster_share": "(times_ms: 'Sequence[int]', window_ms: 'int') -> 'float | None'",
+      "min_detectable_ic": "(n_eff: 'float') -> 'float | None'",
+      "non_overlapping": "(times_ms: 'Sequence[int]', window_ms: 'int') -> 'tuple[int, ...]'",
+      "overlap_n_eff": "(n: 'int', horizon_h: 'int', step_h: 'int' = 4) -> 'float'"
+    },
+    "quant.factors.metrics": {
+      "BREAKOUT_NONE": "常量",
+      "BREAKOUT_STATES": "常量",
+      "METRICS": "常量",
+      "WAVE_PHASES": "常量",
+      "MetricSpec": {
+        "fields": [
+          "name: str",
+          "unit: str",
+          "time_rule: str",
+          "live: str",
+          "history: str | None",
+          "kind: MetricKind = 'number'",
+          "venues: tuple[str, ...] = ()"
+        ]
+      },
+      "is_registered": "(metric: 'str') -> 'bool'",
+      "metric_spec": "(metric: 'str') -> 'MetricSpec'"
+    },
+    "quant.factors.params": {
+      "ParamValue": "常量",
+      "Params": {
+        "methods": {
+          "integer": "(self, key: 'str') -> 'int'",
+          "keys": "(self) -> 'frozenset[str]'",
+          "metric_names": "(self) -> 'Iterator[str]'",
+          "num": "(self, key: 'str') -> 'float'",
+          "table": "(self, key: 'str') -> 'Mapping[str, float]'",
+          "text": "(self, key: 'str') -> 'str'",
+          "texts": "(self, key: 'str') -> 'tuple[str, ...]'"
+        }
+      }
+    },
+    "quant.factors.spec": {
+      "DEFAULT_FACTORS_FILE": "常量",
+      "FACTOR_FAMILIES": "常量",
+      "METRICS": "常量",
+      "REASONS": "常量",
+      "BaselineSample": {
+        "fields": [
+          "ts_ms: int",
+          "raw: float",
+          "origin: Origin"
+        ]
+      },
+      "FactorFn": {
+        "methods": {
+          "__call__": "(self, reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'"
+        }
+      },
+      "FactorSet": {
+        "methods": {
+          "by_id": "(self) -> 'Mapping[str, FactorSpec]'",
+          "ids": "property -> tuple[str, ...]"
+        },
+        "fields": [
+          "factor_set_version",
+          "note?",
+          "factors"
+        ]
+      },
+      "FactorSpec": {
+        "fields": [
+          "id",
+          "family",
+          "version",
+          "label",
+          "fn",
+          "params",
+          "norm",
+          "history_class",
+          "prior_sign",
+          "seedable",
+          "enabled",
+          "parity?",
+          "raw_unit",
+          "categories?",
+          "license_cleared?",
+          "note?"
+        ]
+      },
+      "FactorValue": {
+        "fields": [
+          "factor_id: str",
+          "version: int",
+          "ts_ms: int",
+          "official: bool",
+          "raw: float | None",
+          "cat: str | None",
+          "norm: float | None",
+          "coverage: float | None",
+          "baseline_n: int",
+          "seed_share: float",
+          "reason: Reason | None",
+          "as_of_ms: int | None"
+        ]
+      },
+      "Family": [
+        "F",
+        "P",
+        "O",
+        "V",
+        "S",
+        "E"
+      ],
+      "HistoryClass": [
+        "A",
+        "B",
+        "C"
+      ],
+      "MetricSpec": "转出",
+      "NormMethod": [
+        "robust_z",
+        "pctile",
+        "z_given",
+        "pct_given",
+        "log_ratio",
+        "linear_clip",
+        "category"
+      ],
+      "NormSpec": {
+        "methods": {
+          "required_n": "property -> int"
+        },
+        "fields": [
+          "method",
+          "window_d?",
+          "min_n?",
+          "same_slot?",
+          "scale?",
+          "clip?",
+          "cap?"
+        ]
+      },
+      "Origin": [
+        "live",
+        "seed",
+        "replay"
+      ],
+      "Params": "转出",
+      "Parity": [
+        "same",
+        "proxy"
+      ],
+      "RawResult": {
+        "methods": {
+          "category": "classmethod (cls, cat: 'str', *, coverage: 'float', as_of_ms: 'int') -> 'Self'",
+          "missing": "classmethod (cls, reason: 'Reason', *, coverage: 'float | None' = None, as_of_ms: 'int | None' = None) -> 'Self'",
+          "ok": "classmethod (cls, raw: 'float', *, coverage: 'float', as_of_ms: 'int') -> 'Self'"
+        },
+        "fields": [
+          "raw: float | None",
+          "cat: str | None",
+          "coverage: float | None",
+          "as_of_ms: int | None",
+          "reason: Reason | None"
+        ]
+      },
+      "RawUnit": [
+        "z",
+        "btc",
+        "share",
+        "pct",
+        "pp",
+        "ratio",
+        "x",
+        "pctile",
+        "atr",
+        "points",
+        "sign",
+        "category"
+      ],
+      "Reason": [
+        "no_data",
+        "low_coverage",
+        "stale_input",
+        "short_baseline",
+        "zero_dispersion",
+        "disabled",
+        "not_connected"
+      ],
+      "is_registered": "转出",
+      "load_factor_set": "(path: 'Path | None' = None) -> 'FactorSet'",
+      "metric_spec": "转出",
+      "parse_factor_set": "(data: 'Mapping[str, Any]', *, name: 'str' = 'factors_v1.json') -> 'FactorSet'"
+    },
+    "quant.factors.declare": {
+      "Declared": {
+        "fields": [
+          "name: str",
+          "module: str",
+          "fn: FactorFn",
+          "ready: bool"
+        ]
+      },
+      "declared": "() -> 'Mapping[str, Declared]'",
+      "factor": "(name: 'str', *, ready: 'bool' = True) -> 'Callable[[F], F]'"
+    },
+    "quant.factors.registry": {
+      "FAMILY_MODULES": "常量",
+      "lookup": "(name: 'str') -> 'FactorFn | None'",
+      "unready": "(factors: 'FactorSet') -> 'tuple[str, ...]'"
+    },
+    "quant.factors.windows": {
+      "STALE_LOOKBACK_MS": "常量",
+      "atr_at": "(reader: 'AsOf', venue: 'str', market: 'str', tf: 'Tf', t_ms: 'int', *, period: 'int', warmup_bars: 'int') -> 'float | Reason'",
+      "grid_point": "(reader: 'AsOf', metric: 'str', t_ms: 'int') -> 'Point | Reason'",
+      "hour_slots": "(reader: 'AsOf', venue: 'str', market: 'str', t_ms: 'int', hours: 'int') -> 'tuple[Bar | None, ...]'",
+      "latest_point": "(reader: 'AsOf', metric: 'str', t_ms: 'int', max_age_ms: 'int') -> 'Point | Reason'",
+      "price_at": "(reader: 'AsOf', venue: 'str', market: 'str', t_ms: 'int') -> 'float | Reason'",
+      "wilder_atr": "(bars: 'Sequence[Bar]', period: 'int') -> 'float | None'"
+    },
+    "quant.factors.panel": {
+      "BaselineSource": {
+        "methods": {
+          "samples": "(self, factor_id: 'str', version: 'int', start_ms: 'int', end_ms: 'int') -> 'Sequence[BaselineSample]'"
+        }
+      },
+      "NoBaseline": {
+        "methods": {
+          "samples": "(self, factor_id: 'str', version: 'int', start_ms: 'int', end_ms: 'int') -> 'Sequence[BaselineSample]'"
+        }
+      },
+      "PanelRow": {
+        "methods": {
+          "get": "(self, factor_id: 'str') -> 'FactorValue | None'"
+        },
+        "fields": [
+          "symbol: str",
+          "ts_ms: int",
+          "official: bool",
+          "factor_set_version: str",
+          "values: tuple[FactorValue, ...]"
+        ]
+      },
+      "build_row": "(reader: 'AsOf', t_ms: 'int', factors: 'FactorSet', baseline: 'BaselineSource', *, lookup: 'Callable[[str], FactorFn | None]' = <function lookup>) -> 'PanelRow'",
+      "factor_value": "(spec: 'FactorSpec', fn: 'FactorFn | None', reader: 'AsOf', t_ms: 'int', baseline: 'BaselineSource') -> 'FactorValue'"
+    },
+    "quant.factors.flow": {
+      "flow_booster": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "flow_cb_premium": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "flow_cvd_price_gap": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "flow_net_sum": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "flow_net_z": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "flow_spot_share": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "flow_taker_ratio": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'"
+    },
+    "quant.factors.positioning": {
+      "basis_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "basis_z": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "funding_dispersion": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "funding_weighted": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "funding_weighted_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "liq_imbalance": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "ls_ratio": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "ls_ratio_div": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "oi_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "oi_px_quadrant": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "oi_to_volume": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "trap_net_share": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'"
+    },
+    "quant.factors.options": {
+      "dvol_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "flip_dist_atr": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "gex_norm": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "option_booster": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "option_point": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "rv_iv_ratio": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'"
+    },
+    "quant.factors.vol": {
+      "vol_atr_pct": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "vol_booster": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "vol_liq_burst": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "vol_range_compress": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "vol_rv_ratio": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "vol_volume_rel": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'"
+    },
+    "quant.factors.structure": {
+      "ma_distance": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "momentum_atr": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "naked_poc_pull": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "structure_category": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "structure_point": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "value_area_pos": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'"
+    },
+    "quant.factors.external": {
+      "btc_minus_qqq": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "event_window": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "onchain_level": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "onchain_scaled": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "stable_cap_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'"
+    },
+    "quant.scorer.model": {
+      "BAND_CODES": "常量",
+      "SCORE_MAX": "常量",
+      "SCORE_MIN": "常量",
+      "WEIGHT_TOTAL": "常量",
+      "Band": {
+        "fields": [
+          "code",
+          "label",
+          "min_score",
+          "max_score"
+        ]
+      },
+      "BandCode": [
+        "strong_bear",
+        "bear",
+        "neutral",
+        "bull",
+        "strong_bull"
+      ],
+      "Caps": {
+        "fields": [
+          "single",
+          "family",
+          "satellite_each",
+          "satellite_total"
+        ]
+      },
+      "ConflictRule": {
+        "fields": [
+          "factor",
+          "pctile_hi",
+          "pctile_lo"
+        ]
+      },
+      "Holdout": {
+        "fields": [
+          "checked",
+          "ic?",
+          "t_adj?",
+          "n_eff?"
+        ]
+      },
+      "Layer": [
+        "core",
+        "satellite"
+      ],
+      "LoadedScorer": {
+        "fields": [
+          "rules: ScorerRules",
+          "config_hash: str"
+        ]
+      },
+      "Provenance": {
+        "fields": [
+          "run_id",
+          "data_hash",
+          "train_from_ms",
+          "train_to_ms",
+          "n_bars",
+          "n_eff",
+          "hypotheses_tested",
+          "holdout",
+          "generated_ms"
+        ]
+      },
+      "ScorerNotes": {
+        "fields": [
+          "base",
+          "shadow",
+          "proxy",
+          "unlicensed"
+        ]
+      },
+      "ScorerRules": {
+        "methods": {
+          "weight_of": "(self) -> 'Mapping[str, Weight]'"
+        },
+        "fields": [
+          "scorer_version",
+          "status",
+          "factor_set_version",
+          "target_h",
+          "min_coverage",
+          "tiers",
+          "weights",
+          "caps",
+          "bands",
+          "conflict",
+          "notes",
+          "provenance"
+        ]
+      },
+      "ScorerStatus": [
+        "experimental",
+        "calibrated"
+      ],
+      "Tier": {
+        "fields": [
+          "abs_norm_gte",
+          "mult"
+        ]
+      },
+      "Weight": {
+        "fields": [
+          "factor",
+          "weight",
+          "sign",
+          "layer",
+          "cat_map?"
+        ]
+      },
+      "load_scorer": "(version: 'str', factors: 'FactorSet', *, rules_dir: 'Path | None' = None) -> 'LoadedScorer'",
+      "parse_scorer": "(data: 'Mapping[str, Any]', factors: 'FactorSet', *, name: 'str') -> 'LoadedScorer'",
+      "scorer_filename": "(version: 'str') -> 'str'"
+    },
+    "quant.scorer.score": {
+      "Conflict": {
+        "fields": [
+          "active: bool",
+          "reason: str | None"
+        ]
+      },
+      "Contribution": {
+        "fields": [
+          "factor_id: str",
+          "weight: int",
+          "sign: int",
+          "layer: Layer",
+          "norm: float | None",
+          "cat: str | None",
+          "points: float | None",
+          "excluded: ExcludeReason | None"
+        ]
+      },
+      "ExcludeReason": [
+        "missing",
+        "unlicensed"
+      ],
+      "ScoreResult": {
+        "fields": [
+          "scorer_version: str",
+          "config_hash: str",
+          "factor_set_version: str",
+          "ts_ms: int",
+          "official: bool",
+          "score: int | None",
+          "band: BandCode | None",
+          "coverage: float",
+          "core_coverage: float",
+          "n_used: int",
+          "n_total: int",
+          "contributions: tuple[Contribution, ...]",
+          "conflict: Conflict"
+        ]
+      },
+      "band_of": "(score: 'int', bands: 'Sequence[Band]') -> 'Band'",
+      "disclosure_notes": "(scorer: 'LoadedScorer', factors: 'FactorSet', *, has_shadow: 'bool') -> 'tuple[str, ...]'",
+      "score_row": "(row: 'PanelRow', scorer: 'LoadedScorer', factors: 'FactorSet') -> 'ScoreResult'",
+      "top_contributions": "(result: 'ScoreResult', limit: 'int') -> 'tuple[Contribution, ...]'"
+    },
+    "quant.pivots.conditions": {
+      "CONDITION_IDS": "常量",
+      "ConditionId": [
+        "X1",
+        "X2",
+        "X3",
+        "X4",
+        "X5",
+        "X6",
+        "X7",
+        "X8",
+        "X9",
+        "X10",
+        "X11",
+        "X12"
+      ],
+      "ConditionValue": {
+        "fields": [
+          "id: ConditionId",
+          "hit: bool | None",
+          "value: float | None",
+          "reason: Reason | None"
+        ]
+      },
+      "evaluate_conditions": "(reader: 'AsOf', bar_ms: 'int', kind: \"Literal['high', 'low']\", row: 'PanelRow | None', rules: 'PivotRules') -> 'tuple[ConditionValue, ...]'"
+    },
+    "quant.pivots.truth": {
+      "BaseRates": {
+        "fields": [
+          "all_bars: float | None",
+          "rows: float | None",
+          "n_bars: int",
+          "n_rows: int"
+        ]
+      },
+      "ConfirmedPivot": {
+        "fields": [
+          "kind: PivotKind",
+          "price: float",
+          "extreme_ms: int",
+          "confirmed_ms: int"
+        ]
+      },
+      "Decision": {
+        "fields": [
+          "is_pivot: bool | None",
+          "decided_ms: int | None"
+        ]
+      },
+      "PivotKind": [
+        "high",
+        "low"
+      ],
+      "PivotRow": {
+        "methods": {
+          "confirmed_on_close": "property -> bool"
+        },
+        "fields": [
+          "bar_ms: int",
+          "kind: PivotKind",
+          "conditions: tuple[ConditionValue, ...]",
+          "is_pivot: bool | None",
+          "decided_ms: int | None"
+        ]
+      },
+      "base_rates": "(rows: 'Sequence[PivotRow]', bars_4h: 'Sequence[Bar]', pivots: 'Sequence[ConfirmedPivot]', kind: 'PivotKind', *, from_ms: 'int', as_of_ms: 'int', reach: 'int') -> 'BaseRates'",
+      "counted_rows": "(rows: 'Sequence[PivotRow]', kind: 'PivotKind', *, as_of_ms: 'int', from_ms: 'int | None' = None) -> 'tuple[PivotRow, ...]'",
+      "decide": "(row: 'PivotRow', bars_4h: 'Sequence[Bar]', pivots: 'Sequence[ConfirmedPivot]', *, reach: 'int') -> 'Decision'",
+      "is_new_extreme": "(bars_4h: 'Sequence[Bar]', kind: 'PivotKind', lookback: 'int') -> 'bool | None'"
+    },
+    "quant.pivots.models": {
+      "DEFAULT_PIVOTS_FILE": "常量",
+      "MODEL_IDS": "常量",
+      "SCORE_CAP": "常量",
+      "ComboRules": {
+        "fields": [
+          "conditions",
+          "delayed_conditions",
+          "sizes",
+          "window_d",
+          "min_n",
+          "lift_floor",
+          "fdr_q",
+          "streak_weeks"
+        ]
+      },
+      "ConditionRule": {
+        "fields": [
+          "id",
+          "label",
+          "params"
+        ]
+      },
+      "ModelId": [
+        "M1",
+        "M2",
+        "M3",
+        "M4"
+      ],
+      "ModelRule": {
+        "fields": [
+          "id",
+          "label",
+          "points",
+          "threshold"
+        ]
+      },
+      "ModelScore": {
+        "fields": [
+          "model_id: ModelId",
+          "score: int",
+          "threshold: int",
+          "fired: bool",
+          "unavailable: tuple[ConditionId, ...]"
+        ]
+      },
+      "PivotRules": {
+        "fields": [
+          "rule_version",
+          "lookback_bars",
+          "hit_reach_bars",
+          "conditions",
+          "models",
+          "threshold_min_fires",
+          "oos_min_n",
+          "combos"
+        ]
+      },
+      "Precision": {
+        "fields": [
+          "n: int",
+          "hits: int",
+          "precision: float | None",
+          "ci_low: float | None",
+          "ci_high: float | None",
+          "lift: float | None",
+          "in_sample: bool"
+        ]
+      },
+      "ThresholdPick": {
+        "fields": [
+          "model_id: ModelId",
+          "threshold: int",
+          "fixed_ms: int"
+        ]
+      },
+      "load_pivot_rules": "(path: 'Path | None' = None) -> 'PivotRules'",
+      "parse_pivot_rules": "(data: 'Mapping[str, Any]', *, name: 'str' = 'pivot_models_v1.json') -> 'PivotRules'",
+      "precision_of": "(model: 'ModelRule', pick: 'ThresholdPick', rows: 'Sequence[PivotRow]', kind: 'PivotKind', base_rate: 'float | None', as_of_ms: 'int', rules: 'PivotRules') -> 'Precision'",
+      "score_model": "(model: 'ModelRule', conditions: 'Sequence[ConditionValue]', threshold: 'int') -> 'ModelScore'",
+      "select_threshold": "(model: 'ModelRule', rows: 'Sequence[PivotRow]', kind: 'PivotKind', at_ms: 'int', rules: 'PivotRules') -> 'ThresholdPick'"
+    },
+    "quant.pivots.combos": {
+      "ComboStat": {
+        "fields": [
+          "week_ms: int",
+          "combo_id: str",
+          "kind: PivotKind",
+          "n: int",
+          "hits: int",
+          "precision: float | None",
+          "lb: float | None",
+          "lift: float | None",
+          "p: float | None",
+          "qualified: bool",
+          "active: bool",
+          "streak: int",
+          "activated_ms: int | None"
+        ]
+      },
+      "active_hits": "(conditions: 'Sequence[ConditionValue]', stats: 'Sequence[ComboStat]', limit: 'int') -> 'tuple[ComboStat, ...]'",
+      "combo_id": "(conditions: 'Sequence[ConditionId]') -> 'str'",
+      "combos_of": "(rules: 'ComboRules', history_days: 'int') -> 'tuple[tuple[ConditionId, ...], ...]'",
+      "reestimate": "(rows: 'Sequence[PivotRow]', previous: 'Sequence[ComboStat]', week_ms: 'int', base_rates: 'Mapping[PivotKind, float | None]', combos: 'Sequence[tuple[ConditionId, ...]]', rules: 'ComboRules') -> 'tuple[ComboStat, ...]'"
+    }
+  },
+  "metrics": {
+    "oi_base": [
+      "number",
+      "binance",
+      "bybit",
+      "okx",
+      "hyperliquid"
+    ],
+    "funding_8h_pct": [
+      "number",
+      "binance",
+      "bybit",
+      "okx",
+      "hyperliquid"
+    ],
+    "basis_pct": [
+      "number",
+      "binance"
+    ],
+    "dvol": [
+      "number"
+    ],
+    "stable_cap_usd": [
+      "number"
+    ],
+    "liq_long_usd": [
+      "number",
+      "binance",
+      "bybit"
+    ],
+    "liq_short_usd": [
+      "number",
+      "binance",
+      "bybit"
+    ],
+    "opt.gex_usd": [
+      "number"
+    ],
+    "opt.gamma_flip": [
+      "number"
+    ],
+    "opt.skew_25d_7d": [
+      "number"
+    ],
+    "opt.pc_ratio_oi": [
+      "number"
+    ],
+    "opt.maxpain_pull": [
+      "number"
+    ],
+    "ls.top_pos": [
+      "number",
+      "binance"
+    ],
+    "ls.global_acct": [
+      "number",
+      "binance"
+    ],
+    "ls.acct": [
+      "number",
+      "bybit"
+    ],
+    "qqq_px": [
+      "number",
+      "binance",
+      "bybit"
+    ],
+    "onchain.nrpl_usd": [
+      "number"
+    ],
+    "onchain.cdd": [
+      "number"
+    ],
+    "cal.next_high_ms": [
+      "number"
+    ],
+    "p2.booster.F_zperp_24h": [
+      "number"
+    ],
+    "p2.booster.F_zperp_7d": [
+      "number"
+    ],
+    "p2.booster.F_spot_perp24": [
+      "number"
+    ],
+    "p2.booster.O_dvol_pct": [
+      "number"
+    ],
+    "p2.booster.V_mkt24h": [
+      "number"
+    ],
+    "p2.range4h.in_range": [
+      "number"
+    ],
+    "p2.range4h.pos_pct": [
+      "number"
+    ],
+    "p2.range4h.age_rel": [
+      "number"
+    ],
+    "p2.range4h.edge_dist_atr": [
+      "number"
+    ],
+    "p2.breakout4h.state": [
+      "text"
+    ],
+    "p2.wave.phase": [
+      "text"
+    ],
+    "p2.pivot.mid.leg": [
+      "number"
+    ],
+    "p2.div.active_dir": [
+      "number"
+    ],
+    "p2.trap.net_share": [
+      "number"
+    ]
+  },
+  "factors": {
+    "F_zperp_24h": [
+      "flow_booster",
+      "metric"
+    ],
+    "F_zperp_7d": [
+      "flow_booster",
+      "metric"
+    ],
+    "F_zspot_24h": [
+      "flow_net_z",
+      "base_days",
+      "market",
+      "min_base_days",
+      "min_coverage",
+      "venue",
+      "window_h"
+    ],
+    "F_zspot_4h": [
+      "flow_net_sum",
+      "market",
+      "min_coverage",
+      "venue",
+      "window_h"
+    ],
+    "F_spot_perp24": [
+      "flow_booster",
+      "metric"
+    ],
+    "F_taker_ratio_4h": [
+      "flow_taker_ratio",
+      "market",
+      "min_coverage",
+      "venue",
+      "window_h"
+    ],
+    "F_cb_premium": [
+      "flow_cb_premium",
+      "min_coverage",
+      "ref_venue",
+      "tf",
+      "venue",
+      "window_min"
+    ],
+    "F_cvd_px_gap": [
+      "flow_cvd_price_gap",
+      "base_days",
+      "market",
+      "min_base_days",
+      "min_coverage",
+      "venue",
+      "window_h"
+    ],
+    "F_spot_share_24h": [
+      "flow_spot_share",
+      "min_coverage",
+      "venue",
+      "window_h"
+    ],
+    "P_basis_z30": [
+      "basis_z",
+      "base_days",
+      "history_metric",
+      "min_coverage",
+      "perp_market",
+      "spot_market",
+      "venue"
+    ],
+    "P_basis_chg_4h": [
+      "basis_change",
+      "base_days",
+      "change_h",
+      "history_metric",
+      "min_coverage",
+      "perp_market",
+      "spot_market",
+      "venue"
+    ],
+    "P_funding_8h": [
+      "funding_weighted",
+      "max_age_h",
+      "min_coverage",
+      "oi_side_factor",
+      "tol_min",
+      "venues"
+    ],
+    "P_funding_chg_24h": [
+      "funding_weighted_change",
+      "change_h",
+      "max_age_h",
+      "min_coverage",
+      "oi_side_factor",
+      "tol_min",
+      "venues"
+    ],
+    "P_funding_disp": [
+      "funding_dispersion",
+      "max_age_h",
+      "min_venues",
+      "venues"
+    ],
+    "P_oi_chg_4h": [
+      "oi_change",
+      "change_h",
+      "oi_venue",
+      "tol_min"
+    ],
+    "P_oi_chg_24h": [
+      "oi_change",
+      "change_h",
+      "oi_venue",
+      "tol_min"
+    ],
+    "P_oi_px_quadrant": [
+      "oi_px_quadrant",
+      "flat_oi_base",
+      "min_coverage",
+      "oi_venue",
+      "px_market",
+      "px_venue",
+      "tol_min",
+      "window_h"
+    ],
+    "P_oi_to_vol": [
+      "oi_to_volume",
+      "min_coverage",
+      "oi_venue",
+      "tol_min",
+      "vol_market",
+      "vol_venue",
+      "window_h"
+    ],
+    "P_ls_top_pos": [
+      "ls_ratio",
+      "max_age_min",
+      "metric"
+    ],
+    "P_ls_global": [
+      "ls_ratio",
+      "max_age_min",
+      "metric"
+    ],
+    "P_ls_div": [
+      "ls_ratio_div",
+      "den_metric",
+      "max_age_min",
+      "num_metric"
+    ],
+    "P_liq_imb_1h": [
+      "liq_imbalance",
+      "min_coverage",
+      "venues",
+      "window_h"
+    ],
+    "P_trap_net": [
+      "trap_net_share",
+      "metric"
+    ],
+    "O_dvol_pct": [
+      "option_booster",
+      "metric"
+    ],
+    "O_dvol_chg_24h": [
+      "dvol_change",
+      "change_h",
+      "max_age_min",
+      "metric"
+    ],
+    "O_rv_iv": [
+      "rv_iv_ratio",
+      "annual_hours",
+      "market",
+      "max_age_min",
+      "metric",
+      "min_coverage",
+      "rv_h",
+      "venue"
+    ],
+    "O_maxpain_pull": [
+      "option_point",
+      "max_age_min",
+      "metric"
+    ],
+    "O_flip_dist_atr": [
+      "flip_dist_atr",
+      "atr_period",
+      "atr_tf",
+      "atr_warmup_bars",
+      "market",
+      "max_age_min",
+      "metric",
+      "venue"
+    ],
+    "O_gex_norm": [
+      "gex_norm",
+      "base_days",
+      "max_age_min",
+      "metric",
+      "min_base_days"
+    ],
+    "O_skew_25d_7d": [
+      "option_point",
+      "max_age_min",
+      "metric"
+    ],
+    "O_pc_ratio_oi": [
+      "option_point",
+      "max_age_min",
+      "metric"
+    ],
+    "V_mkt24h": [
+      "vol_booster",
+      "metric"
+    ],
+    "V_atr_pct_4h": [
+      "vol_atr_pct",
+      "atr_period",
+      "atr_tf",
+      "atr_warmup_bars",
+      "market",
+      "venue"
+    ],
+    "V_rv_ratio": [
+      "vol_rv_ratio",
+      "long_h",
+      "market",
+      "min_coverage",
+      "short_h",
+      "venue"
+    ],
+    "V_vol_rel_4h": [
+      "vol_volume_rel",
+      "base_days",
+      "market",
+      "min_base_days",
+      "min_coverage",
+      "venue",
+      "window_h"
+    ],
+    "V_range_compress": [
+      "vol_range_compress",
+      "atr_period",
+      "atr_tf",
+      "atr_warmup_bars",
+      "market",
+      "min_coverage",
+      "venue",
+      "window_h"
+    ],
+    "V_liq_burst": [
+      "vol_liq_burst",
+      "base_days",
+      "min_base_days",
+      "min_coverage",
+      "venues",
+      "window_h"
+    ],
+    "S_ma55_dist": [
+      "ma_distance",
+      "market",
+      "period",
+      "tf",
+      "venue"
+    ],
+    "S_mom_24h": [
+      "momentum_atr",
+      "atr_period",
+      "atr_tf",
+      "atr_warmup_bars",
+      "market",
+      "venue",
+      "window_h"
+    ],
+    "S_mom_7d": [
+      "momentum_atr",
+      "atr_period",
+      "atr_tf",
+      "atr_warmup_bars",
+      "market",
+      "venue",
+      "window_h"
+    ],
+    "S_va_pos": [
+      "value_area_pos",
+      "bin_usd",
+      "market",
+      "min_coverage",
+      "tf",
+      "value_area_pct",
+      "venue"
+    ],
+    "S_naked_poc_pull": [
+      "naked_poc_pull",
+      "atr_period",
+      "atr_tf",
+      "atr_warmup_bars",
+      "day_bin_usd",
+      "lookback_days",
+      "lookback_weeks",
+      "market",
+      "min_coverage",
+      "reach_atr",
+      "tf",
+      "venue",
+      "week_bin_usd"
+    ],
+    "S_range_pos_4h": [
+      "structure_point",
+      "metric"
+    ],
+    "S_box_age_rel": [
+      "structure_point",
+      "metric"
+    ],
+    "S_pivot_leg": [
+      "structure_point",
+      "metric"
+    ],
+    "S_div_active": [
+      "structure_point",
+      "metric"
+    ],
+    "S_breakout_state": [
+      "structure_category",
+      "metric"
+    ],
+    "S_wave_phase": [
+      "structure_category",
+      "metric"
+    ],
+    "E_stable_chg_7d": [
+      "stable_cap_change",
+      "change_d",
+      "max_age_h",
+      "metric"
+    ],
+    "E_btc_qqq": [
+      "btc_minus_qqq",
+      "market",
+      "max_age_h",
+      "qqq_metrics",
+      "venue",
+      "window_h"
+    ],
+    "E_onchain_nrpl": [
+      "onchain_scaled",
+      "base_days",
+      "max_age_h",
+      "metric",
+      "min_base_days"
+    ],
+    "E_onchain_cdd": [
+      "onchain_level",
+      "max_age_h",
+      "metric"
+    ],
+    "E_event_window": [
+      "event_window",
+      "max_age_h",
+      "metric",
+      "post_h",
+      "pre_h"
+    ]
+  }
+}

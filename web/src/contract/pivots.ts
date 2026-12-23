@@ -3,13 +3,16 @@ import { z } from "zod";
 import {
   EpochMs,
   NonEmptyString,
+  NonNegInt,
   NonNegNumber,
   PositiveNumber,
+  Score,
 } from "./primitives.ts";
+import { Pct100, SampleTagSchema } from "./sentinelStats.ts";
 
 /**
- * pivots 块（`pivots-1.0`，cadence 900s）：小 / 中 / 大三级已确认拐点。
- * 与 packages/contract 的 pivots.py 一一对应。
+ * pivots 块（`pivots-1.1`，cadence 900s）：小 / 中 / 大三级已确认拐点与疑似拐点。
+ * 与 packages/contract 的 pivots.py 一一对应；1.1 新增的键都带默认值，1.0 的 payload 仍能解析。
  */
 
 export const PIVOT_LEVELS = ["small", "mid", "large"] as const;
@@ -58,10 +61,75 @@ export const PivotLevelSchema = z.object({
 });
 export type PivotLevel = z.infer<typeof PivotLevelSchema>;
 
-/** 疑似拐点模型的占位：本期恒为不可用，reason 给出期次。 */
+/** 四个并行模型的固定顺序：量价衰竭 / CVD 背离 / 杠杆出清 / 拥挤极值。 */
+export const SUSPECT_MODEL_IDS = ["M1", "M2", "M3", "M4"] as const;
+
+export const SuspectFeatureSchema = z.object({
+  /** 条件编号，如 "X2"。 */
+  id: NonEmptyString,
+  label: NonEmptyString,
+  /** null = 数据不可用，不是未命中。 */
+  hit: z.boolean().nullable(),
+  value: z.number().nullable(),
+});
+export type SuspectFeature = z.infer<typeof SuspectFeatureSchema>;
+
+export const SuspectModelSchema = z.object({
+  id: NonEmptyString,
+  label: NonEmptyString,
+  /** 当前评估见顶还是见底；门槛不成立为 null。 */
+  kind: PivotKindSchema.nullable(),
+  score: Score,
+  threshold: Score,
+  fired: z.boolean(),
+  features: z.array(SuspectFeatureSchema),
+  /** 历史统计：过去 n 次触发里命中的占比；必须与 n、区间一起显示。 */
+  precision_pct: Pct100.nullable(),
+  n: NonNegInt,
+  ci_low_pct: Pct100.nullable(),
+  ci_high_pct: Pct100.nullable(),
+  /** 精度 ÷ 样本行基准率。 */
+  lift: NonNegNumber.nullable(),
+  sample_tag: SampleTagSchema,
+  /** true = 样本外不足 30 次，这里是样本内数字。 */
+  in_sample: z.boolean(),
+});
+export type SuspectModel = z.infer<typeof SuspectModelSchema>;
+
+export const ComboHitSchema = z.object({
+  combo_id: NonEmptyString,
+  label: NonEmptyString,
+  kind: PivotKindSchema,
+});
+export type ComboHit = z.infer<typeof ComboHitSchema>;
+
+/** 组合库摘要（每周一重估）。 */
+export const SuspectCombosSchema = z.object({
+  active: NonNegInt,
+  total: NonNegInt,
+  rows_total: NonNegInt,
+  rows_done: NonNegInt,
+  reestimated_ms: EpochMs.nullable(),
+  next_ms: EpochMs.nullable(),
+  active_hits: z.array(ComboHitSchema).max(5),
+});
+export type SuspectCombos = z.infer<typeof SuspectCombosSchema>;
+
+/** 疑似拐点。available=false 时只有 reason 有意义；总览写「x / 4 个模型触发」，不合成总概率。 */
 export const SuspectedSchema = z.object({
   available: z.boolean(),
   reason: z.string().nullable(),
+  as_of_ms: EpochMs.nullable().default(null),
+  rule_version: z.string().nullable().default(null),
+  /** 全部 4H K 线里的命中率。 */
+  base_rate_all_pct: Pct100.nullable().default(null),
+  /** 样本行（已创新高 / 新低）里的命中率；提升倍数对照它。 */
+  base_rate_rows_pct: Pct100.nullable().default(null),
+  fired_high: NonNegInt.default(0),
+  fired_low: NonNegInt.default(0),
+  /** 可用时固定 4 个；不可用时为空。 */
+  models: z.array(SuspectModelSchema).default([]),
+  combos: SuspectCombosSchema.nullable().default(null),
 });
 export type Suspected = z.infer<typeof SuspectedSchema>;
 

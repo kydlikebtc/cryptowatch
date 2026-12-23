@@ -3,7 +3,8 @@
 实时价 `POST /ingest/price` 的处理在 `relay.priceingest`，这里只负责挂路由。
 
 校验顺序：来源 IP 白名单 → 块名 → 请求体大小 → 签名与时间窗 → 契约模型与 content_hash
-→ 防重放（已接受过的签名不能再次改变块）。通过后先原子落盘、再换内存、最后广播。
+→ 防重放（已接受过的签名不能再次改变块）。通过后先原子落盘、再换内存、最后广播，
+并把有变化的块旁路通知给 `runtime.observers`（在后台线程里，不影响写入响应）。
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from contract import (
 )
 from relay.blocks import BlockStoreError, StoredBlock
 from relay.broadcast import BlockEvent
+from relay.hooks import BlockNotifier, RejectionCounterMiddleware
 from relay.httpkit import ApiError, install_error_handlers, install_middleware, read_body_limited
 from relay.ingestauth import check_signature, check_source_ip
 from relay.priceingest import PRICE_PATH, ingest_price
@@ -95,6 +97,10 @@ async def ingest_block(name: str, request: Request) -> JSONResponse:
     envelope = _parse(name, body, peer)
     block = StoredBlock.from_envelope(envelope, runtime.clock.now_ms())
     changed = await _store_and_broadcast(runtime, block, signature)
+    runtime.ingest_stats.accepted[name] += 1
+    if changed:
+        notifier: BlockNotifier = request.app.state.block_notifier
+        notifier.notify(block)
     _log.info(
         "ingest_accepted",
         block=name,
@@ -114,10 +120,12 @@ async def healthz() -> dict[str, bool]:
 def create_ingest_app(runtime: Runtime) -> FastAPI:
     app = FastAPI(title="relay-ingest", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.runtime = runtime
+    app.state.block_notifier = BlockNotifier(runtime.observers)
     install_error_handlers(app)
     install_middleware(
         app, hsts_max_age_s=runtime.settings.hsts_max_age_s, csp=runtime.settings.csp
     )
+    app.add_middleware(RejectionCounterMiddleware, stats=runtime.ingest_stats)  # 最外层
     app.add_api_route("/ingest/blocks/{name}", ingest_block, methods=["POST"])
     app.add_api_route(PRICE_PATH, ingest_price, methods=["POST"])
     app.add_api_route("/healthz", healthz, methods=["GET"])

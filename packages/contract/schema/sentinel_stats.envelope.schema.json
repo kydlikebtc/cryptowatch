@@ -1,0 +1,438 @@
+{
+  "$defs": {
+    "BaselineRow": {
+      "additionalProperties": false,
+      "description": "无条件基准：同期全部正式格（每 4 小时一格）的同窗口表现。",
+      "properties": {
+        "avg_abs_ret_pct": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avg Abs Ret Pct"
+        },
+        "avg_ret_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avg Ret Pct"
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "period": {
+          "enum": [
+            "30d",
+            "all"
+          ],
+          "title": "Period",
+          "type": "string"
+        },
+        "up_share_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "上涨占比；n = 0 为 null",
+          "title": "Up Share Pct"
+        },
+        "window_h": {
+          "description": "窗口长度，小时",
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "window_h",
+        "n",
+        "up_share_pct",
+        "avg_ret_pct",
+        "avg_abs_ret_pct"
+      ],
+      "title": "BaselineRow",
+      "type": "object"
+    },
+    "SentinelStatsBlock": {
+      "additionalProperties": false,
+      "description": "sentinel_stats 块 payload。",
+      "properties": {
+        "baseline": {
+          "description": "周期 × 窗口",
+          "items": {
+            "$ref": "#/$defs/BaselineRow"
+          },
+          "title": "Baseline",
+          "type": "array"
+        },
+        "rows": {
+          "description": "只含各规则的当前版本；按 n 降序",
+          "items": {
+            "$ref": "#/$defs/StatsRow"
+          },
+          "maxItems": 400,
+          "title": "Rows",
+          "type": "array"
+        },
+        "rule_version": {
+          "description": "事后表现规则文件版本，如 outcomes-v1",
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "windows_h": {
+          "description": "统计窗口，升序",
+          "items": {
+            "description": "窗口长度，小时",
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Windows H",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rule_version",
+        "windows_h",
+        "baseline",
+        "rows"
+      ],
+      "title": "SentinelStatsBlock",
+      "type": "object"
+    },
+    "StatsRow": {
+      "additionalProperties": false,
+      "description": "一个聚合键的统计。",
+      "properties": {
+        "by_window": {
+          "description": "顺序同 windows_h",
+          "items": {
+            "$ref": "#/$defs/WindowStats"
+          },
+          "title": "By Window",
+          "type": "array"
+        },
+        "dir": {
+          "description": "1 偏多、-1 偏空、0 无方向",
+          "enum": [
+            1,
+            -1,
+            0
+          ],
+          "title": "Dir",
+          "type": "integer"
+        },
+        "n": {
+          "description": "事件总数，含还没到期、没回填上的",
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "period": {
+          "description": "近 30 日 / 全部",
+          "enum": [
+            "30d",
+            "all"
+          ],
+          "title": "Period",
+          "type": "string"
+        },
+        "rule_id": {
+          "minLength": 1,
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "rule_version": {
+          "description": "哨兵规则文件版本；不同版本不混算",
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warn",
+            "alert"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "live",
+            "replay"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id",
+        "rule_version",
+        "dir",
+        "severity",
+        "source",
+        "period",
+        "n",
+        "by_window"
+      ],
+      "title": "StatsRow",
+      "type": "object"
+    },
+    "WindowStats": {
+      "additionalProperties": false,
+      "description": "一行统计在一个窗口上的数字。收益都是顺着事件方向的口径，百分数。\n\n`filled < 30` 时除 `window_h` / `filled` / `sample_tag` 外全部为 null；\n无方向事件（`dir = 0`）没有胜率、区间、顺向收益与相对基准的差。",
+      "properties": {
+        "avg_abs_ret_pct": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均 |收益|",
+          "title": "Avg Abs Ret Pct"
+        },
+        "avg_mae_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均最大不利幅度，通常 ≤ 0",
+          "title": "Avg Mae Pct"
+        },
+        "avg_mfe_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均最大有利幅度",
+          "title": "Avg Mfe Pct"
+        },
+        "avg_ret_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均顺向收益",
+          "title": "Avg Ret Pct"
+        },
+        "ci_high_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "胜率的 Wilson 95% 上界",
+          "title": "Ci High Pct"
+        },
+        "ci_low_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "胜率的 Wilson 95% 下界",
+          "title": "Ci Low Pct"
+        },
+        "cluster_share_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "与前一次触发间隔小于窗口的占比",
+          "title": "Cluster Share Pct"
+        },
+        "edge_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均顺向收益 − 方向 × 同期无条件基准的平均收益",
+          "title": "Edge Pct"
+        },
+        "filled": {
+          "description": "已回填的事件数（到期且数据齐全）",
+          "minimum": 0,
+          "title": "Filled",
+          "type": "integer"
+        },
+        "med_ret_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "顺向收益中位数",
+          "title": "Med Ret Pct"
+        },
+        "n_eff": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "互不重叠的事件数；胜率区间按它算",
+          "title": "N Eff"
+        },
+        "sample_tag": {
+          "enum": [
+            "insufficient",
+            "low_confidence",
+            "ok"
+          ],
+          "title": "Sample Tag",
+          "type": "string"
+        },
+        "win_rate_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "顺向收益 > 0 的占比",
+          "title": "Win Rate Pct"
+        },
+        "window_h": {
+          "description": "窗口长度，小时",
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_h",
+        "filled",
+        "n_eff",
+        "sample_tag",
+        "win_rate_pct",
+        "ci_low_pct",
+        "ci_high_pct",
+        "avg_ret_pct",
+        "med_ret_pct",
+        "avg_mfe_pct",
+        "avg_mae_pct",
+        "avg_abs_ret_pct",
+        "edge_pct",
+        "cluster_share_pct"
+      ],
+      "title": "WindowStats",
+      "type": "object"
+    }
+  },
+  "$id": "sentinel_stats-1.0/envelope",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "block": {
+      "description": "块名，见 BLOCK_SPECS，如 \"squeeze\"",
+      "minLength": 1,
+      "title": "Block",
+      "type": "string"
+    },
+    "cadence_s": {
+      "description": "预期更新间隔，秒",
+      "exclusiveMinimum": 0,
+      "title": "Cadence S",
+      "type": "integer"
+    },
+    "content_hash": {
+      "description": "sha256(payload 的规范 JSON)，用作 ETag",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Hash",
+      "type": "string"
+    },
+    "generated_ms": {
+      "description": "计算节点生成时刻",
+      "minimum": 0,
+      "title": "Generated Ms",
+      "type": "integer"
+    },
+    "payload": {
+      "$ref": "#/$defs/SentinelStatsBlock"
+    },
+    "schema_version": {
+      "description": "如 \"squeeze-1.0\"",
+      "minLength": 1,
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "block",
+    "schema_version",
+    "generated_ms",
+    "cadence_s",
+    "content_hash",
+    "payload"
+  ],
+  "title": "sentinel_stats 块信封（sentinel_stats-1.0）",
+  "type": "object"
+}

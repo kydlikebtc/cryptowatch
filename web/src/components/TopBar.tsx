@@ -20,7 +20,10 @@ const LIVE_TEXT: Readonly<Record<StreamStatus, { text: string; tone: "ok" | "war
   reconnecting: { text: "重连中 · 轮询兜底", tone: "warn" },
   closed: { text: "未连接", tone: "off" },
   unsupported: { text: "轮询模式", tone: "warn" },
+  paused: { text: "回放中 · 实时已暂停", tone: "off" },
 };
+const LIVE_TITLE = "实时推送通道状态；断线时自动改用定时轮询";
+const PAUSED_TITLE = "回放期间不接收实时推送，回到实时后自动恢复";
 
 function BrandMark() {
   return (
@@ -35,7 +38,7 @@ function LiveIndicator() {
   const status = useLiveStatus();
   const { text, tone } = LIVE_TEXT[status];
   return (
-    <span className={`live live--${tone}`} title="实时推送通道状态；断线时自动改用定时轮询">
+    <span className={`live live--${tone}`} title={status === "paused" ? PAUSED_TITLE : LIVE_TITLE}>
       <span className="live__dot" aria-hidden="true" />
       {text}
     </span>

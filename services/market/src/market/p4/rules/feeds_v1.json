@@ -1,0 +1,22 @@
+{
+  "rule_version": "feeds-v1",
+  "reader": {
+    "stable_cap_delay_h": 6
+  },
+  "recorder": {
+    "gap_cycles": 2
+  },
+  "structure": {
+    "write_window_s": 300
+  },
+  "lsratio": {
+    "points": 12,
+    "rps": 0.5,
+    "burst": 2,
+    "max_concurrency": 1
+  },
+  "collect": {
+    "wait_share": 0.25,
+    "retry_s": 60
+  }
+}

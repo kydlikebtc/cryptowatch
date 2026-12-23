@@ -2,6 +2,7 @@ import { PAGES } from "../../app/pageScope.ts";
 import type { HealthFactors } from "../../config.ts";
 import { TERMINAL_BLOCK_NAMES } from "../../contract/index.ts";
 import type { BlockName } from "../../contract/index.ts";
+import { confirmedMsOf } from "../../data/blockStore.ts";
 import type { BlockState, BlocksState } from "../../data/blockStore.ts";
 import { fmtAge } from "../../lib/format.ts";
 import { TERMINAL_BLOCK_LABEL } from "../terminal/blockMeta.ts";
@@ -16,6 +17,8 @@ import type { AgeLevel, HealthAlert } from "./health.ts";
 export interface TerminalHealthInput {
   readonly states: BlocksState;
   readonly nowMs: number;
+  /** 正在历史回放：哪些块当时没有快照由回放横幅说明，这里不重复。 */
+  readonly replaying?: boolean;
 }
 
 interface Entry {
@@ -33,13 +36,14 @@ function entriesOf(states: BlocksState): readonly Entry[] {
 /** 刚回到页面、旧数据还在对账（loading）的块先不判断年龄。 */
 function levelOf(entry: Entry, nowMs: number, factors: HealthFactors): AgeLevel | null {
   const { envelope, status } = entry.state;
-  if (envelope === null || status === "loading") return null;
-  return ageLevel(envelope.generated_ms, envelope.cadence_s, nowMs, factors);
+  const confirmedMs = confirmedMsOf(entry.state);
+  if (envelope === null || confirmedMs === null || status === "loading") return null;
+  return ageLevel(confirmedMs, envelope.cadence_s, nowMs, factors);
 }
 
 function agedList(entries: readonly Entry[], nowMs: number): string {
   return entries
-    .map((entry) => `${entry.label}（${fmtAge(nowMs - (entry.state.envelope?.generated_ms ?? nowMs))}）`)
+    .map((entry) => `${entry.label}（${fmtAge(nowMs - (confirmedMsOf(entry.state) ?? nowMs))}）`)
     .join(SEP);
 }
 
@@ -119,6 +123,6 @@ export function buildTerminalAlerts(input: TerminalHealthInput, factors: HealthF
     ...ageAlerts(entries, input.nowMs, factors),
     ...refreshAlerts(entries),
     ...sourceAlerts(input.states, input.nowMs),
-    ...missingAlerts(entries),
+    ...(input.replaying === true ? [] : missingAlerts(entries)),
   ]);
 }

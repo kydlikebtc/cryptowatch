@@ -156,7 +156,10 @@ export const WaveRangeSchema = z.object({
 });
 export type WaveRange = z.infer<typeof WaveRangeSchema>;
 
-/** 一个助推因子；available=false 时 value 为 null、reading 说明原因。 */
+/**
+ * 一个助推因子；available=false 时 value 为 null、reading 说明原因。
+ * value 的单位随因子不同：z 值 / 分位（0–100）/ 倍数 / 百分点（仅 E_btc_qqq）。
+ */
 export const BoosterSchema = z.object({
   id: z.enum(BOOSTER_IDS),
   label: NonEmptyString,

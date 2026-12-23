@@ -9,6 +9,8 @@ import { OptionsBlockSchema } from "./options.ts";
 import { PivotsBlockSchema } from "./pivots.ts";
 import { EpochMs, NonEmptyString, PositiveInt } from "./primitives.ts";
 import { RangeBlockSchema } from "./range.ts";
+import { ScoreBlockSchema } from "./score.ts";
+import { SentinelStatsBlockSchema } from "./sentinelStats.ts";
 import { SentinelsBlockSchema } from "./sentinels.ts";
 import { SqueezeBlockSchema } from "./squeeze.ts";
 import { StructureBlockSchema } from "./structure.ts";
@@ -29,6 +31,8 @@ export const SUPPORTED_SCHEMA_MAJORS = {
   range: [1],
   pivots: [1],
   sentinels: [1],
+  score: [1],
+  sentinel_stats: [1],
 } as const;
 
 const SCHEMA_VERSION_PATTERN = /^([a-z][a-z0-9_]*)-(\d+)\.(\d+)$/;
@@ -61,6 +65,8 @@ export const MacroEnvelopeSchema = envelopeSchema(MacroBlockSchema);
 export const RangeEnvelopeSchema = envelopeSchema(RangeBlockSchema);
 export const PivotsEnvelopeSchema = envelopeSchema(PivotsBlockSchema);
 export const SentinelsEnvelopeSchema = envelopeSchema(SentinelsBlockSchema);
+export const ScoreEnvelopeSchema = envelopeSchema(ScoreBlockSchema);
+export const SentinelStatsEnvelopeSchema = envelopeSchema(SentinelStatsBlockSchema);
 
 export type SqueezeEnvelope = z.infer<typeof SqueezeEnvelopeSchema>;
 export type CoreEnvelope = z.infer<typeof CoreEnvelopeSchema>;
@@ -73,10 +79,13 @@ export type MacroEnvelope = z.infer<typeof MacroEnvelopeSchema>;
 export type RangeEnvelope = z.infer<typeof RangeEnvelopeSchema>;
 export type PivotsEnvelope = z.infer<typeof PivotsEnvelopeSchema>;
 export type SentinelsEnvelope = z.infer<typeof SentinelsEnvelopeSchema>;
+export type ScoreEnvelope = z.infer<typeof ScoreEnvelopeSchema>;
+export type SentinelStatsEnvelope = z.infer<typeof SentinelStatsEnvelopeSchema>;
 
 /** BTC 终端页用到的块（P1 的六个 + P2 的结构引擎与哨兵三个）。 */
 export const TERMINAL_BLOCK_NAMES = [
   "market",
+  "score", // P4：KPI 条里的评分卡
   "derivatives",
   "structure",
   "options",
@@ -84,9 +93,13 @@ export const TERMINAL_BLOCK_NAMES = [
   "macro",
   "range",
   "pivots",
+  "sentinel_stats", // P4：哨兵流的历史统计徽标与体检抽屉
   "sentinels",
 ] as const;
 export type TerminalBlockName = (typeof TERMINAL_BLOCK_NAMES)[number];
+
+/** P4 新增的块（都已在 TERMINAL_BLOCK_NAMES 里）。计算节点没升级时它们没有数据，只影响各自的卡片。 */
+export const P4_BLOCK_NAMES = ["score", "sentinel_stats"] as const satisfies readonly TerminalBlockName[];
 
 export const BLOCK_NAMES = ["squeeze", "core", ...TERMINAL_BLOCK_NAMES] as const;
 export type BlockName = (typeof BLOCK_NAMES)[number];
@@ -103,6 +116,8 @@ export interface EnvelopeByBlock {
   readonly range: RangeEnvelope;
   readonly pivots: PivotsEnvelope;
   readonly sentinels: SentinelsEnvelope;
+  readonly score: ScoreEnvelope;
+  readonly sentinel_stats: SentinelStatsEnvelope;
 }
 
 /** 信封共有的字段（不关心 payload 时用）。 */
@@ -120,6 +135,8 @@ export const ENVELOPE_SCHEMAS = {
   range: RangeEnvelopeSchema,
   pivots: PivotsEnvelopeSchema,
   sentinels: SentinelsEnvelopeSchema,
+  score: ScoreEnvelopeSchema,
+  sentinel_stats: SentinelStatsEnvelopeSchema,
 } as const;
 
 const SCHEMAS = ENVELOPE_SCHEMAS;

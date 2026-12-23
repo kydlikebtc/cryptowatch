@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "../../config.ts";
+import { ReplayEntry } from "../replay/ReplayEntry.tsx";
 import { BasisCard } from "./BasisCard.tsx";
 import { FundingCard } from "./FundingCard.tsx";
 import { KpiBar } from "./KpiBar.tsx";
@@ -29,6 +30,7 @@ export function TerminalView() {
             <SourceHealth />
           </div>
         </dl>
+        <ReplayEntry />
       </div>
       <KpiBar />
       <div className="term__struct">

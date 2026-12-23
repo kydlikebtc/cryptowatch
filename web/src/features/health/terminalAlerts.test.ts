@@ -73,6 +73,22 @@ describe("buildTerminalAlerts", () => {
     expect(alerts.find((a) => a.title.includes("数据延迟"))!.detail).not.toContain("衍生品");
   });
 
+  it("内容早、但当时还在正常确认（回放抽稀过的快照）：不报；真停更的按最后确认时刻报", () => {
+    const envelope = { ...blockFixture("range"), generated_ms: T0 - 300_000 };
+    const fine = states({ range: { envelope, confirmedMs: NOW - 10_000 } });
+    expect(alertsOf(fine)).toEqual([]);
+    const stopped = alertsOf(states({ range: { envelope, confirmedMs: NOW - 240_000 } }));
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0]!.detail).toContain("动态箱体与波段（4 分钟前）");
+  });
+
+  it("回放时不出「部分数据暂缺」：横幅已经写了哪些块当时没有快照", () => {
+    const empty = { status: "no_data", envelope: null } as const;
+    const input = { states: states({ range: empty }), nowMs: NOW };
+    expect(buildTerminalAlerts({ ...input, replaying: true }, FACTORS)).toEqual([]);
+    expect(buildTerminalAlerts(input, FACTORS)).toHaveLength(1);
+  });
+
   it("读取失败：相同原因的块合并成一句，有无旧数据都算", () => {
     const blocks = states({
       options: { error: "服务器返回错误（502 bad_gateway），稍后会自动重试。" },

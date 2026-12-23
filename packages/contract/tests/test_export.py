@@ -11,7 +11,7 @@ from contract.export import build_schemas, export_schemas, main
 
 BLOCKS = (
     "squeeze", "core", "market", "derivatives", "structure", "options", "ladder", "macro",
-    "range", "pivots", "sentinels",
+    "range", "pivots", "sentinels", "score", "sentinel_stats",
 )  # fmt: skip
 ENVELOPE_FILES = {f"{block}.envelope.schema.json" for block in BLOCKS}
 EXPECTED_FILES = ENVELOPE_FILES | {"price.tick.schema.json"}

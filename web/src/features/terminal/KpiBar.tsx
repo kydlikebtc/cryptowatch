@@ -1,8 +1,11 @@
 import { useLivePrice } from "../../app/hooks.ts";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { MarketBlock, MaxpainPull, OptionsKpi } from "../../contract/index.ts";
+import { confirmedMsOf } from "../../data/blockStore.ts";
 import { fmtAge, fmtRatio, toneOf } from "../../lib/format.ts";
 import { fmtExpiry, fmtHours, fmtLevel, fmtSigned, fmtUsdMSigned } from "../../lib/formatMarket.ts";
+import { useReplaying } from "../replay/replayContext.ts";
+import { ScoreKpi } from "../score/ScoreKpi.tsx";
 import { useBlockView } from "./blockMeta.ts";
 import type { BlockView } from "./blockMeta.ts";
 import { KpiCell } from "./KpiCell.tsx";
@@ -122,10 +125,13 @@ function SoonKpi({ label, hint }: { readonly label: string; readonly hint: strin
 /** 行情块还没数据 / 延迟 / 过期时，在 KPI 条下方说明（KPI 条不是面板，没有标题栏可挂标记）。 */
 function KpiStatus({ view }: { readonly view: BlockView<"market"> }) {
   const { state, level, nowMs } = view;
+  const replaying = useReplaying();
   if (state.envelope === null) {
     const text =
       state.status === "no_data"
-        ? "行情概览暂无数据：计算节点还没有推送，除实时价外的指标暂为空。"
+        ? replaying
+          ? "该时刻没有行情概览的快照，价格与下列指标为空。"
+          : "行情概览暂无数据：计算节点还没有推送，除实时价外的指标暂为空。"
         : state.status === "error"
           ? `行情概览加载失败：${state.error ?? "未知错误"}`
           : "正在加载行情概览…";
@@ -138,13 +144,13 @@ function KpiStatus({ view }: { readonly view: BlockView<"market"> }) {
   if (level === null || level === "fresh") return null;
   return (
     <p className={`kpis__status kpis__status--${level}`} role="status">
-      行情概览{level === "stale" ? "数据过期" : "数据延迟"}：最后更新于 {fmtAge(nowMs - state.envelope.generated_ms)}
+      行情概览{level === "stale" ? "数据过期" : "数据延迟"}：最后更新于 {fmtAge(nowMs - (confirmedMsOf(state) ?? nowMs))}
       ，除实时价外的指标可能已失真。
     </p>
   );
 }
 
-/** 终端页顶部的 KPI 条：现价（实时）、趋势滤网、期权波动率、GEX、痛点磁吸与两张占位卡。 */
+/** 终端页顶部的 KPI 条：现价（实时）、趋势滤网、期权波动率、GEX、痛点磁吸、综合评分（它自己订阅 score）与 HL 清算磁力占位卡。 */
 export function KpiBar() {
   const view = useBlockView("market");
   const live = useLivePrice();
@@ -157,7 +163,7 @@ export function KpiBar() {
       <VolKpi kpi={kpi} />
       <GexKpi kpi={kpi} price={live.price ?? block?.price ?? null} />
       {block?.maxpain_pull ? <PullKpi pull={block.maxpain_pull} /> : null}
-      <SoonKpi label="Scorer 综合评分" hint="多因子打分，尚未接入" />
+      <ScoreKpi />
       <SoonKpi label="HL 清算磁力" hint="逐户持仓与清算地图，尚未接入" />
       <KpiStatus view={view} />
     </section>

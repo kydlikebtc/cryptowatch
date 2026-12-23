@@ -640,6 +640,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-socks" },
+    { name = "quant" },
     { name = "sqlalchemy" },
     { name = "websockets" },
 ]
@@ -654,6 +655,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-settings", specifier = ">=2.16" },
     { name = "python-socks", extras = ["asyncio"], specifier = ">=2.7" },
+    { name = "quant", editable = "packages/quant" },
     { name = "sqlalchemy", specifier = ">=2.1" },
     { name = "websockets", specifier = ">=17.0" },
 ]

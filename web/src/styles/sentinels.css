@@ -26,6 +26,10 @@
   flex-wrap: wrap;
   gap: 0.3rem 0.5rem;
 }
+.sfeed__locked {
+  align-self: center;
+  font-size: 0.82rem;
+}
 .sfeed__msg {
   padding: 0.4rem 0.6rem;
   background: color-mix(in srgb, var(--warn) 10%, transparent);
@@ -81,7 +85,11 @@
   font-size: 0.88rem;
   cursor: pointer;
 }
-.swt:hover {
+.swt:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.swt:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 .swt__knob {

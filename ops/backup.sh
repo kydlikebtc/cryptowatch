@@ -11,6 +11,8 @@
 #   BACKUP_SQLITE_TIMEOUT_MS  遇到写锁时的等待毫秒数（非负整数）
 # 可选：
 #   BACKUP_DATE               覆盖归档日期（YYYY-MM-DD），补跑与测试用
+#   BACKUP_ARCHIVE            1 = 把中继的快照归档库也备份上，每七天一份；0 或不设 = 不备份
+#   RELAY_ARCHIVE_DB_PATH     快照归档库文件路径，BACKUP_ARCHIVE=1 时必填
 #
 # 退出码：0 全部成功；1 至少一项失败（其余项照常备份）；2 配置错误。
 # 日志：每行一个 JSON 对象，写到标准错误。兼容 bash 3.2（macOS）与 GNU/BSD 工具。
@@ -18,6 +20,8 @@ set -euo pipefail
 
 readonly SERVICE="backup"
 readonly DATE_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+readonly ARCHIVE_NAME="relay_archive"
+readonly ARCHIVE_EVERY_DAYS=7
 readonly EXIT_FAILED=1
 readonly EXIT_CONFIG=2
 
@@ -69,6 +73,17 @@ validate_config() {
   if ! command -v sqlite3 >/dev/null 2>&1; then die_config "找不到 sqlite3 命令"; fi
 }
 
+validate_archive_config() {
+  case "${BACKUP_ARCHIVE:-0}" in
+    0) return 0 ;;
+    1) require_env RELAY_ARCHIVE_DB_PATH ;;
+    *) die_config "BACKUP_ARCHIVE 只能是 0 或 1，当前为 ${BACKUP_ARCHIVE}" ;;
+  esac
+  case "${RELAY_ARCHIVE_DB_PATH}" in
+    *"'"*) die_config "路径中不允许出现单引号" ;;
+  esac
+}
+
 file_size() {
   wc -c <"$1" | tr -d '[:space:]'
 }
@@ -113,6 +128,31 @@ backup_blocks() {
   log info "blocks.done" "dst=${dst}" "bytes=$(file_size "${dst}")"
 }
 
+recent_archive_day() {
+  # 七天之内（不含当天）最近一份归档库备份的日期；没有则输出空。日期加减借 sqlite3，GNU 与 BSD 的 date 写法不同。
+  local cutoff day
+  cutoff="$(sqlite3 :memory: "SELECT date('${BACKUP_DAY}', '-$((ARCHIVE_EVERY_DAYS - 1)) days');")"
+  ls -1 "${BACKUP_DIR}" | grep -E "${DATE_PATTERN}" | sort -r | while IFS= read -r day; do
+    if [[ "${day}" < "${cutoff}" ]]; then break; fi
+    if [[ "${day}" < "${BACKUP_DAY}" ]] && [ -f "${BACKUP_DIR}/${day}/${ARCHIVE_NAME}.db" ]; then
+      printf '%s' "${day}"
+      break
+    fi
+  done
+}
+
+backup_archive() {
+  # 归档库体量大、可丢失：默认不备份，打开后每七天一份。上一份被轮转掉了就提前补。
+  local last
+  if [ "${BACKUP_ARCHIVE:-0}" != "1" ]; then return 0; fi
+  last="$(recent_archive_day)"
+  if [ -n "${last}" ]; then
+    log info "archive.skipped" "last=${last}" "every_days=${ARCHIVE_EVERY_DAYS}"
+    return 0
+  fi
+  backup_db "${ARCHIVE_NAME}" "${RELAY_ARCHIVE_DB_PATH}"
+}
+
 rotate() {
   # 只动名字形如 YYYY-MM-DD 的子目录，按名字排序保留最新的 BACKUP_KEEP_DAYS 个。
   local days total excess day
@@ -137,6 +177,7 @@ main() {
   local failures=0
   BACKUP_DAY="${BACKUP_DATE:-$(date -u +%Y-%m-%d)}"
   validate_config
+  validate_archive_config
   DAY_DIR="${BACKUP_DIR}/${BACKUP_DAY}"
   log info "backup.start" "day=${BACKUP_DAY}" "backup_dir=${BACKUP_DIR}" "keep_days=${BACKUP_KEEP_DAYS}"
 
@@ -151,6 +192,7 @@ main() {
   backup_db squeeze "${SQUEEZE_DB_PATH}" || failures=$((failures + 1))
   backup_db market "${MARKET_DB_PATH}" || failures=$((failures + 1))
   backup_blocks || failures=$((failures + 1))
+  backup_archive || failures=$((failures + 1))
   rotate || {
     log error "rotate.failed" "backup_dir=${BACKUP_DIR}"
     failures=$((failures + 1))

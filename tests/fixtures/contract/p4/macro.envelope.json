@@ -1,0 +1,174 @@
+{
+  "block": "macro",
+  "cadence_s": 3600,
+  "content_hash": "ef57706a166591b973852e13a7adcf224f53b2617044c622c55d6814c9bbbafe",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "events": [
+      {
+        "id": "pce-2026-12-23",
+        "importance": "high",
+        "kind": "pce",
+        "source": "美国经济分析局",
+        "tentative": false,
+        "title": "个人消费支出价格指数",
+        "ts_ms": 1798032600000,
+        "verified": true,
+        "verified_ms": 1797649200000
+      },
+      {
+        "id": "nfp-2027-01-08",
+        "importance": "high",
+        "kind": "nfp",
+        "source": "美国劳工统计局",
+        "tentative": false,
+        "title": "非农就业",
+        "ts_ms": 1799415000000,
+        "verified": false,
+        "verified_ms": null
+      },
+      {
+        "id": "fomc-2027-01-27",
+        "importance": "high",
+        "kind": "fomc",
+        "source": "美联储",
+        "tentative": true,
+        "title": "议息会议声明",
+        "ts_ms": 1801076400000,
+        "verified": true,
+        "verified_ms": 1797649200000
+      }
+    ],
+    "items": [
+      {
+        "as_of_ms": 1797672000000,
+        "attribution": null,
+        "available": true,
+        "change_7d_pct": 0.42,
+        "id": "stablecoin_cap",
+        "kv": [],
+        "note": null,
+        "reason": null,
+        "source": "DefiLlama",
+        "stale": false,
+        "title": "稳定币总市值",
+        "unit": "usd_bn",
+        "value": 312.48
+      },
+      {
+        "as_of_ms": null,
+        "attribution": null,
+        "available": false,
+        "change_7d_pct": null,
+        "id": "etf_flow",
+        "kv": [],
+        "note": null,
+        "reason": "未接入：没有可向订阅用户展示的免费来源",
+        "source": null,
+        "stale": false,
+        "title": "美股现货 ETF 净流",
+        "unit": null,
+        "value": null
+      },
+      {
+        "as_of_ms": 1797638400000,
+        "attribution": "链上数据：Bitview，CC BY 4.0",
+        "available": true,
+        "change_7d_pct": null,
+        "id": "onchain_pnl",
+        "kv": [
+          [
+            "近 7 日合计",
+            "+31.2 亿美元"
+          ],
+          [
+            "90 日分位",
+            "71%"
+          ]
+        ],
+        "note": "上一个完整 UTC 日",
+        "reason": null,
+        "source": "Bitview",
+        "stale": false,
+        "title": "链上净实现盈亏",
+        "unit": "usd_bn",
+        "value": 0.684
+      },
+      {
+        "as_of_ms": 1797552000000,
+        "attribution": "链上数据：Bitview，CC BY 4.0",
+        "available": true,
+        "change_7d_pct": null,
+        "id": "onchain_cdd",
+        "kv": [
+          [
+            "近 7 日合计",
+            "61.3 百万币天"
+          ],
+          [
+            "90 日分位",
+            "44%"
+          ]
+        ],
+        "note": "上一个完整 UTC 日",
+        "reason": null,
+        "source": "Bitview",
+        "stale": true,
+        "title": "休眠币 CDD",
+        "unit": "coin_days_m",
+        "value": 8.42
+      },
+      {
+        "as_of_ms": 1797649200000,
+        "attribution": null,
+        "available": true,
+        "change_7d_pct": null,
+        "id": "econ_calendar",
+        "kv": [
+          [
+            "事件",
+            "个人消费支出价格指数"
+          ]
+        ],
+        "note": "部分日程未校验",
+        "reason": null,
+        "source": "美国经济分析局",
+        "stale": false,
+        "title": "下一重要宏观事件",
+        "unit": "h",
+        "value": 99.5
+      },
+      {
+        "as_of_ms": null,
+        "attribution": null,
+        "available": false,
+        "change_7d_pct": null,
+        "id": "kalshi_fed",
+        "kv": [],
+        "note": null,
+        "reason": "未接入：待数据授权",
+        "source": null,
+        "stale": false,
+        "title": "Kalshi 隐含利率路径",
+        "unit": null,
+        "value": null
+      },
+      {
+        "as_of_ms": 1797674400000,
+        "attribution": null,
+        "available": true,
+        "change_7d_pct": 1.27,
+        "id": "nasdaq",
+        "kv": [],
+        "note": "币安 QQQUSDT 永续，非纳斯达克官方行情；周末与休市时段的读数来自永续盘口",
+        "reason": null,
+        "source": "币安",
+        "stale": false,
+        "title": "纳斯达克指数",
+        "unit": "usd",
+        "value": 612.35
+      }
+    ]
+  },
+  "schema_version": "macro-1.1"
+}

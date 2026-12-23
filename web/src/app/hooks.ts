@@ -28,19 +28,26 @@ export function useLiveStatus(): StreamStatus {
   return useSyncExternalStore(liveStore.subscribe, liveStore.getState);
 }
 
-/** 每隔 tickMs 更新一次的「当前时间」，用来计算数据年龄。 */
+/**
+ * 每隔 tickMs 更新一次的「当前时间」，用来计算数据年龄。
+ * 时钟本身被换掉时（进入 / 退出回放、换回放时刻）立刻改读新时钟：等下一拍的话，
+ * 这段时间里会拿旧时刻去算新数据的年龄，整页误报「数据过期」。
+ */
 export function useNow(tickMs: number): number {
   const { nowMs } = useServices();
-  const [now, setNow] = useState(nowMs);
+  const [reading, setReading] = useState(() => ({ nowMs, at: nowMs() }));
   useEffect(() => {
     const timer = setInterval(() => {
-      setNow(nowMs());
+      setReading({ nowMs, at: nowMs() });
     }, tickMs);
     return () => {
       clearInterval(timer);
     };
   }, [nowMs, tickMs]);
-  return now;
+  if (reading.nowMs === nowMs) return reading.at;
+  const fresh = { nowMs, at: nowMs() };
+  setReading(fresh);
+  return fresh.at;
 }
 
 export interface LivePrice {

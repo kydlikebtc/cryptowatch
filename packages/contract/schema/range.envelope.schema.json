@@ -40,7 +40,7 @@
               "type": "null"
             }
           ],
-          "description": "z 值 / 分位（0–100）/ 倍数，见各因子口径",
+          "description": "z 值 / 分位（0–100）/ 倍数 / 百分点（仅 E_btc_qqq），见各因子口径",
           "title": "Value"
         }
       },

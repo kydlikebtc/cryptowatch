@@ -7,6 +7,8 @@
  *   MOCK_CODE     = 可登录的演示订阅码（默认 DEMO-0000-0000，纯占位，不是任何真实订阅码）
  *   MOCK_PRICE    = live（默认，每秒跳动）| frozen（只给一次，用来看「价格延迟」）| off（没有实时价）
  *   MOCK_SENTINEL_S = 每隔多少秒冒出一条新的哨兵事件（默认 20；0 关闭）。只在 ok 场景下生效。
+ *
+ * 历史回放（/api/history）见 mockHistory.ts：可回看最近 7 天，评分与体检两个块从 2 天前才有快照。
  */
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -14,6 +16,9 @@ import { fileURLToPath } from "node:url";
 
 import type { Plugin } from "vite";
 
+import { historyReply } from "./mockHistory.ts";
+import type { ArchiveState } from "./mockHistory.ts";
+import { fixtureFile, shiftScore } from "./mockP4.ts";
 import { createSentinelFeed } from "./mockSentinels.ts";
 import type { SentinelFeed, SentinelsPayload } from "./mockSentinels.ts";
 
@@ -21,6 +26,7 @@ const BLOCK_NAMES = [
   "squeeze",
   "core",
   "market",
+  "score",
   "derivatives",
   "structure",
   "options",
@@ -28,6 +34,7 @@ const BLOCK_NAMES = [
   "macro",
   "range",
   "pivots",
+  "sentinel_stats",
   "sentinels",
 ] as const;
 type BlockName = (typeof BLOCK_NAMES)[number];
@@ -72,14 +79,16 @@ function demoCode(): string {
   return (process.env["MOCK_CODE"] ?? "DEMO-0000-0000").toUpperCase();
 }
 
-function loadEnvelope(name: BlockName): Envelope {
-  const path = fileURLToPath(new URL(`${name}.envelope.json`, FIXTURE_DIR));
+/** atMs 是要冒充的生成时刻；不给则为「现在」减去场景对应的年龄。 */
+function loadEnvelope(name: BlockName, atMs?: number): Envelope {
+  const path = fileURLToPath(new URL(fixtureFile(name), FIXTURE_DIR));
   const envelope = JSON.parse(readFileSync(path, "utf8")) as Envelope;
   const ageMs = AGE_FACTOR[scenario()] * envelope.cadence_s * 1000;
-  const generatedMs = Math.round(Date.now() - ageMs);
+  const generatedMs = atMs ?? Math.round(Date.now() - ageMs);
   // 夹具里的时间戳是写死的；整体平移到「现在」附近，页面上的相对时间才合理。
   // 注意：平移后 content_hash 与 payload 不再对应，仅供本地看界面用。
-  const shifted = shiftTimestamps(envelope.payload, generatedMs - envelope.generated_ms);
+  const shift = name === "score" ? shiftScore : shiftTimestamps;
+  const shifted = shift(envelope.payload, generatedMs - envelope.generated_ms);
   return { ...envelope, generated_ms: generatedMs, payload: shifted as Envelope["payload"] };
 }
 
@@ -193,6 +202,18 @@ function handleBlock(req: IncomingMessage, res: ServerResponse, name: string): v
     return;
   }
   sendJson(res, 200, envelope, headers);
+}
+
+const ARCHIVE_STATE: Readonly<Partial<Record<Scenario, ArchiveState>>> = { no_data: "empty", error: "unavailable" };
+
+function handleHistory(res: ServerResponse, target: string): void {
+  const reply = historyReply(target, {
+    blocks: BLOCK_NAMES,
+    nowMs: Date.now(),
+    state: ARCHIVE_STATE[scenario()] ?? "ok",
+    load: (name, generatedMs) => loadEnvelope(name as BlockName, generatedMs),
+  });
+  sendJson(res, reply.status, reply.body, reply.headers);
 }
 
 interface Tick {
@@ -312,6 +333,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<boolean
     handlePrice(res);
   } else if (path.startsWith("/api/blocks/")) {
     handleBlock(req, res, path.slice("/api/blocks/".length));
+  } else if (path.startsWith("/api/history/")) {
+    handleHistory(res, (req.url ?? "").slice("/api/history/".length));
   } else {
     sendJson(res, 404, { error: "not_found" });
   }

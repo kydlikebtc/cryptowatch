@@ -6,6 +6,7 @@ P1 六个块的样例数值互相自洽（ladder 由 structure / options / deriv
 market 的期权 KPI 与痛点磁吸取自 options 样例）。
 P2 的 range / pivots / sentinels 样例与它们同一时刻、同一现价；ladder（1.1）的箱体、破位、拐点、
 背离与套单条目由这三个样例汇成。
+P4 的 score / sentinel_stats 样例与 pivots / macro 的可用态见 `contract.samples.p4`。
 """
 
 from contract.samples.builder import (
@@ -16,8 +17,21 @@ from contract.samples.builder import (
 )
 from contract.samples.cli import DEFAULT_FIXTURES_DIR, build_all_envelopes, main, write_fixtures
 from contract.samples.derivatives_sample import build_derivatives_block
+from contract.samples.macro_p4_sample import build_macro_p4_block
 from contract.samples.options_sample import build_options_block
+from contract.samples.p4 import (
+    P4_BLOCKS,
+    P4_VARIANTS,
+    build_macro_p4_envelope,
+    build_p4_envelopes,
+    build_p4_variants,
+    build_pivots_p4_envelope,
+    build_score_envelope,
+    build_sentinel_stats_envelope,
+)
 from contract.samples.rules_data import SAMPLE_RULES
+from contract.samples.score_sample import build_score_block
+from contract.samples.sentinel_stats_sample import build_sentinel_stats_block
 from contract.samples.sentinels_sample import build_sentinel_events, build_sentinels_block
 from contract.samples.structure_sample import (
     build_breakout_1h,
@@ -26,6 +40,7 @@ from contract.samples.structure_sample import (
     build_range_4h,
     build_range_block,
 )
+from contract.samples.suspect_sample import build_pivots_p4_block
 from contract.samples.terminal import (
     P2_BLOCKS,
     TERMINAL_BLOCKS,
@@ -50,6 +65,8 @@ from contract.samples.terminal import (
 __all__ = [
     "DEFAULT_FIXTURES_DIR",
     "P2_BLOCKS",
+    "P4_BLOCKS",
+    "P4_VARIANTS",
     "SAMPLE_RULES",
     "TERMINAL_BLOCKS",
     "build_all_envelopes",
@@ -62,19 +79,29 @@ __all__ = [
     "build_ladder_envelope",
     "build_macro_block",
     "build_macro_envelope",
+    "build_macro_p4_block",
+    "build_macro_p4_envelope",
     "build_market_block",
     "build_market_envelope",
     "build_options_block",
     "build_options_envelope",
     "build_p2_envelopes",
+    "build_p4_envelopes",
+    "build_p4_variants",
     "build_pivots_block",
     "build_pivots_envelope",
+    "build_pivots_p4_block",
+    "build_pivots_p4_envelope",
     "build_price_tick",
     "build_range_1h",
     "build_range_4h",
     "build_range_block",
     "build_range_envelope",
+    "build_score_block",
+    "build_score_envelope",
     "build_sentinel_events",
+    "build_sentinel_stats_block",
+    "build_sentinel_stats_envelope",
     "build_sentinels_block",
     "build_sentinels_envelope",
     "build_squeeze_block",

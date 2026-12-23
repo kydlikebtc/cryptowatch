@@ -1,0 +1,82 @@
+import type { FactorRow } from "../../contract/index.ts";
+import { fmtDateTime } from "../../lib/format.ts";
+import {
+  FAMILY_TEXT,
+  LAYER_TEXT,
+  baselineText,
+  normText,
+  pointsText,
+  pointsTone,
+  rawText,
+  shareText,
+} from "./scoreModel.ts";
+
+export interface FactorTableProps {
+  /** 读屏用的表名。 */
+  readonly label: string;
+  readonly rows: readonly FactorRow[];
+}
+
+const COLUMNS = [
+  { name: "因子", title: "名称与所属的族", left: true },
+  { name: "级别", title: "层 · 历史级别：A 可回补 2 年以上；B 只有几个月或历史是代理口径；C 只能从记录之日起积累", left: true },
+  { name: "原始值", title: "当时的原始读数" },
+  { name: "标准化", title: "换算到 −1 到 1；取不到时写原因" },
+  { name: "得分 / 权重", title: "正为偏多、负为偏空，绝对值不超过权重" },
+  { name: "基线样本", title: "标准化用了多少个历史正式格；括号里是其中由长历史回灌的占比" },
+] as const;
+
+function Row({ row }: { readonly row: FactorRow }) {
+  const seen = row.as_of_ms === null ? "没有可用的输入" : `最新输入 ${fmtDateTime(row.as_of_ms)}`;
+  const covered = row.coverage === null ? "" : ` · 窗口覆盖 ${shareText(row.coverage)}`;
+  const missing = row.reason === null ? "" : " tone-na";
+  return (
+    <tr className="tbl__row">
+      <th scope="row" className="tbl__td tbl__td--left tbl__sticky" title={`${row.id} · ${seen}${covered}`}>
+        {row.label}
+        <span className="scorecard__family">{FAMILY_TEXT[row.family]}</span>
+        {row.parity === "proxy" ? (
+          <span className="ptag scorecard__proxy" title="长历史用的是近似口径，与线上不完全相同">
+            历史口径不同
+          </span>
+        ) : null}
+      </th>
+      <td className="tbl__td tbl__td--left">
+        {LAYER_TEXT[row.layer]} · {row.history_class}
+      </td>
+      <td className="tbl__td tbl__td--right num">{rawText(row)}</td>
+      <td className={`tbl__td tbl__td--right num${missing}`}>{normText(row)}</td>
+      <td className={`tbl__td tbl__td--right num tone-${pointsTone(row)}`}>{pointsText(row)}</td>
+      <td className="tbl__td tbl__td--right num">{baselineText(row)}</td>
+    </tr>
+  );
+}
+
+/** 因子表：每个因子一行，顺序同规则文件。 */
+export function FactorTable({ label, rows }: FactorTableProps) {
+  return (
+    <div className="tblwrap">
+      <table className="tbl tbl--compact" aria-label={label}>
+        <thead>
+          <tr>
+            {COLUMNS.map((column) => (
+              <th
+                key={column.name}
+                scope="col"
+                title={column.title}
+                className={`tbl__th tbl__th--${"left" in column ? "left" : "right"}${column.name === "因子" ? " tbl__sticky" : ""}`}
+              >
+                {column.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <Row key={row.id} row={row} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

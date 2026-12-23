@@ -83,19 +83,21 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
         "price", "cat", "label", "detail", "strength", "priority", "side", "amount_m", "kv",
         "time_ms", "dir",
     ],
-    MacroBlock: ["items"],
+    MacroBlock: ["items", "events"],
     MacroItem: [
         "id", "title", "available", "reason", "value", "unit", "change_7d_pct", "as_of_ms",
-        "source",
+        "source", "kv", "note", "attribution", "stale",
     ],
     PriceTick: ["symbol", "price", "ts_ms"],
 }  # fmt: skip
 
-LADDER_1_1_DEFAULTED: dict[type[BaseModel], set[str]] = {
+MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
     LadderBlock: {"view_pct"},
     LadderItem: {"time_ms", "dir"},
+    MacroBlock: {"events"},
+    MacroItem: {"kv", "note", "attribution", "stale"},
 }
-"""ladder-1.1 为兼容 1.0 payload 而带默认值的键（仅此三个；序列化时恒输出）。"""
+"""ladder-1.1 / macro-1.1 为兼容 1.0 payload 而带默认值的键（仅此几个；序列化时恒输出）。"""
 
 BUILDERS = {
     "market": build_market_block,
@@ -112,7 +114,7 @@ EXPECTED_SPECS = {
     "structure": ("structure-1.0", 60),
     "options": ("options-1.0", 300),
     "ladder": ("ladder-1.1", 60),
-    "macro": ("macro-1.0", 3600),
+    "macro": ("macro-1.1", 3600),
 }
 
 
@@ -120,7 +122,7 @@ EXPECTED_SPECS = {
 def test_field_sets_match_spec_and_every_key_is_required(model: type[BaseModel]) -> None:
     assert list(model.model_fields) == SPEC_FIELDS[model]
     optional = {name for name, f in model.model_fields.items() if not f.is_required()}
-    assert optional == LADDER_1_1_DEFAULTED.get(model, set()), "键必填（可空也要显式给 null）"
+    assert optional == MINOR_UPGRADE_DEFAULTED.get(model, set()), "键必填（可空也要显式给 null）"
 
 
 @pytest.mark.parametrize("block", list(EXPECTED_SPECS))
@@ -133,7 +135,8 @@ def test_blocks_are_registered_with_version_and_cadence(block: str) -> None:
 def test_p0_blocks_keep_their_registration() -> None:
     assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.0"
     assert BLOCK_SPECS["core"].schema_version == "core-1.0"
-    assert set(BLOCK_SPECS) == {"squeeze", "core", *EXPECTED_SPECS, "range", "pivots", "sentinels"}
+    p2_and_p4 = {"range", "pivots", "sentinels", "score", "sentinel_stats"}
+    assert set(BLOCK_SPECS) == {"squeeze", "core", *EXPECTED_SPECS, *p2_and_p4}
 
 
 @pytest.mark.parametrize("block", list(EXPECTED_SPECS))

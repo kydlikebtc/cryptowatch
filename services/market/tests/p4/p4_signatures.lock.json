@@ -1,0 +1,349 @@
+{
+  "classes": {
+    "P4Job": {
+      "attributes": {
+        "name": "str"
+      },
+      "methods": {
+        "due": "(self, now_ms: 'int') -> 'bool'",
+        "run": "(self, ctx: 'CycleCtx', deps: 'P4Deps') -> 'JobResult'"
+      }
+    },
+    "P4Link": {
+      "attributes": {},
+      "methods": {
+        "__init__": "(self, runtime: 'P4Runtime | None' = None) -> 'None'",
+        "aclose": "async (self) -> 'None'",
+        "after_publish": "(self, published: 'bool') -> 'None'",
+        "alongside": "async (self, collecting: 'Awaitable[T]', now_ms: 'int') -> 'T'",
+        "augment": "async (self, now_ms: 'int', blocks: 'Mapping[str, Any]', p2: 'P2Result | None') -> 'dict[str, Any]'",
+        "cadence_s": "(self, name: 'str', default_s: 'int') -> 'int'",
+        "health": "(self) -> 'tuple[SourceHealth, ...]'"
+      }
+    },
+    "P4Runtime": {
+      "attributes": {},
+      "methods": {
+        "__init__": "(self, *, scheduler: 'SourceScheduler', feeds: 'Sequence[tuple[str, Feed]]', jobs: 'Sequence[P4Job]', make_deps: 'Callable[[int], P4Deps]', monotonic: 'Callable[[], float]' = <built-in function monotonic>) -> 'None'",
+        "aclose": "async (self) -> 'None'",
+        "after_publish": "(self, published: 'bool') -> 'None'",
+        "collect": "async (self, now_ms: 'int') -> 'None'",
+        "health": "(self) -> 'tuple[SourceHealth, ...]'",
+        "on_cycle": "(self, ctx: 'CycleCtx') -> 'P4Outputs'"
+      }
+    },
+    "P4Source": {
+      "attributes": {
+        "interval_s": "int",
+        "name": "str"
+      },
+      "methods": {
+        "aclose": "async (self) -> 'None'",
+        "collect": "async (self, now_ms: 'int') -> 'int'",
+        "health": "(self) -> 'tuple[SourceHealth, ...]'"
+      }
+    },
+    "P4Store": {
+      "attributes": {},
+      "methods": {
+        "__init__": "(self, db: 'Db', symbol: 'str') -> 'None'",
+        "combo_stats": "(self, week_ms: 'int') -> 'tuple[ComboStat, ...]'",
+        "decide_pivot_rows": "(self, rows: 'Sequence[PivotRow]') -> 'int'",
+        "factor_row": "(self, ts_ms: 'int') -> 'tuple[FactorValue, ...]'",
+        "factor_series": "(self, factor_id: 'str', version: 'int', start_ms: 'int', end_ms: 'int', *, official_only: 'bool') -> 'tuple[FactorValue, ...]'",
+        "giveups": "(self) -> 'tuple[Giveup, ...]'",
+        "insert_giveups": "(self, giveups: 'Sequence[Giveup]') -> 'int'",
+        "insert_outcomes": "(self, outcomes: 'Sequence[Outcome]') -> 'int'",
+        "insert_pivot_rows": "(self, rows: 'Sequence[PivotRow]') -> 'int'",
+        "insert_points": "(self, points: 'Mapping[str, Sequence[Point]]') -> 'int'",
+        "insert_scores": "(self, records: 'Sequence[ScoreRecord]') -> 'int'",
+        "kv_get": "(self, key: 'str') -> 'str | None'",
+        "kv_set": "(self, key: 'str', value: 'str', now_ms: 'int') -> 'None'",
+        "latest_combo_week": "(self, until_ms: 'int') -> 'int | None'",
+        "latest_factor_ts": "(self) -> 'int | None'",
+        "latest_ts": "(self, metric: 'str') -> 'int | None'",
+        "outcome_events": "(self, start_ms: 'int', end_ms: 'int') -> 'tuple[OutcomeEvent, ...]'",
+        "outcomes": "(self) -> 'tuple[Outcome, ...]'",
+        "pending_events": "(self, window_h: 'int', until_ms: 'int') -> 'tuple[OutcomeEvent, ...]'",
+        "pivot_rows": "(self, start_ms: 'int', end_ms: 'int', kind: 'PivotKind | None' = None) -> 'tuple[PivotRow, ...]'",
+        "points": "(self, metric: 'str', start_ms: 'int', end_ms: 'int') -> 'tuple[Point, ...]'",
+        "register_events": "(self, events: 'Sequence[OutcomeEvent]') -> 'int'",
+        "replace_replay_outcomes": "(self, items: 'Sequence[tuple[OutcomeEvent, Outcome]]') -> 'tuple[int, int]'",
+        "replay_outcomes": "(self) -> 'tuple[tuple[OutcomeEvent, ...], tuple[Outcome, ...]]'",
+        "samples": "(self, factor_id: 'str', version: 'int', start_ms: 'int', end_ms: 'int') -> 'tuple[BaselineSample, ...]'",
+        "scores": "(self, start_ms: 'int', end_ms: 'int', *, scorer_version: 'str | None' = None, source: 'ScoreSource | None' = None) -> 'tuple[ScoreRecord, ...]'",
+        "upsert_combo_stats": "(self, stats: 'Sequence[ComboStat]') -> 'int'",
+        "upsert_factor_values": "(self, values: 'Sequence[FactorValue]', origin: 'Origin') -> 'int'",
+        "upsert_replay_outcomes": "(self, items: 'Sequence[tuple[OutcomeEvent, Outcome]]') -> 'int'"
+      }
+    }
+  },
+  "dataclasses": {
+    "CycleCtx": [
+      "now_ms: int",
+      "blocks: Mapping[str, BaseModel]",
+      "step: StepOutput | None = …",
+      "new_events: tuple[SentinelEvent, ...] = …"
+    ],
+    "Giveup": [
+      "event_id: str",
+      "window_h: int",
+      "reason: str",
+      "at_ms: int"
+    ],
+    "JobResult": [
+      "patched: Mapping[str, BaseModel] = …",
+      "extra: Mapping[str, BaseModel] = …",
+      "cadences: Mapping[str, int] = …"
+    ],
+    "P4Deps": [
+      "store: P4Store",
+      "reader: SeriesReader",
+      "rules_dir: Path | None",
+      "settings: Settings",
+      "market: Store"
+    ],
+    "P4Inputs": [
+      "settings: Settings",
+      "rules: MarketRules",
+      "structure: StructureRules | None",
+      "store: MarketRepo",
+      "clock: Clock",
+      "rest: Sequence[object] | None"
+    ],
+    "P4Outputs": [
+      "patched: Mapping[str, BaseModel] = …",
+      "extra: Mapping[str, BaseModel] = …",
+      "cadences: Mapping[str, int] = …",
+      "failed: tuple[str, ...] = …"
+    ],
+    "ScoreRecord": [
+      "ts_ms: int",
+      "scorer_version: str",
+      "config_hash: str",
+      "source: ScoreSource",
+      "role: ScoreRole",
+      "official: bool",
+      "score: int | None",
+      "band: BandCode | None",
+      "coverage: float",
+      "core_coverage: float",
+      "contributions: tuple[Contribution, ...]",
+      "created_ms: int"
+    ],
+    "SourceDeps": [
+      "settings: Settings",
+      "clock: Clock",
+      "store: P4Store",
+      "market: Store",
+      "binance: KlinesHtfSource | None"
+    ]
+  },
+  "extra_blocks": [
+    "score",
+    "sentinel_stats"
+  ],
+  "functions": {
+    "market.p4.macro.build.build_job": "(settings: 'Settings', store: 'P4Store') -> 'MacroJob'",
+    "market.p4.macro.build.build_sources": "(deps: 'SourceDeps') -> 'tuple[P4Source, ...]'",
+    "market.p4.outcomes_job.build_job": "(settings: 'Settings', store: 'P4Store') -> 'OutcomesJob'",
+    "market.p4.panel_job.build_job": "(settings: 'Settings', store: 'P4Store') -> 'PanelJob'",
+    "market.p4.scorer_job.build_job": "(settings: 'Settings', store: 'P4Store') -> 'ScorerJob'",
+    "market.p4.storage.open_p4_store": "(repo: 'MarketRepo', symbol: 'str', now_ms: 'int') -> 'P4Store'",
+    "market.p4.suspect_job.build_job": "(settings: 'Settings', store: 'P4Store') -> 'SuspectJob'",
+    "market.p4.wiring.build_p4_runtime": "(inputs: 'P4Inputs') -> 'P4Runtime | None'",
+    "market.p4.wiring.connect_p4": "(inputs: 'P4Inputs') -> 'P4Link'"
+  },
+  "job_order": [
+    "panel",
+    "scorer",
+    "suspect",
+    "outcomes",
+    "macro"
+  ],
+  "patched_blocks": [
+    "macro",
+    "pivots",
+    "range"
+  ],
+  "tables": {
+    "p4_factor_values": {
+      "columns": {
+        "as_of_ms": "INTEGER",
+        "baseline_n": "INTEGER not null",
+        "cat": "VARCHAR",
+        "coverage": "DOUBLE",
+        "factor_id": "VARCHAR not null",
+        "norm": "DOUBLE",
+        "official": "BOOLEAN not null",
+        "origin": "VARCHAR not null",
+        "raw": "DOUBLE",
+        "reason": "VARCHAR",
+        "seed_share": "DOUBLE not null",
+        "symbol": "VARCHAR not null",
+        "ts_ms": "INTEGER not null",
+        "version": "INTEGER not null"
+      },
+      "primary_key": [
+        "symbol",
+        "factor_id",
+        "version",
+        "ts_ms"
+      ]
+    },
+    "p4_kv": {
+      "columns": {
+        "key": "VARCHAR not null",
+        "updated_ms": "INTEGER not null",
+        "value": "VARCHAR not null"
+      },
+      "primary_key": [
+        "key"
+      ]
+    },
+    "p4_metric_points": {
+      "columns": {
+        "avail_ms": "INTEGER not null",
+        "metric": "VARCHAR not null",
+        "symbol": "VARCHAR not null",
+        "text": "VARCHAR",
+        "ts_ms": "INTEGER not null",
+        "value": "DOUBLE"
+      },
+      "primary_key": [
+        "metric",
+        "symbol",
+        "ts_ms"
+      ]
+    },
+    "p4_outcome_events": {
+      "columns": {
+        "cat": "VARCHAR not null",
+        "dir": "INTEGER not null",
+        "event_id": "VARCHAR not null",
+        "price": "DOUBLE",
+        "rule_id": "VARCHAR not null",
+        "rule_version": "VARCHAR not null",
+        "severity": "VARCHAR not null",
+        "ts_ms": "INTEGER not null"
+      },
+      "primary_key": [
+        "event_id"
+      ]
+    },
+    "p4_outcome_giveups": {
+      "columns": {
+        "at_ms": "INTEGER not null",
+        "event_id": "VARCHAR not null",
+        "reason": "VARCHAR not null",
+        "window_h": "INTEGER not null"
+      },
+      "primary_key": [
+        "event_id",
+        "window_h"
+      ]
+    },
+    "p4_pivot_combo_stats": {
+      "columns": {
+        "activated_ms": "INTEGER",
+        "active": "BOOLEAN not null",
+        "combo_id": "VARCHAR not null",
+        "hits": "INTEGER not null",
+        "kind": "VARCHAR not null",
+        "lb": "DOUBLE",
+        "lift": "DOUBLE",
+        "n": "INTEGER not null",
+        "p": "DOUBLE",
+        "precision": "DOUBLE",
+        "qualified": "BOOLEAN not null",
+        "streak": "INTEGER not null",
+        "week_ms": "INTEGER not null"
+      },
+      "primary_key": [
+        "week_ms",
+        "combo_id",
+        "kind"
+      ]
+    },
+    "p4_pivot_rows": {
+      "columns": {
+        "bar_ms": "INTEGER not null",
+        "conditions_json": "VARCHAR not null",
+        "decided_ms": "INTEGER",
+        "is_pivot": "BOOLEAN",
+        "kind": "VARCHAR not null",
+        "symbol": "VARCHAR not null"
+      },
+      "primary_key": [
+        "symbol",
+        "bar_ms",
+        "kind"
+      ]
+    },
+    "p4_replay_outcomes": {
+      "columns": {
+        "cat": "VARCHAR not null",
+        "dir": "INTEGER not null",
+        "entry_px": "DOUBLE not null",
+        "event_id": "VARCHAR not null",
+        "expected": "INTEGER not null",
+        "filled_ms": "INTEGER not null",
+        "mae_pct": "DOUBLE not null",
+        "mfe_pct": "DOUBLE not null",
+        "price": "DOUBLE",
+        "ret_pct": "DOUBLE not null",
+        "rule_id": "VARCHAR not null",
+        "rule_version": "VARCHAR not null",
+        "severity": "VARCHAR not null",
+        "ts_ms": "INTEGER not null",
+        "used": "INTEGER not null",
+        "window_h": "INTEGER not null"
+      },
+      "primary_key": [
+        "event_id",
+        "window_h"
+      ]
+    },
+    "p4_score_values": {
+      "columns": {
+        "band": "VARCHAR",
+        "config_hash": "VARCHAR not null",
+        "contributions_json": "VARCHAR not null",
+        "core_coverage": "DOUBLE not null",
+        "coverage": "DOUBLE not null",
+        "created_ms": "INTEGER not null",
+        "official": "BOOLEAN not null",
+        "role": "VARCHAR not null",
+        "score": "INTEGER",
+        "scorer_version": "VARCHAR not null",
+        "source": "VARCHAR not null",
+        "symbol": "VARCHAR not null",
+        "ts_ms": "INTEGER not null"
+      },
+      "primary_key": [
+        "symbol",
+        "ts_ms",
+        "scorer_version",
+        "config_hash",
+        "source"
+      ]
+    },
+    "p4_sentinel_outcomes": {
+      "columns": {
+        "entry_px": "DOUBLE not null",
+        "event_id": "VARCHAR not null",
+        "expected": "INTEGER not null",
+        "filled_ms": "INTEGER not null",
+        "mae_pct": "DOUBLE not null",
+        "mfe_pct": "DOUBLE not null",
+        "ret_pct": "DOUBLE not null",
+        "used": "INTEGER not null",
+        "window_h": "INTEGER not null"
+      },
+      "primary_key": [
+        "event_id",
+        "window_h"
+      ]
+    }
+  }
+}
