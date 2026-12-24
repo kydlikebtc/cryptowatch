@@ -117,16 +117,39 @@ uv run pytest services/relay --no-cov
 单机 Docker Compose：Caddy 对外提供 80 / 443 并自动申请证书，托管前端静态文件，把 `/api` 反代到中继；
 妖币雷达通过内部网络把结果推给中继的写入口。写入口不映射到宿主机，公网访问不到。
 
+下文的 `dc` 都是 `docker compose -f ops/compose.yml` 的简写，命令都在仓库根执行。每次打开终端先定义一次：
+
+```bash
+dc() { docker compose -f ops/compose.yml "$@"; }
+```
+
 ### 1. 准备机器
 
-- 一台 Linux 云主机。起步配置参考：2 核 4G 以上；地区选**能正常访问币安与 OKX 接口**的地方，
-  否则需要另备代理并填 `SQUEEZE_HTTP_PROXY`。
-- 安全组 / 防火墙只放行 22（建议限制来源 IP）、80、443（TCP 与 UDP）。
-- 安装 Docker Engine 与 Compose 插件（按 Docker 官方文档）。
+- 一台 Linux 云主机。起步配置参考：2 核 4G、系统盘 40 GB 以上（怎么算见「[磁盘占用](#磁盘占用)」）。
+- 地区选**能正常访问币安、OKX、Bybit、Coinbase、Hyperliquid、Deribit 接口**的地方，否则需要另备代理，
+  并把 `SQUEEZE_HTTP_PROXY`、`MARKET_HTTP_PROXY`、`CHAIN_HTTP_PROXY` **三个都填上**（各服务只认自己的那个）。
+  代理装在同一台机器上时写 `host.docker.internal:<端口>`，让它监听 docker0 的地址（通常是 `172.17.0.1`，不要监听 `0.0.0.0`）；
+  开了 ufw 的要放行来自容器网段的连接，否则容器连不上代理。
+- 在云厂商的**安全组**里只放行 22（建议限制来源 IP）、80、443（TCP 与 UDP）。ufw 拦不住 Docker 发布的端口，不能只靠它。
+- 安装 Docker Engine（**28 或更新**）与 Compose 插件（按 Docker 官方文档）。更早的版本里，同一二层网络上的其他主机
+  可能访问到只绑 `127.0.0.1` 的管理端口。
 
 ### 2. 准备域名
 
-把域名的 A 记录（有 IPv6 的话加上 AAAA）指向这台机器。**解析生效后再启动**，否则证书申请会失败并可能被限流。
+把域名的 A 记录指向这台机器。**解析生效后再启动**，否则证书申请会失败并可能被限流。
+
+**先不要加 AAAA 记录。** 容器网络默认只有 IPv4，IPv6 访客经宿主机转进来以后都变成同一个网关地址，
+会共用每 IP 10 次的登录名额——一个人就能把其他 IPv6 用户锁在外面。要支持 IPv6：
+
+1. 把 `ops/.env` 里的 `EDGE_ENABLE_IPV6` 设成 `true`，`dc down`（不带 `-v`）再 `dc up -d`。
+2. 此时还没有 AAAA，从外网的一台机器上指定地址来测，两条都应返回 401（`invalid_code`）：
+
+   ```bash
+   curl -4 -H 'Content-Type: application/json' -d '{"code":"x"}' https://<你的域名>/api/auth/login
+   curl -6 --resolve '<你的域名>:443:[<服务器的 IPv6 地址>]' -H 'Content-Type: application/json' -d '{"code":"x"}' https://<你的域名>/api/auth/login
+   ```
+
+3. 看 `dc logs relay` 里两条 `login_rejected` 的 `ip` 是不是那台机器的公网地址，且没有 `client_ip_not_preserved`。都对了再加 AAAA。
 
 ### 3. 填写环境变量
 
@@ -147,6 +170,9 @@ cp ops/.env.example ops/.env && chmod 600 ops/.env
 
 其余变量的含义见 `ops/.env.example` 里的注释。缺少必填项时 compose 会直接报错并指出是哪一个。
 
+**现在就把 `ops/.env` 另存一份**到密码管理器，或加密后放到别的机器。每日备份里没有它：库里只存订阅码的哈希，
+丢了 `RELAY_CODE_PEPPER`，备份恢复得再完整，已发出的订阅码也全部作废，没有办法补救。
+
 ### 4. 启动
 
 ```bash
@@ -155,8 +181,16 @@ docker compose -f ops/compose.yml ps
 docker compose -f ops/compose.yml logs -f --tail 100
 ```
 
-`relay` 显示 healthy 之后 `squeeze` 与 `caddy` 才会启动。妖币雷达每 `SQUEEZE_INTERVAL_S` 秒扫一轮，
-第一轮结束后页面才有数据。
+`relay` 显示 healthy 之后其余服务才会启动。各页面的数据是陆续出来的，在一台 Mac 的 Docker Desktop 上从空库启动的实测时间（交易所接口能正常访问，云主机上快慢会不同）：
+
+| 启动后 | 出现的数据 |
+| --- | --- |
+| 约 30 秒 | 行情、衍生品、结构、期权、价位阶梯、宏观 |
+| 约 2 分半 | 链上与各交易所的大户、清算、全景 |
+| 约 4 分钟 | 妖币雷达的第一轮扫描 |
+| 约 8 分半 | 箱体、拐点、哨兵、综合评分（要等 63 天历史回补完） |
+
+回补时个别天数没拉到会记 `backfill_chunk_failed`，不用处理：服务会在之后的巡检里自动补上。
 
 ### 5. 生成订阅码
 
@@ -170,14 +204,36 @@ docker compose -f ops/compose.yml exec relay \
 
 ### 更新版本
 
+第一次升级前确认 `ops/.env` 里有 `IMAGE_TAG=` 这一行（没有就补上 `IMAGE_TAG=local`），并记下它现在的值，回滚要用。然后整段执行，任何一步失败都会停下：
+
 ```bash
-git pull
-docker compose -f ops/compose.yml up -d --build
+dc --profile tools run --rm backup backup.sh "pre-upgrade-$(date +%Y%m%d-%H%M)" &&
+  git pull --ff-only &&
+  sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$(git rev-parse --short HEAD)/" ops/.env &&
+  dc build --pull &&
+  dc up -d --no-build
 ```
+
+- 升级前的备份要像上面这样带名字：不带名字的写进当天（UTC）的目录，会被之后的每日备份覆盖。带名字的不参与轮转，用不着了要自己删。
+- 镜像用提交号当标签，旧镜像才留得住。**不要用 `up -d --build` 升级**：没换标签就重新构建，会把回滚要用的旧镜像顶掉。
+- `--pull` 会顺带更新 Caddy、Python 等基础镜像的安全补丁。
+- 自己改了仓库里的文件（例如规则 JSON）要重新构建的，先给 `IMAGE_TAG` 换个新值（如 `<提交号>-rules1`），再 `dc build && dc up -d --no-build`。
+- 确认没问题后用 `docker images 'crypto-desk/*'` 看有哪些旧标签，留最近两三个，其余 `docker rmi`；`docker image prune -f` 清掉没有标签的层。
+
+**回滚**（切到旧提交后本文档也会变旧，先把这一节留在另一个窗口）：
+
+1. 旧版本的日志里会出现 `db_schema_too_new` 或 `chain_db_schema_too_new` 的，是那次升级改过库结构。**趁还在新版本上**先恢复升级前的备份：
+   `dc stop relay squeeze market chain`，再 `dc --profile tools run --rm backup restore.sh pre-upgrade-<时刻>`。库结构没变的跳过这步。
+2. 把 `ops/.env` 的 `IMAGE_TAG` 改回旧值，`git checkout <旧提交>`，再 `dc up -d --no-build`。
+   `--no-build` 不能省：旧镜像已经删掉时它会报错，不带的话会用手头的源码悄悄构建出一个假的「旧版本」。
+3. 下次升级前先 `git checkout main`，否则 `git pull` 会失败。
+
+回滚到 2026-12-24 之前的版本时，那时的编排文件不认 `CDN_TRUSTED_RANGES`、`CDN_CLIENT_IP_HEADER`、`EDGE_ENABLE_IPV6`，也没有 `host.docker.internal`：
+用了 IPv6 的先撤掉 AAAA，代理填了这个名字的改成宿主机地址。
 
 ## 运维
 
-下面的命令都在仓库根执行。为了少打字可以先设：`alias dc='docker compose -f ops/compose.yml'`。
+`dc` 的定义见「[部署](#部署)」开头。
 
 ### 订阅码与会话
 
@@ -192,33 +248,80 @@ dc exec relay python -m relay admin sessions kick <会话id>      # 踢掉某个
 
 ### 备份
 
-`ops/backup.sh` 用 `sqlite3 .backup` 在线备份三个库（不需要停服务；P1 起含行情库）并打包块文件，每天一个目录
-`YYYY-MM-DD/{relay.db, squeeze.db, market.db, blocks.tar.gz}`，只保留最近 `BACKUP_KEEP_DAYS` 天。
-每个库备份后都会做完整性校验；任何一项失败时退出码非 0，其余项照常备份。
-
-手动执行：
+`ops/backup.sh` 在线备份四个库（不需要停服务）并打包块文件，每天一个目录（UTC 日期）
+`YYYY-MM-DD/{relay,squeeze,market,chain}.db.gz`、`blocks.tar.gz`、`pepper.fingerprint`，只保留最近 `BACKUP_KEEP_DAYS` 天。
+每个库备份后都做完整性校验，空库也算失败；空间不够时跳过该库、不会写到一半把磁盘占满。任何一项失败时退出码非 0，其余项照常备份；
+轮转不会删掉某个库的最后一份好备份，哪怕它已经超过保留天数。
 
 ```bash
-dc --profile tools run --rm backup
+dc --profile tools run --rm backup                                   # 当天的例行备份；同一天再跑会覆盖当天那份
+dc --profile tools run --rm backup backup.sh before-cleanup-20261224  # 带名字：单独一个目录，不会被覆盖，也不参与轮转
 ```
 
-每天定时执行（宿主机 `crontab -e`，时间按需调整）：
+升级前、动数据前、出了问题想先留个底，都用**带名字**的。名字以小写字母开头，只能有字母、数字和 `.` `_` `-`；重名会被拒绝。
+它们不会自动清理，用完手工删：`dc --profile tools run --rm backup rm -rf /backup/<名字>`。
+
+每天定时执行：用 **root** 的 crontab（`sudo crontab -e`，时间按需调整）。普通用户写不进 `/var/log`，
+那样整条命令都不会执行，而且没有提示。
 
 ```cron
-15 3 * * * cd /path/to/crypto-desk && docker compose -f ops/compose.yml --profile tools run --rm backup >> /var/log/crypto-desk-backup.log 2>&1
+15 3 * * * cd /path/to/crypto-desk && docker compose -f ops/compose.yml --profile tools run --rm -T backup >> /var/log/crypto-desk-backup.log 2>&1
 ```
+
+**失败不会有人通知你**：第二天、之后每周，用 `dc --profile tools run --rm backup restore.sh` 列一下已有的备份（不改任何东西），
+看日期是不是连续、大小是不是正常；再到日志里搜 `"level":"error"` 与 `db.shrunk`。
+
+- **`db.shrunk`**：某个库的备份比上一份正常的小了一半以上。先查源库是不是被清空或换过。在大小恢复、或你认可之前每天都会告警，
+  缩水前那一天的目录会一直留着（多占一份空间）。确认是正常变小的，就执行日志里给的那条删标记的命令，之后以新的大小为准。
+  同一天里重跑时变小，会保留当天早些时候那份、不替换；要留下现在的样子就另做一份带名字的备份。
+- **`permission.denied`**：文件或目录的属主、权限不对，日志里写着修复命令，照抄执行；个别情况要改两次（先属主、再权限位）。
 
 备份默认写进命名卷 `backup_data`。想直接落到宿主机目录，在 `ops/.env` 里设 `BACKUP_TARGET=<绝对路径>`，
 并先执行 `sudo mkdir -p <路径> && sudo chown 10001:10001 <路径>`（容器内以 uid 10001 运行）。
-**备份和数据在同一台机器上不算备份**——请再用 rsync / 对象存储等方式把这个目录同步到别处。
 
-恢复：
+- **备份和数据在同一台机器上不算备份**——请再用 rsync / 对象存储等方式同步到别处。文件只有 uid 10001 和 root 能读，同步要用 root 跑。
+  用默认命名卷的，这样拷出来：`dc --profile tools run --rm -T backup tar -C /backup -cf - 2026-12-24 > 2026-12-24.tar`。
+- **`ops/.env` 不在备份里**，要单独加密保存，不要和 `relay.db` 明文放在一起。`pepper.fingerprint` 只是一段校验值，
+  用来在恢复时认出胡椒是不是同一个，推不出胡椒本身。
+- **不要用 `docker volume prune -a`** 腾空间：备份任务跑完即退，`backup_data` 平时不属于任何容器，会被当成没用的卷删掉。
+
+### 恢复
 
 ```bash
-dc stop relay squeeze
-# 把某天的 relay.db / squeeze.db 拷回各自的数据卷，覆盖原文件，并删掉同名的 -wal / -shm 文件
-dc start relay squeeze
+dc --profile tools run --rm backup restore.sh                # 列出有哪些备份
+dc stop relay squeeze market chain
+dc --profile tools run --rm backup restore.sh 2026-12-24     # 日期或名字；恢复四个库与块文件，只要其中几个就在后面写，如 market chain
+dc start relay squeeze market chain
 ```
+
+- **不要用 `docker cp` 或 `sudo cp` 把库拷回去**：文件会归 root，而服务以 uid 10001 运行，写不进就会拒绝启动，日志里写着「检查文件属主/权限」。
+  遇到这种情况不必恢复备份，把属主改回来就好（路径按日志里的换）：
+  `dc --profile tools run --rm --user 0 --cap-add CHOWN backup sh -c 'chown 10001:10001 /data/relay/relay.db*'`。
+- 列表里标着「比之前小很多」的，可能是库被清空之后才备份的；恢复它只告警不拦，拿不准就用日志里指出的那个日期。
+- 脚本先校验、全部通过才替换，中途失败会自动复原。现有的库改名成 `<库>.before-restore-<时刻>` 留在原处；
+  确认没问题后按脚本最后打印的命令删，它们也占磁盘。
+- 服务还开着库时脚本会拒绝（2026-12-24 之前版本的妖币雷达除外：它空闲时探不出来，要自己确认停了）。库已经损坏、脚本判断不了时，确认四个服务都停了再强制：
+  `dc --profile tools run --rm -e RESTORE_FORCE=1 backup restore.sh <日期>`（写成宿主机的环境变量传不进容器）。
+- 恢复 `relay` 会让那次备份之后的吊销、延期、踢人全部回退，恢复后要核对一遍 `dc exec relay python -m relay admin codes list`。
+- **换新机器**：
+  1. 放回**原来的** `ops/.env`（胡椒与备份时不同的话，脚本会拒绝恢复 `relay`），`dc up -d --build relay squeeze market chain` 起一次，
+     让数据卷以正确的属主建好。先不启动 Caddy：域名还指着旧机器时，证书申请会失败。
+  2. 把备份放进去：设了 `BACKUP_TARGET` 的拷进那个目录并 `chown -R 10001:10001`；用命名卷的执行
+     `dc --profile tools run --rm -T backup tar -C /backup -xf - < 2026-12-24.tar`。
+  3. 走上面的恢复步骤，把域名指过来，再 `dc build caddy && dc up -d --no-build`。
+- 行情库与链上库丢了也能重来（`market` 重新回补，`chain` 重新采集），只是成交流累计、大额成交、动向与强平记录补不回来。
+
+### 磁盘占用
+
+| 占用 | 量级 |
+| --- | --- |
+| `chain.db` | 实测首次运行 7.5 小时 295 MB，95% 是逐户成交明细。首轮补历史时约 40 MB / 小时，补完后放缓；按约 450 户、每户约 3,900 条推算，稳定在 1 GB 左右 |
+| `market.db` | 回补 63 天后约 140 MB；保留 220 天，推算 0.7–1 GB |
+| 快照归档 | 推算约 21 MB / 天，抽稀后一年约 500 MB |
+| 每日备份 | 压缩到原来的约 35%；乘以 `BACKUP_KEEP_DAYS`（默认 14） |
+| 镜像 | 每个版本约 420 MB（Python 327 MB、网页 89 MB），各版本共用基础层，实际增量更小；旧标签要自己清 |
+
+稳定值都是推算。上线后隔一周看一次 `docker system df -v`，涨得比表里快就调低保留天数或换大盘。
 
 ### 日志与健康
 
@@ -233,7 +336,7 @@ curl -fsS https://<你的域名>/healthz
 
 ### 轮换密钥
 
-- `RELAY_INGEST_SECRET`：改 `ops/.env` 后执行 `dc up -d`，两个服务会一起重建。
+- `RELAY_INGEST_SECRET`：改 `ops/.env` 后执行 `dc up -d`，中继与三个采集服务会一起重建。
 - `RELAY_CODE_PEPPER`：**不要轮换**。改了之后所有已发订阅码都无法登录，只能全部重新生成。
 
 ## P1：BTC 主终端（行情与衍生品）
@@ -277,7 +380,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 
 ### 部署与运维变更
 
-`ops/compose.yml` 新增 `market` 服务，升级方式不变：`git pull && docker compose -f ops/compose.yml up -d --build`。
+`ops/compose.yml` 新增 `market` 服务，升级方式见「[更新版本](#更新版本)」。
 `ops/.env` 不需要新增必填项（`MARKET_*` 全部有默认值，见 `ops/.env.example`）。
 
 - **镜像**：与中继、妖币雷达共用 `ops/docker/Dockerfile.python`，启动命令 `python -m market run`。
@@ -299,11 +402,10 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   dc start market
   ```
 
-- **备份**：`ops/backup.sh` 现在备份三个库，每天的目录是 `YYYY-MM-DD/{relay.db, squeeze.db, market.db, blocks.tar.gz}`。
+- **备份**：`ops/backup.sh` 把 `market.db` 也备上。
   新增必填变量 `MARKET_DB_PATH`（compose 已自动设置；在 compose 之外直接调用脚本的要自己补上）。
   `market` 还没启动过、库文件不存在时，该项记为失败（退出码 1），其余项照常备份。
-  恢复时把 `market` 加进停启列表：`dc stop relay squeeze market`，拷回 `market.db` 并删掉同名的 `-wal` / `-shm` 文件，再 `dc start relay squeeze market`。
-  行情库丢了也可以不恢复，重新 `backfill` 即可；只是成交流累计的买卖量（Bybit / OKX / Coinbase）与历史快照补不回来。
+  恢复步骤见「[恢复](#恢复)」。行情库丢了也可以不恢复，重新 `backfill` 即可；只是成交流累计的买卖量（Bybit / OKX / Coinbase）与历史快照补不回来。
 - **日志**：`dc logs -f --tail 200 market`；健康检查的最近几次输出：`docker inspect --format '{{json .State.Health}}' crypto-desk-market-1`。
 - **轮换 `RELAY_INGEST_SECRET`**：改 `ops/.env` 后 `dc up -d`，中继、妖币雷达、行情服务三个容器一起重建。
 
@@ -449,10 +551,8 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 
 运维：
 
-- **镜像没有构建、compose 没有 `up`**：`market` 容器的启动、网络与白名单、只读根文件系统下写 `/data`、30 秒优雅停止是否够用、
-  健康检查阈值（`start_period` 120 秒、300 秒内没有成功采集 / 发布判不健康）、状态文件在只读根文件系统下写进 `/data`、文档里的回补步骤（先 `dc stop market` 再 `dc run`）都没有实测。
-  本机实测 SIGTERM 到退出约 5 秒。
-- 经 Caddy 反代后每秒一条的 `event: price` 是否被缓冲没有实测。
+- 容器里的启动、只读根文件系统、停止与探活、实时价经 Caddy 不被缓冲，已在 2026-12-24 实测，见「[部署验证记录](#部署验证记录2026-12-24本机-docker-desktop)」。
+  手动回补（先 `dc stop market` 再 `dc run`）没有在容器里跑过。
 - `ops/tests/test_compose.sh` 只在 Docker Compose v5.7.0 上跑过；shellcheck 本机未安装。
 
 前端：
@@ -745,10 +845,10 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 
 ### P2 部署与运维变更
 
-升级方式不变：`git pull && docker compose -f ops/compose.yml up -d --build`。**`ops/.env` 不需要新增任何必填项**——
+升级方式见「[更新版本](#更新版本)」。**`ops/.env` 不需要新增任何必填项**——
 六个 `NOTIFY_*` 变量在 compose 里都有空的缺省值，一行都不加也能启动（等于不启用推送）。
 
-- **中继与行情服务要一起升级**（上面这条命令就是一起）：`ladder-1.1` 的「向后兼容」只在块内容与前端解析这一层成立，
+- **中继与行情服务要一起升级**（那里的命令就是一起）：`ladder-1.1` 的「向后兼容」只在块内容与前端解析这一层成立，
   中继按 `schema_version` 整块校验。只升了行情服务、中继还是旧版时，中继会拒收 1.1 的梯度图（HTTP 422，其余块不受影响）；
   反过来，升级后的中继与前端也不再接受旧的 `ladder-1.0`——中继重启时磁盘上旧的 `ladder.json` 被丢弃，
   梯度图要等行情服务下一次发布（约一分钟）才重新出现。
@@ -759,7 +859,7 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   没有新增服务、端口与数据卷。
 - **启用推送**：按上一节把值填进 `ops/.env`，`dc up -d` 重建 `market`，再 `dc exec market python -m market notify-test --channel <渠道名>`。
 - **生产环境调阈值**：规则文件随镜像打包，两种做法任选——
-  直接改仓库里的 `services/market/src/market/rules/*.json` 然后 `dc up -d --build`；
+  直接改仓库里的 `services/market/src/market/rules/*.json`，换一个 `IMAGE_TAG` 再 `dc build && dc up -d --no-build`；
   或者把自己的规则文件挂进容器，并在 `ops/compose.yml` 的 `market.environment` 里加
   `MARKET_STRUCTURE_RULES_PATH` / `MARKET_SENTINEL_RULES_PATH` 指向挂载路径（和 P1 一样，compose 只把规格第 8 节的变量传进容器）。
 - **备份**：P2 的新表（强平分钟桶、哨兵事件、投递记录、计算状态等）都在行情库 `market.db` 里，现有的 `ops/backup.sh` 已经覆盖，不用改。
@@ -950,7 +1050,7 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   已经在跑的旧进程察觉不到升级，会继续写入双边值，那几行之后不会再被换算。所以**只要还有别的进程开着这个库，新版命令就拒绝升级**：
   最多等 5 秒，然后以退出码 1 结束，日志里是 `db_upgrade_blocked`，库一行不改；停掉那个进程再重跑即可。
   判断靠 SQLite 自己的锁，空闲的旧进程、开着这个库的 `sqlite3` 命令行都算；库已是当前版本时没有这个限制。
-  `docker compose up -d --build` 本来就是先停后起，不受影响。
+  `dc up -d` 本来就是先停后起，不受影响。
 - **万一已经混进了双边行**：上面的锁只在同一台机器内有效，例如宿主机与容器虚拟机共用同一个库文件时就看不见对方。
   症状是 Bybit、Hyperliquid 的持仓量在某一刻突然翻倍。先停掉所有进程并备份，查出翻倍的起止时刻
   （起点就是日志 `oi_history_halved` 的时刻），确认这段时间里没有新版进程写入的单边行，再手工折半：
@@ -983,7 +1083,6 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 - **评审修复后的推送行为只有自动化测试**：暂停后再发、`Retry-After`、结果未知、重启补发、渠道健康条目都用模拟的 HTTP 与假时钟验证，
   没有对真实渠道、也没有对回环上的假接收端重新跑一遍；历史晚到触发的自动重建同样只有自动化测试，没有在真实停机场景里复现。
 - **长时间运行**：真实进程只跑了约 25 分钟。跨日 / 跨月、事件 30 天保留期的清理、连续多天后的内存与库体积，都只有自动化测试。
-- **Docker 部署**没有实际构建与启动（联调规则不允许启动 Docker）；P2 的 compose 改动只过了脚本级的检查（`make test-ops`）。
 - 本机没有安装 Playwright 自带的 Chromium，端到端测试用的是本机 Chrome（`E2E_BROWSER_CHANNEL=chrome`）。
 
 ### P2 已知限制
@@ -1212,12 +1311,12 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 
 ### P3 部署与运维变更
 
-升级命令不变：`git pull && docker compose -f ops/compose.yml up -d --build`。**`ops/.env` 不需要新增任何必填项**，`CHAIN_*` 全部有默认值。
+升级命令见「[更新版本](#更新版本)」。**`ops/.env` 不需要新增任何必填项**，`CHAIN_*` 全部有默认值。
 
 **升级顺序**：中继必须先换成认识新块的版本，再起 `chain`。
 
-1. 上面这条命令已经保证先后：`chain` 要等新的中继健康才启动。
-2. 分步升级时：先 `dc up -d --build relay`，等 `dc ps` 显示健康，再 `dc up -d --build chain`（会一起拉起 `market`）。
+1. 那里的命令已经保证先后：`chain` 要等新的中继健康才启动。
+2. 分步升级时：换好 `IMAGE_TAG` 并 `dc build` 之后，先 `dc up -d --no-build relay`，等 `dc ps` 显示健康，再 `dc up -d --no-build chain`（会一起拉起 `market`）。
 3. 顺序反了不损坏数据：中继以 `unknown_block` 拒收，`chain` 记为健康异常并写日志，下一轮照常再发，中继升级后自动恢复。
 4. 前端先升、后升都行；块还没有数据时卡片显示「暂无数据」。
 5. 回退：`dc stop chain` 即可，其余服务不依赖它；中继会留着最后一次的块，页面随后标为过期。
@@ -1231,16 +1330,15 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 - **健康检查**：做法与 `market` 相同，由 `ops/chain-healthcheck.py` 读状态文件里「上次成功采集 / 发布」的时刻，
   任一超过 `CHAIN_HEALTH_MAX_AGE_S`（默认 300 秒）即 `unhealthy`。覆盖率与近一小时权重只打印出来供人看，不参与判定。
 - **优雅停止**：`CHAIN_STOP_GRACE_PERIOD` 默认 45 秒。
-- **备份**：`ops/backup.sh` 现在备份四个库，每天的目录是 `YYYY-MM-DD/{relay.db, squeeze.db, market.db, chain.db, blocks.tar.gz}`。
+- **备份**：`ops/backup.sh` 把 `chain.db` 也备上，一共四个库。
   - 新增必填变量 `CHAIN_DB_PATH`（compose 已自动设置；在 compose 之外直接调用脚本的要自己补上）。
   - `chain` 从没启动过、库文件不存在时，该项记为失败（退出码 1），其余项照常备份。
   - 四个库的备份都改为先固定一个读快照再拷贝。原来的写法遇到别的进程一直在写库时会不停从头重来，
     `chain.db` 每 5 秒落一次库，体积上来以后就备份不完。
-  - 恢复时把 `chain` 加进停启列表：`dc stop relay squeeze market chain`，拷回 `chain.db` 并删掉同名的 `-wal` / `-shm`，再 `dc start`。
-    库丢了也能重来，但大额成交、覆盖率曲线、动向与强平记录补不回来。
+  - 恢复步骤见「[恢复](#恢复)」。库丢了也能重来，但大额成交、覆盖率曲线、动向与强平记录补不回来。
 - **容器里跑工具**用 `exec`，不用停服务：`dc exec chain python -m chain budget-report --hours 24`，`smoke`、`liq-calibrate`、`cex-replay` 同理。
   不要用 `dc run`（会抢 `chain` 的固定地址），也不要在容器里跑 `once`（会与常驻服务抢额度）。
-- **生产环境调阈值**：改仓库里的 `services/chain/src/chain/rules/*.json` 再 `dc up -d --build chain`；
+- **生产环境调阈值**：改仓库里的 `services/chain/src/chain/rules/*.json`，换一个 `IMAGE_TAG` 再 `dc build && dc up -d --no-build`；
   或者把自己的规则目录挂进容器，并在 `ops/.env` 里把 `CHAIN_RULES_DIR` 设成**容器里**的路径。
 - **日志**：`dc logs -f --tail 200 chain`。
 
@@ -1403,15 +1501,13 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 - 大户强平只遇到过「排查后否定」的真实案例，「确认强平」没有遇到。
 - 动向夹具里的期望值还没有人工逐条核对过（规格第 14 节要求核对一次）。
 - 默认的 860 权重 / 分只在本机真实跑过 9 分钟（2026-12-24）：平均每分钟 872，任意 60 秒最高 1048，没有触发 429，
-  覆盖率从 29% 升到 63%。跑满 24 小时后的覆盖率与 429 次数仍然没有实测。
+  覆盖率从 29% 升到 63%。随后连续跑了约 7.5 小时：没有触发 429，覆盖率 85.6%。跑满 24 小时后的覆盖率与 429 次数仍然没有实测。
 - 校准工具只在合成数据上还原过预设的权重。
 
 部署与运行：
 
-- **没有构建镜像、没有启动 compose**（联调规则不允许启动 Docker）。因此容器里的这些行为都没有验证：
-  只读挂载打开正在写的行情库、探活、SIGTERM 收尾、数据卷权限、固定地址与白名单。
-- 备份脚本只在 macOS 自带版本的 sqlite3 上测过，没有在镜像里的 Debian 版本上测。
-- 长时间运行后的内存、`chain.db` 体积、WebSocket 反复重连、过期数据清理。
+- 容器里只读打开正在写的行情库、探活、停止、数据卷权限、固定地址与白名单，以及备份与恢复，已在 2026-12-24 实测，见「[部署验证记录](#部署验证记录2026-12-24本机-docker-desktop)」。
+- 运行超过 8 小时之后的内存、`chain.db` 体积、WebSocket 反复重连、过期数据清理。
 - 链上哨兵没有向任何真实推送渠道发过消息。
 - 前端没有在 Safari、Firefox、真机触屏与读屏软件上看过。
 - 本机没有 shellcheck，运维脚本只做了语法检查与黑盒测试。
@@ -1532,7 +1628,8 @@ P0–P2 的步骤照旧；因子、评分与宏观随 `make market-run` 一起�
 | `make p4-import-baseline P4_FILE=<文件>` | 把研究库算好的标准化基线回灌进行情库，**会写 `market.db`** |
 | `make research ARGS="…"` / `make market-p4 ARGS="…"` | 其余子命令的通用入口，原样转给 `python -m research` / `python -m market.p4`（按空格拆参数，路径里不要带空格） |
 
-- 等价的直接写法：`python -m research <backfill|status|export|import|panel|study|fit|eval|pivots> …`、
+- 等价的直接写法：`python -m research <backfill | status | export bars | export panel | import p2 | import market-panel | panel build |
+  study factors | study events | fit scorer | eval scorer | pivots init> …`、
   `python -m market.p4 <long-replay|replay-diff|export-panel|import-baseline|outcomes-import|rescore> …`，每条都有 `--help`。
   日期按 UTC 解释，`P4_FROM` 不给就取 `RESEARCH_FROM`。退出码 0 成功、1 运行失败、2 参数或配置不对。
 - **留出集**：最近 20% 的历史封存不看。读它要自己敲完整命令并加 `--unseal-holdout`，每次开封都会登记、写在报告首页；
@@ -1586,6 +1683,7 @@ make research ARGS="eval scorer --panel a1 --rules data/research/runs/<run_id>/s
 ```bash
 dc run --rm research python -m research backfill --source all
 dc run --rm research                                   # 不带命令就是看覆盖范围
+dc run --rm research python -m research panel build --to 2026-12-01 --panel a1   # 结束日期自己定
 dc run --rm research python -m research export panel --panel a1 --seedable --out /exchange/baseline.jsonl
 dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jsonl
 ```
@@ -1596,10 +1694,10 @@ dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jso
 
 ### P4 部署与运维变更
 
-升级方式不变：`git pull && docker compose -f ops/compose.yml up -d --build`。**`ops/.env` 不需要新增任何必填项**，
+升级方式见「[更新版本](#更新版本)」。**`ops/.env` 不需要新增任何必填项**，
 新变量都有默认值；管理后台默认不启动。
 
-- **中继与行情服务必须同批升级**（上面这条命令就是同批）：`pivots` 与 `macro` 的契约版本从 1.0 升到 1.1，写入口按版本号精确匹配，
+- **中继与行情服务必须同批升级**（那里的命令就是同批）：`pivots` 与 `macro` 的契约版本从 1.0 升到 1.1，写入口按版本号精确匹配，
   先升哪一边都会有一段时间拒收（HTTP 422）。升级窗口里出现几条拒收是预期的，下一轮发布即恢复；`macro` 一小时发布一次，恢复得最慢。
 - **共用的 Python 镜像多了一个前端构建阶段**：管理后台的静态文件打在镜像的 `/srv/admin` 里，第一次构建会慢一些、需要访问 npm。
 - **新增三个数据卷**：`relay_archive`（归档库，`/archive`）、`research_data`（研究库）、`p4_exchange`（文件交换，`/exchange`）。
@@ -1630,6 +1728,7 @@ dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jso
 #### 快照归档与回放
 
 中继把收到的每个块压缩后存进单独的归档库：7 天内全留，7–30 天每 5 分钟一份，再往前每小时一份，超过 365 天删除。
+归档写不进时日志里有 `archive_not_writable`（带属主与权限位），其余功能不受影响；改好权限、或直接删掉归档文件，都会自动恢复，不用重启。
 归档坏了、慢了都不影响块的接收，只会丢归档。终端页地址带 `?at=<毫秒>` 就是回放；它显示的是**当时页面上的内容**，不是按现在的规则重算的结果。
 接口是 `GET /api/history/index` 与 `GET /api/history/<块名>?at=<毫秒>`，都要登录，默认能回看 30 天、每个会话每分钟 600 次。
 卡片上标的是内容生成的时刻；看 7 天以前的时刻时，内容最多会早 5 分钟，页面横幅会说明。
@@ -1787,9 +1886,8 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 
 ### P4 未核实项
 
-- **没有启动过 Docker**（开发规则不允许）：镜像构建、三个新数据卷的属主、`dc run research`、备份归档库都只过了脚本级检查（`make test-ops`）。
-  管理后台的构建阶段用同一份文件清单在本机模拟过一遍，能产出页面。
-- **管理后台经容器端口映射与 SSH 隧道访问没有实测**，容器里看到的来源地址要按上面的步骤现场读；只用 Chrome 试过，Firefox 与 Safari 没试。
+- **管理后台经 SSH 隧道访问没有实测**；经容器端口映射访问与来源地址白名单已在 2026-12-24 实测，见「[部署验证记录](#部署验证记录2026-12-24本机-docker-desktop)」。
+  只用 Chrome 试过，Firefox 与 Safari 没试。
 - **全量回补只在本机、本机的出口 IP 上跑过一次**（结果见上面的联调记录），部署机上与行情服务共用出口时的限流表现未知。
   Deribit 与稳定币接口没有公布限流数值。
 - **留出集（2025-07-31 之后）没有打开过**，因子研究、事件研究、定权与初始组合库的数字全部来自开发区，样本外表现未知。
@@ -1843,7 +1941,7 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 `RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 仍是模板里的 `CHANGE_ME…` 占位值或不足 32 个字符时同样拒绝启动。
 
 部署时由 compose 自动设置、不需要手填的：`RELAY_DB_URL`、`RELAY_DATA_DIR`、`SQUEEZE_DB_URL`、`RELAY_INGEST_URL`、
-`RELAY_INGEST_ALLOW_IPS`（妖币雷达容器的固定地址）、`RELAY_TRUSTED_PROXIES`（Caddy 容器的固定地址）。
+`RELAY_INGEST_ALLOW_IPS`（三个采集容器的固定地址）、`RELAY_TRUSTED_PROXIES`（Caddy 容器的固定地址）。
 生产环境不设 `RELAY_STATIC_DIR`，静态文件由 Caddy 托管。
 
 只在 `ops/` 里使用的变量（站点、备份、网段、代理超时、日志轮转）见 `ops/.env.example`。
@@ -1878,21 +1976,43 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
   浏览器控制台没有任何拦截记录。
 - `make dev`（中继 + vite，`/api` 与 SSE 经 vite 代理）、`make code`、`make seed`、`make e2e` 均实际跑通。
 
+## 部署验证记录（2026-12-24，本机 Docker Desktop）
+
+环境：Apple 芯片的 Mac，Docker Engine 29、Compose 5.7，全新的数据卷，真实连接各交易所公开接口。只有域名是 `localhost`（Caddy 自签证书）。
+
+| 验证内容 | 结果 |
+| --- | --- |
+| 镜像 | arm64 与 amd64 都能构建；amd64 在模拟环境里能导入全部服务。Python 327 MB、网页 89 MB |
+| 首次启动 | 6 秒起完五个容器；约 8 分半后 19 个数据块全部可读（时间表见「[启动](#4-启动)」）；63 天历史 8 分 19 秒拉完，共 53.8 万根 K 线 |
+| 资源 | 五个容器合计约 570 MB 内存；市场服务占 10%–40% 单核，其余更低 |
+| 网关 | TLS、跳转、安全头、缓存策略、登录、异源拒绝、请求体上限、写入口与管理口不可达等 25 项全部通过；下发的前端文件与构建产物逐字节一致 |
+| 实时通道 | 实时价每秒一条，没有被攒批；心跳正常 |
+| 访客地址 | 默认忽略伪造的 `X-Forwarded-For`；设了 `CDN_TRUSTED_RANGES` 与 `CDN_CLIENT_IP_HEADER` 后按 CDN 给的地址识别 |
+| 容器加固 | uid 10001、只读根文件系统、无 capabilities、`no-new-privileges`、描述符上限 65536；链上服务写不了行情库；只有管理口映射到宿主机且只绑 `127.0.0.1` |
+| 停止 | 市场与链上约 5.5 秒，中继 0.5 秒，妖币雷达在扫描途中 0.3–0.5 秒；都做完了收尾 |
+| 中继故障 | 停掉后首页仍能打开、接口返回 502；约 6 分半后采集服务判为不健康；中继恢复后自动续上，登录态不丢 |
+| 升级与回滚 | 按「[更新版本](#更新版本)」执行：升级约 19 秒，用旧提交的编排文件加旧镜像回滚约 18 秒，数据与登录态都在 |
+| 备份 | 服务运行中 5 秒完成（四个库共 90 MB，压缩后 31 MB）；三份备份测试在镜像里（bash 5.2、GNU 工具、sqlite 3.40.1）以 uid 10001 全部通过 |
+| 恢复 | 3.6 秒完成；服务在运行时（包括空闲的妖币雷达）、胡椒不对时都会拒绝，线上数据不动 |
+| 库文件归 root | 四个服务都立即报错并反复重启，日志写明属主；改回属主后恢复正常 |
+| 权限故障 | 库、数据目录、备份目录、块目录的属主或权限位弄错共九种，照日志里的命令执行后备份与恢复都能继续 |
+| 研究任务 | `dc --profile tools run --rm research` 正常结束；没有在容器里跑过回补 |
+
+这次实测发现并修掉的问题：刚启动就停止会卡满宽限期被强杀、妖币雷达扫描途中不响应停止、库文件只读时链上服务假健康、升级前的备份会被当天的定时备份覆盖、
+空库被当成好备份、缺镜像时会悄悄现场构建、Bybit 的服务端临时错误不重试、妖币雷达开着库时恢复脚本探不出来。
+
 ## 未核实项
 
 下面这些**没有被实际验证**，上线前请逐项确认。
 
 ### 运维（ops/）
 
-- **镜像没有实际构建过，compose 没有 `up` 过**（联调阶段按要求不启动 Docker）。`ops/docker/Dockerfile.python` 的两步
-  `uv sync` 只在本机用同样的参数模拟通过；`ops/compose.yml` 只通过了 `docker compose config` 解析。
-  `Dockerfile.web` 里的 `pnpm install --frozen-lockfile && pnpm build` 没有在容器里跑过
-  （`node:22-bookworm-slim` 的小版本是否满足 `web/package.json` 要求的 Node ≥ 22.22 也未核实）。
-- **Caddyfile 没有用 `caddy validate` 校验过**（本机没有 caddy）。首次部署前执行：
-  `docker run --rm -e SITE_ADDRESS=example.com -e ACME_EMAIL=a@example.com -e RELAY_UPSTREAM=relay:8080 -v "$PWD/ops/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile`
-- **经过 Caddy 之后的行为**：SSE 是否不被缓冲、断开是否及时传到中继、`Host` 头是否原样透传（中继的 Origin 同源检查依赖它）、
-  `X-Forwarded-For` 的解析（`RELAY_TRUSTED_PROXIES` 传的是 Caddy 的固定 IP，中继按 IP / CIDR 解析，格式已对上）——都没有实测。
-- **容器加固选项**（只读根文件系统、丢弃全部 capabilities、`no-new-privileges`）与 **Docker 卷上的在线备份** 没有实测。
+镜像构建、整套启动、经 Caddy 的行为、容器加固、升级回滚、备份恢复已在 2026-12-24 实测，见「[部署验证记录](#部署验证记录2026-12-24本机-docker-desktop)」。还没有验证的：
+
+- **真实域名与证书**：本机只用 Caddy 自签的本地证书跑过，没有向 Let's Encrypt 申请过证书，续期也没有见过。
+- **Linux 上的真实访客地址**：macOS 的 Docker Desktop 会把所有访客都变成网关地址，只能在云主机上确认；开启 IPv6 同样没有实测。
+- **没有在真实的 Linux 云主机上部署过**：amd64 镜像只在本机模拟环境里构建并导入过全部服务，没有长时间运行。
+- 本机的自签证书不受浏览器信任，所以没有在浏览器里打开容器提供的页面，只核对了下发的文件；页面本身由端到端测试在非 Docker 环境里覆盖。
 - **shellcheck** 本机未安装，脚本只做了 `bash -n` 语法检查与黑盒测试；shell 脚本没有量行覆盖率。
 
 ### 采集器（交易所接口）
@@ -1916,11 +2036,10 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 
 - **归因回填没有对真实 K 线跑过**：需要信号满 4 小时以上，联调时只跑了一轮；逻辑只由构造数据的单元测试覆盖。
 - `python -m squeeze run` 常驻模式的 SIGINT / SIGTERM 退出只在测试里用事件模拟过。
-- 规则文件随 wheel 打包（非可编辑安装时 `importlib.resources` 能否读到 `rules/v0_1.json`）只在 Dockerfile 的本机模拟里间接验证。
 
 ### 中继
 
-- **Docker 下的真实客户端 IP 没有实测**：`client_ip_not_preserved` 告警只在单元测试里验证过；
+- **Linux 上能否拿到真实客户端 IP 没有实测**：在 Docker Desktop 上，拿不到真实地址时确实会打 `client_ip_not_preserved`；
   compose 网络是否需要开 IPv6、宿主机 userland-proxy 是否改写源地址，都要在真实部署上确认（见「已知限制」）。
 - 写入口的防重放（同一签名在时间窗内不能第二次改变块）只有进程内缓存，中继重启后时间窗内的旧请求理论上可以再放一次。
 - 没有做压力测试：SSE 订阅者上限 2000、每订阅者队列 32 是估的默认值。
@@ -1950,10 +2069,15 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **全局登录限速**（默认 300 次 / 10 分钟）可以被多 IP 的攻击者刷满，导致所有人暂时无法登录；限速状态在内存里，重启清零。
   这是规格 5.1 定下的基线，本期不改；被刷满时中继会打 `login_rate_limited`（`scope=global`）告警日志，
   需要更强的防护请在 Caddy 之前加一层按 IP 限速（Caddy 标准镜像不带限速模块）或接 CDN / WAF。
+  接 CDN / WAF 时必须把它的回源网段（空格分隔）填进 `ops/.env` 的 `CDN_TRUSTED_RANGES`：不填的话登录限速按 CDN 节点计数，
+  同一节点后面的用户会互相挤占名额，而且没有告警。Cloudflare 还要设 `CDN_CLIENT_IP_HEADER=CF-Connecting-IP`。
+  然后在云厂商的安全组里只放行这些网段访问 80 / 443（ufw 拦不住 Docker 发布的端口），否则别人可以绕开 CDN 直连源站。
+  Caddy 起不来时看 `dc logs caddy`，多半是网段写成了逗号分隔。
 - **限速与审计按「真实客户端 IP」**：中继只信任 `RELAY_TRUSTED_PROXIES` 里的代理传来的 `X-Forwarded-For`。
   如果 Docker 把入站连接的源地址改写成了网关地址（宿主机开了 IPv6 而容器网络没开、userland-proxy 等情况），
   所有用户会被当成同一个内网 IP，共用每 IP 10 次的登录名额。中继发现经可信代理解析出的仍是内网地址时会打
-  `client_ip_not_preserved` 告警日志——部署后请用外网设备登录一次并确认日志里没有它。
+  `client_ip_not_preserved` 告警日志——部署后请用外网设备登录一次并确认日志里没有它。域名有 AAAA 记录的，
+  IPv4 与 IPv6 要各试一次（`curl -4`、`curl -6`）：只用 IPv4 试一定通过，看不出问题。
 - **同一会话最多 4 条实时通道**（`RELAY_SSE_MAX_PER_SESSION`）：超出的返回 429 `too_many_streams`，页面自动退回轮询。
   同一浏览器开很多标签页时，多出来的标签页数据会慢一些（实时通道不可用时每 60 秒轮询一次）。
 - **`login_audit` 只保留 30 天**（`RELAY_AUDIT_RETENTION_DAYS`）；被限速挡掉的登录尝试每个 IP 每个限速窗口只记一条
@@ -1963,11 +2087,13 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **4h 涨跌幅**在拿不到恰好 4 小时前的 K 线时按相邻 K 线估算，只用于展示，不参与评分。
 - **归因回填放弃**的窗口（超过 `SQUEEZE_BACKFILL_GIVE_UP_H` 仍无完整 K 线）会记 `backfill_given_up` 日志并落库，
   本轮 `run.errors` 里有一条汇总；页面上这类信号的收益列是空的，没有单独标注「无法回填」。
-- **`RELAY_CODE_PEPPER` 不能轮换**；数据库没有迁移机制（只有 `create_all`，本次新增的 `signal_give_ups` 表会自动创建）。
+- **`RELAY_CODE_PEPPER` 不能轮换**。
+- **库结构**：`market.db` 与 `chain.db` 带版本号，新版本会自动逐级升级，旧版本遇到更新的库会拒绝启动（不能直接回退，见「更新版本」）；
+  `relay.db` 与 `squeeze.db` 没有迁移机制，只会自动建缺少的表，给已有的表加列不会自动生效。
 - **写入口的网络隔离不彻底**：compose 里中继同时在 edge 与 ingest 两张网上且写入口监听 `0.0.0.0`，Caddy 容器在网络层能连到写入口端口，
   靠来源 IP 白名单与 HMAC 签名两层兜底。
 - **妖币雷达容器没有健康检查**，只有重启策略；数据是否新鲜靠前端的延迟 / 过期告警体现。
-- **备份默认写在同一台机器上**，异地同步需要自己配置。
+- **备份默认写在同一台机器上**，异地同步需要自己配置；`ops/.env` 不在备份里，要另外保存。
 - 中继收到 SIGTERM 优雅关闭后以 143 退出（uvicorn 的信号重放行为），不是 0。
 - 前端没有做路由级拆包与表格虚拟滚动（P0 数据量下不需要）；时间按浏览器本地时区显示。
 - `.gitignore` 是否把该忽略的都忽略了（`data/`、`.env*`、两份不入库的文档）没有在本次联调里实际验证：联调全程不做任何 git 操作。
