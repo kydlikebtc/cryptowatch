@@ -63,7 +63,11 @@ _CALIBRATION_CN: Final[dict[CalibrationStatus, str]] = {
 }
 _BATCH_DIR: Final[dict[BatchSide, LadderDir]] = {"long": 1, "short": -1, "unknown": 0}
 _BATCH_GONE: Final = ("cleared", "expired")
-_SMART_ACTIONS: Final = ("open", "flip")
+_EXIT_CN: Final = {
+    ("reduce", "long"): "减多", ("close", "long"): "平多",
+    ("reduce", "short"): "减空", ("close", "short"): "平空",
+}  # fmt: skip
+"""减仓与平仓的叫法；动作按它推动价格的方向归类，所以平多、减多算空方，平空、减空算多方。"""
 
 
 def _usd(value: float) -> str:
@@ -227,11 +231,20 @@ def _hl_liq_past(maker: _Maker, event: HlLiqEvent, symbol: str) -> LadderItem:
     )  # fmt: skip
 
 
+def _smart_move(event: SmartEvent) -> tuple[str, LadderDir]:
+    """（叫法, 方向）。`event.side` 对平仓是被平掉的那一侧，对其余动作是动作后持有的一侧。"""
+    held: LadderDir = 1 if event.side == "long" else -1
+    exit_word = _EXIT_CN.get((event.action, event.side))
+    if exit_word is None:
+        return ("做多" if held == 1 else "做空"), held
+    return exit_word, -1 if held == 1 else 1
+
+
 def _hl_smart(maker: _Maker, event: SmartEvent, hl: HlPositionsBlock) -> LadderItem:
     rules = maker.rules.priority.hl_smart
     base = rules.untagged if event.tag is None else rules.by_tag[event.tag]
     tag = "画像中" if event.tag is None else _TAG_CN[event.tag]
-    word = "做多" if event.side == "long" else "做空"
+    word, direction = _smart_move(event)
     kv = (
         ("地址", event.addr_short),
         ("标签", tag),
@@ -243,7 +256,7 @@ def _hl_smart(maker: _Maker, event: SmartEvent, hl: HlPositionsBlock) -> LadderI
         event.price, "hl_smart", f"{tag}{'鲸' if event.is_whale else ''}{word}",
         f"{_ACTION_CN[event.action]} {event.delta_btc:g} {hl.symbol}",
         base + (rules.whale_bonus if event.is_whale else 0), kv, event.delta_usd_m,
-        time_ms=event.ts_ms, direction=1 if event.side == "long" else -1,
+        time_ms=event.ts_ms, direction=direction,
     )  # fmt: skip
 
 
@@ -290,7 +303,7 @@ def _past(
     items: list[LadderItem] = []
     if hl is not None:
         items += [_hl_liq_past(maker, e, hl.symbol) for e in hl.liq_events]
-        items += [_hl_smart(maker, e, hl) for e in hl.smart_events if e.action in _SMART_ACTIONS]
+        items += [_hl_smart(maker, e, hl) for e in hl.smart_events]
     if liq_est is not None:
         items += [_swept(maker, row, liq_est) for row in liq_est.swept]
     if cex is not None:
@@ -315,14 +328,15 @@ def build_chain_ladder(
     """七个类别的条目；任一来源为 None 时只是少几类，不报错。
 
     对照基准：用契约样例的三个块与 `hl.price` 调用，结果应与 `contract.samples` 的 `chain_ladder`
-    样例逐条相同（条目文案、优先级、kv 都以样例为准）。
+    样例逐条相同（条目文案、优先级、kv 都以样例为准；样例里的动向只列了开仓与反手）。
 
     - `strength`：优先级 ≥ `strength_high_min` 为 high，否则 med。`side` 由条目价位与 `price` 比较。
     - `hl_liq`：每侧按待清算额从大到小，条数 = `priority.hl_liq` 的长度；价位取档的中点，
       现价落在档内时保证空头在上、多头在下（`chain.calc.levels`）。
     - `hl_cost`：按带中点分上下两侧，每侧按名义额从大到小，条数 = `priority.hl_cost` 的长度。
     - `liq_est`：两档的全部带，价位取中点；未校准时金额为 null。
-    - 已发生的四类只取 `now_ms` 前 `past_window_h` 小时内的；`hl_smart` 只列开仓与反手；
+    - 已发生的四类只取 `now_ms` 前 `past_window_h` 小时内的；`hl_smart` 五种动作都列，
+      开多 / 加多 / 反手做多 / 平空 / 减空为多方，相反为空方，金额门槛是动向事件自己的 `min_usd`；
       `cex_batch` 只列在场的（不含已出清 / 已归档），窗口按 `first_ms` 判断。
     - `price` 为 None 时 `side` 一律 neutral，`hl_liq` / `hl_cost` 不输出。
     - 排序：upcoming 按 `(−price, −priority, cat, label)`；past 把 priority 换成 `time_ms`。

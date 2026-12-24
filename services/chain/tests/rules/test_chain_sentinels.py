@@ -26,6 +26,7 @@ DAY = 86_400
 # 规则标识: (类别, 严重度, 是否外推, 冷却秒, 阈值)
 SPEC: dict[str, tuple[str, str, bool, int, dict[str, float]]] = {
     "hl_smart_move": ("positioning", "warn", True, 0, {"min_usd": 1_000_000}),
+    "hl_smart_adjust": ("positioning", "info", False, 3_600, {"min_usd": 3_000_000}),
     "hl_whale_liq": (
         "positioning",
         "warn",
@@ -83,7 +84,7 @@ def _with_params(rule_id: str, **params: float) -> str:
 def test_default_file_covers_exactly_the_spec_rules() -> None:
     cfg = load_chain_sentinels()
     assert set(cfg.rules) == set(CHAIN_RULE_IDS) == set(SPEC)
-    assert len(CHAIN_RULE_IDS) == len(set(CHAIN_RULE_IDS)) == 10
+    assert len(CHAIN_RULE_IDS) == len(set(CHAIN_RULE_IDS)) == 11
     assert set(cfg.categories) == set(SENTINEL_CATS)
     assert set(cfg.notify.channels) == set(CHANNEL_NAMES)
 
@@ -103,7 +104,7 @@ def test_default_values_match_the_spec(rule_id: str) -> None:
 def test_one_shot_events_stay_deduplicated_long_after_they_leave_the_block() -> None:
     """去重靠库里的旧事件：保留期不能短于去重期，否则删掉之后会重复报。"""
     cfg = load_chain_sentinels()
-    for rule_id in ("hl_smart_move", "hl_whale_liq"):
+    for rule_id in ("hl_smart_move", "hl_smart_adjust", "hl_whale_liq"):
         assert cfg.rule(rule_id).dedup_s == 30 * DAY
     longest_s = max(rule.dedup_s for rule in cfg.rules.values())
     assert longest_s <= cfg.engine.retention_days * DAY
@@ -111,7 +112,7 @@ def test_one_shot_events_stay_deduplicated_long_after_they_leave_the_block() -> 
 
 def test_events_are_kept_long_enough_for_later_statistics() -> None:
     cfg = load_chain_sentinels()
-    assert cfg.rule_version == "chain-sentinel-rules-v2"
+    assert cfg.rule_version == "chain-sentinel-rules-v3"
     assert cfg.engine.retention_days == 400
 
 
@@ -156,6 +157,7 @@ def test_declared_params_fit_a_sentinelkit_registry() -> None:
     ("raw", "expected"),
     [
         (_with_params("hl_smart_move", min_usd=0), "rules.hl_smart_move.params.min_usd 必须大于 0"),
+        (_with_params("hl_smart_adjust", min_usd=999_999), "不能小于 hl_smart_move 的"),
         (_with_params("hl_whale_liq", alert_usd=999_999), "alert_usd 不能小于 min_usd"),
         (_with_params("hl_liq_magnet", rounds=2.5), "hl_liq_magnet.params.rounds 必须是整数"),
         (_with_params("hl_liq_wall_near", top_n=0.5), "hl_liq_wall_near.params.top_n 必须是整数"),

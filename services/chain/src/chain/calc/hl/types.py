@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from chain.calc.hl.group_flow import NO_FLOWS, GroupFlows
 from chain.domain import (
     HlCohortRow,
     HlCtx,
@@ -40,6 +41,7 @@ class HlBlockInputs:
         cohort_last: 没关闭的原班成员最近一次轮询的状态；不再被追踪（减到小额）的也在内。
         cohort_max_age_h: `cohort_last` 里多久以前的就不算数了。
         cohort_max_unknown_pct: 原班里不知道现状的初始数量占比超过它，剩仓比例给 null；None 不检查。
+        group_flows: 各群体近 1 / 24 小时的净变化；算不出的窗口为 None。
     """
 
     symbol: str
@@ -58,6 +60,7 @@ class HlBlockInputs:
     cohort_last: tuple[HlPositionCur, ...] = ()
     cohort_max_age_h: float = 0.0
     cohort_max_unknown_pct: float | None = None
+    group_flows: GroupFlows = NO_FLOWS
 
 
 @dataclass(frozen=True, slots=True)

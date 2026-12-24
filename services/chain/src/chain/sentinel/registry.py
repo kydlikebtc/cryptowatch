@@ -1,4 +1,4 @@
-"""P3 哨兵规则的注册表（规格第 10 节的 10 条）。"""
+"""P3 哨兵规则的注册表（规格第 10 节的 10 条，加 P6 规格 4.2 的加减仓一条）。"""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from chain.sentinel.rules.cex_tilt_consensus import cex_tilt_consensus
 from chain.sentinel.rules.chain_data_health import chain_data_health
 from chain.sentinel.rules.hl_liq_magnet import hl_liq_magnet
 from chain.sentinel.rules.hl_liq_wall_near import hl_liq_wall_near
+from chain.sentinel.rules.hl_smart_adjust import hl_smart_adjust
 from chain.sentinel.rules.hl_smart_move import hl_smart_move
 from chain.sentinel.rules.hl_whale_liq import hl_whale_liq
 from chain.sentinel.rules.liq_est_sweep import liq_est_sweep
@@ -25,6 +26,7 @@ __all__ = ["default_registry"]
 _RULES: Final[Mapping[str, tuple[ChainDataKind, Evaluate[ChainSnapshot]]]] = MappingProxyType(
     {
         "hl_smart_move": ("hl", hl_smart_move),
+        "hl_smart_adjust": ("hl", hl_smart_adjust),
         "hl_whale_liq": ("hl", hl_whale_liq),
         "hl_liq_magnet": ("hl", hl_liq_magnet),
         "hl_liq_wall_near": ("hl", hl_liq_wall_near),
@@ -51,7 +53,8 @@ def _spec(rule_id: str) -> RuleSpec[ChainSnapshot, ChainDataKind]:
 
 
 def default_registry() -> Registry[ChainSnapshot, ChainDataKind]:
-    """十条规则，顺序同 `CHAIN_RULE_IDS`；类别与阈值键取自 `CHAIN_RULE_CATS` / `CHAIN_RULE_PARAMS`。
+    """十一条规则，顺序同 `CHAIN_RULE_IDS`；类别与阈值键取自 `CHAIN_RULE_CATS` 与
+    `CHAIN_RULE_PARAMS`。
 
     运行时用法：`sentinelkit.evaluate_rules`（`available` 传 `available_kinds(snapshot)`）→
     `sentinelkit.run` → 落库 → `sentinelkit.notify` 推送。对快照的要求见 `chain.sentinel.rules`。

@@ -19,7 +19,8 @@ from .scenarios import busy_round
 
 SPECS = default_registry().specs
 NEEDS: dict[str, set[str]] = {
-    "hl_smart_move": {"hl"}, "hl_whale_liq": {"hl"}, "hl_liq_magnet": {"hl"},
+    "hl_smart_move": {"hl"}, "hl_smart_adjust": {"hl"},
+    "hl_whale_liq": {"hl"}, "hl_liq_magnet": {"hl"},
     "hl_liq_wall_near": {"hl"}, "cex_batch_new": {"cex"}, "cex_batch_state": {"cex"},
     "cex_tilt_consensus": {"cex"}, "liq_est_sweep": {"liq_est"},
     "big_taker_trade": {"big_trades"}, "chain_data_health": {"health"},
@@ -92,7 +93,16 @@ def test_wording_describes_and_never_instructs(cfg: EngineCfg) -> None:
 @pytest.mark.parametrize(
     ("rule_ids", "basis"),
     [
-        (("hl_smart_move", "hl_whale_liq", "hl_liq_magnet", "hl_liq_wall_near"), "实测"),
+        (
+            (
+                "hl_smart_move",
+                "hl_smart_adjust",
+                "hl_whale_liq",
+                "hl_liq_magnet",
+                "hl_liq_wall_near",
+            ),
+            "实测",
+        ),
         (("cex_batch_new", "cex_batch_state"), "估算"),
         (("cex_tilt_consensus",), "比例"),
         (("liq_est_sweep",), "模型估算"),

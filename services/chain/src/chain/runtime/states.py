@@ -15,6 +15,7 @@ __all__ = [
     "KEY_CALIBRATION",
     "KEY_COUNTERS",
     "KEY_HL_FLAGS",
+    "KEY_HL_GROUPS",
     "KEY_LIQ_EST",
     "KEY_MOVES",
     "Held",
@@ -30,6 +31,7 @@ _log = get_logger(__name__)
 
 KEY_MOVES: Final = "hl.moves"
 KEY_HL_FLAGS: Final = "hl.flags"
+KEY_HL_GROUPS: Final = "hl.groups"
 KEY_LIQ_EST: Final = "liq_est"
 KEY_CALIBRATION: Final = "liq_est.calibration"
 KEY_COUNTERS: Final = "sentinel.counters"

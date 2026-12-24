@@ -4,9 +4,18 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Final
 
-from chain.calc.hl._units import notional, pct_of, positive, total_size, upnl, usd_m
+from chain.calc.hl._units import (
+    notional,
+    pct_of,
+    positive,
+    show_price,
+    total_size,
+    upnl,
+    usd_m,
+)
 from chain.calc.mathx import floor_bin
 from chain.domain import HlPosition, PositionSide, TrackedPosition
 from contract import HL_GROUPS, QUADRANT_IDS, HlGroup, PnlQuadrant, QuadrantId, TagGroup
@@ -14,6 +23,8 @@ from contract import HL_GROUPS, QUADRANT_IDS, HlGroup, PnlQuadrant, QuadrantId, 
 __all__ = ["build_quadrants", "build_tag_groups", "net_upnl_pct"]
 
 _NET_DIGITS: Final = 4
+_PROFIT: Final = ("long_profit", "short_profit")
+_SIDES: Final[tuple[PositionSide, ...]] = ("long", "short")
 
 
 def _quadrant_of(position: HlPosition, price: float) -> QuadrantId:
@@ -65,31 +76,62 @@ def net_upnl_pct(fresh: Sequence[TrackedPosition], price: float) -> float | None
     return pct_of(pnl, total_size(positions) * price, _NET_DIGITS)
 
 
+@dataclass(frozen=True, slots=True)
+class _Side:
+    """一个群体里多头或空头这一侧；`TagGroup` 的字段逐个从这里来。"""
+
+    n: int
+    usd_m: float
+    avg_px: float | None
+    upnl_usd_m: float | None
+    win_pct: float | None
+
+
+def _side_of(members: Sequence[HlPosition], side: PositionSide, price: float | None) -> _Side:
+    held = [p for p in members if p.side == side]
+    size = total_size(held)
+    cost = math.fsum(abs(p.size_base) * p.entry_price for p in held)
+    avg_px = show_price(cost / size) if size > 0 else None
+    if price is None:
+        reported = usd_m(math.fsum(p.position_usd for p in held))
+        return _Side(len(held), reported, avg_px, None, None)
+    return _Side(
+        n=len(held),
+        usd_m=usd_m(math.fsum(notional(p, price) for p in held)),
+        avg_px=avg_px,
+        upnl_usd_m=usd_m(math.fsum(upnl(p, price) for p in held)),
+        win_pct=pct_of(sum(_quadrant_of(p, price) in _PROFIT for p in held), len(held)),
+    )
+
+
 def build_tag_groups(fresh: Sequence[TrackedPosition], price: float | None) -> tuple[TagGroup, ...]:
     """固定 5 行，顺序同 `contract.HL_GROUPS`；画像中（tag 为 None）的地址只可能进 whale 行。
 
-    Args:
-        price: 为 None 时用仓位自带的 `position_usd`。
-    """
+    多空两侧各给户数、金额、按仓位数量加权的开仓均价、浮盈亏与浮盈户占比；某一侧没有仓位时均价与
+    占比为 null，不是 0。浮盈的口径同四象限：均价恰好等于现价算浮盈。净变化由 `with_flows` 填。
 
-    def side_usd_m(members: Sequence[HlPosition], side: PositionSide) -> float:
-        return usd_m(
-            math.fsum(
-                p.position_usd if price is None else notional(p, price)
-                for p in members
-                if p.side == side
-            )
-        )
+    Args:
+        price: 为 None 时金额用仓位自带的 `position_usd`，浮盈亏与占比给 null（没有现价算不出）。
+    """
 
     def row(group: HlGroup) -> TagGroup:
         members = [
             r.position for r in fresh if (r.is_whale if group == "whale" else r.tag == group)
         ]
+        long, short = (_side_of(members, side, price) for side in _SIDES)
         return TagGroup(
             tag=group,
             n=len(members),
-            long_usd_m=side_usd_m(members, "long"),
-            short_usd_m=side_usd_m(members, "short"),
+            long_usd_m=long.usd_m,
+            short_usd_m=short.usd_m,
+            long_n=long.n,
+            short_n=short.n,
+            long_avg_px=long.avg_px,
+            short_avg_px=short.avg_px,
+            long_upnl_usd_m=long.upnl_usd_m,
+            short_upnl_usd_m=short.upnl_usd_m,
+            long_win_pct=long.win_pct,
+            short_win_pct=short.win_pct,
         )
 
     return tuple(row(group) for group in HL_GROUPS)

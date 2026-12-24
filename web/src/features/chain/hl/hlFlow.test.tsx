@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { TagGroupSchema } from "../../../contract/index.ts";
 import { blockFixture } from "../../../test/fixtures.ts";
 import { panel } from "../../../test/terminal.tsx";
 import { censusEnvelope, hlEnvelope, renderChain } from "../testSupport.ts";
@@ -23,6 +24,61 @@ describe("HlSmartFlowCard", () => {
     expect(table.getByRole("row", { name: /常盈利 46 .*−\$91\.6M/ })).toBeInTheDocument();
     expect(table.getByRole("row", { name: /^鲸 61/ })).toBeInTheDocument();
     expect(screen.getByText(/各行不能相加/)).toBeInTheDocument();
+  });
+
+  it("多空左右对照：各侧户数、均价、浮盈亏与浮盈户占比", async () => {
+    await renderChain(<HlSmartFlowCard />);
+    const table = within(screen.getByRole("table", { name: "各群体当前持仓" }));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "群体",
+      "户数",
+      "多头",
+      "空头",
+      "净持仓",
+    ]);
+    const cells = within(table.getByRole("row", { name: /^常盈利/ })).getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("$120.8M19 户 · 均价 93,820浮盈亏 +$4.4M · 84% 户浮盈");
+    expect(cells[2]).toHaveTextContent("$212.3M27 户 · 均价 99,640浮盈亏 +$4.9M · 81% 户浮盈");
+    expect(screen.getByText(/只统计已追踪的地址，不是全市场/)).toBeInTheDocument();
+  });
+
+  it("净变化把加减仓与追踪范围变化分开写", async () => {
+    await renderChain(<HlSmartFlowCard />);
+    const table = within(screen.getByRole("table", { name: "各群体净变化" }));
+    const cells = within(table.getByRole("row", { name: /^普通/ })).getAllByRole("cell");
+    expect(cells.map((cell) => cell.textContent)).toEqual(["+11837 户动过", "+6.2", "−343268 户动过", "+415"]);
+  });
+
+  it("某一侧没人持仓写「无持仓」；窗口算不出写「未知」", async () => {
+    const [smart, ...rest] = payload.tags;
+    const oneSided = {
+      ...smart!,
+      n: 27,
+      long_usd_m: 0,
+      long_n: 0,
+      long_avg_px: null,
+      long_upnl_usd_m: 0,
+      long_win_pct: null,
+      flow_24h: null,
+    };
+    await renderChain(<HlSmartFlowCard />, { hl_positions: hlEnvelope({ tags: [oneSided, ...rest] }) });
+    const held = within(screen.getByRole("table", { name: "各群体当前持仓" }));
+    expect(within(held.getByRole("row", { name: /^常盈利/ })).getAllByRole("cell")[1]).toHaveTextContent("$0无持仓");
+    const flows = within(screen.getByRole("table", { name: "各群体净变化" }));
+    const cells = within(flows.getByRole("row", { name: /^常盈利/ })).getAllByRole("cell");
+    expect(cells.map((cell) => cell.textContent)).toEqual(["−1431 户动过", "0.0", "未知"]);
+  });
+
+  it("旧快照没有两侧明细与净变化：写「—」与「未知」，不写 0", async () => {
+    const tags = payload.tags.map((tag) =>
+      TagGroupSchema.parse({ tag: tag.tag, n: tag.n, long_usd_m: tag.long_usd_m, short_usd_m: tag.short_usd_m }),
+    );
+    await renderChain(<HlSmartFlowCard />, { hl_positions: hlEnvelope({ tags }) });
+    const held = within(screen.getByRole("table", { name: "各群体当前持仓" }));
+    expect(within(held.getByRole("row", { name: /^常盈利/ })).getAllByRole("cell")[1]).toHaveTextContent(
+      "$120.8M— 户 · 均价 —浮盈亏 — · 浮盈户 —",
+    );
+    expect(screen.getAllByText("未知")).toHaveLength(10);
   });
 
   it("没核对的动作标「待核对」，空字段写「待确认」", async () => {

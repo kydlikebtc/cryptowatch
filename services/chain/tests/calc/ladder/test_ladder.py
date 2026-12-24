@@ -47,8 +47,14 @@ def _priorities(**changes: Any) -> ChainLadderRules:
     return RULES.model_copy(update={"priority": RULES.priority.model_copy(update=changes)})
 
 
+def _entries_only(hl: HlPositionsBlock) -> HlPositionsBlock:
+    """只留开仓与反手：契约样例的梯度条目是按这两种动作写的。"""
+    kept = tuple(e for e in hl.smart_events if e.action in ("open", "flip"))
+    return hl.model_copy(update={"smart_events": kept})
+
+
 def test_reproduces_the_contract_sample_item_by_item() -> None:
-    built = _build()
+    built = _build(hl=_entries_only(HL))
     for got, want in zip(built.upcoming, SAMPLE.upcoming, strict=True):
         assert got == want
     for got, want in zip(built.past, SAMPLE.past, strict=True):
@@ -211,10 +217,31 @@ def test_past_window_is_applied_to_every_past_category() -> None:
         assert _of(_build(now_ms=newest + kept + 1), cat) == []
 
 
-def test_smart_lists_only_opens_and_flips() -> None:
-    actions = {e.action for e in HL.smart_events}
-    assert actions == {"open", "add", "reduce", "close", "flip"}
-    assert {i.detail.split()[0] for i in _of(_build(), "hl_smart")} == {"开仓", "反手"}
+def test_smart_lists_every_kind_of_move() -> None:
+    items = _of(_build(), "hl_smart")
+    assert len(items) == len(HL.smart_events)
+    assert {i.detail.split()[0] for i in items} == {"开仓", "加仓", "减仓", "平仓", "反手"}
+
+
+@pytest.mark.parametrize(
+    ("action", "side", "word", "direction"),
+    [
+        ("open", "long", "做多", 1), ("open", "short", "做空", -1),
+        ("add", "long", "做多", 1), ("add", "short", "做空", -1),
+        ("flip", "long", "做多", 1), ("flip", "short", "做空", -1),
+        ("reduce", "long", "减多", -1), ("reduce", "short", "减空", 1),
+        ("close", "long", "平多", -1), ("close", "short", "平空", 1),
+    ],
+)  # fmt: skip
+def test_smart_direction_is_the_side_that_traded(
+    action: str, side: str, word: str, direction: int
+) -> None:
+    """平多、减多是卖出，归空方；平空、减空是买入，归多方。"""
+    base: SmartEvent = next(e for e in HL.smart_events if e.action == "flip")
+    event = base.model_copy(update={"action": action, "side": side, "tag": "weak"})
+    (item,) = _of(_build(hl=HL.model_copy(update={"smart_events": (event,)})), "hl_smart")
+    assert (item.label.endswith(word), item.dir) == (True, direction)
+    assert item.amount_m == event.delta_usd_m
 
 
 @pytest.mark.parametrize(

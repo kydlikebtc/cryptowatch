@@ -5,11 +5,12 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Mapping, Sequence
 from typing import Final
 
 from chain.calc import hl as hl_calc
-from chain.domain import HlCohortRow, HlPositionChange, HlPositionCur, HlTrade, StreamGap
+from chain.domain import HlCohortRow, HlPositionChange, HlPositionCur, HlTrade, PollGap, StreamGap
 from chain.rules import HlCalcRules
 from chain.runtime.hl_buffer import HlWriteBuffer
 from chain.runtime.hl_liq import LiqWatcher
@@ -23,6 +24,8 @@ __all__ = ["HlSink"]
 
 _log = get_logger(__name__)
 _MIN_SIZE: Final = 1e-9
+_MAX_GAPS: Final = 50_000
+"""两轮之间最多记这么多次变化的查询间隔；平时每分钟几十次，满了丢最早的，不让内存一直涨。"""
 
 
 def _implied_mark(prev: HlPositionCur | None, cur: HlPositionCur) -> float | None:
@@ -58,6 +61,7 @@ class HlSink:
         self._cohorts: dict[tuple[float, str, str], HlCohortRow] = {}
         self._open: dict[str, HlCohortRow] = {}
         self._last: dict[str, HlPositionCur] = {}  # 没关闭的原班成员最近一次的状态
+        self._gaps: deque[PollGap] = deque(maxlen=_MAX_GAPS)
 
     def bind(self, universe: UniverseLike) -> None:
         """运行器与下游互相引用：先建下游，再把运行器接回来（写回标签用）。"""
@@ -78,6 +82,12 @@ class HlSink:
         """没关闭的原班成员最近一次轮询的状态；减到小额、不再被追踪的也在内。"""
         return tuple(self._last.values())
 
+    def take_gaps(self) -> tuple[PollGap, ...]:
+        """取走上次以来每次仓位变化的查询间隔（算群体净变化时判断变化发生在哪一段）。"""
+        taken = tuple(self._gaps)
+        self._gaps.clear()
+        return taken
+
     def drop_closed_cohorts(self, cutoff_ms: int) -> int:
         """忘掉早就关闭的登记，与库里的清理同一口径；返回条数。"""
         kept = {
@@ -97,6 +107,8 @@ class HlSink:
         change = self._change(observation)
         if change is not None:
             self._buffer.add_change(change)
+            if observation.prev is not None:
+                self._gaps.append(PollGap(cur.address, observation.prev.ts_ms, cur.ts_ms))
         rows = hl_calc.update_cohorts(
             self._open.get(cur.address), cur, self._rules.cost_band.width_usd
         )

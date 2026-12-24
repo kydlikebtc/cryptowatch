@@ -9,8 +9,9 @@ import type {
   PositionSide,
   QuadrantId,
   SmartEvent,
+  TagGroup,
 } from "../../../contract/index.ts";
-import { DASH } from "../../../lib/format.ts";
+import { DASH, fmtPct } from "../../../lib/format.ts";
 import { fmtLevel } from "../../../lib/formatMarket.ts";
 
 /** HL 卡组的取数与文案：全部是纯函数。这一层都是逐户实测。 */
@@ -43,6 +44,38 @@ export const TAG_TEXT: Readonly<Record<HlTag, string>> = {
   neutral: "普通",
 };
 export const GROUP_TEXT: Readonly<Record<HlGroup, string>> = { ...TAG_TEXT, whale: "鲸" };
+
+/** 群体某一侧的明细；旧快照没有的键是 null，不能当成 0。 */
+export interface GroupSide {
+  readonly usdM: number;
+  readonly n: number | null;
+  readonly avgPx: number | null;
+  readonly upnlUsdM: number | null;
+  readonly winPct: number | null;
+}
+
+export function groupSide(group: TagGroup, side: PositionSide): GroupSide {
+  return side === "long"
+    ? {
+        usdM: group.long_usd_m,
+        n: group.long_n,
+        avgPx: group.long_avg_px,
+        upnlUsdM: group.long_upnl_usd_m,
+        winPct: group.long_win_pct,
+      }
+    : {
+        usdM: group.short_usd_m,
+        n: group.short_n,
+        avgPx: group.short_avg_px,
+        upnlUsdM: group.short_upnl_usd_m,
+        winPct: group.short_win_pct,
+      };
+}
+
+/** 浮盈的户数占比（按户数，不按金额）。 */
+export function winText(winPct: number | null): string {
+  return winPct === null ? `浮盈户 ${DASH}` : `${fmtPct(winPct, { digits: 0, signed: false })} 户浮盈`;
+}
 
 /** 强平方式（交易所成交明细里的原文）；不认识的原样显示。 */
 const LIQ_METHOD_TEXT: Readonly<Record<string, string>> = { market: "市价强平", backstop: "清算库接管" };

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from chain.calc.hl._units import HOUR_MS
 from chain.calc.hl.cost_bands import cost_bands_with_history
 from chain.calc.hl.coverage import build_coverage, split_fresh
+from chain.calc.hl.group_flow import with_flows
 from chain.calc.hl.liq_map import build_liq_map
 from chain.calc.hl.liquidation import to_liq_event
 from chain.calc.hl.quadrants import build_quadrants, build_tag_groups, net_upnl_pct
@@ -100,9 +101,9 @@ def build_hl_block(
     """组装整个块（纯函数）。
 
     `coverage.state` 为 census 时四项地图类字段全部为 null；warming 时只有磁力为 null；
-    `tags` 与两个事件列表照常给。`price` 取 `ctx.mark_price`。`liq_events` 只含 confirmed，
-    至多 `events.max_liq` 条、早于 `events.window_h` 小时的不要；`profile_rule_version` 取
-    `profile_rules.rule_version`。
+    `tags` 与两个事件列表照常给，`tags` 里的净变化只在窗口算得出时有值。`price` 取
+    `ctx.mark_price`。`liq_events` 只含 confirmed，至多 `events.max_liq` 条、早于
+    `events.window_h` 小时的不要；`profile_rule_version` 取 `profile_rules.rule_version`。
     """
     now_ms = inputs.now_ms
     fresh, stale = split_fresh(inputs.positions, now_ms, freshness)
@@ -126,7 +127,7 @@ def build_hl_block(
         quadrants=maps.quadrants,
         net_upnl_pct=maps.net_upnl_pct,
         cost_bands=maps.cost_bands,
-        tags=build_tag_groups(fresh, price),
+        tags=with_flows(build_tag_groups(fresh, price), inputs.group_flows),
         smart_events=inputs.smart_events,
         liq_events=_liq_events(inputs.liq_events, now_ms, rules),
         attributions=inputs.attributions,

@@ -12,7 +12,7 @@ from chain.rules import FreshnessRules, HlCalcRules
 from common.logging import get_logger
 from contract import CoverageState, HlCoverage
 
-__all__ = ["build_agg_sample", "build_coverage", "split_fresh"]
+__all__ = ["build_agg_sample", "build_coverage", "split_fresh", "stale_share_pct"]
 
 _log = get_logger(__name__)
 
@@ -39,6 +39,15 @@ def split_fresh(
     )
 
 
+def stale_share_pct(
+    fresh: Sequence[TrackedPosition], stale: Sequence[TrackedPosition]
+) -> float | None:
+    """过期仓位占全部仓位数量的百分之几；一个仓位都没有为 None。"""
+    stale_size = total_size(r.position for r in stale)
+    whole = total_size(r.position for r in fresh) + stale_size
+    return stale_size / whole * _FULL_PCT if whole > 0 else None
+
+
 def _coverage_pct(fresh: Sequence[TrackedPosition], ctx: HlCtx | None) -> float | None:
     """保留 2 位小数。状态与磁力都按这个对外的值判定，显示与状态不会互相矛盾。"""
     if ctx is None:
@@ -63,8 +72,7 @@ def _state(
     limits = rules.coverage
     if pct is None or pct < limits.census_below_pct:
         return "census"
-    stale_size = total_size(r.position for r in stale)
-    stale_pct = stale_size / (total_size(r.position for r in fresh) + stale_size) * _FULL_PCT
+    stale_pct = stale_share_pct(fresh, stale) or 0.0
     if was_ok and stale_pct > limits.degraded_stale_pct:
         _log.warning("hl_coverage_degraded", pct=pct, stale_pct=round(stale_pct, 2),
                      limit_pct=limits.degraded_stale_pct, stale_n=len(stale))  # fmt: skip

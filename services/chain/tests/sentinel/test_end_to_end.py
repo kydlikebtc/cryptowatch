@@ -9,7 +9,7 @@ from typing import Any
 from chain.rules.chain_sentinels import CHAIN_RULE_CATS, CHAIN_RULE_IDS
 from chain.sentinel import ChainSnapshot, available_kinds, default_registry
 from chain.testing import MemoryChainStore, assert_no_full_address
-from contract import SentinelEvent, sentinel_event_id
+from contract import SentinelEvent, SmartEvent, sentinel_event_id
 from contract.samples import (
     build_cex_positions_block,
     build_hl_positions_block,
@@ -92,7 +92,7 @@ def test_busy_round_produces_valid_events(cfg: EngineCfg) -> None:
     block = build_sentinels_block(events, NOW, cfg)
     assert_no_full_address(block)
     assert {c.cat: c.n for c in block.counts_24h if c.n} == {
-        "positioning": 6, "market": 3, "system": 1,
+        "positioning": 7, "market": 3, "system": 1,
     }  # fmt: skip
 
 
@@ -175,6 +175,23 @@ def test_flapping_whale_mark_does_not_repeat_or_revive_old_moves(cfg: EngineCfg)
         at = NOW + minute * MIN
         shown = [move] if minute % 2 == 0 else []
         assert desk.step(snap(at, hl=hl_block(smart=shown, now_ms=at))) == []
+
+
+def test_adjustments_never_exceed_two_an_hour(cfg: EngineCfg) -> None:
+    """大户每分钟都在加减仓、每一笔都够格：每个方向一小时一条，其余只在动向列表里。"""
+    desk = Desk(cfg)
+    desk.step(snap(NOW - MIN))
+    shown: list[SmartEvent] = []
+    fired: list[tuple[int, int]] = []
+    for minute in range(121):
+        at = NOW + minute * MIN
+        shown += [
+            smart_event(1_000 * i + minute, action=action, delta_usd_m=50.0, ts_ms=at - 1_000)
+            for i, action in enumerate(("add", "add", "reduce"), start=1)
+        ]
+        events = desk.step(snap(at, hl=hl_block(smart=shown[-40:], now_ms=at)))
+        fired += [(minute, e.dir) for e in events if e.rule_id == "hl_smart_adjust"]
+    assert fired == [(0, 1), (0, -1), (60, 1), (60, -1), (120, 1), (120, -1)]
 
 
 def test_price_flapping_around_a_wall(cfg: EngineCfg) -> None:

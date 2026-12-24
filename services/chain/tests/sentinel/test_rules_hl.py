@@ -137,6 +137,73 @@ def test_closed_position_and_missing_details(cfg: EngineCfg) -> None:
     assert "没有已平仓的回合" in cand.lines[2]
 
 
+# ---------------------------------------------------------------- hl_smart_adjust
+def _adjust(
+    cfg: EngineCfg, now: list[SmartEvent], before: list[SmartEvent] | None = None
+) -> list[Candidate]:
+    return _run(
+        "hl_smart_adjust",
+        snap(hl=hl_block(smart=now)),
+        snap(PREV, hl=hl_block(smart=before or [], now_ms=PREV)),
+        cfg.rule("hl_smart_adjust"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "side", "direction", "title"),
+    [
+        ("add", "long", 1, "HL 常盈利地址加仓（多头）"),
+        ("add", "short", -1, "HL 常盈利地址加仓（空头）"),
+        ("reduce", "long", -1, "HL 常盈利地址减仓（多头）"),
+        ("reduce", "short", 1, "HL 常盈利地址减仓（空头）"),
+    ],
+)
+def test_adjustment_direction_follows_the_trade(
+    cfg: EngineCfg, action: str, side: str, direction: int, title: str
+) -> None:
+    event = smart_event(action=action, side=side)
+    [cand] = _adjust(cfg, [event])
+    assert (cand.dir, cand.title, cand.severity) == (direction, title, "info")
+    assert cand.dedup_key == f"hl_smart_adjust:{event.id}"
+    assert "确认后持有" in cand.lines[1]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"action": "open"}, {"action": "close"}, {"action": "flip"},
+        {"delta_usd_m": 2.999}, {"confirmed": False}, {"tag": "mm"}, {"tag": None},
+        {"ts_ms": NOW - 5 * H},
+    ],
+)  # fmt: skip
+def test_adjustments_that_do_not_qualify(cfg: EngineCfg, overrides: dict[str, Any]) -> None:
+    assert _adjust(cfg, [smart_event(**{"action": "add", **overrides})]) == []
+
+
+def test_adjustment_threshold_is_inclusive_and_reported_once(cfg: EngineCfg) -> None:
+    event = smart_event(action="add", delta_usd_m=3.0)
+    assert len(_adjust(cfg, [event])) == 1
+    assert _adjust(cfg, [event], [event]) == []
+    pending = event.model_copy(update={"confirmed": False})
+    assert len(_adjust(cfg, [event], [pending])) == 1
+
+
+def test_only_the_largest_adjustment_per_direction_in_one_round(cfg: EngineCfg) -> None:
+    """加多 4 与 9、减空 5 都是多方，只留 9；减多 6 是空方，单独一条。"""
+    rows = [
+        smart_event(1, action="add", delta_usd_m=4.0),
+        smart_event(2, action="add", delta_usd_m=9.0),
+        smart_event(3, action="reduce", side="short", delta_usd_m=5.0),
+        smart_event(4, action="reduce", delta_usd_m=6.0),
+    ]
+    up, down = _adjust(cfg, rows)
+    assert (up.dir, up.dedup_key) == (1, f"hl_smart_adjust:{rows[1].id}")
+    assert up.lines[-1] == "同一轮同方向另有 2 笔达到门槛，见动向列表"
+    assert (down.dir, down.dedup_key) == (-1, f"hl_smart_adjust:{rows[3].id}")
+    assert not any("另有" in line for line in down.lines)
+    assert [c.dedup_key for c in _adjust(cfg, rows[::-1])] == [up.dedup_key, down.dedup_key]
+
+
 # ---------------------------------------------------------------- hl_whale_liq
 def _liq(cfg: EngineCfg, *events: Any, before: tuple[Any, ...] = ()) -> list[Candidate]:
     now = snap(hl=hl_block(liqs=events))

@@ -7,6 +7,7 @@ import { BlockPanel } from "../../terminal/BlockPanel.tsx";
 import { CHAIN_CONFIG } from "../chainConfig.ts";
 import { EvidenceLine } from "../shared/Evidence.tsx";
 import { MoreButton } from "../shared/MoreButton.tsx";
+import { GroupFlows } from "./GroupFlows.tsx";
 import { SmartMove } from "./SmartMove.tsx";
 import { TagGroups } from "./TagGroups.tsx";
 
@@ -22,7 +23,11 @@ function SmartFlowBody({ block }: { readonly block: HlPositionsBlock }) {
         <span className="ptag ptag--delayed">实验规则</span> 「常盈利 / 常亏损 / 做市类」是按历史战绩自动划分的标签，门槛仍在试验
       </EvidenceLine>
       <TagGroups groups={block.tags} />
-      <p className="chint">「鲸」只看仓位大小，与其他标签有重叠，各行不能相加。</p>
+      <p className="chint">只统计已追踪的地址，不是全市场。「鲸」只看仓位大小，与其他标签有重叠，各行不能相加。</p>
+      <GroupFlows groups={block.tags} symbol={block.symbol} />
+      <p className="chint">
+        「加减仓」是这些地址自己买卖（含被强平）；「追踪范围」是新纳入追踪、标签变化或太久没刷新而不再计入带来的，不是谁买卖了，说不清时刻的变化也归在这里。数据没攒满整个窗口、或窗口起点没人看着时写「未知」。
+      </p>
       {events.length === 0 ? (
         <p className="tone-na">近期没有带标签地址或鲸的大额动作</p>
       ) : (
@@ -45,7 +50,7 @@ function SmartFlowBody({ block }: { readonly block: HlPositionsBlock }) {
   );
 }
 
-/** HL 聪明钱动向：各群体当前持仓，以及带标签地址与鲸的开 / 加 / 减 / 平 / 反手。订阅 hl_positions 块。 */
+/** HL 聪明钱动向：各群体当前持仓与净变化，以及带标签地址与鲸的开 / 加 / 减 / 平 / 反手。订阅 hl_positions 块。 */
 export function HlSmartFlowCard() {
   return (
     <BlockPanel

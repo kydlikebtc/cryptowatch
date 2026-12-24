@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from chain.calc.hl import (
+    GroupFlows,
     HlBlockInputs,
     MoverIdentity,
     build_hl_block,
@@ -17,7 +18,7 @@ from chain.calc.hl import (
 )
 from chain.domain import HlLiqEventRow, HlTrackedTrade, SourceHealth, TrackedPosition
 from chain.testing import NOW_MS, assert_no_full_address, make_ctx, synthetic_address
-from contract import HlPositionsBlock, SmartEvent
+from contract import HL_GROUPS, GroupFlow, HlPositionsBlock, SmartEvent
 
 from .support import FRESHNESS, HOUR_MS, PRICE, PROFILE_RULES, RULES, logged, tracked
 
@@ -169,3 +170,12 @@ def test_same_inputs_in_any_order_give_the_same_bytes() -> None:
     once = _build().model_dump_json()
     assert _build().model_dump_json() == once
     assert _build(positions=INPUTS.positions[::-1]).model_dump_json() == once
+
+
+def test_group_flows_land_on_their_group_and_unknown_stays_null() -> None:
+    flows = {tag: GroupFlow(traded_net_btc=float(i), enrolled_net_btc=-1.0, traded_n=i)
+             for i, tag in enumerate(HL_GROUPS)}  # fmt: skip
+    tags = _build(group_flows=GroupFlows(h1=flows)).tags
+    assert [t.flow_1h for t in tags] == [flows[tag] for tag in HL_GROUPS]
+    assert [t.flow_24h for t in tags] == [None] * len(HL_GROUPS)
+    assert all(t.flow_1h is None for t in _build().tags)

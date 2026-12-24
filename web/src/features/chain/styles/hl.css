@@ -225,6 +225,13 @@
 .ctags td {
   padding-block: 0.15rem;
 }
+/* 两侧明细：宽屏一行放两项，窄屏在两项之间换行，多空两列才能同时看到 */
+.ctags td.ctags__side {
+  white-space: normal;
+}
+.ctags__side span {
+  white-space: nowrap;
+}
 /* 字段排布看列表自身的宽度，不看视口：同一视口里它可能在半栏，也可能占整行 */
 .smoves {
   display: grid;

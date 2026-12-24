@@ -1,5 +1,5 @@
 {
-  "rule_version": "chain-sentinel-rules-v2",
+  "rule_version": "chain-sentinel-rules-v3",
   "engine": {
     "max_per_round": 8,
     "max_per_hour": 30,
@@ -25,6 +25,16 @@
       "notify": true,
       "params": {
         "min_usd": 1000000
+      }
+    },
+    "hl_smart_adjust": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 2592000,
+      "cooldown_s": 3600,
+      "notify": false,
+      "params": {
+        "min_usd": 3000000
       }
     },
     "hl_whale_liq": {

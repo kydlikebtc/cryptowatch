@@ -85,3 +85,42 @@ def test_tag_groups_without_price_use_the_reported_notional() -> None:
     row = tracked(1, 10.0, tag="mm")
     (mm,) = (g for g in build_tag_groups([row], None) if g.tag == "mm")
     assert mm.long_usd_m == pytest.approx(row.position.position_usd / 1e6, abs=1e-3)
+
+
+def test_tag_group_sides_by_hand() -> None:
+    """现价 97,405。多头 10 枚 @95,000、30 枚 @99,000：均价 98,000，浮盈亏
+    24,050 − 47,850 = −23,800 美元，2 户里 1 户浮盈；空头 4 枚 @99,405：浮盈 8,000 美元。
+    """
+    rows = [
+        tracked(1, 10.0, 95_000.0, tag="smart"), tracked(2, 30.0, 99_000.0, tag="smart"),
+        tracked(3, -4.0, 99_405.0, tag="smart"), tracked(4, 1.0, 10.0, tag="weak"),
+    ]  # fmt: skip
+    smart = build_tag_groups(rows, PRICE)[0]
+    assert (smart.n, smart.long_n, smart.short_n) == (3, 2, 1)
+    assert (smart.long_avg_px, smart.short_avg_px) == (98_000.0, 99_405.0)
+    assert (smart.long_upnl_usd_m, smart.short_upnl_usd_m) == (-0.024, 0.008)
+    assert (smart.long_win_pct, smart.short_win_pct) == (50.0, 100.0)
+    assert (smart.flow_1h, smart.flow_24h) == (None, None)
+
+
+def test_tag_group_side_without_holders_has_no_average() -> None:
+    weak = build_tag_groups([tracked(1, -2.0, 90_000.0, tag="weak")], PRICE)[1]
+    assert (weak.long_n, weak.long_avg_px, weak.long_win_pct) == (0, None, None)
+    assert (weak.long_usd_m, weak.long_upnl_usd_m) == (0, 0)
+    assert (weak.short_n, weak.short_win_pct) == (1, 0.0)
+    mm = build_tag_groups([], PRICE)[2]
+    assert (mm.n, mm.long_n, mm.short_n) == (0, 0, 0)
+    assert (mm.short_avg_px, mm.short_win_pct) == (None, None)
+
+
+def test_entry_equal_to_price_counts_as_winning_on_both_sides() -> None:
+    rows = [tracked(1, 1.0, PRICE, tag="mm"), tracked(2, -1.0, PRICE, tag="mm")]
+    mm = build_tag_groups(rows, PRICE)[2]
+    assert (mm.long_win_pct, mm.short_win_pct) == (100.0, 100.0)
+    assert (mm.long_upnl_usd_m, mm.short_upnl_usd_m) == (0, 0)
+
+
+def test_without_a_price_the_average_stays_but_pnl_is_unknown() -> None:
+    mm = build_tag_groups([tracked(1, 10.0, 95_000.0, tag="mm")], None)[2]
+    assert (mm.long_n, mm.long_avg_px) == (1, 95_000.0)
+    assert (mm.long_upnl_usd_m, mm.long_win_pct, mm.short_win_pct) == (None, None, None)

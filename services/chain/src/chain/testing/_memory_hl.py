@@ -14,6 +14,7 @@ from chain.domain import (
     HlPositionCur,
     HlProfile,
     HlTrackedTrade,
+    PositionEdge,
 )
 from chain.testing._memory_table import MemoryTable
 
@@ -57,6 +58,16 @@ class MemoryHlStore:
         self, symbol: str, start_ms: int, end_ms: int
     ) -> tuple[HlPositionChange, ...]:
         return self._changes.select(lambda r: r.symbol == symbol and start_ms <= r.ts_ms < end_ms)
+
+    def position_edges(self, symbol: str, start_ms: int, end_ms: int) -> tuple[PositionEdge, ...]:
+        by_address: dict[str, list[HlPositionChange]] = {}
+        for row in self.position_changes(symbol, start_ms, end_ms):
+            by_address.setdefault(row.address, []).append(row)
+        return tuple(
+            PositionEdge(address, rows[0].ts_ms, rows[0].prev_size, rows[0].new_size,
+                         rows[-1].new_size, len(rows))
+            for address, rows in sorted(by_address.items())
+        )  # fmt: skip
 
     def insert_agg_sample(self, sample: HlAggSample) -> None:
         self._agg.upsert([sample])

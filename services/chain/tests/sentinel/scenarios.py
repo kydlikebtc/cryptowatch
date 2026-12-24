@@ -1,4 +1,4 @@
-"""「大忙轮」：同一轮里 10 条规则全部触发（规则共性测试与整条链路测试共用）。"""
+"""「大忙轮」：同一轮里 11 条规则全部触发（规则共性测试与整条链路测试共用）。"""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def busy_round() -> tuple[ChainSnapshot, ChainSnapshot]:
         hl=hl_block(
             mag=magnet(),
             bins=[wall(97_250, short_m=45.0)],
-            smart=[smart_event()],
+            smart=[smart_event(), smart_event(2, action="add")],
             liqs=[liq_event(ntl_usd_m=12.0)],
         ),
         cex=cex_block([batch(), stopped], tilt=consensus("aligned_long", 1.4, 1.2)),

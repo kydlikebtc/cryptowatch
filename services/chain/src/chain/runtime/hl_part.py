@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 
 from chain.calc import hl as hl_calc
-from chain.calc.hl import HlBlockInputs, MovesState
+from chain.calc.hl import GroupLedger, HlBlockInputs, MovesState
 from chain.domain import (
     HlCohortRow,
     HlPositionCur,
@@ -20,6 +20,7 @@ from chain.ports import ChainStore
 from chain.rules import ChainRules
 from chain.runtime import states
 from chain.runtime.hl_buffer import HlWriteBuffer
+from chain.runtime.hl_groups import GroupTracker
 from chain.runtime.hl_liq import LiqWatcher
 from chain.runtime.hl_moves import HlMemory, MovesTracker
 from chain.runtime.hl_sink import HlSink
@@ -51,6 +52,8 @@ class _Round:
     cohort_last: tuple[HlPositionCur, ...]
     smart_events: tuple[SmartEvent, ...]
     moves: MovesState
+    ledger: GroupLedger
+    flushed: bool
     health: tuple[SourceHealth, ...]
 
 
@@ -67,18 +70,23 @@ class HlPart:
     buffer: HlWriteBuffer
     moves: MovesTracker
     liq: LiqWatcher
+    groups: GroupTracker = field(init=False)
     _flags: HlFlags = HlFlags()
     _saved_flags: HlFlags | None = None
     _saved_moves: MovesState | None = None
 
+    def __post_init__(self) -> None:
+        self.groups = GroupTracker(self.symbol, self.store, self.rules)
+
     # ------------------------------------------------------------ 启动
     async def restore(self, now_ms: int) -> None:
-        """从库里恢复动向状态、原班登记与没有结论的疑似强平。
+        """从库里恢复动向状态、群体登记、原班登记与没有结论的疑似强平。
 
         Raises:
             chain.errors.StorageError: 读库失败。
         """
         await asyncio.to_thread(self._restore_moves, now_ms)
+        await asyncio.to_thread(self.groups.restore)
         cohorts = await asyncio.to_thread(self.store.cohorts)
         self.sink.restore(cohorts, await asyncio.to_thread(self.store.positions, self.symbol))
         since = now_ms - round(self.tuning.liq_recover_h * HOUR_MS)
@@ -121,16 +129,23 @@ class HlPart:
     # ------------------------------------------------------------ 每轮
     async def build(self, now_ms: int, health: tuple[SourceHealth, ...]) -> HlPositionsBlock:
         """算出本轮的块；写库失败只影响这一轮（日志里有原因），下一轮重来。"""
-        await self.buffer.flush()  # 失败已记日志，行还在缓冲里；块照样用已落库的部分算
+        # 先取快照再落库：快照里看得到的仓位变化，此时一定已经在缓冲里，落库后变动表不会比快照旧。
+        # 原班登记与快照同一刻取：落库要等，中间到的轮询只改了其中一边的话，剩仓比例会对不上
+        snapshot = self.universe.snapshot()
+        cohorts, cohort_last = self.sink.cohorts(), self.sink.cohort_last()
+        ledger = self.groups.step(snapshot, self.sink.take_gaps(), now_ms)
+        flushed = await self.buffer.flush()  # 失败已记日志，行还在缓冲里；块照样用已落库的部分算
         self.liq.retry()
         self.moves.advance(now_ms)
         inputs = _Round(
             now_ms=now_ms,
-            snapshot=self.universe.snapshot(),
-            cohorts=self.sink.cohorts(),
-            cohort_last=self.sink.cohort_last(),
+            snapshot=snapshot,
+            cohorts=cohorts,
+            cohort_last=cohort_last,
             smart_events=self.moves.events(now_ms, self.rules.hl_calc.events.max_smart),
             moves=self.moves.state,
+            ledger=ledger,
+            flushed=flushed,
             health=health,
         )
         block = await asyncio.to_thread(self._compute, inputs)
@@ -163,6 +178,9 @@ class HlPart:
                 cohort_last=inputs.cohort_last,
                 cohort_max_age_h=self.tuning.cohort_max_age_h,
                 cohort_max_unknown_pct=self.tuning.cohort_max_unknown_pct,
+                group_flows=self.groups.flows(
+                    inputs.ledger, snapshot, now_ms, flushed=inputs.flushed
+                ),
             ),
             calc,
             self.rules.profiles,
@@ -170,7 +188,7 @@ class HlPart:
         )
 
     def _persist(self, inputs: _Round) -> None:
-        """汇总行、动向状态、`was_ok`；写不进只记日志，不影响已经算好的块。"""
+        """汇总行、动向状态、群体登记、`was_ok`；写不进只记日志，不影响已经算好的块。"""
         try:
             fresh, _stale = hl_calc.split_fresh(
                 inputs.snapshot.positions, inputs.now_ms, self.rules.universe.freshness_s
@@ -182,6 +200,7 @@ class HlPart:
             )
             if inputs.moves is not self._saved_moves:  # 不可变：没换对象就是没变化
                 self.save_moves(inputs.moves, inputs.now_ms)
+            self.groups.save(inputs.ledger, inputs.now_ms)
             if self._flags != self._saved_flags:
                 states.save(
                     self.store, states.KEY_HL_FLAGS, self._flags,
@@ -207,11 +226,16 @@ class HlPart:
         return self.sink.drop_closed_cohorts(now_ms - round(days * DAY_MS))
 
     async def aclose(self, now_ms: int) -> None:
-        """停掉在途的确认，落库剩下的行与动向状态。"""
+        """停掉在途的确认，落库剩下的行、动向状态与群体登记。
+
+        最后一轮之后到的查询间隔只在内存里：不登记的话，重启后分不清那几笔变化该不该算加减仓。
+        """
         await self.liq.aclose()
         self.moves.advance(now_ms)
         await self.buffer.flush()
         await asyncio.to_thread(self.save_moves, self.moves.state, now_ms)
+        ledger = self.groups.step(self.universe.snapshot(), self.sink.take_gaps(), now_ms)
+        await asyncio.to_thread(self.groups.save, ledger, now_ms)
 
     async def flush_loop(self) -> None:
         """常驻：每隔几秒把写缓冲落库。"""

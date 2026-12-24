@@ -37,6 +37,7 @@ DEFAULT_CHAIN_SENTINELS_FILE: Final = "chain_sentinels_v1.json"
 CHAIN_RULE_CATS: Final[Mapping[str, SentinelCat]] = MappingProxyType(
     {
         "hl_smart_move": "positioning",
+        "hl_smart_adjust": "positioning",
         "hl_whale_liq": "positioning",
         "hl_liq_magnet": "positioning",
         "hl_liq_wall_near": "market",
@@ -55,6 +56,7 @@ CHAIN_RULE_IDS: Final[tuple[str, ...]] = tuple(CHAIN_RULE_CATS)
 CHAIN_RULE_PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         "hl_smart_move": frozenset({"min_usd"}),
+        "hl_smart_adjust": frozenset({"min_usd"}),
         "hl_whale_liq": frozenset({"min_usd", "alert_usd"}),
         "hl_liq_magnet": frozenset({"rounds"}),
         "hl_liq_wall_near": frozenset({"top_n", "dist_pct", "min_usd"}),
@@ -125,6 +127,10 @@ def _threshold_problems(cfg: EngineCfg) -> list[str]:
     whale_liq = cfg.rule("hl_whale_liq")
     if whale_liq.param("alert_usd") < whale_liq.param("min_usd"):
         problems.append("rules.hl_whale_liq.params.alert_usd 不能小于 min_usd")
+    if cfg.rule("hl_smart_adjust").param("min_usd") < cfg.rule("hl_smart_move").param("min_usd"):
+        problems.append(
+            "rules.hl_smart_adjust.params.min_usd 不能小于 hl_smart_move 的：加减仓比开平仓频繁得多"
+        )
     return [*problems, *_window_problems(cfg.rule("big_taker_trade"))]
 
 
