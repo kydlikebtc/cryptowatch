@@ -109,6 +109,25 @@ async def test_ingest_counters_and_streams(
     runtime.broadcaster.unsubscribe(subscription)
 
 
+async def test_user_requests_are_summed_up_per_route(
+    admin: httpx.AsyncClient, client: httpx.AsyncClient, clock: MutableClock
+) -> None:
+    """只数用户端：后台自己的请求与写入口都不在里面。"""
+    started_ms = clock.now_ms()
+    await client.get("/api/me")
+    await client.get("/api/me")
+    clock.advance(s=60)
+    await client.get("/api/blocks/core")
+    assert (await admin.get(HEALTH)).json()["requests"] == {
+        "window_min": 60,
+        "since_ms": started_ms,
+        "rows": [
+            {"route": "/api/blocks/{name}", "status": "4xx", "count": 1},
+            {"route": "/api/me", "status": "4xx", "count": 2},
+        ],
+    }
+
+
 async def test_broadcaster_is_only_touched_on_the_event_loop_thread(
     admin: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

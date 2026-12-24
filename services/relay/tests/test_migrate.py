@@ -116,7 +116,8 @@ def test_both_readers_return_the_new_columns(old: Path) -> None:
     run_script(old, "UPDATE login_audit SET session_id = 3, evicted = 2 WHERE id = 1")
     with db.read() as repo:
         from_repo = [(e.id, e.session_id, e.evicted) for e in repo.list_audit()]
-    _total, newest_first = store.recent_logins(0, 10)
+    with db.read() as repo:
+        _total, newest_first = repo.recent_audit(0, 10)
     store.close()
     db.close()
     assert from_repo == [(1, 3, 2), (2, None, 0), (5, None, 0)]

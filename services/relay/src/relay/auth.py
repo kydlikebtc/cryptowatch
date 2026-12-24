@@ -9,6 +9,7 @@ from common.clock import Clock
 from common.logging import get_logger
 from relay.auditgate import PruneSchedule, RateLimitedAuditGate
 from relay.config import Settings
+from relay.counters import LoginEvent, LoginStats
 from relay.credentials import hash_code, hash_token, new_session_token
 from relay.db import Database
 from relay.eviction import pick_session_to_evict
@@ -29,6 +30,27 @@ class LoginOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class _Verdict:
+    """验码结论。"""
+
+    code: SubscriptionCode | None
+    result: LoginResult
+
+    @property
+    def code_id(self) -> int | None:
+        return None if self.code is None else self.code.id
+
+
+@dataclass(frozen=True, slots=True)
+class _OpenedSession:
+    session: Session
+    token: str
+    kept: int
+    """建会话之前留下的设备数。"""
+    evicted: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class AuthContext:
     """一次已通过校验的请求：会话 + 它所属的订阅码。"""
 
@@ -46,12 +68,18 @@ class MeView:
 
 class AuthService:
     def __init__(
-        self, db: Database, settings: Settings, clock: Clock, limiter: LoginRateLimiter
+        self,
+        db: Database,
+        settings: Settings,
+        clock: Clock,
+        limiter: LoginRateLimiter,
+        stats: LoginStats,
     ) -> None:
         self._db = db
         self._settings = settings
         self._clock = clock
         self._limiter = limiter
+        self._stats = stats
         self._audit_gate = RateLimitedAuditGate(
             window_ms=settings.login_window_s * _MS, max_keys=settings.audit_rate_limited_max_ips
         )
@@ -68,6 +96,11 @@ class AuthService:
         self._prune_audit_if_due(now_ms)
         decision = self._limiter.check_and_record(ip, now_ms)
         if not decision.allowed:
+            limited_all = decision.scope == "global"
+            self._stats.record(
+                LoginEvent.RATE_LIMITED_GLOBAL if limited_all else LoginEvent.RATE_LIMITED_IP,
+                now_ms,
+            )
             gate = self._audit_gate.check(rate_key(ip), now_ms)
             if gate.write:
                 self._audit(None, ip, user_agent, LoginResult.RATE_LIMITED, now_ms)
@@ -81,20 +114,66 @@ class AuthService:
             )
             return LoginOutcome(LoginResult.RATE_LIMITED, retry_after_s=decision.retry_after_s)
 
-        code_hash = self._hash_or_none(raw_code)
-        # `db.write()` 在进程内串行，所以「数会话 → 淘汰 → 建会话」不会被并发登录穿插。
-        with self._db.write() as repo:
-            code = None if code_hash is None else repo.get_code_by_hash(code_hash)
-            result = _classify(code, now_ms)
-            code_id = None if code is None else code.id
-            repo.add_audit(
-                code_id=code_id, ip=ip, user_agent=user_agent, result=result, now_ms=now_ms
+        return self._verify_and_open(self._hash_or_none(raw_code), ip, user_agent, now_ms)
+
+    def _verify_and_open(
+        self, code_hash: str | None, ip: str, user_agent: str, now_ms: int
+    ) -> LoginOutcome:
+        """验码、建会话、写审计在同一个事务里：审计行要带上会话 id 与挤掉的台数。
+
+        事务里任何一步（包括提交）失败，会话与淘汰一起回滚，审计行再单独补写一次：
+        有人拿着什么码来登录过，不能因为后面的步骤出错而查不到。
+        """
+        verdict: _Verdict | None = None
+        opened: _OpenedSession | None = None
+        try:
+            # `db.write()` 在进程内串行，所以「数会话 → 淘汰 → 建会话」不会被并发登录穿插。
+            with self._db.write() as repo:
+                code = None if code_hash is None else repo.get_code_by_hash(code_hash)
+                verdict = _Verdict(code, _classify(code, now_ms))
+                if code is not None and verdict.result is LoginResult.SUCCESS:
+                    opened = self._open_session(repo, code, ip, user_agent, now_ms)
+                repo.add_audit(
+                    code_id=verdict.code_id,
+                    ip=ip,
+                    user_agent=user_agent,
+                    result=verdict.result,
+                    now_ms=now_ms,
+                    session_id=None if opened is None else opened.session.id,
+                    evicted=0 if opened is None else len(opened.evicted),
+                )
+        except Exception:
+            self._audit_failed_login(verdict, ip, user_agent, now_ms)
+            raise
+        if verdict.code is None or opened is None:
+            _log.warning(
+                "login_rejected", ip=ip, result=verdict.result.value, code_id=verdict.code_id
             )
-            if code is None or result is not LoginResult.SUCCESS:
-                _log.warning("login_rejected", ip=ip, result=result.value, code_id=code_id)
-                return LoginOutcome(result)
-            token = self._open_session(repo, code, ip, user_agent, now_ms)
-            return LoginOutcome(LoginResult.SUCCESS, token=token)
+            return LoginOutcome(verdict.result)
+        self._log_login_ok(verdict.code, opened, ip)
+        return LoginOutcome(LoginResult.SUCCESS, token=opened.token)
+
+    def _audit_failed_login(
+        self, verdict: _Verdict | None, ip: str, user_agent: str, now_ms: int
+    ) -> None:
+        """登录事务失败后补写审计行；结果写的是验码结论，会话 id 留空表示没有建成。
+
+        绝不抛异常：调用方要把原来的错误抛出去，不能被这里的盖掉。
+        """
+        audited = False
+        if verdict is not None:
+            try:
+                self._audit(verdict.code_id, ip, user_agent, verdict.result, now_ms)
+                audited = True
+            except Exception as exc:
+                _log.error("login_audit_failed", ip=ip, code_id=verdict.code_id, error=str(exc))
+        _log.error(
+            "login_failed",
+            ip=ip,
+            code_id=None if verdict is None else verdict.code_id,
+            result=None if verdict is None else verdict.result.value,
+            audited=audited,
+        )
 
     def _prune_audit_if_due(self, now_ms: int) -> None:
         """按保留期清理 `login_audit`（节流）；失败只记日志，不能挡住登录。"""
@@ -116,7 +195,7 @@ class AuthService:
 
     def _open_session(
         self, repo: Repository, code: SubscriptionCode, ip: str, user_agent: str, now_ms: int
-    ) -> str:
+    ) -> _OpenedSession:
         remaining = list(repo.list_sessions(code.id))
         evicted: list[int] = []
         while len(remaining) >= code.max_devices:
@@ -132,17 +211,20 @@ class AuthService:
             user_agent=user_agent,
             ip=ip,
         )
+        return _OpenedSession(session, token, kept=len(remaining), evicted=tuple(evicted))
+
+    def _log_login_ok(self, code: SubscriptionCode, opened: _OpenedSession, ip: str) -> None:
+        """提交成功之后才记：事务可能在最后一步失败。"""
         _log.info(
             "login_ok",
             code_id=code.id,
-            session_id=session.id,
+            session_id=opened.session.id,
             ip=ip,
-            active_devices=len(remaining) + 1,
+            active_devices=opened.kept + 1,
             max_devices=code.max_devices,
-            evicted_session_ids=evicted,
+            evicted_session_ids=list(opened.evicted),
             policy=self._settings.eviction_policy.value,
         )
-        return token
 
     def _audit(
         self, code_id: int | None, ip: str, user_agent: str, result: LoginResult, now_ms: int

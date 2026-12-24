@@ -32,7 +32,6 @@ class AdminLimits:
     default_audit_hours: int = 24
     max_audit_hours: int = 720  # 登录审计默认只保留 30 天
     audit_rows: int = 500
-    share_window_h: int = 24
 
     archive_stats_ttl_s: int = 60
     version_touch_interval_s: int = 300  # 版本没变时，「最近出现」至多多久写一次库

@@ -2,7 +2,10 @@ import { fetchHealth } from "../api/client.ts";
 import { PageHead } from "../components/PageHead.tsx";
 import { ResourceView } from "../components/ResourceView.tsx";
 import { ADMIN_CONFIG } from "../config.ts";
+import { BackupPanel, DisksPanel } from "../features/health/BackupPanels.tsx";
 import { BlocksPanel } from "../features/health/BlocksPanel.tsx";
+import { OpsHistoryPanel, OpsPanel } from "../features/health/OpsPanels.tsx";
+import { RequestsPanel } from "../features/health/RequestsPanel.tsx";
 import { ArchivePanel, IngestPanel, StreamsPanel } from "../features/health/RuntimePanels.tsx";
 import { SourcesPanel } from "../features/health/SourcesPanel.tsx";
 import { useResource } from "../lib/useResource.ts";
@@ -20,13 +23,20 @@ export function HealthPage() {
       <ResourceView resource={resource}>
         {(health) => (
           <>
+            <OpsPanel ops={health.ops} nowMs={health.now_ms} />
             <BlocksPanel health={health} />
             <SourcesPanel health={health} />
             <div className="pair">
               <StreamsPanel sse={health.sse} />
               <IngestPanel ingest={health.ingest} />
             </div>
+            <RequestsPanel requests={health.requests} />
+            <div className="pair">
+              <BackupPanel backup={health.ops.backup} nowMs={health.now_ms} />
+              <DisksPanel disks={health.ops.disks} />
+            </div>
             <ArchivePanel archive={health.archive} />
+            <OpsHistoryPanel recent={health.ops.recent} />
           </>
         )}
       </ResourceView>

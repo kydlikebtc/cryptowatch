@@ -1,4 +1,4 @@
-"""数据健康：每个块的新旧、数据源、SSE 连接数、写入口计数、归档体量。"""
+"""数据健康：每个块的新旧、数据源、SSE 连接数、写入口计数、用户端请求统计、归档体量。"""
 
 from __future__ import annotations
 
@@ -77,6 +77,17 @@ def _source_rows(blocks: Mapping[str, StoredBlock], facts: FactsCache) -> list[d
     ]
 
 
+def _requests(runtime: Runtime, now_ms: int) -> dict[str, Any]:
+    summary = runtime.request_stats.summary(now_ms)
+    return {
+        "window_min": summary.window_min,
+        "since_ms": summary.since_ms,
+        "rows": [
+            {"route": row.route, "status": row.status, "count": row.count} for row in summary.rows
+        ],
+    }
+
+
 def health_view(
     runtime: Runtime, facts: FactsCache, archive: ArchiveStats, counters: LoopCounters
 ) -> dict[str, Any]:
@@ -101,5 +112,6 @@ def health_view(
                 for (status, error), count in sorted(counters.rejected.items())
             ],
         },
+        "requests": _requests(runtime, now_ms),
         "archive": archive.to_json(),
     }

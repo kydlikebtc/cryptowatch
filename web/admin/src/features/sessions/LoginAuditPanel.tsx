@@ -13,6 +13,7 @@ import { When } from "../../components/When.tsx";
 import { ADMIN_CONFIG } from "../../config.ts";
 import { useResource } from "../../lib/useResource.ts";
 import { codeName } from "./names.ts";
+import { SharingHints } from "./SharingHints.tsx";
 
 const RESULT_TEXT: Readonly<Record<string, string>> = {
   success: "成功",
@@ -28,8 +29,11 @@ const COLUMNS: readonly Column<LoginEntry>[] = [
   { header: "时间", render: (entry) => <When ms={entry.at_ms} /> },
   {
     header: "结果",
-    render: ({ result }) => (
-      <Chip tone={result === SUCCESS ? "accent" : "warn"}>{RESULT_TEXT[result] ?? result}</Chip>
+    render: ({ result, evicted }) => (
+      <>
+        <Chip tone={result === SUCCESS ? "accent" : "warn"}>{RESULT_TEXT[result] ?? result}</Chip>
+        {evicted > 0 ? <span className="unit">挤下线 {fmtInt(evicted)} 台</span> : null}
+      </>
     ),
   },
   { header: "订阅码", render: (entry) => codeName(entry) },
@@ -37,27 +41,16 @@ const COLUMNS: readonly Column<LoginEntry>[] = [
   { header: "浏览器", render: (entry) => <span className="cell--wrap">{entry.user_agent}</span> },
 ];
 
-/** 来源数超过设备上限的订阅码。换网络、换地点也会增加来源数，所以只是提示。 */
-function SharingHints({ sharing }: Pick<LoginAudit, "sharing">) {
-  const suspected = sharing.codes.filter((row) => row.suspected);
-  if (suspected.length === 0) return null;
-  return (
-    <ul className="hints" aria-label="疑似共享">
-      {suspected.map((row) => (
-        <li key={row.code_id} className="notice notice--warn">
-          <strong>{codeName(row)}</strong> 最近 {sharing.window_h} 小时从 {row.distinct_ips} 个不同来源登录过，超过设备上限{" "}
-          {row.max_devices}，疑似共享（换网络也会增加来源数，仅供参考）
-        </li>
-      ))}
-    </ul>
-  );
+interface AuditViewProps {
+  readonly audit: LoginAudit;
+  readonly codeId: number | null;
 }
 
-function AuditView({ audit }: { readonly audit: LoginAudit }) {
+function AuditView({ audit, codeId }: AuditViewProps) {
   const { entries, total, truncated, sharing } = audit;
   return (
     <>
-      <SharingHints sharing={sharing} />
+      <SharingHints sharing={sharing} linked={codeId === null} />
       {truncated ? (
         <p className="note">
           共 {fmtInt(total)} 条，只显示最近 {fmtInt(entries.length)} 条
@@ -72,9 +65,14 @@ function AuditView({ audit }: { readonly audit: LoginAudit }) {
   );
 }
 
-export function LoginAuditPanel() {
+export interface LoginAuditPanelProps {
+  /** 只看这个订阅码；null 看全部。取消筛选在会话面板上。 */
+  readonly codeId: number | null;
+}
+
+export function LoginAuditPanel({ codeId }: LoginAuditPanelProps) {
   const [hours, setHours] = useState<number>(ADMIN_CONFIG.auditHours[0]);
-  const load = useCallback(() => fetchLoginAudit(hours), [hours]);
+  const load = useCallback(() => fetchLoginAudit(hours, codeId), [hours, codeId]);
   const resource = useResource(load);
   const range = (
     <label className="field">
@@ -95,8 +93,8 @@ export function LoginAuditPanel() {
     </label>
   );
   return (
-    <Panel title="登录审计" actions={range}>
-      <ResourceView resource={resource}>{(audit) => <AuditView audit={audit} />}</ResourceView>
+    <Panel title="登录审计" meta={codeId === null ? null : `只看 #${codeId} 的登录记录`} actions={range}>
+      <ResourceView resource={resource}>{(audit) => <AuditView audit={audit} codeId={codeId} />}</ResourceView>
     </Panel>
   );
 }

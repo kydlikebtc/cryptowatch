@@ -8,6 +8,7 @@ from relay.netutil import (
     etag_matches,
     ip_in_networks,
     is_json_content_type,
+    network_key,
     origin_matches_host,
     parse_networks,
     resolve_client_ip,
@@ -103,3 +104,17 @@ def test_is_json_content_type(value: str | None, ok: bool) -> None:
 )
 def test_etag_matches(header: str | None, ok: bool) -> None:
     assert etag_matches(header, "abc") is ok
+
+
+@pytest.mark.parametrize(
+    ("ip", "expected"),
+    [
+        ("198.51.100.77", "198.51.100.0/24"),
+        ("::ffff:198.51.100.77", "198.51.100.0/24"),  # 双栈监听时 IPv4 来源的写法
+        ("2001:db8:1:2:3::4", "2001:db8:1::/48"),
+        ("unknown", "unknown"),
+        ("", ""),
+    ],
+)
+def test_network_key(ip: str, expected: str) -> None:
+    assert network_key(ip) == expected

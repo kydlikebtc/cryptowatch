@@ -1106,6 +1106,7 @@ dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "sentinelkit" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -1118,6 +1119,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.29" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-settings", specifier = ">=2.16" },
+    { name = "sentinelkit", editable = "packages/sentinelkit" },
     { name = "sqlalchemy", specifier = ">=2.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.58" },
 ]

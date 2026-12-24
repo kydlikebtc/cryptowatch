@@ -4,6 +4,7 @@ import type {
   Health,
   HealthBlock,
   LoginAudit,
+  Ops,
   Sessions,
   Versions,
 } from "../api/schemas.ts";
@@ -94,6 +95,8 @@ export function loginAudit(): LoginAudit {
         ip: "203.0.113.7",
         user_agent: "browser-a",
         result: "success",
+        session_id: 11,
+        evicted: 2,
       },
       {
         id: 90,
@@ -103,13 +106,36 @@ export function loginAudit(): LoginAudit {
         ip: "192.0.2.9",
         user_agent: "browser-c",
         result: "invalid_code",
+        session_id: null,
+        evicted: 0,
       },
     ],
     sharing: {
+      rule_version: "sharing-v1",
       window_h: 24,
       codes: [
-        { code_id: 1, label: "甲组", max_devices: 3, distinct_ips: 5, suspected: true },
-        { code_id: 2, label: "乙组", max_devices: 3, distinct_ips: 2, suspected: false },
+        {
+          code_id: 1,
+          label: "甲组",
+          max_devices: 3,
+          distinct_ips: 5,
+          distinct_nets: 4,
+          min_gap_min: 1.5,
+          evictions: 6,
+          reasons: ["too_many_sources", "fast_network_switch", "frequent_evictions"],
+          suspected: true,
+        },
+        {
+          code_id: 2,
+          label: "乙组",
+          max_devices: 3,
+          distinct_ips: 2,
+          distinct_nets: 1,
+          min_gap_min: null,
+          evictions: 0,
+          reasons: [],
+          suspected: false,
+        },
       ],
     },
   };
@@ -135,6 +161,22 @@ export function adminAudit(): AdminAudit {
         detail: { outcome: "started" },
         ip: "127.0.0.1",
       },
+      {
+        id: 5,
+        at_ms: NOW - 3 * MIN,
+        action: "codes.edit",
+        target: "code:2",
+        detail: { devices: 1, devices_before: 3, outcome: "ok" },
+        ip: "cli",
+      },
+      {
+        id: 4,
+        at_ms: NOW - 4 * MIN,
+        action: "codes.restore",
+        target: "code:2",
+        detail: { state: "active", outcome: "unchanged" },
+        ip: "127.0.0.1",
+      },
     ],
   };
 }
@@ -156,6 +198,51 @@ function healthBlock(name: string, ageMin: number | null, cadenceS = 300): Healt
   };
 }
 
+const GB = 1024 ** 3;
+
+export function ops(): Ops {
+  return {
+    state: "running",
+    round_ms: NOW - 10_000,
+    channels: [
+      { name: "telegram", failing: false },
+      { name: "feishu", failing: false },
+    ],
+    heartbeat: "ok",
+    open: [
+      {
+        key: "ops_block_stale:market",
+        rule_id: "ops_block_stale",
+        severity: "alert",
+        title: "数据块停更：行情服务",
+        lines: ["行情服务（market）：market、options，最久 12 分钟没有更新"],
+        opened_ms: NOW - 9 * MIN,
+        resolved_ms: null,
+      },
+    ],
+    recent: [
+      {
+        key: "ops_login_bruteforce",
+        rule_id: "ops_login_bruteforce",
+        severity: "warn",
+        title: "有人在试订阅码",
+        lines: ["最近 10 分钟无效订阅码 42 次，来自 203.0.113.0/24（42 次）"],
+        opened_ms: NOW - 5 * 60 * MIN,
+        resolved_ms: NOW - 5 * 60 * MIN + 25 * MIN,
+      },
+    ],
+    backup: {
+      state: "present",
+      finished_ms: NOW - 3 * 60 * MIN,
+      ok: true,
+      failures: 0,
+      shrunk: [],
+      last_ok_ms: NOW - 3 * 60 * MIN,
+    },
+    disks: [{ name: "数据目录", free_bytes: 40 * GB, total_bytes: 100 * GB }],
+  };
+}
+
 export function health(): Health {
   return {
     now_ms: NOW,
@@ -174,6 +261,18 @@ export function health(): Health {
       accepted: [{ block: "core", count: 12 }],
       rejected: [{ status: 401, error: "bad_signature", count: 3 }],
     },
+    requests: {
+      window_min: 60,
+      since_ms: NOW - 20 * MIN,
+      rows: [
+        { route: "/api/blocks/{name}", status: "2xx", count: 1200 },
+        { route: "/api/blocks/{name}", status: "3xx", count: 34 },
+        { route: "/api/stream", status: "2xx", count: 5 },
+        { route: "/api/stream", status: "5xx", count: 2 },
+        { route: "static", status: "2xx", count: 40 },
+        { route: "unmatched", status: "4xx", count: 7 },
+      ],
+    },
     archive: {
       state: "ok",
       checked_ms: NOW,
@@ -181,6 +280,7 @@ export function health(): Health {
       bytes: 5_242_880,
       blocks: [{ name: "core", rows: 120, oldest_ms: NOW - 30 * DAY, newest_ms: NOW - MIN }],
     },
+    ops: ops(),
   };
 }
 

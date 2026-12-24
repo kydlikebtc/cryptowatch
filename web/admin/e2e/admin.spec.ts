@@ -70,6 +70,9 @@ test("数据健康与规则版本能读到真实块；深链接登录后留在�
   const blocks = page.getByRole("region", { name: "数据块" });
   await expect(blocks.getByRole("row", { name: /^score/ })).toContainText("score-");
   await expect(page.getByRole("region", { name: "快照归档" })).toContainText("还没有数据");
+  const ops = page.getByRole("region", { name: "运维告警" });
+  await expect(ops).toContainText("没有进行中的告警");
+  await expect(ops.getByRole("alert")).toHaveCount(0); // 后台线程真的在跑
   await page.getByRole("link", { name: "规则版本" }).click();
   await expect(page.getByRole("region", { name: "评分版本" })).toContainText("线上版本");
   await expect(page.getByRole("region", { name: "当前版本" }).getByRole("row", { name: /^squeeze/ }).first()).toBeVisible();

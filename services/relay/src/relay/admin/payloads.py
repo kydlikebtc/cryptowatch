@@ -5,14 +5,28 @@ from __future__ import annotations
 from typing import Annotated, Final
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from common.logging import get_logger
 from relay.admin.limits import DEFAULT_LIMITS
-from relay.admin_ops import MAX_BATCH
+from relay.admin_ops import MAX_BATCH, CodeEdit
 from relay.httpkit import ApiError
 
-__all__ = ["CreateCodesBody", "ExtendBody", "LoginBody", "parse_body", "query_int"]
+__all__ = [
+    "CreateCodesBody",
+    "EditCodeBody",
+    "ExtendBody",
+    "LoginBody",
+    "parse_body",
+    "query_int",
+]
 
 _log = get_logger(__name__)
 
@@ -20,6 +34,9 @@ MAX_ID: Final = 2**63 - 1  # SQLite 整数列的上限，再大就绑定不进�
 _MAX_INT_DIGITS: Final = 19
 
 Days = Annotated[int, Field(ge=1, le=DEFAULT_LIMITS.max_days)]
+Devices = Annotated[int, Field(ge=1, le=DEFAULT_LIMITS.max_devices)]
+Label = Annotated[str, Field(min_length=1, max_length=DEFAULT_LIMITS.max_label_chars)]
+Note = Annotated[str, Field(max_length=DEFAULT_LIMITS.max_note_chars)]
 
 
 class _Body(BaseModel):
@@ -31,11 +48,11 @@ class LoginBody(_Body):
 
 
 class CreateCodesBody(_Body):
-    label: str = Field(min_length=1, max_length=DEFAULT_LIMITS.max_label_chars)
+    label: Label
     days: Days
-    devices: int = Field(default=1, ge=1, le=DEFAULT_LIMITS.max_devices)
+    devices: Devices = 1
     count: int = Field(default=1, ge=1, le=MAX_BATCH)
-    note: str | None = Field(default=None, max_length=DEFAULT_LIMITS.max_note_chars)
+    note: Note | None = None
 
     @field_validator("note", mode="after")
     @classmethod
@@ -45,6 +62,23 @@ class CreateCodesBody(_Body):
 
 class ExtendBody(_Body):
     days: Days
+
+
+class EditCodeBody(_Body):
+    """不带（或给 null）的字段不改；备注给空串是清掉。"""
+
+    devices: Devices | None = None
+    label: Label | None = None
+    note: Note | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> EditCodeBody:
+        if self.to_edit() == CodeEdit():
+            raise ValueError("没有给出要修改的内容")
+        return self
+
+    def to_edit(self) -> CodeEdit:
+        return CodeEdit(devices=self.devices, label=self.label, note=self.note)
 
 
 def parse_body[B: BaseModel](model: type[B], body: bytes) -> B:

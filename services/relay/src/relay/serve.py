@@ -5,10 +5,13 @@
 - `RELAY_ARCHIVE_ENABLED`：归档观察者挂到写入口；`RELAY_HISTORY_ENABLED` 时公开应用多两条回放路由；
 - `RELAY_ADMIN_TOKEN` 设了才有第三个服务，管理路由只在它自己的端口上。
 
-两者都关掉时就是原来的两个服务。模块级的 `relay.public:app` / `relay.ingest:app` 不经过这里，
-没有归档、回放与管理后台。
+运维告警（P5 规格 5.2，`RELAY_OPS_ENABLED`）是单独一个后台线程，不占端口；它没能启动也不影响服务。
 
-停机顺序：全部服务停下 → 「块已接受」的通知送完 → 管理后台写完 → 归档落完 → 关登录库 → 重放信号。
+归档与管理后台都关掉时就是原来的两个服务。模块级的 `relay.public:app` / `relay.ingest:app`
+不经过这里，没有归档、回放、管理后台与运维告警。
+
+停机顺序：全部服务停下 → 让运维告警开始收尾 → 「块已接受」的通知送完 → 管理后台写完 → 归档落完 →
+等运维告警发完积压的消息 → 关登录库 → 重放信号。
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from relay.archive.store import ArchiveError
 from relay.config import ConfigError
 from relay.hooks import BlockNotifier
 from relay.ingest import create_ingest_app
+from relay.opsalert.runner import build as build_ops
 from relay.public import create_public_app
 from relay.runtime import Runtime
 
@@ -147,6 +151,9 @@ def assemble(runtime: Runtime) -> Iterator[tuple[uvicorn.Server, ...]]:
     """
     settings = runtime.settings
     with ExitStack() as cleanup:  # 后登记的先执行
+        ops = build_ops(runtime)
+        if ops is not None:
+            cleanup.callback(ops.close)
         archive = _build_archive(runtime)
         if archive is not None:
             cleanup.callback(archive.close)
@@ -158,6 +165,8 @@ def assemble(runtime: Runtime) -> Iterator[tuple[uvicorn.Server, ...]]:
         history = archive.router if archive is not None and settings.history_enabled else None
         public, ingest = build_servers(replace(runtime, observers=observers), history)
         cleanup.callback(_drain_notifications, ingest)
+        if ops is not None:
+            cleanup.callback(ops.request_stop)
         if admin is None:
             yield public, ingest
         else:
@@ -215,6 +224,7 @@ def _log_starting(runtime: Runtime, servers: Sequence[uvicorn.Server]) -> None:
         admin_enabled=settings.admin_token is not None,
         archive_enabled=settings.archive_enabled,
         history_enabled=settings.archive_enabled and settings.history_enabled,
+        ops_alerts=runtime.ops_status.get().running,
     )
 
 

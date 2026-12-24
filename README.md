@@ -247,10 +247,47 @@ dc --profile tools run --rm backup backup.sh "pre-upgrade-$(date +%Y%m%d-%H%M)" 
 dc exec relay python -m relay admin codes list                 # 全部订阅码及状态
 dc exec relay python -m relay admin codes extend <id> --days 30  # 续期
 dc exec relay python -m relay admin codes revoke <id>          # 吊销订阅码
+dc exec relay python -m relay admin codes restore <id>         # 恢复误吊销的码；不改到期日，设备要重新登录
+dc exec relay python -m relay admin codes edit <id> --devices 2  # 改设备上限（还有 --label / --note）；调低不会立即踢人
+dc exec relay python -m relay admin audit logins --hours 24    # 登录记录，末尾列出疑似共享的码
 dc exec relay python -m relay admin sessions list              # 查看在线会话
 dc exec relay python -m relay admin sessions list --code-id <id>   # 只看某个订阅码的会话
 dc exec relay python -m relay admin sessions kick <会话id>      # 踢掉某个会话
 ```
+
+### 运维告警
+
+中继自己盯着整套系统，出事时把消息发到**运维群**（与哨兵的 `NOTIFY_*` 是两套，请用单独的机器人和群，免得互相淹没）。
+在 `ops/.env` 里填 `RELAY_OPS_*`（渠道写法与「[推送渠道](#推送渠道)」一节相同，可以只填一个），`dc up -d relay` 之后自检：
+
+```bash
+dc exec relay python -m relay admin ops-test --channel telegram   # 或 feishu / wecom；只发一条测试消息
+```
+
+一个渠道都不填也照常判断，只是告警只出现在管理后台「数据健康」页与中继日志里。
+
+| 规则 | 什么时候报 |
+| --- | --- |
+| `ops_block_stale` | 某个服务的数据块超过 3 倍更新间隔（至少 3 分钟）没有更新；按服务合并成一件事 |
+| `ops_source_down` | 某个数据源断开超过 5 分钟，或从没连上过超过 10 分钟 |
+| `ops_login_global_limited` | 全局登录限速被触发（正常用户也会登不进来） |
+| `ops_login_bruteforce` | 10 分钟内无效订阅码 30 次，或被限速的来源达到 5 个 |
+| `ops_client_ip_lost` | 拿不到访客的真实 IP，按 IP 的限速会把所有人算成一个 |
+| `ops_admin_login_failed` | 10 分钟内管理后台口令输错 5 次 |
+| `ops_code_sharing` | 某个订阅码疑似共享，只通知一次 |
+| `ops_backup` | 备份失败、超过 26 小时没有新备份、或某个库明显变小；启用 48 小时仍没有备份也会报一次 |
+| `ops_disk_low` | 数据盘剩余低于 10% 或 5 GB；低于 5% 升为严重 |
+
+- 越线时报一条，恢复时再报一条，持续期间每 6 小时提醒一次；反复停停走走的，要稳定一段时间才报恢复。
+  例外：疑似共享与「从未备份过」是提示，只说一次，没有恢复消息。
+- 启动后、以及电脑从睡眠中醒来后的 3 分钟内不判断，等各服务先把数据补上来；从没收到过的块不报停更。
+- 磁盘剩余本来就低于 10% 的机器，启动约 3 分钟后就会收到告警。
+- 阈值在 `services/relay/src/relay/opsalert/rules/ops_alerts_v1.json`，改了要换 `rule_version` 并重新构建镜像。
+- `RELAY_OPS_*` 填错时中继拒绝启动并在日志里写明是哪一项，与其他变量一致。
+- 中继自己停了就没人告警。填了 `RELAY_OPS_HEARTBEAT_URL`（例如 healthchecks.io 给的地址，当密钥保管）后，中继每分钟访问它一次，
+  由对方在收不到时通知你。它发现得了中继停掉，发现不了只有公开端口卡死。
+- 永久停用某个服务后会一直提醒：停掉中继，删掉数据目录 `blocks/` 里那几个块的文件再启动。
+- `BACKUP_TARGET` 指向另一块盘时，中继看不到那块盘的剩余空间。
 
 ### 备份
 
@@ -274,7 +311,8 @@ dc --profile tools run --rm backup backup.sh before-cleanup-20261224  # 带名�
 15 3 * * * cd /path/to/crypto-desk && docker compose -f ops/compose.yml --profile tools run --rm -T backup >> /var/log/crypto-desk-backup.log 2>&1
 ```
 
-**失败不会有人通知你**：第二天、之后每周，用 `dc --profile tools run --rm backup restore.sh` 列一下已有的备份（不改任何东西），
+备份失败、超过 26 小时没有新备份、或某个库明显变小时，中继会发[运维告警](#运维告警)；没配 `RELAY_OPS_*` 渠道就只显示在管理后台和日志里。
+仍然建议第二天、之后每周，用 `dc --profile tools run --rm backup restore.sh` 列一下已有的备份（不改任何东西），
 看日期是不是连续、大小是不是正常；再到日志里搜 `"level":"error"` 与 `db.shrunk`。
 
 - **`db.shrunk`**：某个库的备份比上一份正常的小了一半以上。先查源库是不是被清空或换过。在大小恢复、或你认可之前每天都会告警，
@@ -308,7 +346,7 @@ dc start relay squeeze market chain
   确认没问题后按脚本最后打印的命令删，它们也占磁盘。
 - 服务还开着库时脚本会拒绝（2026-12-24 之前版本的妖币雷达除外：它空闲时探不出来，要自己确认停了）。库已经损坏、脚本判断不了时，确认四个服务都停了再强制：
   `dc --profile tools run --rm -e RESTORE_FORCE=1 backup restore.sh <日期>`（写成宿主机的环境变量传不进容器）。
-- 恢复 `relay` 会让那次备份之后的吊销、延期、踢人全部回退，恢复后要核对一遍 `dc exec relay python -m relay admin codes list`。
+- 恢复 `relay` 会让那次备份之后的发码、吊销与恢复、延期、改设备上限、踢人全部回退，恢复后要核对一遍 `dc exec relay python -m relay admin codes list`。
 - **换新机器**：
   1. 放回**原来的** `ops/.env`（胡椒与备份时不同的话，脚本会拒绝恢复 `relay`），`dc up -d --build relay squeeze market chain` 起一次，
      让数据卷以正确的属主建好。先不启动 Caddy：域名还指着旧机器时，证书申请会失败。
@@ -398,7 +436,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   （`MARKET_STATUS_PATH`，容器里是 `/data/market.status.json`），由 `ops/market-healthcheck.py` 读它；
   任一时刻距今超过 `MARKET_HEALTH_MAX_AGE_S`（默认 300 秒）、从未成功过、或状态文件不存在 / 读不懂，即 `unhealthy`。
   不再看库文件的修改时间：数据源全断或发布全部被拒时库照样在被写，那证明不了还在产出数据。
-  compose 没有配自动重启不健康容器的机制，这个状态只用于 `dc ps` 与外部监控。
+  compose 没有配自动重启不健康容器的机制，这个状态只用于 `dc ps` 与外部监控；数据停更另由中继的[运维告警](#运维告警)发现。
 - **优雅停止**：`stop_grace_period` 取 `MARKET_STOP_GRACE_PERIOD`（默认 30 秒），超时才强杀。
 - **回补**：首次部署后执行一次（会访问外网，耗时取决于交易所限流）。一次性容器会占用 `market` 的固定地址，所以先停再跑：
 
@@ -1625,6 +1663,8 @@ dc exec chain sqlite3 -readonly /data/chain.db \
 - **研究（`research`）**：一次性的离线任务，单独一个库。回补 2020 年以来的历史、重算面板、做因子与事件研究、定权。不常驻、不发布、没有密钥。
 - **快照回放**：中继归档每个块，终端页可以回看当时页面上显示的内容。
 - **管理后台**：订阅码、会话、审计、数据健康、规则版本的网页版，只在内网端口上。命令行管理照旧可用。
+  P5 起还能改设备上限、标签与备注，恢复误吊销的码；疑似共享会写明原因；数据健康页显示进行中与最近恢复的运维告警、上次备份时间、
+  磁盘剩余和用户端请求统计（最近 60 分钟，重启清零）。命令行的改动同样写进审计，来源为命令行。
 
 | 块               | 契约版本             | 发布间隔           | 内容                                         |
 | ---------------- | -------------------- | ------------------ | -------------------------------------------- |
@@ -2118,7 +2158,7 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **ETag 等于 payload 的哈希**：payload 完全相同而只有 `generated_ms` 变了时条件请求仍是 304，
   但中继会在 200 / 304 上都带 `X-Generated-Ms`，前端据此更新数据年龄，不会误报过期。
 - **全局登录限速**（默认 300 次 / 10 分钟）可以被多 IP 的攻击者刷满，导致所有人暂时无法登录；限速状态在内存里，重启清零。
-  这是规格 5.1 定下的基线，本期不改；被刷满时中继会打 `login_rate_limited`（`scope=global`）告警日志，
+  这是规格 5.1 定下的基线，本期不改；被刷满时中继会打 `login_rate_limited`（`scope=global`）告警日志，并触发 `ops_login_global_limited` 运维告警。
   需要更强的防护请在 Caddy 之前加一层按 IP 限速（Caddy 标准镜像不带限速模块）或接 CDN / WAF。
   接 CDN / WAF 时必须把它的回源网段（空格分隔）填进 `ops/.env` 的 `CDN_TRUSTED_RANGES`：不填的话登录限速按 CDN 节点计数，
   同一节点后面的用户会互相挤占名额，而且没有告警。Cloudflare 还要设 `CDN_CLIENT_IP_HEADER=CF-Connecting-IP`。
@@ -2127,7 +2167,7 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **限速与审计按「真实客户端 IP」**：中继只信任 `RELAY_TRUSTED_PROXIES` 里的代理传来的 `X-Forwarded-For`。
   如果 Docker 把入站连接的源地址改写成了网关地址（宿主机开了 IPv6 而容器网络没开、userland-proxy 等情况），
   所有用户会被当成同一个内网 IP，共用每 IP 10 次的登录名额。中继发现经可信代理解析出的仍是内网地址时会打
-  `client_ip_not_preserved` 告警日志——部署后请用外网设备登录一次并确认日志里没有它。域名有 AAAA 记录的，
+  `client_ip_not_preserved` 告警日志，并触发 `ops_client_ip_lost` 运维告警——部署后请用外网设备登录一次并确认日志里没有它。域名有 AAAA 记录的，
   IPv4 与 IPv6 要各试一次（`curl -4`、`curl -6`）：只用 IPv4 试一定通过，看不出问题。
 - **同一会话最多 4 条实时通道**（`RELAY_SSE_MAX_PER_SESSION`）：超出的返回 429 `too_many_streams`，页面自动退回轮询。
   同一浏览器开很多标签页时，多出来的标签页数据会慢一些（实时通道不可用时每 60 秒轮询一次）。

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -11,9 +12,11 @@ from relay.auth import AuthService
 from relay.blocks import BlockStore
 from relay.broadcast import Broadcaster
 from relay.config import Settings, load_settings
+from relay.counters import LoginStats, RequestStats
 from relay.db import Database
 from relay.hooks import BlockObserver, IngestStats
 from relay.netutil import Network, parse_networks
+from relay.opsalert.status import OpsStatus
 from relay.prices import PriceBoard
 from relay.ratelimit import LoginRateLimiter
 from relay.replayguard import ReplayGuard
@@ -35,13 +38,30 @@ class Runtime:
     replay_guard: ReplayGuard
     prices: PriceBoard
     price_replay_guard: ReplayGuard
+    # 可变计数不参与比较与哈希。
+    request_stats: RequestStats = field(compare=False)
+    login_stats: LoginStats = field(compare=False)
     # 块被接受后的旁路通知（归档、规则版本记录）；装配约定见 `relay.hooks`。
     observers: tuple[BlockObserver, ...] = ()
-    # 可变计数不参与比较与哈希。
     ingest_stats: IngestStats = field(default_factory=IngestStats, compare=False)
+    # 运维告警的后台线程写、管理后台读。
+    ops_status: OpsStatus = field(default_factory=OpsStatus, compare=False)
 
     def close(self) -> None:
         self.db.close()
+
+
+def _log_ready(settings: Settings, loaded: Sequence[str]) -> None:
+    _log.info(
+        "runtime_ready",
+        data_dir=str(settings.data_dir),
+        blocks_loaded=list(loaded),
+        eviction_policy=settings.eviction_policy.value,
+        cookie_secure=settings.cookie_secure,
+        trusted_proxies=list(settings.trusted_proxies),
+        ingest_allow_ips=list(settings.ingest_allow_ips),
+        static_dir=None if settings.static_dir is None else str(settings.static_dir),
+    )
 
 
 def build_runtime(settings: Settings, clock: Clock | None = None) -> Runtime:
@@ -57,13 +77,15 @@ def build_runtime(settings: Settings, clock: Clock | None = None) -> Runtime:
         global_limit=settings.login_global_limit,
         window_s=settings.login_window_s,
     )
+    login_stats = LoginStats()
     blocks = BlockStore(settings.data_dir)
-    loaded = blocks.load_from_disk(used_clock.now_ms())
+    started_ms = used_clock.now_ms()
+    loaded = blocks.load_from_disk(started_ms)
     runtime = Runtime(
         settings=settings,
         clock=used_clock,
         db=db,
-        auth=AuthService(db, settings, used_clock, limiter),
+        auth=AuthService(db, settings, used_clock, limiter, login_stats),
         blocks=blocks,
         broadcaster=Broadcaster(
             queue_size=settings.sse_queue_size,
@@ -83,17 +105,10 @@ def build_runtime(settings: Settings, clock: Clock | None = None) -> Runtime:
             ttl_ms=2 * settings.ingest_window_s * _MS,
             max_entries=settings.ingest_price_replay_cache_size,
         ),
+        request_stats=RequestStats(started_ms=started_ms),
+        login_stats=login_stats,
     )
-    _log.info(
-        "runtime_ready",
-        data_dir=str(settings.data_dir),
-        blocks_loaded=list(loaded),
-        eviction_policy=settings.eviction_policy.value,
-        cookie_secure=settings.cookie_secure,
-        trusted_proxies=list(settings.trusted_proxies),
-        ingest_allow_ips=list(settings.ingest_allow_ips),
-        static_dir=None if settings.static_dir is None else str(settings.static_dir),
-    )
+    _log_ready(settings, loaded)
     return runtime
 
 

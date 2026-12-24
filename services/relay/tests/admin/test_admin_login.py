@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from relay.admin.limits import DEFAULT_LIMITS
+from relay.counters import LoginEvent
 from relay.runtime import Runtime
 from relay.testing import MutableClock
 
@@ -24,6 +25,8 @@ POST_ROUTES = (
     "/admin/api/codes",
     "/admin/api/codes/1/revoke",
     "/admin/api/codes/1/extend",
+    "/admin/api/codes/1/edit",
+    "/admin/api/codes/1/restore",
     "/admin/api/sessions/1/kick",
     "/admin/api/logout",
 )
@@ -78,6 +81,20 @@ async def test_login_is_rate_limited_per_ip(
     assert "set-cookie" not in blocked.headers
     clock.advance(s=DEFAULT_LIMITS.login_window_s)
     assert (await anon.post(LOGIN, json={"token": admin_token})).status_code == 204
+
+
+async def test_failed_logins_are_counted_for_the_operator(
+    anon: httpx.AsyncClient, admin_token: str, runtime: Runtime, clock: MutableClock
+) -> None:
+    """口令被试、被限速都要数得出来；登录成功不算。"""
+    assert (await anon.post(LOGIN, json={"token": admin_token})).status_code == 204
+    for _ in range(DEFAULT_LIMITS.login_ip_limit + 1):
+        await anon.post(LOGIN, json={"token": "x"})
+    counted = [
+        runtime.login_stats.count(event, clock.now_ms(), minutes=1)
+        for event in (LoginEvent.ADMIN_INVALID_TOKEN, LoginEvent.ADMIN_RATE_LIMITED)
+    ]
+    assert counted == [DEFAULT_LIMITS.login_ip_limit - 1, 2]
 
 
 def test_default_rate_limit_matches_the_spec() -> None:

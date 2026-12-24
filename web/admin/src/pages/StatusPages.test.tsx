@@ -1,11 +1,12 @@
 import { act, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { fmtDateTime } from "../../../src/lib/format.ts";
 import { jsonResponse } from "../../../src/test/http.ts";
 import type { ArchiveState } from "../api/schemas.ts";
 import { ADMIN_CONFIG } from "../config.ts";
 import { renderAdmin } from "../test/render.tsx";
-import { health, versions } from "../test/samples.ts";
+import { NOW, health, versions } from "../test/samples.ts";
 import { errorResponse, installServer } from "../test/server.ts";
 
 const HEALTH = "GET /admin/api/health";
@@ -44,6 +45,26 @@ describe("数据健康", () => {
     expect(archive).toHaveTextContent("5.0 MB");
   });
 
+  it("用户端请求按接口与状态码类别汇总：出过 5xx 的排最前，写明从何时算起", async () => {
+    installServer();
+    renderAdmin("/health");
+    const panel = await screen.findByRole("region", { name: "用户端请求" });
+    expect(panel).toHaveTextContent("最近 60 分钟");
+    expect(panel).toHaveTextContent(`自 ${fmtDateTime(NOW - 20 * 60_000)} 起`);
+    expect(panel).toHaveTextContent("重启清零");
+    const text = (elements: readonly HTMLElement[]) => elements.map((element) => element.textContent);
+    expect(text(within(panel).getAllByRole("columnheader"))).toEqual([
+      "接口", "2xx", "3xx", "4xx", "5xx", "合计",
+    ]);
+    const [, ...rows] = within(panel).getAllByRole("row"); // 第一行是表头
+    expect(rows.map((row) => text(within(row).getAllByRole("cell")))).toEqual([
+      ["/api/stream", "5", "0", "0", "2", "7"],
+      ["/api/blocks/{name}", "1,200", "34", "0", "0", "1,234"],
+      ["前端文件", "40", "0", "0", "0", "40"],
+      ["未知路径", "0", "0", "7", "0", "7"],
+    ]);
+  });
+
   it.each<[ArchiveState, string]>([
     ["disabled", "没有启用"],
     ["missing", "还没有数据"],
@@ -58,11 +79,18 @@ describe("数据健康", () => {
   });
 
   it("没有数据源、没有计数时给空状态", async () => {
-    const empty = { ...health(), sources: [], ingest: { accepted: [], rejected: [] } };
+    const body = health();
+    const empty = {
+      ...body,
+      sources: [],
+      ingest: { accepted: [], rejected: [] },
+      requests: { ...body.requests, rows: [] },
+    };
     installServer({ [HEALTH]: () => jsonResponse(empty) });
     renderAdmin("/health");
     expect(await screen.findByText("没有块上报数据源")).toBeInTheDocument();
     expect(screen.getByText("本次启动以来还没有收到推送")).toBeInTheDocument();
+    expect(screen.getByText("这段时间没有用户端请求")).toBeInTheDocument();
   });
 
   it("定时刷新；某次失败时保留旧数据并提示，恢复后提示消失", async () => {

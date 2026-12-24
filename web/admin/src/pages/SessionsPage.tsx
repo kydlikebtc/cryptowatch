@@ -12,11 +12,12 @@ function readCodeId(raw: string | null): number | null {
 
 export function SessionsPage() {
   const [params] = useSearchParams();
+  const codeId = readCodeId(params.get("code_id"));
   return (
     <div className="page">
       <PageHead title="在线会话" sub="最近 3 分钟内有过请求算在线；时间按本机时区显示" />
-      <SessionsPanel codeId={readCodeId(params.get("code_id"))} />
-      <LoginAuditPanel />
+      <SessionsPanel codeId={codeId} />
+      <LoginAuditPanel codeId={codeId} />
     </div>
   );
 }

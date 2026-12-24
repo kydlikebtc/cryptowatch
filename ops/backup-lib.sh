@@ -233,6 +233,31 @@ warn_shrunk() {
     "reason=先查源库是不是被清空或换过" "hint=${hint}"
 }
 
+write_status() {
+  # write_status <退出码> <失败的项数> <变小的库，空格相连>：把这次的结果写进 BACKUP_STATUS_PATH，没有设置就不写。
+  # 只供 backup.sh 在退出时用；自己绝不失败，备份的退出码只由备份决定。上次成功的时刻从旧文件里接着抄。
+  local path="${BACKUP_STATUS_PATH:-}" rc="$1" failures="$2" shrunk="" name now ok=true last tmp
+  if [ -z "${path}" ]; then return 0; fi
+  now="$(date +%s)000"
+  last="${now}"
+  if [ "${rc}" -ne 0 ]; then
+    ok=false
+    if [ "${failures}" -eq 0 ]; then failures=1; fi
+    last="$(sed -nE 's/.*"last_ok_ms": ?([0-9]+).*/\1/p' "${path}" 2>/dev/null | head -n 1 || true)"
+  fi
+  for name in $3; do shrunk="${shrunk:+${shrunk},}\"${name}\""; done
+  tmp="${path}.tmp.$$"
+  # 先写临时文件再改名：中继随时可能来读，不能让它读到半截。
+  if printf '{"finished_ms":%s,"ok":%s,"failures":%s,"shrunk":[%s],"last_ok_ms":%s}\n' \
+    "${now}" "${ok}" "${failures}" "${shrunk}" "${last:-null}" 2>/dev/null >"${tmp}" \
+    && mv -f "${tmp}" "${path}" 2>/dev/null; then
+    log info "status.written" "path=${path}" "ok=${ok}" "failures=${failures}"
+  else
+    rm -f "${tmp}" 2>/dev/null || true
+    log warning "status.write_failed" "path=${path}" "reason=备份本身不受影响，但中继看不到这次的结果"
+  fi
+}
+
 print_labels() {
   # print_labels <标题> <没有产物时的写法，空 = 不列> <日期或名字...>：读不了的照样列出来并返回 1。
   local title="$1" blank="$2" label contents body="" rc=0

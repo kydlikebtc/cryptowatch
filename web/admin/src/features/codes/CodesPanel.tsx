@@ -6,10 +6,8 @@ import type { ChipProps } from "../../../../src/components/badges.tsx";
 import { Panel } from "../../../../src/components/Panel.tsx";
 import { StateView } from "../../../../src/components/StateView.tsx";
 import { DASH, fmtDate } from "../../../../src/lib/format.ts";
-import { extendCode, revokeCode } from "../../api/client.ts";
 import { CodeStateSchema } from "../../api/schemas.ts";
 import type { CodeRow, CodeState, Codes } from "../../api/schemas.ts";
-import { ConfirmButton } from "../../components/ConfirmButton.tsx";
 import { DataTable } from "../../components/DataTable.tsx";
 import type { Column } from "../../components/DataTable.tsx";
 import { Notice } from "../../components/Notice.tsx";
@@ -17,7 +15,7 @@ import { ResourceView } from "../../components/ResourceView.tsx";
 import { fmtRemaining } from "../../lib/format.ts";
 import { useAction } from "../../lib/useAction.ts";
 import type { Resource } from "../../lib/useResource.ts";
-import { ExtendControl } from "./ExtendControl.tsx";
+import { CodeActions } from "./CodeActions.tsx";
 
 const STATE_TEXT: Readonly<Record<CodeState, string>> = {
   active: "有效",
@@ -131,26 +129,7 @@ export function CodesPanel({ resource, onChanged }: CodesPanelProps) {
   };
   const actions: Column<CodeRow> = {
     header: "操作",
-    render: ({ id, state }) =>
-      state === "revoked" ? null : (
-        <span className="confirm">
-          <ExtendControl
-            codeId={id}
-            disabled={busy}
-            onExtend={(days) => {
-              act(async () => `已延期 #${id} 到 ${fmtDate(await extendCode(id, days))}`);
-            }}
-          />
-          <ConfirmButton
-            action="吊销"
-            subject={`#${id}`}
-            disabled={busy}
-            onConfirm={() => {
-              act(async () => `已吊销 #${id}，踢下线 ${await revokeCode(id)} 个会话`);
-            }}
-          />
-        </span>
-      ),
+    render: (row) => <CodeActions row={row} busy={busy} act={act} />,
   };
 
   return (

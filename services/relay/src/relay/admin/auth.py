@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from common.clock import Clock
 from common.logging import get_logger
 from relay.admin.limits import AdminLimits
+from relay.counters import LoginEvent, LoginStats
 from relay.credentials import hash_token, new_session_token
 from relay.ratelimit import LoginRateLimiter
 
@@ -43,12 +44,19 @@ class AdminAuth:
     """线程安全。会话表只存令牌的哈希与到期时刻。"""
 
     def __init__(
-        self, expected: SecretStr, *, ttl_s: int, limits: AdminLimits, clock: Clock
+        self,
+        expected: SecretStr,
+        *,
+        ttl_s: int,
+        limits: AdminLimits,
+        clock: Clock,
+        stats: LoginStats,
     ) -> None:
         self._expected = expected
         self._ttl_ms = ttl_s * _MS
         self._max_sessions = limits.max_sessions
         self._clock = clock
+        self._stats = stats
         self._limiter = LoginRateLimiter(
             ip_limit=limits.login_ip_limit,
             global_limit=limits.login_global_limit,
@@ -61,6 +69,7 @@ class AdminAuth:
         now_ms = self._clock.now_ms()
         decision = self._limiter.check_and_record(ip, now_ms)
         if not decision.allowed:
+            self._stats.record(LoginEvent.ADMIN_RATE_LIMITED, now_ms)
             _log.warning(
                 "admin_login_rate_limited",
                 ip=ip,
@@ -69,6 +78,7 @@ class AdminAuth:
             )
             return AdminLogin("rate_limited", retry_after_s=decision.retry_after_s)
         if not token_matches(token, self._expected):
+            self._stats.record(LoginEvent.ADMIN_INVALID_TOKEN, now_ms)
             _log.warning("admin_login_rejected", ip=ip)
             return AdminLogin("invalid_token")
         session_token = new_session_token()

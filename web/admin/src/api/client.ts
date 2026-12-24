@@ -6,11 +6,13 @@ import { ADMIN_CONFIG } from "../config.ts";
 import {
   AdminAuditSchema,
   CodesSchema,
+  EditedSchema,
   ExtendedSchema,
   HealthSchema,
   IssuedCodesSchema,
   KickedSchema,
   LoginAuditSchema,
+  RestoredSchema,
   RevokedSchema,
   SessionsSchema,
   VersionsSchema,
@@ -18,9 +20,11 @@ import {
 import type {
   AdminAudit,
   Codes,
+  Edited,
   Health,
   IssuedCode,
   LoginAudit,
+  Restored,
   Sessions,
   Versions,
 } from "./schemas.ts";
@@ -127,6 +131,23 @@ export async function extendCode(id: number, days: number): Promise<number> {
   return (await write(`${api.codes}/${id}/extend`, { days }, ExtendedSchema)).expires_ms;
 }
 
+/** 要改哪几项；没带的不改，备注给空串是清掉。 */
+export interface CodeEdit {
+  readonly devices?: number;
+  readonly label?: string;
+  readonly note?: string;
+}
+
+/** 改设备上限、标签、备注；调低上限不会立即踢人。 */
+export function editCode(id: number, edit: CodeEdit): Promise<Edited> {
+  return write(`${api.codes}/${id}/edit`, edit, EditedSchema);
+}
+
+/** 撤销误操作的吊销：到期日不变，被踢掉的设备要重新登录。 */
+export function restoreCode(id: number): Promise<Restored> {
+  return write(`${api.codes}/${id}/restore`, {}, RestoredSchema);
+}
+
 export function fetchSessions(codeId: number | null): Promise<Sessions> {
   const query = codeId === null ? "" : `?code_id=${codeId}`;
   return read(`${api.sessions}${query}`, SessionsSchema);
@@ -136,8 +157,9 @@ export async function kickSession(id: number): Promise<void> {
   await write(`${api.sessions}/${id}/kick`, {}, KickedSchema);
 }
 
-export function fetchLoginAudit(hours: number): Promise<LoginAudit> {
-  return read(`${api.loginAudit}?hours=${hours}`, LoginAuditSchema);
+export function fetchLoginAudit(hours: number, codeId: number | null): Promise<LoginAudit> {
+  const only = codeId === null ? "" : `&code_id=${codeId}`;
+  return read(`${api.loginAudit}?hours=${hours}${only}`, LoginAuditSchema);
 }
 
 export function fetchAdminAudit(): Promise<AdminAudit> {

@@ -54,8 +54,9 @@ async def test_token_and_code_hashes_are_never_exposed(
 
 @pytest.mark.parametrize("value", ["abc", "-1", "0", "1.5", str(2**63)])
 async def test_bad_code_id_filter(admin: httpx.AsyncClient, value: str) -> None:
-    response = await admin.get(SESSIONS, params={"code_id": value})
-    assert (response.status_code, response.json()) == (400, {"error": "invalid_code_id"})
+    for path in (SESSIONS, LOGINS):
+        response = await admin.get(path, params={"code_id": value})
+        assert (response.status_code, response.json()) == (400, {"error": "invalid_code_id"})
 
 
 async def test_kick(admin: httpx.AsyncClient, runtime: Runtime, client: httpx.AsyncClient) -> None:
@@ -75,10 +76,23 @@ async def test_kick(admin: httpx.AsyncClient, runtime: Runtime, client: httpx.As
 
 
 def _seed_login(
-    runtime: Runtime, code_id: int | None, ip: str, at_ms: int, result: LoginResult
+    runtime: Runtime,
+    code_id: int | None,
+    ip: str,
+    at_ms: int,
+    result: LoginResult = LoginResult.SUCCESS,
+    *,
+    evicted: int = 0,
 ) -> None:
     with runtime.db.write() as repo:
-        repo.add_audit(code_id=code_id, ip=ip, user_agent="ua", result=result, now_ms=at_ms)
+        repo.add_audit(
+            code_id=code_id,
+            ip=ip,
+            user_agent="ua",
+            result=result,
+            now_ms=at_ms,
+            evicted=evicted,
+        )
 
 
 async def test_login_audit_window_and_order(admin: httpx.AsyncClient, runtime: Runtime) -> None:
@@ -96,6 +110,35 @@ async def test_login_audit_window_and_order(admin: httpx.AsyncClient, runtime: R
     ]
     wider = (await admin.get(LOGINS, params={"hours": 48})).json()
     assert (wider["hours"], wider["total"]) == (48, 3)
+
+
+async def test_login_audit_says_which_session_and_how_many_were_evicted(
+    admin: httpx.AsyncClient, runtime: Runtime, new_client: ClientFactory
+) -> None:
+    issued = issue_code(runtime, devices=1)
+    for _ in range(2):
+        await login(new_client(), issued.plaintext)
+    (alive,) = (await admin.get(SESSIONS)).json()["sessions"]
+    newest, oldest = (await admin.get(LOGINS)).json()["entries"]
+    assert (newest["session_id"], newest["evicted"]) == (alive["id"], 1)
+    assert (oldest["session_id"], oldest["evicted"]) != (alive["id"], 1)
+    assert set(newest) == {
+        "id", "at_ms", "code_id", "label", "ip", "user_agent", "result", "session_id", "evicted",
+    }  # fmt: skip
+
+
+async def test_login_audit_of_one_code(admin: httpx.AsyncClient, runtime: Runtime) -> None:
+    """记录与共享提示都只看这个码；总条数也是这个码的。"""
+    first, second = (issue_code(runtime, label=label).record.id for label in ("甲", "乙"))
+    for code_id in (first, second):
+        for ip in ("198.51.100.1", "203.0.113.1"):
+            _seed_login(runtime, code_id, ip, START_MS - 1)
+    _seed_login(runtime, None, "198.51.100.9", START_MS - 1, LoginResult.INVALID_CODE)
+    body = (await admin.get(LOGINS, params={"code_id": second})).json()
+    assert (body["total"], {e["label"] for e in body["entries"]}) == (2, {"乙"})
+    assert [row["code_id"] for row in body["sharing"]["codes"]] == [second]
+    nobody = (await admin.get(LOGINS, params={"code_id": 999})).json()
+    assert (nobody["total"], nobody["entries"], nobody["sharing"]["codes"]) == (0, [], [])
 
 
 async def test_login_audit_is_bounded(
@@ -134,20 +177,25 @@ async def test_sharing_hint_counts_distinct_ips_in_24h(
     for ip in ("198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.3"):
         _seed_login(runtime, shared, ip, recent, ok)
     # IPv6 同一个 /64 只算一个来源
-    for ip in ("2001:db8::1", "2001:db8::2", "198.51.100.7"):
+    for ip in ("2001:db8::1", "2001:db8::2"):
         _seed_login(runtime, roaming, ip, recent, ok)
+    _seed_login(runtime, roaming, "198.51.100.7", recent - HOUR_MS, ok)
     _seed_login(runtime, roaming, "198.51.100.8", old, ok)  # 24 小时之外不算
     _seed_login(runtime, roaming, "198.51.100.9", recent, LoginResult.EXPIRED)  # 没登进去不算
     _seed_login(runtime, steady, "198.51.100.5", recent, ok)
 
     body: dict[str, Any] = (await admin.get(LOGINS, params={"hours": 1})).json()["sharing"]
-    assert body["window_h"] == 24
+    assert (body["window_h"], body["rule_version"]) == (24, "sharing-v1")
     assert body["codes"] == [
         {
             "code_id": shared,
             "label": "共享",
             "max_devices": 2,
             "distinct_ips": 3,
+            "distinct_nets": 1,
+            "min_gap_min": None,
+            "evictions": 0,
+            "reasons": ["too_many_sources"],
             "suspected": True,
         },
         {
@@ -155,6 +203,20 @@ async def test_sharing_hint_counts_distinct_ips_in_24h(
             "label": "换网",
             "max_devices": 2,
             "distinct_ips": 2,
+            "distinct_nets": 2,
+            "min_gap_min": 60.0,
+            "evictions": 0,
+            "reasons": [],
             "suspected": False,
         },
     ]
+
+
+async def test_sharing_hint_explains_itself(admin: httpx.AsyncClient, runtime: Runtime) -> None:
+    """来源数没超过上限，但两地来回登录、又总在挤下线：两条原因都要写出来。"""
+    code_id = issue_code(runtime, devices=2).record.id
+    for index, ip in enumerate(("198.51.100.1", "203.0.113.1", "198.51.100.1")):
+        _seed_login(runtime, code_id, ip, START_MS - HOUR_MS + index * 90_000, evicted=1)
+    (row,) = (await admin.get(LOGINS)).json()["sharing"]["codes"]
+    assert row["reasons"] == ["fast_network_switch", "frequent_evictions"]
+    assert (row["min_gap_min"], row["evictions"]) == (1.5, 3)

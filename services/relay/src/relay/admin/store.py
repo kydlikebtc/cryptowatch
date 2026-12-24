@@ -1,7 +1,7 @@
-"""管理后台的数据访问：自己的两张表可读写，中继的 `login_audit` 只读。
+"""管理后台自己的两张表。登录审计等中继的表经 `relay.repository` 读，不在这里。
 
 用的是和登录库同一个文件上的另一个引擎，所以要求 `RELAY_DB_URL` 是文件库（或服务器库），
-内存库在这里看不到登录审计。
+内存库上这两张表就和登录库分开了。命令行的改动也经这里写审计，没启用过后台的库会补建这两张表。
 
 写入一律借用 `Database.write()` 的进程内写锁：登录事务是「先读后写」，如果别的连接在它中间
 提交过，SQLite 会直接报 locked 而不是等待。共用一把锁，后台的写入就不可能把用户的登录挤掉。
@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as OrmSession
@@ -24,8 +24,6 @@ from sqlalchemy.orm import sessionmaker
 from common.logging import get_logger
 from relay.admin.tables import AdminAuditRow, AdminBase, RuleVersionRow
 from relay.db import Database, DatabaseError, _create_engine
-from relay.models import LoginAuditEntry, LoginResult
-from relay.tables import AuditRow
 
 __all__ = ["AdminAction", "AdminStore", "SeenVersion"]
 
@@ -63,19 +61,6 @@ def _action(row: AdminAuditRow) -> AdminAction:
         target=row.target,
         detail=json.loads(row.detail_json),
         ip=row.ip,
-    )
-
-
-def _login(row: AuditRow) -> LoginAuditEntry:
-    return LoginAuditEntry(
-        id=row.id,
-        code_id=row.code_id,
-        ip=row.ip,
-        user_agent=row.user_agent,
-        result=LoginResult(row.result),
-        at=row.at,
-        session_id=row.session_id,
-        evicted=row.evicted,
     )
 
 
@@ -169,33 +154,6 @@ class AdminStore:
                 SeenVersion(r.block, r.key, r.version, r.first_seen_ms, r.last_seen_ms)
                 for r in session.scalars(stmt)
             )
-
-    # ------------------------------------------------------------ 登录审计（只读）
-    def recent_logins(self, since_ms: int, limit: int) -> tuple[int, tuple[LoginAuditEntry, ...]]:
-        """（区间内总条数, 最近的 `limit` 条，新的在前）。
-
-        仓储里现成的 `list_audit` 会把 30 天的行全部读进内存，被刷登录时可能有上百万行。
-        """
-        within = AuditRow.at >= since_ms
-        rows = select(AuditRow).where(within).order_by(AuditRow.id.desc()).limit(limit)
-        with self._read() as session:
-            total = session.scalar(select(func.count()).select_from(AuditRow).where(within)) or 0
-            return total, tuple(_login(row) for row in session.scalars(rows))
-
-    def login_sources(self, since_ms: int) -> tuple[tuple[int, str], ...]:
-        """区间内登录成功过的（订阅码 id, IP），已去重。"""
-        stmt = (
-            select(AuditRow.code_id, AuditRow.ip)
-            .where(
-                AuditRow.at >= since_ms,
-                AuditRow.result == LoginResult.SUCCESS.value,
-                AuditRow.code_id.is_not(None),
-            )
-            .distinct()
-        )
-        with self._read() as session:
-            rows = session.execute(stmt).all()
-        return tuple((code_id, ip) for code_id, ip in rows if code_id is not None)
 
     def close(self) -> None:
         self._engine.dispose()

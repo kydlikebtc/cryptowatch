@@ -12,6 +12,8 @@ type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 UNKNOWN_IP: Final = "unknown"
 _DEFAULT_PORTS: Final = {"http": 80, "https": 443}
 _JSON_MEDIA_TYPE: Final = "application/json"
+_IPV4_NETWORK_PREFIX: Final = 24
+_IPV6_NETWORK_PREFIX: Final = 48
 
 
 def parse_networks(items: Iterable[str]) -> tuple[Network, ...]:
@@ -48,6 +50,22 @@ def is_internal_ip(ip: str | None) -> bool:
     except ValueError:
         return False
     return addr.is_private or addr.is_loopback or addr.is_link_local
+
+
+def network_key(ip: str) -> str:
+    """来源所在的网段：IPv4 按 /24、IPv6 按 /48 归并；不是合法地址的原样返回。
+
+    比限速的分桶（`relay.ratelimit.rate_key`）更粗：那边认的是一户，这边认的是一处。
+    """
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is None:
+            return str(ipaddress.ip_network((addr, _IPV6_NETWORK_PREFIX), strict=False))
+        addr = addr.ipv4_mapped
+    return str(ipaddress.ip_network((addr, _IPV4_NETWORK_PREFIX), strict=False))
 
 
 def _is_ip(value: str) -> bool:

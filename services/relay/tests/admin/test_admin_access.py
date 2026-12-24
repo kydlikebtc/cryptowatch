@@ -28,6 +28,8 @@ PROBES = (
     ("POST", "/admin/api/codes"),
     ("POST", "/admin/api/codes/1/revoke"),
     ("POST", "/admin/api/codes/1/extend"),
+    ("POST", "/admin/api/codes/1/edit"),
+    ("POST", "/admin/api/codes/1/restore"),
     ("GET", "/admin/api/sessions"),
     ("POST", "/admin/api/sessions/1/kick"),
     ("GET", "/admin/api/audit/logins"),

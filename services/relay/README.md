@@ -16,12 +16,16 @@ uv run python -m relay admin codes create --label 张三 --days 30 --devices 3 [
 uv run python -m relay admin codes list [--json]
 uv run python -m relay admin codes revoke <id>          # 同时踢掉该码的全部会话
 uv run python -m relay admin codes extend <id> --days 30  # 未过期：顺延；已过期：从现在起算
+uv run python -m relay admin codes restore <id>         # 恢复误吊销；不改到期日，设备要重新登录
+uv run python -m relay admin codes edit <id> [--devices 2] [--label 标签] [--note 备注]  # 调低上限不立即踢人
 uv run python -m relay admin sessions list [--code-id <id>] [--json]
 uv run python -m relay admin sessions kick <id>
+uv run python -m relay admin audit logins [--hours 24] [--code-id <id>]  # 登录记录，末尾列出疑似共享
+uv run python -m relay admin ops-test --channel telegram|feishu|wecom    # 给运维群发一条测试消息，不碰数据库
 ```
 
 - `codes create` 的标准输出**只有明文订阅码，每行一个**（之后无法找回）；日志走标准错误，不含明文。
-- 退出码：0 成功；1 目标不存在 / 数据库或端口出错；2 用法或配置错误。
+- 退出码：0 成功；1 目标不存在 / 数据库或端口出错 / 审计写不进去（操作没有执行）/ 测试消息没送达；2 用法或配置错误。
 - `relay.public:app` 与 `relay.ingest:app` 也可以单独交给 uvicorn，但分开两个进程时不共享内存，
   写入口收到的块公开应用看不到（直到重启从盘加载），也没有归档、回放与管理后台。正式运行请用 `serve`。
 
@@ -84,6 +88,20 @@ P4 新增（规格 `07` 第 14 节）：
 | `RELAY_ADMIN_STATIC_DIR` | 空 | 管理后台的前端产物目录；不设只有接口 |
 | `RELAY_ADMIN_SESSION_TTL_S` | `43200` | 管理会话时长；会话只在内存里，重启即失效 |
 
+P5 新增（运维告警，规格 `08` 第 5.2 节）：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `RELAY_OPS_ENABLED` | `true` | 关掉后不判断、不发送、不发心跳 |
+| `RELAY_OPS_TELEGRAM_BOT_TOKEN` / `RELAY_OPS_TELEGRAM_CHAT_ID` | 空 | 必须同时填写或同时留空 |
+| `RELAY_OPS_FEISHU_WEBHOOK` / `RELAY_OPS_FEISHU_SECRET` | 空 | 开了签名校验才填后一项 |
+| `RELAY_OPS_WECOM_WEBHOOK` | 空 | |
+| `RELAY_OPS_HTTP_PROXY` | 空 | 发告警与心跳用的代理 |
+| `RELAY_OPS_HEARTBEAT_URL` | 空 | 每分钟访问一次的外部监控地址，当密钥保管 |
+| `RELAY_OPS_BACKUP_STATUS_PATH` | 空（compose 里是 `/data/backup.status.json`） | 备份脚本写的状态文件；留空就不看备份 |
+
+这一组填错时中继拒绝启动，与其他变量一致。告警阈值在 `src/relay/opsalert/rules/ops_alerts_v1.json`，改值要换 `rule_version`。
+
 `RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 为空、仍是 `CHANGE_ME…` 占位值或不足 32 个字符时启动即报错；
 `RELAY_ADMIN_TOKEN` 设了就按同样的标准检查。
 
@@ -101,6 +119,9 @@ P4 新增（规格 `07` 第 14 节）：
   （内容与生成时刻都没变的重试仍是 200）。`generated_ms` 比当前块更旧的推送只告警不拒绝（回放夹具依赖它）。
 - **登录审计**：规格写的是「所有尝试写 login_audit」。被限速挡掉的尝试改为每个 IP 每个限速窗口只写一条
   （`result=rate_limited`），其余只进日志并计数，避免被人用垃圾请求写满磁盘；超过保留期的记录在登录时顺带清理。
+  成功的行带 `session_id` 与 `evicted`；验码通过但建会话失败时审计行仍在，`session_id` 为空。
+- **疑似共享**的门槛在 `src/relay/rules/sharing_v1.json`，管理后台、命令行与运维告警用同一套；改值要换版本号。
+- **请求统计**只在内存里按分钟计数，不记订阅码与 IP，重启清零；`/healthz` 不计。
 - **真实客户端 IP**：经可信代理解析出的客户端地址仍是内网 / 回环地址时打 `client_ip_not_preserved` 告警
   （通常是 Docker 改写了源地址），此时按 IP 的限速会把所有用户算成一个人。
 - **写入口成功**返回 200 `{"ok": true, "block": "<name>", "content_hash": "<hash>"}`。
@@ -110,7 +131,7 @@ P4 新增（规格 `07` 第 14 节）：
 - **SSE**：连接后先发一条注释 `: connected`，再把当前已有的每个块各发一条 `block` 事件，之后才是增量；
   `ping` 的 data 是 `{"ts_ms": ...}`。跟不上的订阅者会被服务端关流（重连即可拿到最新状态）；
   每次心跳复查会话，被踢 / 过期 / 吊销后最多一个心跳周期内断流。
-- **设备淘汰**在一个串行事务里完成；若设备上限被调低，下次登录会一次踢到上限以内。
+- **设备淘汰**在一个串行事务里完成；若设备上限被调低（网页与命令行都能改），不立即踢人，下次登录会一次踢到上限以内。
   过期或被吊销的订阅码，其会话在下次请求时被删除。
 - **静态托管**：`/api/*` 与带扩展名的路径不存在时返回 404，其余回退到 `index.html`（`Cache-Control: no-cache`）。
 - **客户端 IP**：uvicorn 的 `proxy_headers` 被关闭，由本服务按 `RELAY_TRUSTED_PROXIES` 从右往左解析 XFF。

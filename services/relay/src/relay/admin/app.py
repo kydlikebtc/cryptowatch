@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -12,6 +13,7 @@ from pydantic import SecretStr
 from starlette.types import ASGIApp
 
 from common.logging import get_logger
+from relay.admin.actions import AdminActions
 from relay.admin.archivestats import ArchiveStatsReader
 from relay.admin.audit import AdminAudit, AuditUnavailableError
 from relay.admin.auth import AdminAuth
@@ -26,7 +28,9 @@ from relay.config import Settings
 from relay.db import DatabaseError
 from relay.httpkit import error_response, install_error_handlers, install_middleware
 from relay.netutil import ip_in_networks
+from relay.opsalert.store import OpsStore
 from relay.runtime import Runtime
+from relay.sharing import load_sharing_rules
 from relay.static import SpaStaticFiles
 
 __all__ = ["AdminHandle", "build", "create_admin_app"]
@@ -43,6 +47,7 @@ class AdminHandle:
     app: ASGIApp
     observer: VersionObserver
     _store: AdminStore
+    _ops: OpsStore
     _drain_s: float
 
     def close(self) -> None:
@@ -50,6 +55,7 @@ class AdminHandle:
         if not self.observer.wait_idle(self._drain_s):
             _log.warning("admin_observer_drain_timeout", timeout_s=self._drain_s)
         self._store.close()
+        self._ops.close()
         _log.info("admin_closed")
 
 
@@ -109,19 +115,32 @@ def _warn_if_unreachable(settings: Settings) -> None:
 
 
 def _context(
-    runtime: Runtime, settings: Settings, token: SecretStr, store: AdminStore, limits: AdminLimits
+    runtime: Runtime,
+    settings: Settings,
+    token: SecretStr,
+    store: AdminStore,
+    ops: OpsStore,
+    limits: AdminLimits,
 ) -> AdminContext:
+    audit = AdminAudit(store, runtime.clock)
     return AdminContext(
         runtime=runtime,
         settings=settings,
         limits=limits,
         auth=AdminAuth(
-            token, ttl_s=settings.admin_session_ttl_s, limits=limits, clock=runtime.clock
+            token,
+            ttl_s=settings.admin_session_ttl_s,
+            limits=limits,
+            clock=runtime.clock,
+            stats=runtime.login_stats,
         ),
-        audit=AdminAudit(store, runtime.clock),
+        audit=audit,
+        actions=AdminActions(runtime.db, settings, runtime.clock, audit),
         store=store,
+        ops=ops,
         facts=FactsCache(),
         archive=ArchiveStatsReader(settings, runtime.clock, ttl_s=limits.archive_stats_ttl_s),
+        sharing_rules=load_sharing_rules(),
     )
 
 
@@ -130,6 +149,7 @@ def build(runtime: Runtime, settings: Settings) -> AdminHandle:
 
     Raises:
         ValueError: 没有设置 `RELAY_ADMIN_TOKEN`（这时不该调用本函数）。
+        ConfigError: 包内的规则文件有误。
         DatabaseError: 建表失败。
         RuntimeError: `RELAY_ADMIN_STATIC_DIR` 不是目录。
     """
@@ -137,13 +157,14 @@ def build(runtime: Runtime, settings: Settings) -> AdminHandle:
     if token is None:
         raise ValueError("没有设置 RELAY_ADMIN_TOKEN，不能启动管理应用")
     limits = DEFAULT_LIMITS
-    store = AdminStore(runtime.db, settings.db_url)
-    try:
-        context = _context(runtime, settings, token, store, limits)
+    with ExitStack() as undo:
+        store = AdminStore(runtime.db, settings.db_url)
+        undo.callback(store.close)
+        ops = OpsStore(runtime.db, settings.db_url)
+        undo.callback(ops.close)
+        context = _context(runtime, settings, token, store, ops, limits)
         app = create_admin_app(context)
-    except Exception:
-        store.close()
-        raise
+        undo.pop_all()
     observer = VersionObserver(
         store, context.facts, touch_interval_s=limits.version_touch_interval_s
     )
@@ -157,4 +178,4 @@ def build(runtime: Runtime, settings: Settings) -> AdminHandle:
         session_ttl_s=settings.admin_session_ttl_s,
         archive_enabled=settings.archive_enabled,
     )
-    return AdminHandle(app, observer, store, limits.observer_drain_s)
+    return AdminHandle(app, observer, store, ops, limits.observer_drain_s)

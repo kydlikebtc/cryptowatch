@@ -4,6 +4,7 @@
 仍是 `.env.example` 的占位值（`CHANGE_ME…`）或不足 32 个字符时启动即报错。
 管理 CLI 只需要 `AdminSettings`（数据库 + 订阅码相关），不要求写入口密钥。
 `RELAY_ADMIN_TOKEN`（管理后台口令）可以不设，设了就按同样的标准检查。
+运维告警的 `RELAY_OPS_*` 定义在 `relay.opsalert.settings`，全部可以不设。
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from common.logging import get_logger
 from relay.models import EvictionPolicy
+from relay.opsalert.settings import OpsSettings
 
 _log = get_logger(__name__)
 
@@ -140,7 +142,7 @@ class AdminSettings(BaseSettings):
         return upper
 
 
-class Settings(AdminSettings):
+class Settings(OpsSettings, AdminSettings):
     """`python -m relay serve` 的完整配置。"""
 
     data_dir: Path = Path("data")
@@ -317,3 +319,15 @@ def load_admin_settings() -> AdminSettings:
     except ValidationError as exc:
         raise ConfigError(_describe(exc)) from exc
     return settings
+
+
+def load_ops_settings() -> OpsSettings:
+    """只读取运维告警的配置：`admin ops-test` 不需要数据库与任何必填密钥。
+
+    Raises:
+        ConfigError: 取值非法，或成对的变量只设了一个。
+    """
+    try:
+        return OpsSettings()
+    except ValidationError as exc:
+        raise ConfigError(_describe(exc)) from exc

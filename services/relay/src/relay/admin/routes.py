@@ -1,4 +1,4 @@
-"""管理接口（规格第 10 节的表）。订阅码与会话的操作都直接调用 `relay.admin_ops`。
+"""管理接口（P4 规格第 10 节的表，P5 规格第 5.3 节增补）。改动类操作都经 `relay.admin.actions`。
 
 读写数据库的部分放在线程池里；广播器与写入口计数只在事件循环线程里读。
 """
@@ -13,12 +13,13 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
 from relay import admin_ops
-from relay.admin.audit import Done, login_audit_view
-from relay.admin.context import AdminContext, context_of, peer_of
+from relay.admin.audit import login_audit_view
+from relay.admin.context import context_of, peer_of
 from relay.admin.gate import ADMIN_API_PREFIX
 from relay.admin.payloads import (
     MAX_ID,
     CreateCodesBody,
+    EditCodeBody,
     ExtendBody,
     LoginBody,
     parse_body,
@@ -27,6 +28,7 @@ from relay.admin.payloads import (
 from relay.admin.stats import health_view, read_loop_counters
 from relay.admin.versions import versions_view
 from relay.httpkit import ApiError, read_body_limited
+from relay.opsalert.view import ops_view
 from relay.public import guard_post
 
 __all__ = ["COOKIE_NAME", "COOKIE_PATH", "install_routes"]
@@ -113,35 +115,18 @@ def list_codes(request: Request) -> JSONResponse:
     return JSONResponse({"now_ms": runtime.clock.now_ms(), "codes": rows})
 
 
-def _create(context: AdminContext, body: CreateCodesBody, ip: str) -> tuple[Any, ...]:
-    runtime = context.runtime
-
-    def operation() -> Done[tuple[admin_ops.CreatedCode, ...]]:
-        created = admin_ops.create_codes(
-            runtime.db,
-            context.settings,
-            runtime.clock,
-            label=body.label,
-            days=body.days,
-            devices=body.devices,
-            count=body.count,
-            note=body.note,
-        )
-        return Done(created, detail={"code_ids": [item.record.id for item in created]})
-
-    detail = {
-        "label": body.label,
-        "days": body.days,
-        "devices": body.devices,
-        "count": body.count,
-    }
-    return context.audit.run("codes.create", "codes", detail, ip, operation)
-
-
 async def create_codes(request: Request) -> JSONResponse:
     """明文只在这一次响应里出现；日志与审计里只有 id。"""
     body = parse_body(CreateCodesBody, await _body(request))
-    created = await run_in_threadpool(_create, context_of(request), body, peer_of(request))
+    created = await run_in_threadpool(
+        context_of(request).actions.create_codes,
+        peer_of(request),
+        label=body.label,
+        days=body.days,
+        devices=body.devices,
+        count=body.count,
+        note=body.note,
+    )
     rows = [
         {
             "id": item.record.id,
@@ -156,42 +141,53 @@ async def create_codes(request: Request) -> JSONResponse:
 
 
 def revoke_code(code_id: int, request: Request) -> JSONResponse:
-    context = context_of(request)
-    runtime, known = context.runtime, _known_id(code_id, "code_not_found")
-
-    def operation() -> Done[int | None]:
-        kicked = admin_ops.revoke_code(runtime.db, runtime.clock, known)
-        if kicked is None:
-            return Done(None, "not_found")
-        return Done(kicked, detail={"sessions_kicked": kicked})
-
-    kicked = context.audit.run("codes.revoke", f"code:{known}", {}, peer_of(request), operation)
+    known = _known_id(code_id, "code_not_found")
+    kicked = context_of(request).actions.revoke_code(peer_of(request), known)
     if kicked is None:
         raise ApiError(404, "code_not_found")
     return JSONResponse({"ok": True, "sessions_kicked": kicked})
 
 
-def _extend(context: AdminContext, code_id: int, days: int, ip: str) -> int | None:
-    runtime = context.runtime
-
-    def operation() -> Done[int | None]:
-        code = admin_ops.extend_code(runtime.db, runtime.clock, code_id, days=days)
-        if code is None:
-            return Done(None, "not_found")
-        return Done(code.expires_at, detail={"expires_ms": code.expires_at})
-
-    return context.audit.run("codes.extend", f"code:{code_id}", {"days": days}, ip, operation)
+def restore_code(code_id: int, request: Request) -> JSONResponse:
+    """撤销吊销。返回恢复后的状态与到期日：吊销期间过期了的，还要延期才能用。"""
+    known = _known_id(code_id, "code_not_found")
+    restored = context_of(request).actions.restore_code(peer_of(request), known)
+    if restored is None:
+        raise ApiError(404, "code_not_found")
+    return JSONResponse(
+        {"ok": True, "state": restored.state, "expires_ms": restored.code.expires_at}
+    )
 
 
 async def extend_code(code_id: int, request: Request) -> JSONResponse:
     body = parse_body(ExtendBody, await _body(request))
     known = _known_id(code_id, "code_not_found")
-    expires_ms = await run_in_threadpool(
-        _extend, context_of(request), known, body.days, peer_of(request)
+    code = await run_in_threadpool(
+        context_of(request).actions.extend_code, peer_of(request), known, days=body.days
     )
-    if expires_ms is None:
+    if code is None:
         raise ApiError(404, "code_not_found")
-    return JSONResponse({"ok": True, "expires_ms": expires_ms})
+    return JSONResponse({"ok": True, "expires_ms": code.expires_at})
+
+
+async def edit_code(code_id: int, request: Request) -> JSONResponse:
+    """改设备上限、标签、备注。带上当前设备数：多于新上限的不会立即踢，页面要说明。"""
+    body = parse_body(EditCodeBody, await _body(request))
+    known = _known_id(code_id, "code_not_found")
+    edited = await run_in_threadpool(
+        context_of(request).actions.edit_code, peer_of(request), known, body.to_edit()
+    )
+    if edited is None:
+        raise ApiError(404, "code_not_found")
+    return JSONResponse(
+        {
+            "ok": True,
+            "label": edited.after.label,
+            "note": edited.after.note,
+            "max_devices": edited.after.max_devices,
+            "active_devices": edited.active_devices,
+        }
+    )
 
 
 # ---------------------------------------------------------------- 会话
@@ -222,14 +218,8 @@ def list_sessions(request: Request) -> JSONResponse:
 
 
 def kick_session(session_id: int, request: Request) -> JSONResponse:
-    context = context_of(request)
     known = _known_id(session_id, "session_not_found")
-
-    def operation() -> Done[bool]:
-        existed = admin_ops.kick_session(context.runtime.db, known)
-        return Done(existed, "ok" if existed else "not_found")
-
-    if not context.audit.run("sessions.kick", f"session:{known}", {}, peer_of(request), operation):
+    if not context_of(request).actions.kick_session(peer_of(request), known):
         raise ApiError(404, "session_not_found")
     return JSONResponse({"ok": True})
 
@@ -245,10 +235,11 @@ def login_audit(request: Request) -> JSONResponse:
     )
     view = login_audit_view(
         context.runtime.db,
-        context.store,
         now_ms=context.runtime.clock.now_ms(),
         hours=hours or limits.default_audit_hours,
+        code_id=query_int(request, "code_id", default=None, maximum=MAX_ID),
         limits=limits,
+        rules=context.sharing_rules,
     )
     return JSONResponse(view)
 
@@ -264,7 +255,10 @@ async def health(request: Request) -> JSONResponse:
     counters = read_loop_counters(context.runtime)  # 必须在事件循环线程里读
 
     def view() -> dict[str, Any]:
-        return health_view(context.runtime, context.facts, context.archive.get(), counters)
+        runtime = context.runtime
+        body = health_view(runtime, context.facts, context.archive.get(), counters)
+        ops = ops_view(context.ops, runtime.ops_status, context.settings, body["now_ms"])
+        return {**body, "ops": ops}
 
     return JSONResponse(await run_in_threadpool(view))
 
@@ -295,7 +289,9 @@ def install_routes(app: FastAPI) -> None:
         "/logout": logout,
         "/codes": create_codes,
         "/codes/{code_id:int}/revoke": revoke_code,
+        "/codes/{code_id:int}/restore": restore_code,
         "/codes/{code_id:int}/extend": extend_code,
+        "/codes/{code_id:int}/edit": edit_code,
         "/sessions/{session_id:int}/kick": kick_session,
     }
     for path, reader in reads.items():

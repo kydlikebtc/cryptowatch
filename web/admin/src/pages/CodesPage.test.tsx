@@ -30,7 +30,7 @@ async function openPage() {
 }
 
 describe("订阅码列表", () => {
-  it("显示状态、到期、设备数与备注；已吊销的没有操作", async () => {
+  it("显示状态、到期、设备数与备注；已吊销的只能恢复", async () => {
     installServer();
     const { list } = await openPage();
     const active = within(list).getByRole("row", { name: /甲组/ });
@@ -43,7 +43,8 @@ describe("订阅码列表", () => {
     expect(within(expired).getByRole("button", { name: "延期 #2" })).toBeInTheDocument();
     const revoked = within(list).getByRole("row", { name: /丙组/ });
     expect(revoked).toHaveTextContent("已吊销");
-    expect(within(revoked).queryByRole("button")).not.toBeInTheDocument();
+    const actions = within(revoked).getAllByRole("button");
+    expect(actions.map((button) => button.textContent)).toEqual(["恢复"]);
   });
 
   it("按状态与文字筛选", async () => {
@@ -216,6 +217,106 @@ describe("吊销与延期", () => {
   });
 });
 
+describe("修改", () => {
+  const route = "POST /admin/api/codes/1/edit";
+  const edited = { ok: true, label: "甲组", note: "首批", max_devices: 1, active_devices: 2 };
+
+  async function openEdit() {
+    const view = await openPage();
+    await view.user.click(within(view.list).getByRole("button", { name: "修改 #1" }));
+    const field = (name: string) => within(view.list).getByLabelText(`${name} #1`);
+    const submit = () =>
+      view.user.click(within(view.list).getByRole("button", { name: "确认修改 #1" }));
+    return { ...view, field, submit };
+  }
+
+  it("只提交改过的项；调低上限后说明现有设备下次登录才踢", async () => {
+    const server = installServer({ [route]: () => jsonResponse(edited) });
+    const { user, field, submit } = await openEdit();
+    expect(field("设备上限")).toHaveValue("3");
+    expect(field("标签")).toHaveValue("甲组");
+    expect(field("备注")).toHaveValue("首批");
+    await user.clear(field("设备上限"));
+    await user.type(field("设备上限"), "1");
+    const auditsBefore = server.to("GET /admin/api/audit/admin").length;
+    await submit();
+    expect(server.to(route)[0]?.body).toEqual({ devices: 1 });
+    expect(await screen.findByText(/^已修改 #1/)).toHaveTextContent(
+      "现有 2 台超过新上限 1，多出的在下次登录时才会踢",
+    );
+    await waitFor(() => {
+      expect(server.to("GET /admin/api/audit/admin").length).toBeGreaterThan(auditsBefore);
+    });
+  });
+
+  it("可以清空备注；没有超过上限时不提踢人", async () => {
+    const server = installServer({
+      [route]: () => jsonResponse({ ...edited, note: null, max_devices: 3 }),
+    });
+    const { user, field, submit } = await openEdit();
+    await user.clear(field("备注"));
+    await submit();
+    expect(server.to(route)[0]?.body).toEqual({ note: "" });
+    expect(await screen.findByText("已修改 #1")).toBeInTheDocument();
+  });
+
+  it("命令行设的上限比网页允许的大：没碰它就照样能改别的", async () => {
+    const list = codes();
+    const big = { ...list, codes: list.codes.map((code) => ({ ...code, max_devices: 150 })) };
+    const server = installServer({
+      "GET /admin/api/codes": () => jsonResponse(big),
+      [route]: () => jsonResponse({ ...edited, label: "新名字", max_devices: 150 }),
+    });
+    const { user, field, submit } = await openEdit();
+    await user.clear(field("标签"));
+    await user.type(field("标签"), "新名字");
+    await submit();
+    expect(server.to(route)[0]?.body).toEqual({ label: "新名字" });
+  });
+
+  it.each([
+    ["设备上限", "101", "设备上限要在 1 到 100 之间"],
+    ["标签", " ", "请填写标签"],
+    ["标签", "甲组 ", "没有改动"],
+  ])("%s 改成 %j 时不发请求", async (name, value, message) => {
+    const server = installServer();
+    const { user, list, field, submit } = await openEdit();
+    await user.clear(field(name));
+    await user.type(field(name), value);
+    await submit();
+    expect(within(list).getByRole("alert")).toHaveTextContent(message);
+    expect(server.to(route)).toHaveLength(0);
+    await user.click(within(list).getByRole("button", { name: "取消" }));
+    expect(within(list).getByRole("button", { name: "修改 #1" })).toBeInTheDocument();
+  });
+});
+
+describe("恢复", () => {
+  const route = "POST /admin/api/codes/3/restore";
+
+  it("要确认两步，说明设备需要重新登录", async () => {
+    const server = installServer({
+      [route]: () => jsonResponse({ ok: true, state: "active", expires_ms: NOW }),
+    });
+    const { user, list } = await openPage();
+    await user.click(within(list).getByRole("button", { name: "恢复 #3" }));
+    expect(server.to(route)).toHaveLength(0);
+    await user.click(within(list).getByRole("button", { name: "确认恢复 #3" }));
+    expect(await screen.findByText(/^已恢复 #3/)).toHaveTextContent("重新登录");
+    expect(server.to(route)).toHaveLength(1);
+  });
+
+  it("恢复的是已过期的码时提醒还要延期", async () => {
+    installServer({
+      [route]: () => jsonResponse({ ok: true, state: "expired", expires_ms: NOW }),
+    });
+    const { user, list } = await openPage();
+    await user.click(within(list).getByRole("button", { name: "恢复 #3" }));
+    await user.click(within(list).getByRole("button", { name: "确认恢复 #3" }));
+    expect(await screen.findByText(/^已恢复 #3/)).toHaveTextContent("已过期，延期后才能用");
+  });
+});
+
 describe("管理操作审计", () => {
   it("显示动作、对象、结果；只记到开始的标成结果未知", async () => {
     installServer();
@@ -226,5 +327,9 @@ describe("管理操作审计", () => {
     expect(extend).toHaveTextContent("days=30");
     expect(extend).toHaveTextContent("成功");
     expect(within(audit).getByRole("row", { name: /吊销/ })).toHaveTextContent("结果未知");
+    const edit = within(audit).getByRole("row", { name: /修改/ });
+    expect(edit).toHaveTextContent("devices=1 devices_before=3");
+    expect(edit).toHaveTextContent("命令行"); // 来源不是 IP
+    expect(within(audit).getByRole("row", { name: /恢复/ })).toHaveTextContent("没有变化");
   });
 });

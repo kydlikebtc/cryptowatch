@@ -23,6 +23,7 @@
 #   BACKUP_ARCHIVE            1 = 把中继的快照归档库也备份上，每七天一份（命名备份每次都带）；0 或不设 = 不备份
 #   RELAY_ARCHIVE_DB_PATH     快照归档库文件路径，BACKUP_ARCHIVE=1 时必填
 #   RELAY_CODE_PEPPER         订阅码胡椒：只写它的指纹，供恢复时核对；胡椒本身不进备份也不进日志
+#   BACKUP_STATUS_PATH        定时备份结束时（成败都算）把结果写到这个文件，中继据此告警；写不进去不影响退出码
 #
 # 退出码：0 全部成功；1 至少一项失败（其余项照常备份）；2 配置错误。
 set -euo pipefail
@@ -42,6 +43,7 @@ readonly ARCHIVE_EVERY_DAYS=7
 readonly BLOCK_COPY_ATTEMPTS=3
 FAILURES=0
 KEPT_EARLIER="" # 这次没有替换、仍是当天早些时候那份的库名
+SHRUNK=""       # 比之前小很多的库名，空格相连
 
 parse_args() {
   # parse_args [名字]：定下这次写到哪个目录。
@@ -128,6 +130,7 @@ place_db() {
   base="$(shrunk_against "${name}" "${bytes}")"
   if [ -n "${base}" ]; then
     warn_shrunk "${name}" "${bytes}" "${base}"
+    SHRUNK="${SHRUNK:+${SHRUNK} }${name}"
     if [ -z "${BACKUP_NAME}" ] && [ "${base%% *}" = "${BACKUP_DAY}" ]; then
       KEPT_EARLIER="${KEPT_EARLIER} ${name} "
       return 0
@@ -329,10 +332,13 @@ rotate() {
 
 cleanup() {
   # 清理期间再来的信号（连按 Ctrl-C、停容器）不能把清理打断。
+  local rc=$?
   trap '' HUP INT TERM
   if [ -n "${TMP_DIR:-}" ] && [ -d "${TMP_DIR}" ]; then rm -rf "${TMP_DIR}"; fi
   # rmdir 只删得掉空目录：一个产物都没有时不留空壳。
-  if rmdir "${DAY_DIR}" 2>/dev/null; then log warning "day.empty_removed" "dir=${DAY_DIR}"; fi
+  if [ -n "${DAY_DIR:-}" ] && rmdir "${DAY_DIR}" 2>/dev/null; then log warning "day.empty_removed" "dir=${DAY_DIR}"; fi
+  # 命名备份是手动留的底，不能冒充每天的那次。
+  if [ -z "${BACKUP_NAME}" ]; then write_status "${rc}" "${FAILURES}" "${SHRUNK}"; fi
 }
 
 count_failure() {
@@ -366,12 +372,13 @@ prepare_dirs() {
 
 main() {
   parse_args "$@"
+  # 从这里起怎么结束都要留下结果：配置写错、目录写不了同样是「今天没有备份」。
+  trap cleanup EXIT
+  trap 'trap "" HUP INT TERM; exit "${EXIT_FAILED}"' HUP INT TERM
   validate_config
   DAY_DIR="${BACKUP_DIR}/${LABEL}"
   check_target
   log info "backup.start" "label=${LABEL}" "backup_dir=${BACKUP_DIR}" "keep_days=${BACKUP_KEEP_DAYS}"
-  trap cleanup EXIT
-  trap 'trap "" HUP INT TERM; exit "${EXIT_FAILED}"' HUP INT TERM
 
   remove_stale_tmp "${BACKUP_DIR}" '.tmp.*'
   # 先轮转一次：盘满时连当天的目录都建不出来，要先腾出空间；备份完再轮转一次，把刚被取代的最后一份清掉。

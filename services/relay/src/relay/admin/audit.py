@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -12,13 +11,13 @@ from common.logging import get_logger
 from relay.admin.limits import AdminLimits
 from relay.admin.store import AdminStore
 from relay.db import Database, DatabaseError
-from relay.models import SubscriptionCode
-from relay.ratelimit import rate_key
+from relay.sharing import SharingReport, SharingRules, read_sharing
 
-__all__ = ["AdminAudit", "AuditUnavailableError", "Done", "login_audit_view"]
+__all__ = ["AdminAudit", "AuditUnavailableError", "Done", "login_audit_view", "sharing_row"]
 
 _log = get_logger(__name__)
-_HOUR_MS: Final = 3_600_000
+_MIN_MS: Final = 60_000
+_HOUR_MS: Final = 60 * _MIN_MS
 
 
 class AuditUnavailableError(Exception):
@@ -108,37 +107,40 @@ class AdminAudit:
         ]
 
 
-def _sharing(
-    sources: tuple[tuple[int, str], ...], codes: Mapping[int, SubscriptionCode]
-) -> list[dict[str, Any]]:
-    """同一订阅码登录成功过的不同来源数；只列出 2 个及以上的。IPv6 按 /64 归并。
-
-    「疑似共享」= 来源数多于设备上限（自定基线）：换网络、换地点也会增加来源数，只作提示。
-    """
-    distinct = Counter(code_id for code_id, _ in {(c, rate_key(ip)) for c, ip in sources})
-    rows = [
-        {
-            "code_id": code_id,
-            "label": codes[code_id].label,
-            "max_devices": codes[code_id].max_devices,
-            "distinct_ips": count,
-            "suspected": count > codes[code_id].max_devices,
-        }
-        for code_id, count in distinct.items()
-        if count > 1 and code_id in codes
-    ]
-    return sorted(rows, key=lambda r: (not r["suspected"], -r["distinct_ips"], r["code_id"]))
+def sharing_row(report: SharingReport) -> dict[str, Any]:
+    """一条共享提示的 JSON 形状，管理接口与命令行共用。"""
+    gap_ms = report.min_gap_ms
+    return {
+        "code_id": report.code_id,
+        "label": report.label,
+        "max_devices": report.max_devices,
+        "distinct_ips": report.distinct_ips,
+        "distinct_nets": report.distinct_networks,
+        "min_gap_min": None if gap_ms is None else round(gap_ms / _MIN_MS, 1),
+        "evictions": report.evictions,
+        "reasons": [reason.value for reason in report.reasons],
+        "suspected": report.suspected,
+    }
 
 
 def login_audit_view(
-    db: Database, store: AdminStore, *, now_ms: int, hours: int, limits: AdminLimits
+    db: Database,
+    *,
+    now_ms: int,
+    hours: int,
+    code_id: int | None,
+    limits: AdminLimits,
+    rules: SharingRules,
 ) -> dict[str, Any]:
-    """最近 `hours` 小时的登录审计；共享提示固定看 `share_window_h` 小时，与 `hours` 无关。"""
+    """最近 `hours` 小时的登录审计；共享提示固定看规则里的 `window_h` 小时，与 `hours` 无关。
+
+    给了 `code_id` 时两部分都只看这个码。
+    """
     since_ms = now_ms - hours * _HOUR_MS
-    total, entries = store.recent_logins(since_ms, limits.audit_rows)
-    sources = store.login_sources(now_ms - limits.share_window_h * _HOUR_MS)
     with db.read() as repo:
-        codes = {code.id: code for code in repo.list_codes()}
+        total, entries = repo.recent_audit(since_ms, limits.audit_rows, code_id)
+        reports = read_sharing(repo, now_ms=now_ms, rules=rules, code_id=code_id)
+        labels = {code.id: code.label for code in repo.list_codes()}
     return {
         "now_ms": now_ms,
         "hours": hours,
@@ -150,12 +152,18 @@ def login_audit_view(
                 "id": e.id,
                 "at_ms": e.at,
                 "code_id": e.code_id,
-                "label": codes[e.code_id].label if e.code_id in codes else None,
+                "label": None if e.code_id is None else labels.get(e.code_id),
                 "ip": e.ip,
                 "user_agent": e.user_agent,
                 "result": e.result.value,
+                "session_id": e.session_id,
+                "evicted": e.evicted,
             }
             for e in entries
         ],
-        "sharing": {"window_h": limits.share_window_h, "codes": _sharing(sources, codes)},
+        "sharing": {
+            "rule_version": rules.rule_version,
+            "window_h": rules.window_h,
+            "codes": [sharing_row(report) for report in reports],
+        },
     }

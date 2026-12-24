@@ -22,6 +22,7 @@ from contract import BLOCK_SPECS, parse_envelope
 from relay.admin import build
 from relay.blocks import StoredBlock
 from relay.config import Settings
+from relay.opsalert.runner import build as build_ops
 from relay.public import create_public_app
 from relay.runtime import Runtime, build_runtime
 from relay.serve import run_servers
@@ -82,6 +83,7 @@ def main() -> None:
         runtime = build_runtime(settings)
         _seed(runtime)
         handle = build(runtime, settings)
+        ops = build_ops(runtime)  # 没有配置渠道：照常判断，只记日志，不会往外发消息
         _log.info("e2e_stack_starting", admin_port=admin_port, public_port=public_port)
         servers = (
             _server(handle.app, admin_port),
@@ -90,6 +92,8 @@ def main() -> None:
         try:
             asyncio.run(run_servers(servers))
         finally:
+            if ops is not None:
+                ops.close()
             handle.close()
             runtime.close()
 

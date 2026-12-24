@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from fastapi import Request
 
+from relay.admin.actions import AdminActions
 from relay.admin.archivestats import ArchiveStatsReader
 from relay.admin.audit import AdminAudit
 from relay.admin.auth import AdminAuth
@@ -14,7 +15,9 @@ from relay.admin.limits import AdminLimits
 from relay.admin.store import AdminStore
 from relay.config import Settings
 from relay.netutil import UNKNOWN_IP
+from relay.opsalert.store import OpsStore
 from relay.runtime import Runtime
+from relay.sharing import SharingRules
 
 __all__ = ["AdminContext", "context_of", "peer_of"]
 
@@ -26,9 +29,12 @@ class AdminContext:
     limits: AdminLimits
     auth: AdminAuth
     audit: AdminAudit
+    actions: AdminActions
     store: AdminStore
+    ops: OpsStore
     facts: FactsCache
     archive: ArchiveStatsReader
+    sharing_rules: SharingRules
 
 
 def context_of(request: Request) -> AdminContext:

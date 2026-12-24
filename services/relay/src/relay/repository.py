@@ -7,7 +7,15 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session as OrmSession
 
-from relay.models import CodeStatus, LoginAuditEntry, LoginResult, Session, SubscriptionCode
+from relay.models import (
+    CodeStatus,
+    FailedLogins,
+    LoginAuditEntry,
+    LoginResult,
+    Session,
+    SubscriptionCode,
+    SuccessfulLogin,
+)
 from relay.tables import AuditRow, CodeRow, SessionRow
 
 _USER_AGENT_MAX = 300
@@ -106,6 +114,13 @@ class Repository:
     def set_max_devices(self, code_id: int, max_devices: int) -> bool:
         return self._update_code(code_id, {"max_devices": max_devices})
 
+    def set_code_details(
+        self, code_id: int, *, max_devices: int, label: str, note: str | None
+    ) -> bool:
+        return self._update_code(
+            code_id, {"max_devices": max_devices, "label": label, "note": note}
+        )
+
     # ------------------------------------------------------------ 会话
     def create_session(
         self, *, code_id: int, token_hash: str, now_ms: int, user_agent: str, ip: str
@@ -154,7 +169,15 @@ class Repository:
 
     # ------------------------------------------------------------ 审计
     def add_audit(
-        self, *, code_id: int | None, ip: str, user_agent: str, result: LoginResult, now_ms: int
+        self,
+        *,
+        code_id: int | None,
+        ip: str,
+        user_agent: str,
+        result: LoginResult,
+        now_ms: int,
+        session_id: int | None = None,
+        evicted: int = 0,
     ) -> None:
         self._s.add(
             AuditRow(
@@ -163,11 +186,62 @@ class Repository:
                 user_agent=user_agent[:_USER_AGENT_MAX],
                 result=result.value,
                 at=now_ms,
+                session_id=session_id,
+                evicted=evicted,
             )
         )
 
     def list_audit(self) -> tuple[LoginAuditEntry, ...]:
         return tuple(_audit(r) for r in self._s.scalars(select(AuditRow).order_by(AuditRow.id)))
+
+    def recent_audit(
+        self, since_ms: int, limit: int, code_id: int | None = None
+    ) -> tuple[int, tuple[LoginAuditEntry, ...]]:
+        """（区间内总条数, 最近的 `limit` 条，新的在前）；`code_id` 只看一个码。
+
+        不用 `list_audit()`：它把 30 天的行全部读进内存，被刷登录时可能有上百万行。
+        """
+        within = [AuditRow.at >= since_ms]
+        if code_id is not None:
+            within.append(AuditRow.code_id == code_id)
+        total = self._s.scalar(select(func.count()).select_from(AuditRow).where(*within)) or 0
+        rows = select(AuditRow).where(*within).order_by(AuditRow.id.desc()).limit(limit)
+        return total, tuple(_audit(row) for row in self._s.scalars(rows))
+
+    def successful_logins(
+        self, since_ms: int, code_id: int | None = None
+    ) -> tuple[SuccessfulLogin, ...]:
+        """区间内登录成功的记录，旧的在前；`code_id` 只看一个码。"""
+        stmt = (
+            select(AuditRow.code_id, AuditRow.ip, AuditRow.at, AuditRow.evicted)
+            .where(
+                AuditRow.at >= since_ms,
+                AuditRow.result == LoginResult.SUCCESS.value,
+                AuditRow.code_id.is_not(None) if code_id is None else AuditRow.code_id == code_id,
+            )
+            .order_by(AuditRow.id)
+        )
+        return tuple(
+            SuccessfulLogin(int(owner), ip, at, evicted)
+            for owner, ip, at, evicted in self._s.execute(stmt)
+            if owner is not None
+        )
+
+    def failed_logins(self, since_ms: int) -> tuple[FailedLogins, ...]:
+        """区间内「订阅码无效」与「被限速」的次数，按来源 IP 与结果归并。
+
+        只取计数：被刷登录时这段时间的行可能很多。
+        """
+        kinds = (LoginResult.INVALID_CODE.value, LoginResult.RATE_LIMITED.value)
+        stmt = (
+            select(AuditRow.ip, AuditRow.result, func.count())
+            .where(AuditRow.at >= since_ms, AuditRow.result.in_(kinds))
+            .group_by(AuditRow.ip, AuditRow.result)
+        )
+        return tuple(
+            FailedLogins(ip, LoginResult(result), count)
+            for ip, result, count in self._s.execute(stmt)
+        )
 
     def prune_audit(self, before_ms: int) -> int:
         """删除 `before_ms` 之前的审计行，返回删掉的行数。"""

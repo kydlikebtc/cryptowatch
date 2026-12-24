@@ -79,6 +79,8 @@ test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_p4_env.sh
 	bash ops/tests/test_p4_makefile.sh
 	bash ops/tests/test_seed_p4.sh
+	bash ops/tests/test_p5_backup_status.sh
+	bash ops/tests/test_p5_ops_env.sh
 
 # ---------------------------------------------------------------- 静态检查
 lint: lint-py lint-web lint-ops ## 跑全部静态检查
@@ -114,6 +116,8 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/tests/test_p4_env.sh
 	bash -n ops/tests/test_p4_makefile.sh
 	bash -n ops/tests/test_seed_p4.sh
+	bash -n ops/tests/test_p5_backup_status.sh
+	bash -n ops/tests/test_p5_ops_env.sh
 	$(UV) run ruff check ops/seed-p4.py
 	$(UV) run ruff format --check ops/seed-p4.py
 	$(UV) run mypy --strict ops/seed-p4.py

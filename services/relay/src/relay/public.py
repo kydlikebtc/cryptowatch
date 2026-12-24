@@ -22,6 +22,7 @@ from common.logging import get_logger
 from contract import BLOCK_SPECS, PriceTick
 from relay.auth import AuthContext, LoginOutcome
 from relay.broadcast import BlockEvent
+from relay.counters import LoginEvent, RequestStatsMiddleware
 from relay.httpkit import (
     ApiError,
     install_error_handlers,
@@ -76,6 +77,7 @@ def _warn_client_ip_lost(request: Request, runtime: Runtime, peer: str | None, i
     """
     state = request.app.state
     now_ms = runtime.clock.now_ms()
+    runtime.login_stats.record(LoginEvent.CLIENT_IP_LOST, now_ms)
     last_ms: int | None = getattr(state, "client_ip_warned_ms", None)
     if (
         last_ms is not None
@@ -275,6 +277,8 @@ def create_public_app(runtime: Runtime, history: APIRouter | None = None) -> Fas
     install_middleware(
         app, hsts_max_age_s=runtime.settings.hsts_max_age_s, csp=runtime.settings.csp
     )
+    # 最后加的在最外层：里层拒绝的请求、兜底的 500 也数得到。
+    app.add_middleware(RequestStatsMiddleware, stats=runtime.request_stats, clock=runtime.clock)
     guard = [Depends(guard_post)]
     app.add_api_route("/api/auth/login", login, methods=["POST"], dependencies=guard)
     app.add_api_route("/api/auth/logout", logout, methods=["POST"], dependencies=guard)

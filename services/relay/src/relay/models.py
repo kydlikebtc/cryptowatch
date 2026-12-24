@@ -68,6 +68,25 @@ class LoginAuditEntry:
     result: LoginResult
     at: int
     session_id: int | None = None
-    """登录成功时新建的会话；没有登录成功，或库升级之前的行，为 None。"""
+    """登录成功时新建的会话；没有登录成功、验码通过但建会话失败，或库升级之前的行，为 None。"""
     evicted: int = 0
     """这次登录挤下线的设备数。"""
+
+
+@dataclass(frozen=True, slots=True)
+class SuccessfulLogin:
+    """判断疑似共享要用的一次成功登录（`relay.sharing`）。"""
+
+    code_id: int
+    ip: str
+    at: int
+    evicted: int
+
+
+@dataclass(frozen=True, slots=True)
+class FailedLogins:
+    """一段时间内同一个来源、同一种结果的登录失败次数（运维告警用）。"""
+
+    ip: str
+    result: LoginResult
+    count: int

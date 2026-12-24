@@ -1,0 +1,163 @@
+{
+  "rule_version": "ops-alerts-v1",
+  "engine": {
+    "max_per_round": 40,
+    "max_per_hour": 40,
+    "retention_days": 90,
+    "block_events": 40,
+    "counts_window_h": 24,
+    "recent_window_h": 24
+  },
+  "categories": {
+    "structure": "结构",
+    "market": "行情",
+    "derivatives": "衍生品",
+    "positioning": "持仓",
+    "options": "期权",
+    "system": "运维"
+  },
+  "rules": {
+    "ops_block_stale": {
+      "enabled": true,
+      "severity": "alert",
+      "dedup_s": 1800,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "min_age_s": 180,
+        "cadence_x": 3,
+        "clear_s": 60,
+        "remind_h": 6
+      }
+    },
+    "ops_source_down": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "down_s": 300,
+        "never_ok_s": 600,
+        "clear_s": 120,
+        "remind_h": 6
+      }
+    },
+    "ops_login_global_limited": {
+      "enabled": true,
+      "severity": "alert",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "window_min": 10,
+        "min_count": 1,
+        "clear_s": 0,
+        "remind_h": 6
+      }
+    },
+    "ops_login_bruteforce": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "window_min": 10,
+        "min_invalid": 30,
+        "min_limited_sources": 5,
+        "clear_s": 300,
+        "remind_h": 6
+      }
+    },
+    "ops_client_ip_lost": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "window_min": 10,
+        "min_count": 1,
+        "clear_s": 3600,
+        "remind_h": 6
+      }
+    },
+    "ops_admin_login_failed": {
+      "enabled": true,
+      "severity": "alert",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "window_min": 10,
+        "min_count": 5,
+        "clear_s": 0,
+        "remind_h": 6
+      }
+    },
+    "ops_code_sharing": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "every_s": 300,
+        "clear_s": 0,
+        "remind_h": 0
+      }
+    },
+    "ops_backup": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 0,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "max_age_h": 26,
+        "first_h": 48,
+        "clear_s": 0,
+        "remind_h": 6
+      }
+    },
+    "ops_disk_low": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 3600,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "warn_pct": 10,
+        "warn_gb": 5,
+        "alert_pct": 5,
+        "clear_s": 600,
+        "remind_h": 6
+      }
+    }
+  },
+  "notify": {
+    "retries": 3,
+    "backoff_base_s": 1.0,
+    "backoff_max_s": 30.0,
+    "timeout_s": 10.0,
+    "queue_max": 200,
+    "uncertain_retries": 1,
+    "redeliver_window_s": 1800,
+    "pause_max_s": 300,
+    "channels": {
+      "telegram": {
+        "min_severity": null,
+        "cats": null
+      },
+      "feishu": {
+        "min_severity": null,
+        "cats": null
+      },
+      "wecom": {
+        "min_severity": null,
+        "cats": null
+      }
+    }
+  }
+}

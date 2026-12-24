@@ -1,8 +1,11 @@
-"""管理操作：发码、吊销、延期、看会话、踢会话。CLI 只负责解析参数与打印。"""
+"""管理操作：发码、吊销、恢复、延期、修改、看会话、踢会话。
+
+这里只管改库。审计由 `relay.admin.actions` 包在外面，网页后台与命令行都从那里进来。
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from common.clock import Clock
@@ -34,6 +37,32 @@ class CodeOverview:
     code: SubscriptionCode
     active_devices: int
     state: str  # "active" | "expired" | "revoked"
+
+
+@dataclass(frozen=True, slots=True)
+class CodeEdit:
+    """要改哪几项；None 表示不改，备注给空串表示清掉。"""
+
+    devices: int | None = None
+    label: str | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EditedCode:
+    before: SubscriptionCode
+    after: SubscriptionCode
+    active_devices: int
+    """改的那一刻有几台登录中；可能多于新的上限，下次登录时才踢。"""
+
+
+@dataclass(frozen=True, slots=True)
+class RestoredCode:
+    code: SubscriptionCode
+    changed: bool
+    """False：它本来就没有被吊销。"""
+    state: str
+    """恢复之后的状态；吊销期间过期了的是 expired，还要延期才能用。"""
 
 
 def _require_positive(**values: int) -> None:
@@ -145,6 +174,67 @@ def extend_code(db: Database, clock: Clock, code_id: int, *, days: int) -> Subsc
         new_expires_at=new_expiry,
     )  # fmt: skip
     return updated
+
+
+def _validate_edit(edit: CodeEdit) -> None:
+    if edit == CodeEdit():
+        raise ValueError("没有给出要修改的内容")
+    if edit.devices is not None:
+        _require_positive(devices=edit.devices)
+    if edit.label is not None and not edit.label.strip():
+        raise ValueError("label 不能为空")
+
+
+def edit_code(db: Database, code_id: int, edit: CodeEdit) -> EditedCode | None:
+    """改设备上限、标签、备注；码不存在返回 None。
+
+    调低上限不踢人：在线的设备照常用，这个码下次登录时才按淘汰策略踢到新上限以内。
+
+    Raises:
+        ValueError: 参数非法，或一项都没给。
+    """
+    _validate_edit(edit)
+    with db.write() as repo:
+        before = repo.get_code(code_id)
+        if before is None:
+            _log.warning("code_edit_missing", code_id=code_id)
+            return None
+        after = replace(
+            before,
+            max_devices=before.max_devices if edit.devices is None else edit.devices,
+            label=before.label if edit.label is None else edit.label.strip(),
+            note=before.note if edit.note is None else edit.note.strip() or None,
+        )
+        repo.set_code_details(
+            code_id, max_devices=after.max_devices, label=after.label, note=after.note
+        )
+        active = len(repo.list_sessions(code_id))
+    _log.info(
+        "code_edited",
+        code_id=code_id,
+        old_max_devices=before.max_devices,
+        max_devices=after.max_devices,
+        active_devices=active,
+        label_changed=after.label != before.label,
+        note_changed=after.note != before.note,
+    )
+    return EditedCode(before, after, active)
+
+
+def restore_code(db: Database, clock: Clock, code_id: int) -> RestoredCode | None:
+    """撤销误操作的吊销：只改状态，到期日不动，被踢掉的设备要重新登录。码不存在返回 None。"""
+    with db.write() as repo:
+        before = repo.get_code(code_id)
+        if before is None:
+            _log.warning("code_restore_missing", code_id=code_id)
+            return None
+        changed = before.status is CodeStatus.REVOKED
+        if changed:
+            repo.set_code_status(code_id, CodeStatus.ACTIVE)
+    code = replace(before, status=CodeStatus.ACTIVE)
+    state = _state(code, clock.now_ms())
+    _log.info("code_restored", code_id=code_id, changed=changed, state=state)
+    return RestoredCode(code, changed, state)
 
 
 def list_sessions(db: Database, code_id: int | None = None) -> tuple[Session, ...]:

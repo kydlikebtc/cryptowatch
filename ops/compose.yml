@@ -3,7 +3,7 @@
 # 变量取自 ops/.env（compose 默认读取本文件所在目录的 .env）；标了 `:?` 的缺失即拒绝启动。
 #
 # 网络隔离：
-#   edge    caddy ↔ relay 的公开端口。
+#   edge    caddy ↔ relay 的公开端口；中继的运维告警（P5）也从这里出网。
 #   ingest  internal 网络，只有 relay 与三个计算侧服务（squeeze、market、chain）；写入口只在这张网上被使用，且不映射到宿主。
 #   egress  三个计算侧服务与 research，用来访问交易所等外部数据源。
 # chain 另外以只读方式挂 market 的数据卷（只读 1 分钟 K 线与强平桶，从不写入）。
@@ -95,6 +95,18 @@ services:
       RELAY_HISTORY_ENABLED: ${RELAY_HISTORY_ENABLED:-true}
       RELAY_HISTORY_MAX_DAYS: ${RELAY_HISTORY_MAX_DAYS:-30}
       RELAY_HISTORY_RATE_PER_MIN: ${RELAY_HISTORY_RATE_PER_MIN:-600}
+      # 运维告警（P5）：渠道与哨兵的 NOTIFY_* 分开；都留空就只记日志、显示在管理后台。
+      RELAY_OPS_ENABLED: ${RELAY_OPS_ENABLED:-true}
+      RELAY_OPS_TELEGRAM_BOT_TOKEN: ${RELAY_OPS_TELEGRAM_BOT_TOKEN:-}
+      RELAY_OPS_TELEGRAM_CHAT_ID: ${RELAY_OPS_TELEGRAM_CHAT_ID:-}
+      RELAY_OPS_FEISHU_WEBHOOK: ${RELAY_OPS_FEISHU_WEBHOOK:-}
+      RELAY_OPS_FEISHU_SECRET: ${RELAY_OPS_FEISHU_SECRET:-}
+      RELAY_OPS_WECOM_WEBHOOK: ${RELAY_OPS_WECOM_WEBHOOK:-}
+      RELAY_OPS_HTTP_PROXY: ${RELAY_OPS_HTTP_PROXY:-}
+      RELAY_OPS_HEARTBEAT_URL: ${RELAY_OPS_HEARTBEAT_URL:-}
+      # 备份任务每次结束时写的状态文件，与下面 backup 的 BACKUP_STATUS_PATH 是同一个。
+      RELAY_OPS_BACKUP_STATUS_PATH: /data/backup.status.json
+    extra_hosts: *host-gateway
     # 只声明、不映射：两个端口都只在容器网络里可达。
     expose:
       - ${RELAY_PUBLIC_PORT:-8080}
@@ -108,7 +120,8 @@ services:
     volumes:
       - relay_data:/data
       - relay_archive:/archive
-    # 停机时依次：等在途请求（3 秒）、送完「块已接受」的通知（5 秒）、管理后台写完（5 秒）、归档落完（10 秒）。
+    # 停机时依次：等在途请求（3 秒）、送完「块已接受」的通知（5 秒）、管理后台写完（5 秒）、归档落完（10 秒）、
+    # 运维告警发完积压的消息（5 秒）。
     # 默认的 10 秒不够，会在归档收尾之前被强杀。
     stop_grace_period: 30s
     healthcheck:
@@ -354,6 +367,8 @@ services:
       # 快照归档库（P4）：默认不备份；设成 1 时每七天备份一次。研究库可重建，从不备份。
       BACKUP_ARCHIVE: ${BACKUP_ARCHIVE:-0}
       RELAY_ARCHIVE_DB_PATH: /data/archive/relay_archive.db
+      # 定时备份的结果写进中继的数据卷，中继据此告警（P5）。
+      BACKUP_STATUS_PATH: /data/relay/backup.status.json
     volumes:
       - relay_data:/data/relay
       - squeeze_data:/data/squeeze
