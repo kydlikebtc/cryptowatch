@@ -5,7 +5,8 @@
 后到的一方排队，进事务后重新看一遍版本。库已是最新时只读不写。
 
 版本：
-- 1：P3 的全部表（规格 5.4、5.8，外加 `hl_budget_minutes`）。
+- 1：P3 的全部表（规格 5.4、5.8，外加 `hl_budget_minutes`）；
+- 2：哨兵事后表现的四张表（P5 规格第 3 节）。
 
 以后改表结构：在 `MIGRATIONS` 末尾加一步，并同步改 `chain.storage.models*` 的定义。这里的版本号
 是 `chain.db` 自己的，与 `market.db` 无关。
@@ -20,16 +21,19 @@ from typing import Final
 from sqlalchemy import Connection, inspect
 
 from chain.errors import StorageError
-from chain.storage import models_cex, models_ops
+from chain.storage import models_cex, models_ops, models_outcomes
 from chain.storage.db import Db
-from chain.storage.models import Base
+from chain.storage.models import Base, table_of
 from common.logging import get_logger
 
 __all__ = ["MIGRATIONS", "SCHEMA_VERSION", "Migration", "migrate"]
 
 _log = get_logger(__name__)
-_REGISTERED: Final = (models_cex.__all__, models_ops.__all__)
-"""引用一次，保证这两个模块的表已经登记进 `Base.metadata`。"""
+_REGISTERED: Final = (models_cex.__all__, models_ops.__all__, models_outcomes.__all__)
+"""引用一次，保证这几个模块的表已经登记进 `Base.metadata`。"""
+_OUTCOME_TABLES: Final = tuple(
+    table_of(getattr(models_outcomes, name)) for name in models_outcomes.__all__
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +50,14 @@ def _create_missing_tables(conn: Connection) -> None:
     Base.metadata.create_all(conn)
 
 
-MIGRATIONS: Final[tuple[Migration, ...]] = (Migration(1, "p3_tables", _create_missing_tables),)
+def _create_outcome_tables(conn: Connection) -> None:
+    Base.metadata.create_all(conn, tables=_OUTCOME_TABLES)
+
+
+MIGRATIONS: Final[tuple[Migration, ...]] = (
+    Migration(1, "p3_tables", _create_missing_tables),
+    Migration(2, "p5_sentinel_outcomes", _create_outcome_tables),
+)
 SCHEMA_VERSION: Final = MIGRATIONS[-1].version
 """当前代码对应的表结构版本。"""
 

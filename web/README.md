@@ -30,13 +30,13 @@ pnpm e2e          # Playwright 端到端（需要先 pnpm build；仓库根的 m
 - 中继在测试里下发的是 `../ops/Caddyfile` 里的内容安全策略，用例断言控制台没有 CSP 拦截。
 - 「数据延迟 / 过期」用 `python -m squeeze replay --age-s <秒>` 推送生成时刻倒退的信封来构造。
 - 终端页的九个块（含 P2 的 `range / pivots / sentinels`）由 `python -m market replay` 从契约样例回放。
-- 链上服务的六个块（P3）由 `python -m chain replay` 回放，只在 `e2e/chain.spec.ts` 与 `e2e/chain-panorama.spec.ts` 里用：它们自带一套中继
+- 链上服务的七个块（P3，含 P5 的 `chain_sentinel_stats`）由 `python -m chain replay` 回放，只在 `e2e/chain.spec.ts` 与 `e2e/chain-panorama.spec.ts` 里用：它们自带一套中继
   （`e2e/chainStack.ts`，端口 = 上面两个端口各加 10），不改变其它用例看到的数据。
 
 `pnpm dev:mock` 的演示订阅码是 `DEMO-0000-0000`（纯占位，可用 `MOCK_CODE` 覆盖），
 也可以直接打开 `http://127.0.0.1:5173/#code=DEMO-0000-0000` 走带码链接流程。
 `MOCK_SCENARIO=delayed|stale|no_data|error` 可切换到数据延迟 / 过期 / 无数据 / 出错的场景；
-`MOCK_CHAIN` 取值相同、只作用于链上服务的六个块（`mock/mockChain.ts`），用来看「只有行情侧」「只有一侧过期」。
+`MOCK_CHAIN` 取值相同、只作用于链上服务的七个块（`mock/mockChain.ts`），用来看「只有行情侧」「只有一侧过期」。
 假中继同样提供终端页的九个块（`market / derivatives / structure / options / ladder / macro / range / pivots /
 sentinels`）与实时价：
 SSE 每秒推一条围绕夹具价随机游走的 `price` 事件，`GET /api/price` 返回最新一条；
@@ -45,7 +45,7 @@ SSE 每秒推一条围绕夹具价随机游走的 `price` 事件，`GET /api/pri
 `MOCK_SENTINEL_S=<秒>` 可调，设 0 关闭；只在默认场景下生效。新事件经 SSE 的 `block` 事件通知页面去拉。
 
 P4 的 `score / sentinel_stats` 两个块与历史回放接口也有假数据（`mock/mockP4.ts`、`mock/mockHistory.ts`）：可回看 7 天，
-价格随时刻起伏；这两个块从 2 天前才有快照，往更早走能看到「该时刻没有快照」。回放时 `MOCK_SCENARIO=no_data`
+价格随时刻起伏；这两个块与 `chain_sentinel_stats` 从 2 天前才有快照，往更早走能看到「该时刻没有快照」。回放时 `MOCK_SCENARIO=no_data`
 对应归档是空的，`error` 对应归档不可用。
 
 ## 目录
@@ -151,7 +151,7 @@ mock/            开发用假中继（只在 vite serve 时加载）
 
 ### BTC 终端页（P3）
 
-- 新增六个块（`hl_positions / cex_positions / liq_est / panorama / chain_ladder / chain_sentinels`）由链上服务推送，
+- 链上服务推送七个块（`hl_positions / cex_positions / liq_est / panorama / chain_ladder / chain_sentinels`，P5 起加 `chain_sentinel_stats`），
   全部在终端页的订阅范围里。页面自上而下：KPI 条、主战区全景图、波段与箱体、梯度图 / 拐点与哨兵 / 衍生品两栏、
   链上持仓两组卡（实测在前、估算在后）、成交量结构与期权、宏观。KPI 条里「HL 清算磁力」一格自己订阅 `hl_positions`。
 - 双块合并（`terminal/MarketChainPanel.tsx`）：梯度图 = `ladder` + `chain_ladder`，哨兵流 = `sentinels` + `chain_sentinels`，
@@ -182,7 +182,7 @@ mock/            开发用假中继（只在 vite serve 时加载）
 
 ## BTC 终端页（P4）：评分、疑似拐点、哨兵体检与历史回放
 
-接口约定见 `../docs/07-P4-实现规格.md` 第 12、13 节。终端页的订阅范围多了 `score` 与 `sentinel_stats` 两个块。
+接口约定见 `../docs/07-P4-实现规格.md` 第 12、13 节。终端页的订阅范围多了 `score` 与 `sentinel_stats` 两个块（P5 又加了 `chain_sentinel_stats`）。
 
 - 评分卡（`score/`，KPI 条里的一格）：分数、分档、覆盖率与版本状态全部取自块里的字段，前端不重算分数。
   「口径与局限」抽屉把披露句放在最前面，后面是版本与训练 / 留出集结果、近 30 日曲线（纵轴固定 −100…100，缺格处断开）、

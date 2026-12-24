@@ -7,7 +7,7 @@ import dataclasses
 import pytest
 
 from chain import domain
-from chain.sentinel import CHAIN_DATA_KINDS, ChainSnapshot, available_kinds
+from chain.sentinel import CHAIN_DATA_KINDS, BigTradeWindow, ChainSnapshot, available_kinds
 from chain.testing import NOW_MS, make_bar, make_position, make_position_cur, synthetic_address
 from contract import CEX_VENUES
 from contract.samples import (
@@ -52,7 +52,8 @@ def test_health_source_names_are_unique_and_cover_every_venue() -> None:
 
 
 def test_snapshot_reports_which_data_is_available() -> None:
-    empty = ChainSnapshot(NOW_MS, None, None, None, (), (), 0, None, None, None, 0)
+    window = BigTradeWindow(NOW_MS - 900_000, NOW_MS, ())
+    empty = ChainSnapshot(NOW_MS, None, None, None, window, (), 0, None, None, None, 0)
     assert available_kinds(empty) == {"big_trades", "health"}
     full = dataclasses.replace(
         empty,

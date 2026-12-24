@@ -12,11 +12,30 @@ from typing import Literal
 from chain.domain import BigTradeCell, SourceHealth
 from contract import CexPositionsBlock, HlPositionsBlock, LiqEstBlock
 
-__all__ = ["CHAIN_DATA_KINDS", "ChainDataKind", "ChainSnapshot", "available_kinds"]
+__all__ = [
+    "CHAIN_DATA_KINDS",
+    "BigTradeWindow",
+    "ChainDataKind",
+    "ChainSnapshot",
+    "available_kinds",
+]
 
 ChainDataKind = Literal["hl", "cex", "liq_est", "big_trades", "health"]
 """规则声明自己需要的数据种类（`RuleSpec.needs`），缺任一种时引擎跳过该规则。"""
 CHAIN_DATA_KINDS: tuple[ChainDataKind, ...] = ("hl", "cex", "liq_est", "big_trades", "health")
+
+
+@dataclass(frozen=True, slots=True)
+class BigTradeWindow:
+    """最近一个已经收完的大额成交窗口 `[start_ms, end_ms)`，两端对齐 UTC。
+
+    Attributes:
+        cells: 窗口内的全部单元（不分档位），升序；断线期间的成交看不到，合计只会偏小。
+    """
+
+    start_ms: int
+    end_ms: int
+    cells: tuple[BigTradeCell, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +46,7 @@ class ChainSnapshot:
         now_ms: 本轮时刻。
         hl, cex, liq_est: 本轮的块；没有产出为 None。`cex` / `liq_est` 每 5 分钟才重算一次，
             没有重算的轮次沿用最近一份：规则靠两轮对比发现变化，中间填 None 会让它们永远不触发。
-        new_big_trades: 上一轮之后新到的大额成交单元，升序。
+        big_trades_window: 最近一个收完的大额成交窗口；在下一个收完之前，每一轮都是同一个。
         health: 全部数据源的健康状况。
         magnet_label_rounds: 当前磁力标签已经连续成立了几轮（含本轮）；磁力为 null 时为 0。
         coverage_low_since_ms: 覆盖率从何时起低于哨兵规则的 `coverage_min_pct`；不低为 None。
@@ -41,7 +60,7 @@ class ChainSnapshot:
     hl: HlPositionsBlock | None
     cex: CexPositionsBlock | None
     liq_est: LiqEstBlock | None
-    new_big_trades: tuple[BigTradeCell, ...]
+    big_trades_window: BigTradeWindow
     health: tuple[SourceHealth, ...]
     magnet_label_rounds: int
     coverage_low_since_ms: int | None

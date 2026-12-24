@@ -1,12 +1,14 @@
-"""一轮的编排：快车道（每 60 秒）与慢车道（每 5 分钟，由取数循环触发）。
+"""一轮的编排：快车道（每 60 秒）、慢车道（每 5 分钟，由取数循环触发）、事后表现（每 15 分钟）。
 
 ```
 快：权重记账 → 健康汇总 → hl_positions → panorama → chain_ladder → chain_sentinels
     → 小时读数 → 并发发布 → 状态文件
 慢：cex_positions → 发布 → liq_est → 发布
+事后表现：chain_sentinel_stats → 发布
 ```
 
-两条车道经 `Board` 交换最近一份块。每一步单独兜底：哪一步失败，只少它自己那一块。
+快、慢两条车道经 `Board` 交换最近一份块；事后表现只读写库，单独一条车道，首次回填再久也不拖住
+别的块。每一步单独兜底：哪一步失败，只少它自己那一块。
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from chain.calc import ladder as ladder_calc
 from chain.domain import SourceHealth
@@ -28,6 +31,7 @@ from chain.runtime.hl_part import HlPart
 from chain.runtime.liq_part import LiqPart
 from chain.runtime.metrics import HourlyMetrics
 from chain.runtime.outbox import Outbox
+from chain.runtime.outcomes_part import OutcomesPart
 from chain.runtime.panorama_part import PanoramaPart
 from chain.runtime.parts import Board, Stamped, fresh
 from chain.runtime.sentinel_part import RoundInputs, SentinelPart
@@ -36,6 +40,7 @@ from chain.runtime.tuning import S_MS, Tuning
 from common.clock import Clock
 from common.logging import get_logger
 from contract import (
+    BLOCK_SPECS,
     CexPositionsBlock,
     FrozenModel,
     HlPositionsBlock,
@@ -47,14 +52,16 @@ from contract import (
 __all__ = ["Cadence", "Parts", "Service"]
 
 _log = get_logger(__name__)
+_STATS: Final = "chain_sentinel_stats"
 
 
 @dataclass(frozen=True, slots=True)
 class Cadence:
-    """两条车道的周期，秒。"""
+    """各车道的周期，秒。`stats_s` 是契约定的，不随环境变量走。"""
 
     fast_s: int
     slow_s: int
+    stats_s: int = BLOCK_SPECS[_STATS].default_cadence_s
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +78,7 @@ class Parts:
     big: BigTradeIngest
     budget: BudgetLog | None
     metrics: HourlyMetrics
+    outcomes: OutcomesPart
 
 
 @dataclass(slots=True)
@@ -144,8 +152,7 @@ class Service:
         if part is None:
             return None
         hl, cex, liq_est = self._latest(now_ms)
-        new_cells = self.parts.big.take_new()
-        block = await self._stage(
+        return await self._stage(
             "chain_sentinels",
             part.round(
                 RoundInputs(
@@ -153,7 +160,6 @@ class Service:
                     hl=hl,
                     cex=cex,
                     liq_est=liq_est,
-                    new_big_trades=new_cells,
                     health=view.entries,
                     hl_enabled=self.hl_enabled,
                     market_ok=view.market_ok,
@@ -162,15 +168,13 @@ class Service:
                 )
             ),
         )
-        if block is None:
-            self.parts.big.give_back(new_cells)
-        return block
 
     async def _metrics(self, now_ms: int) -> int:
         hl, cex, _ = self._latest(now_ms)
         return await asyncio.to_thread(
-            self.parts.metrics.record, now_ms, hl, cex, hl_enabled=self.hl_enabled
-        )
+            self.parts.metrics.record, now_ms, hl, cex,
+            cursors=self.board.cex_cursors, hl_enabled=self.hl_enabled,
+        )  # fmt: skip
 
     # ------------------------------------------------------------ 慢车道
     async def slow_round(self) -> bool:
@@ -183,18 +187,27 @@ class Service:
         )
         if cex is not None:
             self.board.cex = Stamped(cex, now_ms)
-        cex_sent = await self._send_slow("cex_positions", cex)
+            self.board.cex_cursors = self.parts.cex.cursors
+        cex_sent = await self._send_one("cex_positions", cex, self.cadence.slow_s)
         now_ms = self.clock.now_ms()  # 首次重建历史要一会儿
         liq_est = await self._stage("liq_est", asyncio.to_thread(self.parts.liq_est.build, now_ms))
         if liq_est is not None:
             self.board.liq_est = Stamped(liq_est, now_ms)
-        return await self._send_slow("liq_est", liq_est) and cex_sent
+        return await self._send_one("liq_est", liq_est, self.cadence.slow_s) and cex_sent
 
-    async def _send_slow(self, name: str, block: FrozenModel | None) -> bool:
+    # ------------------------------------------------------------ 事后表现
+    async def stats_round(self) -> bool:
+        """登记哨兵事件、到期回填、出成绩单；返回是否发布成功。不碰公告板。"""
+        now_ms = self.clock.now_ms()
+        block = await self._stage(_STATS, asyncio.to_thread(self.parts.outcomes.build, now_ms))
+        return await self._send_one(_STATS, block, self.cadence.stats_s)
+
+    async def _send_one(self, name: str, block: FrozenModel | None, cadence_s: int) -> bool:
+        """单独发一块；没算出来就不发，算作失败。"""
         if block is None:
             return False
         return await self.outbox.send(
-            {name: block}, generated_ms=self.clock.now_ms(), cadence_s=self.cadence.slow_s,
+            {name: block}, generated_ms=self.clock.now_ms(), cadence_s=cadence_s,
             timeout_s=self.cadence.fast_s * self.tuning.publish_budget_ratio,
         )  # fmt: skip
 

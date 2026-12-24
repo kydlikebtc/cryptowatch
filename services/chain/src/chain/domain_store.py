@@ -47,7 +47,8 @@ class MetricPoint:
         metric: 名字见规格 5.8 的表，如 "hl.coverage_pct"、"cex.lots_long_btc:binance"。
         ts_ms: UTC 整点。
         value: 当时算不出来为 None——**照样要写这一行**，用来区分「没数据」和「没采集」。
-        rule_version: 产出该读数的规则文件版本。
+        rule_version: 产出该读数的规则文件版本；取数口径变过的序列另带后缀（见
+            `chain.runtime.metrics.LOTS_BASIS`），读的时候按它分段。
     """
 
     metric: str

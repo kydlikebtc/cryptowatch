@@ -217,7 +217,7 @@ REPORT_ARGS = $(if $(REPORT_OUT), --out "$(REPORT_OUT)")
 .PHONY: chain-run chain-once chain-backfill chain-seed-import chain-smoke chain-budget-report \
 	cex-replay liq-calibrate seed-chain
 
-chain-run: $(ENV_FILE) ## 链上服务常驻：按周期发布六个块（会访问外网，需先起中继）
+chain-run: $(ENV_FILE) ## 链上服务常驻：按周期发布七个块（会访问外网，需先起中继）
 	$(WITH_ENV) $(UV) run python -m chain run
 
 chain-once: $(ENV_FILE) ## 链上服务采集计算一轮并发布后退出（会访问外网，需先起中继）

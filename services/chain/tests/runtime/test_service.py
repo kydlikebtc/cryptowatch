@@ -1,4 +1,4 @@
-"""整个服务（真的装配、假的数据源）：六个块、逐块隔离、开关、状态文件、不阻塞事件循环。"""
+"""整个服务（真的装配、假的数据源）：七个块、逐块隔离、开关、状态文件、不阻塞事件循环。"""
 
 from __future__ import annotations
 
@@ -15,33 +15,41 @@ from chain.calc import cex as cex_calc
 from chain.calc import hl as hl_calc
 from chain.calc import ladder as ladder_calc
 from chain.calc import liq_est as liq_calc
-from chain.runtime import panorama_part, wiring
+from chain.domain import BigTradeCell
+from chain.runtime import outcomes_part, panorama_part, sentinel_part, wiring
 from chain.runtime.parts import Stamped, fresh
-from chain.runtime.tuning import MINUTE_MS
+from chain.runtime.tuning import HOUR_MS, MINUTE_MS
 from chain.storage import open_store
-from chain.testing import MemoryChainStore, assert_no_full_address, make_settings
+from chain.testing import NOW_MS, MemoryChainStore, assert_no_full_address, make_settings
+from contract import CEX_VENUES
+from contract.samples import build_chain_sentinel_events
 
-from .harness import FakePublisher, clock_at, make_app, make_sources
+from .harness import FakePublisher, bars, clock_at, make_app, make_sources
 
-SIX = {
+SEVEN = {
     "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels",
+    "chain_sentinel_stats",
 }  # fmt: skip
+SLOW, STATS = {"cex_positions", "liq_est"}, {"chain_sentinel_stats"}
 
 
-async def both(app: wiring.App) -> tuple[bool, bool]:
+async def lanes(app: wiring.App) -> tuple[bool, bool, bool]:
+    """慢、快、事后表现三条车道各跑一轮。"""
     await app.feed.poll(retry=False)
-    return await app.service.slow_round(), await app.service.fast_round()
+    service = app.service
+    return await service.slow_round(), await service.fast_round(), await service.stats_round()
 
 
-async def test_two_lanes_publish_six_blocks_with_their_cadence() -> None:
+async def test_three_lanes_publish_seven_blocks_with_their_cadence() -> None:
     clock, publisher = clock_at(130_000), FakePublisher()
     store = open_store("sqlite://")
     app = make_app(clock, store, publisher)
-    assert await both(app) == (True, True)
-    assert set(publisher.blocks()) == SIX
+    assert await lanes(app) == (True, True, True)
+    assert set(publisher.blocks()) == SEVEN
     cadence = {e.block: e.cadence_s for e in publisher.sent}
-    assert {b for b, s in cadence.items() if s == 300} == {"cex_positions", "liq_est"}
-    assert {b for b, s in cadence.items() if s == 60} == SIX - {"cex_positions", "liq_est"}
+    assert {b for b, s in cadence.items() if s == 300} == SLOW
+    assert {b for b, s in cadence.items() if s == 900} == STATS
+    assert {b for b, s in cadence.items() if s == 60} == SEVEN - SLOW - STATS
     for envelope in publisher.sent:
         assert_no_full_address(envelope.payload)
     rows = store.metric_points("hl.coverage_pct", "BTC", 0, 2**60)
@@ -59,6 +67,7 @@ BREAKERS: dict[str, Callable[[pytest.MonkeyPatch], None]] = {
     "liq_est": lambda m: m.setattr(liq_calc, "build_liq_est_block", _raise),
     "panorama": lambda m: m.setattr(panorama_part, "build_panorama_block", _raise),
     "chain_ladder": lambda m: m.setattr(ladder_calc, "build_chain_ladder", _raise),
+    "chain_sentinel_stats": lambda m: m.setattr(outcomes_part, "aggregate", _raise),
 }
 
 
@@ -69,24 +78,78 @@ async def test_one_broken_calculator_only_loses_its_own_block(
     clock, publisher = clock_at(130_000), FakePublisher()
     app = make_app(clock, MemoryChainStore(), publisher)
     BREAKERS[block](monkeypatch)
-    await both(app)
-    assert set(publisher.blocks()) == SIX - {block}
+    await lanes(app)
+    assert set(publisher.blocks()) == SEVEN - {block}
 
 
-async def test_broken_sentinels_keep_the_rest_and_the_new_trades(
+async def test_broken_sentinels_keep_the_rest_and_the_window_is_judged_later(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    clock, publisher, store = clock_at(130_000), FakePublisher(), MemoryChainStore()
+    app = make_app(clock, store, publisher)
+    trade = BigTradeCell("binance", "BTC", NOW_MS - MINUTE_MS, 97_000.0, 3, 60.0, 0.0, 1)
+    store.upsert_big_trades([trade])
+    with monkeypatch.context() as patch:
+        patch.setattr(sentinel_part, "evaluate_rules", _raise)
+        await lanes(app)
+    assert set(publisher.blocks()) == SEVEN - {"chain_sentinels"}
+    assert store.latest_sentinel_events(9) == ()
+    clock.advance(MINUTE_MS)
+    await app.service.fast_round()
+    events = publisher.last("chain_sentinels").payload.events
+    assert "big_taker_trade" in {event.rule_id for event in events}
+
+
+async def test_stats_cover_the_events_the_sentinels_recorded() -> None:
+    """真的装配：哨兵写进事件表 → 登记 → 到期用只读行情库回填 → 事件表清空后统计不变。"""
     clock, publisher = clock_at(130_000), FakePublisher()
-    app = make_app(clock, MemoryChainStore(), publisher)
-    from chain.runtime import sentinel_part
+    store = open_store("sqlite://")
+    app = make_app(clock, store, publisher)
+    trade = BigTradeCell("binance", "BTC", NOW_MS - MINUTE_MS, 97_000.0, 3, 60.0, 0.0, 1)
+    store.upsert_big_trades([trade])
+    await lanes(app)
+    first = publisher.last("chain_sentinel_stats").payload
+    counted = {row.rule_id: row for row in first.rows if row.period == "all"}
+    assert counted["big_taker_trade"].n == 1
+    assert "chain_data_health" not in counted, "系统类事件不统计"
+    clock.advance(2 * HOUR_MS)
+    app.sources.market.bars = bars(clock.now_ms(), 300)  # type: ignore[attr-defined]
+    store.prune_sentinel_events(2**60)
+    assert await app.service.stats_round()
+    later = publisher.last("chain_sentinel_stats").payload
+    row = next(r for r in later.rows if (r.rule_id, r.period) == ("big_taker_trade", "all"))
+    assert (row.rule_version, row.n) == (app.rules.sentinels.rule_version, 1)
+    assert [window.filled for window in row.by_window] == [1, 0, 0, 0]
+    store.close()
 
-    from .test_cex_pipeline import cell
 
-    app.service.parts.big.give_back([cell(1)])
-    monkeypatch.setattr(sentinel_part, "evaluate_rules", _raise)
-    await both(app)
-    assert set(publisher.blocks()) == SIX - {"chain_sentinels"}
-    assert app.service.parts.big.take_new() == (cell(1),)
+async def test_big_trade_windows_wait_a_minute_in_the_real_wiring() -> None:
+    clock, publisher, store = clock_at(45_000), FakePublisher(), MemoryChainStore()
+    app = make_app(clock, store, publisher)
+    trade = BigTradeCell("binance", "BTC", NOW_MS - MINUTE_MS, 97_000.0, 3, 60.0, 0.0, 1)
+    store.upsert_big_trades([trade])
+
+    def reported() -> list[str]:
+        events = publisher.last("chain_sentinels").payload.events
+        return [e.dedup_key for e in events if e.rule_id == "big_taker_trade"]
+
+    await app.service.fast_round()
+    assert reported() == []
+    clock.advance(15_000)
+    await app.service.fast_round()
+    assert reported() == [f"big_taker_trade:buy:{NOW_MS - 15 * MINUTE_MS}"]
+
+
+async def test_overdue_outcomes_are_given_up_only_after_an_hour_of_good_market_data() -> None:
+    clock, store = clock_at(130_000), MemoryChainStore()
+    app = make_app(clock, store, FakePublisher())
+    old = build_chain_sentinel_events()[0].model_copy(update={"ts_ms": NOW_MS - 20 * 24 * HOUR_MS})
+    store.insert_sentinel_events([old])
+    for minutes, windows in ((0, 0), (59, 0), (1, 4)):
+        clock.advance(minutes * MINUTE_MS)
+        app.sources.market.bars = bars(clock.now_ms())  # type: ignore[attr-defined]
+        await app.service.stats_round()
+        assert len(store.outcome_giveups()) == windows
 
 
 async def test_failing_source_only_marks_its_own_health() -> None:
@@ -94,8 +157,8 @@ async def test_failing_source_only_marks_its_own_health() -> None:
     sources = make_sources(clock)
     sources.cex[1].base.fail |= {"fetch_oi_history", "fetch_ratios", "fetch_mmr_tiers"}  # type: ignore[attr-defined]
     app = make_app(clock, MemoryChainStore(), publisher, sources=sources)
-    await both(app)
-    assert set(publisher.blocks()) == SIX
+    await lanes(app)
+    assert set(publisher.blocks()) == SEVEN
     health = {h.source: h for h in publisher.last("hl_positions").payload.data_health}
     assert not health["bybit.v5"].ok
     assert health["okx.v5"].ok
@@ -105,10 +168,39 @@ async def test_disabled_hl_publishes_no_hl_block() -> None:
     clock, publisher, store = clock_at(130_000), FakePublisher(), MemoryChainStore()
     settings = make_settings(hl_enabled=False, status_path=None)
     app = make_app(clock, store, publisher, settings=settings)
-    await both(app)
-    assert set(publisher.blocks()) == SIX - {"hl_positions"}
+    await lanes(app)
+    assert set(publisher.blocks()) == SEVEN - {"hl_positions"}
     assert all(view.hl is None for view in publisher.last("panorama").payload.views)
     assert len(store.metric_points("hl.coverage_pct", "BTC", 0, 2**60)) == 1
+
+
+async def test_lots_readings_follow_the_slow_lane() -> None:
+    """整点后快车道先跑：倾向当场写，批次等慢车道推进到这个整点才写。"""
+    clock, store = clock_at(130_000), MemoryChainStore()
+    app = make_app(clock, store, FakePublisher())
+    await lanes(app)
+    later = NOW_MS + HOUR_MS
+    clock.advance(later + 7_000 - clock.now_ms())
+    app.sources.market.bars = bars(clock.now_ms())  # type: ignore[attr-defined]
+
+    def hours(metric: str) -> list[int]:
+        return [row.ts_ms for row in store.metric_points(metric, "BTC", 0, 2**60)]
+
+    await app.service.fast_round()
+    assert app.service.board.cex_cursors == dict.fromkeys(CEX_VENUES, NOW_MS)
+    assert hours("cex.lots_long_btc:okx") == [NOW_MS]
+    clock.advance(123_000)
+    await lanes(app)
+    assert app.service.board.cex_cursors == dict.fromkeys(CEX_VENUES, later)
+    assert hours("cex.lots_long_btc:okx") == [NOW_MS, later]
+
+
+@pytest.mark.parametrize(("cex_interval_s", "expected_s"), [(300, 900), (1_200, 2_400)])
+def test_lots_grace_covers_two_slow_rounds(cex_interval_s: int, expected_s: int) -> None:
+    """批次读数用自己的宽限；慢车道周期调长时，宽限跟着放到两轮。"""
+    settings = make_settings(status_path=None, cex_interval_s=cex_interval_s)
+    app = make_app(clock_at(), MemoryChainStore(), FakePublisher(), settings=settings)
+    assert app.service.parts.metrics.lots_grace_ms == expected_s * 1_000
 
 
 async def test_nothing_to_draw_means_no_ladder(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,7 +214,7 @@ async def test_nothing_to_draw_means_no_ladder(monkeypatch: pytest.MonkeyPatch) 
 async def test_slow_blocks_expire_from_the_board() -> None:
     clock, publisher = clock_at(130_000), FakePublisher()
     app = make_app(clock, MemoryChainStore(), publisher)
-    await both(app)
+    await lanes(app)
     limit = round(app.tuning.block_stale_cycles * 300_000)
     assert app.service._latest(clock.now_ms() + limit)[1] is not None
     assert app.service._latest(clock.now_ms() + limit + 1)[1] is None
@@ -182,9 +274,9 @@ async def test_database_work_does_not_block_the_event_loop() -> None:
     app = make_app(clock, store, publisher)
     assert app.service.parts.hl is not None
     await app.service.parts.hl.restore(clock.now_ms())
-    await both(app)
+    await lanes(app)
     await app.maintenance.prune()
     await app.maintenance.queue_profiles()
     assert store.calls > 20
     assert store._loop_calls == []
-    assert set(publisher.blocks()) == SIX
+    assert set(publisher.blocks()) == SEVEN

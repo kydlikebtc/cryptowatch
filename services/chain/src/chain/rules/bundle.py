@@ -32,7 +32,8 @@ RULE_FILES: Final[tuple[str, ...]] = (
     CHAIN_LADDER_FILE,
     DEFAULT_CHAIN_SENTINELS_FILE,
 )
-"""全部规则文件名；`CHAIN_RULES_DIR` 里只认这些名字。"""
+"""本服务自己的规则文件名。`CHAIN_RULES_DIR` 里除了这些，只再认一份 `outcomes_v1.json`
+（哨兵事后表现，默认值在 `quant` 包里，见 `chain.rules.outcomes`）；其余名字一律不看。"""
 
 
 @dataclass(frozen=True, slots=True)

@@ -23,6 +23,7 @@ from .factories import (
     smart_event,
     snap,
     swept,
+    taker_window,
     wall,
 )
 
@@ -54,7 +55,7 @@ def busy_round() -> tuple[ChainSnapshot, ChainSnapshot]:
         cex=cex_block([batch(), stopped], tilt=consensus("aligned_long", 1.4, 1.2)),
         liq_est=liq_est_block(swept_rows=[swept(96_250)]),
         magnet_label_rounds=3,
-        new_big_trades=(cell(buy=20.0),),
+        big_trades_window=taker_window(cell(buy=60.0)),
         hl_429_10m=1,
     )
     return prev, now

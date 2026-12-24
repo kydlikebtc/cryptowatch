@@ -6,7 +6,7 @@ import pytest
 
 from chain.sentinel import texts
 
-from .factories import NOW
+from .factories import MIN, NOW, H
 
 
 def test_amounts() -> None:
@@ -46,3 +46,6 @@ def test_price_keys_are_stable(price: float, key: str) -> None:
 
 def test_times_are_utc() -> None:
     assert texts.fmt_utc(NOW) == "12-23 08:02 UTC"
+    quarter, midnight = 15 * MIN, NOW + 15 * H + 58 * MIN
+    assert texts.fmt_utc_span(NOW, NOW + quarter) == "12-23 08:02 – 08:17 UTC"
+    assert texts.fmt_utc_span(midnight - quarter, midnight) == "12-23 23:45 – 00:00 UTC"

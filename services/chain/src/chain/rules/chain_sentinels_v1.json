@@ -1,9 +1,9 @@
 {
-  "rule_version": "chain-sentinel-rules-v1",
+  "rule_version": "chain-sentinel-rules-v2",
   "engine": {
     "max_per_round": 8,
     "max_per_hour": 30,
-    "retention_days": 30,
+    "retention_days": 400,
     "block_events": 40,
     "counts_window_h": 24,
     "recent_window_h": 48
@@ -96,9 +96,11 @@
       "enabled": true,
       "severity": "info",
       "dedup_s": 3600,
-      "cooldown_s": 60,
+      "cooldown_s": 0,
       "notify": false,
       "params": {
+        "window_min": 15,
+        "min_usd": 5000000,
         "min_tier": 3
       }
     },

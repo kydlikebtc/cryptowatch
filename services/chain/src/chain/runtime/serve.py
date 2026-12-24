@@ -11,6 +11,7 @@ from typing import Any
 from chain.config import Settings
 from chain.ports import BigTradeStream
 from chain.rules import ChainRules, load_chain_rules
+from chain.rules.outcomes import load_chain_outcome_rules
 from chain.runtime.parts import Sources
 from chain.runtime.scheduler import keep_running, run_every
 from chain.runtime.tuning import Tuning
@@ -67,6 +68,7 @@ async def serve(
     """
     tuning = tuning or Tuning()
     rules = rules or load_chain_rules(settings.rules_dir)  # 先验规则：失败时还没打开任何东西
+    outcome_rules = load_chain_outcome_rules(settings.rules_dir)
     halted = threading.Event()  # 计算线程要看它，不能用 asyncio 的事件
     store = await asyncio.to_thread(open_store, settings.db_url)
     try:
@@ -74,9 +76,9 @@ async def serve(
         client = build_http_client(settings)
         try:
             app = build_app(
-                settings, rules, tuning=tuning, clock=clock, sources=sources, store=store,
-                publisher=build_publisher(settings, client, clock), with_notify=forever,
-                halted=halted.is_set, persist=forever,
+                settings, rules, outcome_rules=outcome_rules, tuning=tuning, clock=clock,
+                sources=sources, store=store, publisher=build_publisher(settings, client, clock),
+                with_notify=forever, halted=halted.is_set, persist=forever,
             )  # fmt: skip
             if forever:
                 return await _run_forever(app, settings, _ready(stop), halted)
@@ -108,7 +110,7 @@ async def _restore(app: App) -> None:
 
 # ---------------------------------------------------------------- once
 async def _run_once(app: App) -> bool:
-    """花一点权重普查 → 取一遍 CEX → 两条车道各跑一轮。
+    """花一点权重普查 → 取一遍 CEX → 三条车道各跑一轮。
 
     不接任何 WS，也不补 CEX 历史（那是 `backfill` 命令的事），所以批次与清算模型的状态只在内存里算、
     不落库：否则缺着历史的半份状态会留给之后的常驻服务。
@@ -123,9 +125,10 @@ async def _run_once(app: App) -> bool:
     await app.feed.poll(retry=False)
     slow_ok = await app.service.slow_round()
     fast_ok = await app.service.fast_round()
+    stats_ok = await app.service.stats_round()  # 排在快车道后面：这一轮的新事件也登记得到
     if parts.hl is not None:
         await parts.hl.aclose(app.clock.now_ms())
-    return slow_ok and fast_ok
+    return slow_ok and fast_ok and stats_ok
 
 
 # ---------------------------------------------------------------- run
@@ -169,12 +172,16 @@ async def _run_forever(
         for name, job in _background(app)
     ]
     pusher = None if app.notify is None else asyncio.create_task(app.notify.run(), name="notify")
-    rounds = asyncio.create_task(
-        run_every(app.service.fast_round, name="fast", interval_s=settings.interval_s, stop=stop),
-        name="fast",
-    )
+    rounds = [
+        asyncio.create_task(run_every(job, name=name, interval_s=every_s, stop=stop), name=name)
+        for name, job, every_s in (
+            ("fast", app.service.fast_round, settings.interval_s),
+            ("stats", app.service.stats_round, app.service.cadence.stats_s),
+        )
+    ]
     _log.info(
         "service_started", interval_s=settings.interval_s, cex_interval_s=settings.cex_interval_s,
+        stats_interval_s=app.service.cadence.stats_s,
         tasks=[task.get_name() for task in tasks], hl=app.service.parts.hl is not None,
         notify=pusher is not None,
     )  # fmt: skip
@@ -189,15 +196,18 @@ async def _run_forever(
     return True
 
 
-async def _stop(app: App, rounds: asyncio.Task[int], tasks: Sequence[asyncio.Task[Any]]) -> None:
+async def _stop(
+    app: App, rounds: Sequence[asyncio.Task[int]], tasks: Sequence[asyncio.Task[Any]]
+) -> None:
     """等在途的一轮发完 → 停采集与后台任务 → 落库内存里的。每一步都限时。"""
     parts, step_s = app.service.parts, app.tuning.close_step_s
-    await asyncio.wait({rounds}, timeout=app.tuning.drain_s)
-    if not rounds.done():
-        _log.warning("round_abandoned", drain_s=app.tuning.drain_s)
-    for task in (rounds, *tasks):
+    _, late = await asyncio.wait(rounds, timeout=app.tuning.drain_s)
+    if late:
+        _log.warning("round_abandoned", drain_s=app.tuning.drain_s,
+                     lanes=sorted(task.get_name() for task in late))  # fmt: skip
+    for task in (*rounds, *tasks):
         task.cancel()
-    await asyncio.gather(rounds, *tasks, return_exceptions=True)
+    await asyncio.gather(*rounds, *tasks, return_exceptions=True)
     now_ms = app.clock.now_ms()
     if parts.hl is not None:
         await _step("hl", parts.hl.aclose(now_ms), step_s)

@@ -45,7 +45,13 @@ SPEC: dict[str, tuple[str, str, bool, int, dict[str, float]]] = {
     "cex_batch_state": ("positioning", "warn", True, 0, {}),
     "cex_tilt_consensus": ("positioning", "info", True, 0, {}),
     "liq_est_sweep": ("market", "info", False, 0, {}),
-    "big_taker_trade": ("market", "info", False, 60, {"min_tier": 3}),
+    "big_taker_trade": (
+        "market",
+        "info",
+        False,
+        0,
+        {"window_min": 15, "min_usd": 5_000_000, "min_tier": 3},
+    ),
     "chain_data_health": (
         "system",
         "info",
@@ -94,11 +100,30 @@ def test_default_values_match_the_spec(rule_id: str) -> None:
     assert 0 < rule.dedup_s <= 30 * DAY
 
 
-def test_one_shot_events_stay_deduplicated_for_the_whole_retention() -> None:
+def test_one_shot_events_stay_deduplicated_long_after_they_leave_the_block() -> None:
+    """去重靠库里的旧事件：保留期不能短于去重期，否则删掉之后会重复报。"""
     cfg = load_chain_sentinels()
-    retention_s = cfg.engine.retention_days * DAY
-    assert cfg.rule("hl_smart_move").dedup_s == retention_s
-    assert cfg.rule("hl_whale_liq").dedup_s == retention_s
+    for rule_id in ("hl_smart_move", "hl_whale_liq"):
+        assert cfg.rule(rule_id).dedup_s == 30 * DAY
+    longest_s = max(rule.dedup_s for rule in cfg.rules.values())
+    assert longest_s <= cfg.engine.retention_days * DAY
+
+
+def test_events_are_kept_long_enough_for_later_statistics() -> None:
+    cfg = load_chain_sentinels()
+    assert cfg.rule_version == "chain-sentinel-rules-v2"
+    assert cfg.engine.retention_days == 400
+
+
+def test_big_trade_windows_must_line_up_and_be_deduplicated() -> None:
+    """一个窗口在下一个收完之前每轮都会命中：去重期短于窗口就会重复报。"""
+    raw = _raw()
+    rule = {**raw["rules"]["big_taker_trade"], "dedup_s": 15 * 60 - 1}
+    broken = {**raw, "rules": {**raw["rules"], "big_taker_trade": rule}}
+    with pytest.raises(RuleFileError, match="dedup_s 不能小于 window_min"):
+        parse_chain_sentinels(json.dumps(broken))
+    cfg = parse_chain_sentinels(_with_params("big_taker_trade", window_min=30))
+    assert cfg.rule("big_taker_trade").param("window_min") == 30
 
 
 def test_rule_ids_do_not_collide_with_market() -> None:
@@ -136,6 +161,9 @@ def test_declared_params_fit_a_sentinelkit_registry() -> None:
         (_with_params("hl_liq_wall_near", top_n=0.5), "hl_liq_wall_near.params.top_n 必须是整数"),
         (_with_params("hl_liq_wall_near", dist_pct=101), "params.dist_pct 不能大于 100"),
         (_with_params("big_taker_trade", min_tier=4), "params.min_tier 不能大于 3"),
+        (_with_params("big_taker_trade", window_min=7), "params.window_min 必须能整除 1440"),
+        (_with_params("big_taker_trade", window_min=7.5), "params.window_min 必须是整数"),
+        (_with_params("big_taker_trade", min_usd=0), "big_taker_trade.params.min_usd 必须大于 0"),
         (_with_params("chain_data_health", coverage_min_pct=101), "coverage_min_pct 不能大于 100"),
         (_with_params("chain_data_health", hl_429_min_count=1.5), "hl_429_min_count 必须是整数"),
         (_with_params("cex_batch_new", min_usd=1), "有不认识的键"),

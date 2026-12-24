@@ -16,6 +16,7 @@ from chain.storage import open_store
 from chain.storage.engine import open_db
 from chain.storage.migrate import MIGRATIONS, SCHEMA_VERSION, Migration, migrate
 from chain.testing import NOW_MS, make_address_row
+from contract.samples import build_chain_sentinel_events
 
 
 def _url(path: Path) -> str:
@@ -60,6 +61,34 @@ def test_missing_tables_are_rebuilt(tmp_path: Path) -> None:
     store = open_store(_url(path))
     store.set_meta("k", "v")
     assert store.get_meta("k") == "v"
+    store.close()
+
+
+OUTCOME_TABLES = {
+    "sentinel_outcome_events", "sentinel_outcomes", "sentinel_outcome_giveups",
+    "outcome_baseline_labels",
+}  # fmt: skip
+
+
+def test_version_1_database_gains_the_outcome_tables_and_keeps_its_rows(tmp_path: Path) -> None:
+    """P3 的旧库：只有版本 1 的表；升级只加表，原有的行一个字节不改。"""
+    path = tmp_path / "chain.db"
+    first = open_store(_url(path))
+    first.insert_sentinel_events(build_chain_sentinel_events())
+    kept = first.sentinel_events(0, 2**62)
+    first.close()
+    with closing(sqlite3.connect(path)) as raw, raw:
+        for table in OUTCOME_TABLES:
+            raw.execute(f"DROP TABLE {table}")
+        raw.execute("PRAGMA user_version = 1")
+    db = open_db(_url(path))
+    assert migrate(db) == 1
+    db.dispose()
+    assert _version(path) == SCHEMA_VERSION == 2
+    assert _tables(path) >= OUTCOME_TABLES
+    store = open_store(_url(path))
+    assert store.sentinel_events(0, 2**62) == kept
+    assert store.outcome_giveups() == ()
     store.close()
 
 

@@ -15,6 +15,7 @@ import respx
 
 from chain.collectors import cex as cex_sources
 from chain.domain import HlLeaderRow, HlTrade, StreamGap
+from chain.errors import RuleFileError
 from chain.runtime import states, wiring
 from chain.runtime.notify_ops import NotifyRunner, undelivered_events
 from chain.runtime.parts import Sources
@@ -101,12 +102,35 @@ async def test_once_publishes_every_block_and_leaves_state(tmp_path: Path) -> No
     assert ok
     assert names() == {
         "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels",
+        "chain_sentinel_stats",
     }  # fmt: skip
     store = open_store(settings.db_url)
     assert store.positions("BTC")[0].size_base == 150
     assert store.load_calc_state(states.KEY_MOVES) is not None
     store.close()
     assert json.loads((tmp_path / "status.json").read_text())["published_ms"] == clock.now_ms()
+
+
+@respx.mock
+async def test_once_fails_when_only_the_stats_block_is_refused(tmp_path: Path) -> None:
+    respx.post(f"{RELAY}/ingest/blocks/chain_sentinel_stats").mock(httpx.Response(404))
+    respx.post(url__startswith=f"{RELAY}/ingest/blocks/").mock(httpx.Response(200))
+    clock = now_clock()
+    settings = settings_for(tmp_path, hl_enabled=False)
+    sources = make_sources(clock, hl=False)
+    assert not await serve(settings, forever=False, clock=clock, sources=sources, tuning=FAST)
+
+
+async def test_bad_outcome_rules_stop_the_service_before_the_database_is_touched(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "rules"
+    folder.mkdir()
+    (folder / "outcomes_v1.json").write_text("{}", encoding="utf-8")
+    settings, clock = settings_for(tmp_path, rules_dir=folder), now_clock()
+    with pytest.raises(RuleFileError):
+        await serve(settings, forever=False, clock=clock, sources=make_sources(clock))
+    assert not (tmp_path / "chain.db").exists()
 
 
 @respx.mock
@@ -130,11 +154,13 @@ async def test_run_collects_publishes_and_stops_cleanly(tmp_path: Path) -> None:
     )
     for _ in range(400):
         await asyncio.sleep(0.02)
-        if len(names()) == 6 and len(respx.calls) > 12:
+        if len(names()) == 7 and len(respx.calls) > 12:
             break
     stop.set()
     assert await asyncio.wait_for(task, 10)
-    assert len(names()) == 6
+    assert len(names()) == 7
+    sent = [call.request.url.path.rsplit("/", 1)[-1] for call in respx.calls]
+    assert sent.count("chain_sentinels") > sent.count("chain_sentinel_stats") == 1, "15 分钟一轮"
     store = open_store(settings.db_url)
     assert [t.tid for t in store.tracked_trades("BTC", 0, 2**60)] == [1]
     assert store.positions("BTC")
@@ -169,9 +195,10 @@ async def test_stop_waits_for_the_round_in_flight(tmp_path: Path) -> None:
     assert "/ingest/blocks/chain_sentinels" in finished
 
 
+@pytest.mark.parametrize("lane", ["fast_round", "stats_round"])
 @respx.mock
 async def test_stuck_round_is_abandoned_after_the_drain_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    lane: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entered = asyncio.Event()
 
@@ -180,7 +207,7 @@ async def test_stuck_round_is_abandoned_after_the_drain_limit(
         await asyncio.Event().wait()
         return True
 
-    monkeypatch.setattr(Service, "fast_round", stuck)
+    monkeypatch.setattr(Service, lane, stuck)
     clock, stop = now_clock(), asyncio.Event()
     respx.post(url__startswith=RELAY).mock(httpx.Response(200))
     task = asyncio.create_task(

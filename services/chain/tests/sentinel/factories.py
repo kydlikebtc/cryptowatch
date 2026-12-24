@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import Any, Final
 
 from chain.domain import BigTradeCell
-from chain.sentinel import ChainSnapshot
+from chain.sentinel import BigTradeWindow, ChainSnapshot
 from chain.testing import NOW_MS, synthetic_address
 from contract import (
     CEX_VENUES,
@@ -314,12 +314,17 @@ def cell(
     *,
     buy: float = 0.0,
     sell: float = 0.0,
-    open_ms: int = NOW - 2 * MIN,
+    open_ms: int = HOUR_CLOSE - 5 * MIN,
     price_bin: float = 97_050.0,
     tier: Any = 3,
     n: int = 1,
 ) -> BigTradeCell:
     return BigTradeCell(venue, "BTC", open_ms, price_bin, tier, buy, sell, n)
+
+
+def taker_window(*cells: BigTradeCell, end_ms: int = HOUR_CLOSE) -> BigTradeWindow:
+    """刚收完的 15 分钟窗口；默认是 07:45–08:00 UTC。"""
+    return BigTradeWindow(end_ms - 15 * MIN, end_ms, tuple(cells))
 
 
 def snap(now_ms: int = NOW, **overrides: Any) -> ChainSnapshot:
@@ -329,7 +334,7 @@ def snap(now_ms: int = NOW, **overrides: Any) -> ChainSnapshot:
         "hl": hl_block(now_ms=now_ms),
         "cex": cex_block(as_of_ms=now_ms),
         "liq_est": liq_est_block(as_of_ms=now_ms),
-        "new_big_trades": (),
+        "big_trades_window": taker_window(),
         "health": (),
         "magnet_label_rounds": 0,
         "coverage_low_since_ms": None,

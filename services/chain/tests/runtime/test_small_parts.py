@@ -1,4 +1,4 @@
-"""调度、状态文件、尾部缓存、跨轮计数、小时读数、权重记账。"""
+"""调度、状态文件、尾部缓存、跨轮计数、权重记账（小时读数见 `test_hourly_metrics.py`）。"""
 
 from __future__ import annotations
 
@@ -14,19 +14,15 @@ from chain.errors import StorageError
 from chain.runtime import states
 from chain.runtime.budget_log import BudgetLog, build_budget_report
 from chain.runtime.counters import INITIAL_COUNTERS, SentinelCounters, next_counters, warm_kinds
-from chain.runtime.metrics import CEX_METRICS, HL_METRICS, HourlyMetrics, cex_values, hl_values
 from chain.runtime.scheduler import keep_running, next_delay_s, run_every
 from chain.runtime.status import ChainStatus, write_status
 from chain.runtime.tailcache import TailCache
-from chain.runtime.tuning import HOUR_MS, MINUTE_MS, floor_to
+from chain.runtime.tuning import HOUR_MS, MINUTE_MS
 from chain.testing import NOW_MS, MemoryChainStore
 from contract import HlPositionsBlock
-from contract.samples.cex_sample import build_cex_positions_block
 from contract.samples.hl_sample import build_hl_positions_block
 
 HL = build_hl_positions_block()
-CEX = build_cex_positions_block()
-HOUR = floor_to(NOW_MS, HOUR_MS)
 
 
 # ---------------------------------------------------------------- 调度
@@ -180,83 +176,6 @@ def test_states_round_trip_and_discard() -> None:
     assert record is not None
     store.save_calc_state(replace(record, payload="{坏"))
     assert states.load_or_none(store, "k", SentinelCounters, "v1") is None
-
-
-# ---------------------------------------------------------------- 小时读数
-def metrics(store: MemoryChainStore) -> HourlyMetrics:
-    return HourlyMetrics(store, "BTC", {"hl": "h1", "cex": "c1"}, 300_000)
-
-
-def test_metric_values_follow_the_blocks() -> None:
-    hl, cex = hl_values(HL), cex_values(CEX)
-    assert tuple(hl) == HL_METRICS
-    assert tuple(cex) == CEX_METRICS
-    assert len(HL_METRICS) + len(CEX_METRICS) == 18
-    assert hl["hl.coverage_pct"] == HL.coverage.pct
-    smart = next(t for t in HL.tags if t.tag == "smart")
-    assert HL.price is not None
-    net = (smart.long_usd_m - smart.short_usd_m) * 1e6 / HL.price
-    assert hl["hl.smart_net_btc"] == pytest.approx(net)
-    assert cex["cex.tilt_z:binance"] == next(
-        r.z for r in CEX.tilt.rows if (r.venue, r.kind) == ("binance", "top_position")
-    )
-    assert set(hl_values(None).values()) == set(cex_values(None).values()) == {None}
-
-
-def test_net_positions_are_null_when_nobody_is_known_or_during_the_census() -> None:
-    """「聪明钱净持仓为零」与「还没有画像」、「只查到一部分」必须分得开。"""
-    empty = tuple(
-        tag.model_copy(update={"n": 0, "long_usd_m": 0.0, "short_usd_m": 0.0})
-        if tag.tag == "smart"
-        else tag
-        for tag in HL.tags
-    )
-    values = hl_values(HL.model_copy(update={"tags": empty}))
-    assert values["hl.smart_net_btc"] is None
-    assert values["hl.whale_net_btc"] is not None
-    census = HL.model_copy(
-        update={
-            "coverage": HL.coverage.model_copy(update={"state": "census"}),
-            "quadrants": None, "liq_map": None, "net_upnl_pct": None, "cost_bands": None,
-        }
-    )  # fmt: skip
-    values = hl_values(census)
-    assert values["hl.smart_net_btc"] is None
-    assert values["hl.whale_net_btc"] is None
-    assert values["hl.coverage_pct"] == HL.coverage.pct
-
-
-def test_three_hours_give_exactly_three_rows_each_including_nulls() -> None:
-    """规格 5.8：回放 3 小时，每条序列恰好 3 行，算不出来的写 null。"""
-    store = MemoryChainStore()
-    writer = metrics(store)
-    for minute in range(3 * 60):
-        now_ms = HOUR + minute * MINUTE_MS + 7_000
-        writer.record(now_ms, HL if minute < 60 else None, CEX)
-    for name in (*HL_METRICS, *CEX_METRICS):
-        rows = store.metric_points(name, "BTC", 0, 2**60)
-        assert [r.ts_ms for r in rows] == [HOUR, HOUR + HOUR_MS, HOUR + 2 * HOUR_MS]
-    assert [r.value for r in store.metric_points("hl.tracked_usd", "BTC", 0, 2**60)][1:] == [
-        None, None,
-    ]  # fmt: skip
-
-
-def test_metrics_wait_for_a_missing_block_within_grace() -> None:
-    store = MemoryChainStore()
-    writer = metrics(store)
-    assert writer.record(HOUR + 5_000, HL, None) == len(HL_METRICS)
-    assert writer.record(HOUR + 90_000, HL, CEX) == len(CEX_METRICS)
-    assert writer.record(HOUR + 120_000, HL, CEX) == 0
-
-
-def test_metrics_skip_an_hour_that_started_long_ago() -> None:
-    store = MemoryChainStore()
-    assert metrics(store).record(HOUR + 1_800_000, HL, CEX) == 0
-
-
-def test_disabled_hl_still_writes_nulls_on_time() -> None:
-    store = MemoryChainStore()
-    assert metrics(store).record(HOUR + 5_000, None, CEX, hl_enabled=False) == 18
 
 
 # ---------------------------------------------------------------- 权重记账

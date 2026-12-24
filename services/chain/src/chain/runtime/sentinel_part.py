@@ -7,17 +7,19 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
-from chain.domain import BigTradeCell, Delivery, SourceHealth
-from chain.ports import OpsStore
+from chain.domain import Delivery, SourceHealth
+from chain.ports import ChainStore, OpsStore
 from chain.runtime import states
+from chain.runtime.big_trades import closed_window
 from chain.runtime.counters import (
     INITIAL_COUNTERS,
     SentinelCounters,
     next_counters,
     warm_kinds,
 )
-from chain.runtime.tuning import HOUR_MS, S_MS
-from chain.sentinel import ChainDataKind, ChainSnapshot, available_kinds
+from chain.runtime.tuning import HOUR_MS, MINUTE_MS, S_MS
+from chain.sentinel import BigTradeWindow, ChainDataKind, ChainSnapshot, available_kinds
+from chain.sentinel.rules.big_taker_trade import taker_total
 from common.logging import get_logger
 from contract import (
     CexPositionsBlock,
@@ -39,6 +41,7 @@ __all__ = ["RoundInputs", "SentinelPart", "recent_events"]
 
 _log = get_logger(__name__)
 _HEALTH_RULE: Final = "chain_data_health"
+_TAKER_RULE: Final = "big_taker_trade"
 _SILENT_REASON: Final = "这类数据刚出现，历史状态不外推"
 
 ChainRegistry = Registry[ChainSnapshot, ChainDataKind]
@@ -52,7 +55,6 @@ class RoundInputs:
     hl: HlPositionsBlock | None
     cex: CexPositionsBlock | None
     liq_est: LiqEstBlock | None
-    new_big_trades: tuple[BigTradeCell, ...]
     health: tuple[SourceHealth, ...]
     hl_enabled: bool
     market_ok: bool | None
@@ -89,6 +91,7 @@ class SentinelPart:
     """跨轮状态 = 上一轮的快照（只在内存）+ 计数（存库，重启不丢）。
 
     Args:
+        big_settle_ms: 大额成交的窗口收完后再等多久才求值，让晚到的单元先落库。
         channels: 已配置的推送渠道；不外推的事件给它们各记一条 `skipped`，重启后的补发扫描就不会
             把这些历史状态再推出去。
         submit: 把要外推的事件交给推送；同步、立即返回。
@@ -96,21 +99,26 @@ class SentinelPart:
 
     def __init__(
         self,
-        store: OpsStore,
+        store: ChainStore,
         cfg: EngineCfg,
         registry: ChainRegistry,
         *,
+        symbol: str,
+        big_settle_ms: int,
         channels: Sequence[str] = (),
         submit: Callable[[Sequence[SentinelEvent]], object] = lambda _events: None,
     ) -> None:
         self._store = store
         self._cfg = cfg
         self._registry = registry
+        self._symbol = symbol
+        self._big_settle_ms = big_settle_ms
         self._channels = tuple(channels)
         self._submit = submit
         self._needs = {spec.rule_id: spec.needs for spec in registry.specs}
         self._resume_ms = round(cfg.notify.redeliver_window_s * S_MS)
         self._coverage_min = float(cfg.rule(_HEALTH_RULE).param("coverage_min_pct"))
+        self._taker = cfg.rule(_TAKER_RULE)
         self._prev: ChainSnapshot | None = None
         self._counters: SentinelCounters | None = None
 
@@ -149,7 +157,7 @@ class SentinelPart:
             hl=inputs.hl,
             cex=inputs.cex,
             liq_est=inputs.liq_est,
-            new_big_trades=inputs.new_big_trades,
+            big_trades_window=self._big_trades_window(now_ms),
             health=inputs.health,
             magnet_label_rounds=0,
             coverage_low_since_ms=None,
@@ -187,6 +195,25 @@ class SentinelPart:
             cursor_ms=now_ms, now_ms=now_ms,
         )  # fmt: skip
         return _Outcome(snapshot, counters, self._block(now_ms))
+
+    def _big_trades_window(self, now_ms: int) -> BigTradeWindow:
+        """最近一个收完的窗口；换了新窗口时把两个方向的合计记进日志（不到门槛的不会有事件）。"""
+        window = closed_window(
+            self._store, self._symbol, now_ms,
+            window_ms=round(self._taker.param("window_min") * MINUTE_MS),
+            settle_ms=self._big_settle_ms,
+        )  # fmt: skip
+        if self._prev is None or self._prev.big_trades_window.start_ms != window.start_ms:
+            min_tier = self._taker.param("min_tier")
+            cells = [item for item in window.cells if item.tier >= min_tier]
+            _log.info(
+                "big_trade_window_closed", start_ms=window.start_ms, end_ms=window.end_ms,
+                cells=len(window.cells), counted=len(cells),
+                buy_usd=round(taker_total(cells, "buy").usd),
+                sell_usd=round(taker_total(cells, "sell").usd),
+                min_usd=self._taker.param("min_usd"),
+            )  # fmt: skip
+        return window
 
     def _load_counters(self) -> SentinelCounters:
         saved = states.load_or_none(

@@ -129,11 +129,26 @@ SHARED_CALC = {"chain.calc.mathx", "chain.calc.levels"}
 """各计算器共用的纯函数，只收发数字，不是哪个计算器的内部类型。"""
 
 
+QUANT_USERS = {
+    "ports_outcomes.py",
+    "rules/outcomes.py",
+    "runtime/outcome_bars.py",
+    "runtime/outcome_baseline.py",
+    "runtime/outcomes_part.py",
+    "runtime/wiring.py",
+    "storage/outcomes.py",
+    "testing/_memory_outcomes.py",
+}
+"""用到 `quant` 的文件（P5 规格第 3 节：事后表现复用它的纯函数）；它是公共包，不是别的服务。"""
+
+
 @pytest.mark.parametrize("path", ALL_FILES, ids=_rel)
 def test_service_boundaries(path: Path) -> None:
     imports = _imports(path)
     roots = {name.split(".")[0] for name in imports}
-    assert not roots & {"market", "squeeze", "relay", "research", "quant"}, "服务之间互不 import"
+    assert not roots & {"market", "squeeze", "relay", "research"}, "服务之间互不 import"
+    if "quant" in roots:
+        assert _rel(path) in QUANT_USERS, "量化公共包只用来算哨兵的事后表现"
     if not _rel(path).startswith("testing/"):
         assert not any(name.startswith("chain.testing") for name in imports)
     if _rel(path).startswith("sentinel/") or _rel(path) == "calc/ladder.py":

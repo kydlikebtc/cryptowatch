@@ -1,7 +1,7 @@
 """`ChainRepo`：`chain.ports.ChainStore` 的 SQLAlchemy + SQLite 实现。
 
-同步、每个方法一个短事务。方法按主题放在 `hl.py`、`cex.py`、`ops.py`、`events.py`，这里只加上
-按表清理与关闭。
+同步、每个方法一个短事务。方法按主题放在 `hl.py`、`cex.py`、`ops.py`、`events.py`、
+`outcomes.py`，这里只加上按表清理与关闭。
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from chain.storage.models import (
     table_of,
 )
 from chain.storage.ops import OpsRepo
+from chain.storage.outcomes import OutcomesRepo
 from common.logging import get_logger
 
 __all__ = ["PRUNABLE", "ChainRepo"]
@@ -51,7 +52,7 @@ PRUNABLE: Final[Mapping[str, Column[int]]] = {
 """`prune` 支持的表名 → 用来判断过期的列；与规则文件的保留期清单一致（有测试核对）。"""
 
 
-class ChainRepo(HlRepo, CexRepo, OpsRepo, EventsRepo):
+class ChainRepo(HlRepo, CexRepo, OpsRepo, EventsRepo, OutcomesRepo):
     """`chain.db` 的完整仓储。"""
 
     def __init__(self, db: Db) -> None:

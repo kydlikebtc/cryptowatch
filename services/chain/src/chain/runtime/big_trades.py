@@ -1,21 +1,33 @@
-"""大额成交流：边收边落库，并把上一轮之后新到的单元留给哨兵（规格 8.1 / 第 10 节）。"""
+"""大额成交流：边收边落库；哨兵按收完的窗口从库里读（规格 8.1，P5 规格第 3 节）。"""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
 
 from chain.domain import BigTradeCell
 from chain.ports import BigTradeStream, CexStore
+from chain.runtime.tuning import floor_to
+from chain.sentinel import BigTradeWindow
 from common.logging import get_logger
 
-__all__ = ["BigTradeIngest"]
+__all__ = ["BigTradeIngest", "closed_window"]
 
 _log = get_logger(__name__)
 
 
-def _order(cell: BigTradeCell) -> tuple[int, str, float, int]:
-    return cell.open_ms, cell.venue, cell.price_bin, cell.tier
+def closed_window(
+    store: CexStore, symbol: str, now_ms: int, *, window_ms: int, settle_ms: int
+) -> BigTradeWindow:
+    """最近一个收完且又等满 `settle_ms` 的窗口：一分钟的单元要在它走完几秒后才产出、落库。
+
+    从库里读而不是用内存里新到的单元：重启前收到的也算在内，晚到的单元下一轮就看得到。
+
+    Raises:
+        chain.errors.StorageError: 读库失败。
+    """
+    end_ms = floor_to(now_ms - settle_ms, window_ms)
+    start_ms = end_ms - window_ms
+    return BigTradeWindow(start_ms, end_ms, store.big_trades(symbol, start_ms, end_ms))
 
 
 class BigTradeIngest:
@@ -26,14 +38,12 @@ class BigTradeIngest:
         self._symbol = symbol
         self._max = max_rows
         self._unsaved: list[BigTradeCell] = []
-        self._unseen: list[BigTradeCell] = []
         self._lock = asyncio.Lock()
 
     async def consume(self, stream: BigTradeStream) -> None:
         """常驻消费一条流，直到被取消。"""
         async for cell in stream.cells(self._symbol):
             self._unsaved.append(cell)
-            self._unseen.append(cell)
             if len(self._unsaved) > self._max:
                 self._unsaved = self._drop_oldest(self._unsaved)
 
@@ -52,15 +62,6 @@ class BigTradeIngest:
                 _log.error("big_trades_flush_failed", error=type(exc).__name__, rows=len(batch))
                 return False
         return True
-
-    def take_new(self) -> tuple[BigTradeCell, ...]:
-        """上次取走之后新到的单元，按 `(open_ms, venue, price_bin, tier)` 升序。"""
-        taken, self._unseen = self._unseen, []
-        return tuple(sorted(taken, key=_order))
-
-    def give_back(self, cells: Sequence[BigTradeCell]) -> None:
-        """哨兵那一轮没做成：放回去，下一轮再看。"""
-        self._unseen = [*cells, *self._unseen][-self._max :]
 
     def _drop_oldest(self, rows: list[BigTradeCell]) -> list[BigTradeCell]:
         kept = rows[len(rows) // 2 :]

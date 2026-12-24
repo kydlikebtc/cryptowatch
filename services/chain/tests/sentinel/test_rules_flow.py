@@ -6,11 +6,13 @@ from typing import Any
 
 import pytest
 
+from chain.domain import BigTradeCell
 from chain.sentinel import ChainSnapshot, default_registry
 from contract import LiqEstBlock
 from sentinelkit import Candidate, EngineCfg, RuleCfg
 
 from .factories import (
+    HOUR_CLOSE,
     MIN,
     NOW,
     PRICE,
@@ -21,6 +23,7 @@ from .factories import (
     liq_est_block,
     snap,
     swept,
+    taker_window,
 )
 
 PREV = NOW - MIN
@@ -122,38 +125,79 @@ def test_bands_swept_together_become_one_event(cfg: EngineCfg) -> None:
 
 
 # ---------------------------------------------------------------- big_taker_trade
-def _big(cfg: EngineCfg, *cells: Any, **params: float) -> list[Candidate]:
+START, END = HOUR_CLOSE - 15 * MIN, HOUR_CLOSE
+
+
+def _big(cfg: EngineCfg, *cells: BigTradeCell, **params: float) -> list[Candidate]:
     rule = cfg.rule("big_taker_trade")
     rule = rule.model_copy(update={"params": {**rule.params, **params}})
-    return _run("big_taker_trade", snap(new_big_trades=tuple(cells)), None, rule)
+    return _run("big_taker_trade", snap(big_trades_window=taker_window(*cells)), None, rule)
 
 
-def test_big_buy_needs_no_previous_round(cfg: EngineCfg) -> None:
-    [cand] = _big(cfg, cell(buy=20.0))
-    assert (cand.dir, cand.severity, cand.price) == (1, "info", PRICE)
-    assert cand.title == "大额主动买入：币安"
-    assert cand.dedup_key == f"big_taker_trade:buy:{NOW - 2 * MIN}"
-    assert "20.00 BTC（约 $1.9M）" in cand.lines[0]
-    assert "做市对冲" in cand.lines[2]
-
-
-def test_one_event_per_direction_per_round(cfg: EngineCfg) -> None:
-    cells = (
-        cell("okx", buy=15.0, open_ms=NOW - 3 * MIN),
+def test_window_total_needs_no_previous_round(cfg: EngineCfg) -> None:
+    """单看哪一笔都不到 500 万，合计到了就出一条。"""
+    [cand] = _big(
+        cfg,
+        cell("okx", buy=15.0, open_ms=START),
         cell("binance", buy=30.0, price_bin=97_100.0),
-        cell("bybit", buy=11.0, sell=40.0),
+        cell("bybit", buy=11.0, open_ms=END - MIN),
     )
-    buy, sell = _big(cfg, *cells)
+    assert (cand.dir, cand.severity, cand.price) == (1, "info", PRICE)
+    assert cand.title == "近 15 分钟大额主动买入合计 $5.4M"
+    assert cand.dedup_key == f"big_taker_trade:buy:{START}"
+    assert cand.lines == (
+        "最高档母单主动买入合计 56.00 BTC（约 $5.4M），共 3 笔，来自币安、Bybit、OKX",
+        "最集中的价位：97,100 一带，30.00 BTC",
+        "同窗口没有同档的主动卖出",
+        "拆单与冰山单识别不出来，做市对冲单会被计入",
+    )
+    assert dict(cand.kv)["窗口"] == "12-23 07:45 – 08:00 UTC"
+
+
+def test_one_event_per_direction_with_the_opposite_total(cfg: EngineCfg) -> None:
+    buy, sell = _big(cfg, cell(buy=60.0, n=2), cell("bybit", sell=80.0, n=3))
     assert (buy.dir, sell.dir) == (1, -1)
-    assert buy.title == "大额主动买入：币安、Bybit、OKX"
-    assert "56.00 BTC" in buy.lines[0]
-    assert "币安 97,100" in buy.lines[1]
-    assert buy.dedup_key == f"big_taker_trade:buy:{NOW - 2 * MIN}"
-    assert sell.title == "大额主动卖出：Bybit"
+    assert [c.dedup_key for c in (buy, sell)] == [
+        f"big_taker_trade:{side}:{START}" for side in ("buy", "sell")
+    ]
+    assert buy.lines[2] == "同窗口主动卖出合计 80.00 BTC（约 $7.8M），3 笔"
+    assert sell.lines[2] == "同窗口主动买入合计 60.00 BTC（约 $5.8M），2 笔"
+    assert dict(sell.kv)["场所"] == "Bybit"
+
+
+def test_weaker_side_below_the_threshold_is_only_mentioned(cfg: EngineCfg) -> None:
+    [cand] = _big(cfg, cell(buy=60.0), cell(sell=20.0))
+    assert cand.dir == 1
+    assert dict(cand.kv)["反方向合计"] == "$1.9M"
+
+
+@pytest.mark.parametrize(("price_bin", "fires"), [(100_000.0, True), (99_950.0, False)])
+def test_threshold_is_inclusive(cfg: EngineCfg, price_bin: float, fires: bool) -> None:
+    assert bool(_big(cfg, cell(sell=50.0, price_bin=price_bin))) is fires
+
+
+def test_most_traded_price_is_summed_over_venues_and_minutes(cfg: EngineCfg) -> None:
+    """单个单元最大的不一定是最集中的价位：同一价位要跨场所、跨分钟合计。"""
+    [cand] = _big(
+        cfg,
+        cell("binance", buy=30.0, price_bin=97_500.0),
+        cell("okx", buy=20.0, price_bin=97_000.0, open_ms=START),
+        cell("okx", buy=20.0, price_bin=97_000.0, open_ms=END - MIN),
+    )
+    assert cand.lines[1] == "最集中的价位：97,000 一带，40.00 BTC"
+
+
+def test_trade_count_is_a_range_when_a_cell_mixes_both_sides(cfg: EngineCfg) -> None:
+    """单元只记总笔数：买卖都有时，单看一边只知道在 1 与 n − 1 之间，不编一个准数。"""
+    [cand] = _big(cfg, cell(buy=60.0, sell=10.0, n=5), cell(buy=5.0, n=2))
+    assert dict(cand.kv)["笔数"] == "3–6 笔"
+    assert "共 3–6 笔" in cand.lines[0]
+    [cand] = _big(cfg, cell(buy=60.0, sell=10.0, n=2))
+    assert dict(cand.kv)["笔数"] == "1 笔"
 
 
 def test_lower_tiers_do_not_count_unless_configured(cfg: EngineCfg) -> None:
-    small = cell(sell=6.0, tier=2)
+    small = cell(sell=60.0, tier=2, n=12)
     assert _big(cfg, small) == []
     [cand] = _big(cfg, small, min_tier=2)
     assert "第 2 档及以上" in cand.lines[0]
@@ -162,10 +206,10 @@ def test_lower_tiers_do_not_count_unless_configured(cfg: EngineCfg) -> None:
 
 def test_price_falls_back_when_blocks_are_missing(cfg: EngineCfg) -> None:
     rule = cfg.rule("big_taker_trade")
-    trades = (cell(buy=20.0),)
-    no_hl = snap(new_big_trades=trades, hl=None)
+    window = taker_window(cell(buy=60.0))
+    no_hl = snap(big_trades_window=window, hl=None)
     assert _run("big_taker_trade", no_hl, None, rule)[0].price == PRICE
-    nothing = snap(new_big_trades=trades, hl=None, cex=None)
+    nothing = snap(big_trades_window=window, hl=None, cex=None)
     assert _run("big_taker_trade", nothing, None, rule)[0].price == 97_050.0
 
 

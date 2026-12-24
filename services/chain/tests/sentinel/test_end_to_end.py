@@ -20,6 +20,7 @@ from sentinelkit import Candidate, EngineCfg, build_sentinels_block, evaluate_ru
 from sentinelkit.notify.dispatcher import should_send
 
 from .factories import (
+    HOUR_CLOSE,
     MIN,
     NOW,
     H,
@@ -32,6 +33,7 @@ from .factories import (
     magnet,
     smart_event,
     snap,
+    taker_window,
     wall,
 )
 from .scenarios import busy_round
@@ -117,11 +119,12 @@ def test_round_cap_keeps_the_more_severe(cfg: EngineCfg) -> None:
 
 def test_hourly_cap_of_information_does_not_block_warnings(cfg: EngineCfg) -> None:
     desk = Desk(_limits(cfg, max_per_hour=2))
-    for minute in range(4):  # 每分钟一笔大额买入，第三笔起被每小时上限挡住
-        at = NOW + 2 * minute * MIN
-        desk.step(snap(at, new_big_trades=(cell(buy=20.0, open_ms=at - MIN),)))
+    for index in range(4):  # 每个窗口都有大额买入，第三个窗口起被每小时上限挡住
+        shift = 15 * index * MIN
+        window = taker_window(cell(buy=60.0), end_ms=HOUR_CLOSE + shift)
+        desk.step(snap(NOW + shift, big_trades_window=window))
     assert desk.rule_ids() == ["big_taker_trade"] * 2
-    at = NOW + 9 * MIN
+    at = NOW + 46 * MIN
     events = desk.step(snap(at, hl=hl_block(liqs=[liq_event(ts_ms=at - MIN)], now_ms=at)))
     assert [e.rule_id for e in events] == ["hl_whale_liq"]
 
@@ -238,22 +241,24 @@ def test_missing_blocks_skip_their_rules_and_do_not_revive_stock(cfg: EngineCfg)
     gap = replace(now, hl=None, cex=None, liq_est=None, now_ms=NOW)
     events = desk.step(gap)
     assert [e.rule_id for e in events] == ["big_taker_trade", "chain_data_health"]
-    back = replace(now, now_ms=NOW + MIN, new_big_trades=())
+    back = replace(now, now_ms=NOW + MIN)
     # 恢复后的第一轮：变化类规则没有可比的上一轮，只有水位类规则照常工作
     assert [e.rule_id for e in desk.step(back)] == ["hl_liq_wall_near"]
 
 
-def test_cooldown_of_big_trades_is_per_direction(cfg: EngineCfg) -> None:
+def test_a_big_trade_window_reports_each_direction_once(cfg: EngineCfg) -> None:
+    """窗口在下一个收完之前每轮都在快照里：每方向只出一条，重启后也不重复；晚到的单元仍算数。"""
     desk = Desk(cfg)
-    first = desk.step(snap(new_big_trades=(cell(buy=20.0),)))
-    assert [e.dir for e in first] == [1]
-    at = NOW + 30_000
-    soon = (cell(buy=25.0, open_ms=NOW - MIN), cell(sell=22.0, open_ms=NOW - MIN))
-    assert [e.dir for e in desk.step(snap(at, new_big_trades=soon))] == [-1]
-    at = NOW + 60_000
-    assert [e.dir for e in desk.step(snap(at, new_big_trades=(cell(buy=25.0, open_ms=NOW),)))] == [
-        1
-    ]
+    early = taker_window(cell(buy=60.0), cell(sell=40.0))
+    assert [e.dir for e in desk.step(snap(big_trades_window=early))] == [1]
+    late = taker_window(cell(buy=70.0), cell(sell=60.0))
+    assert [e.dir for e in desk.step(snap(NOW + MIN, big_trades_window=late))] == [-1]
+    desk = desk.restarted()
+    for minute in range(2, 14):
+        assert desk.step(snap(NOW + minute * MIN, big_trades_window=late)) == [], minute
+    window = taker_window(cell(buy=60.0), cell(sell=60.0), end_ms=HOUR_CLOSE + 15 * MIN)
+    events = desk.step(snap(NOW + 15 * MIN, big_trades_window=window))
+    assert [e.dir for e in events] == [1, -1]
 
 
 def test_first_round_after_start_is_quiet_for_stock(cfg: EngineCfg) -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -10,10 +10,17 @@ from chain.domain import MetricPoint
 from chain.ports import OpsStore
 from chain.runtime.tuning import HOUR_MS, floor_to
 from common.logging import get_logger
-from contract import CEX_VENUES, CexPositionsBlock, HlPositionsBlock
+from contract import CEX_VENUES, CexPositionsBlock, CexVenue, HlPositionsBlock
 from contract.cex_positions import TILT_ROWS
 
-__all__ = ["CEX_METRICS", "HL_METRICS", "HourlyMetrics", "cex_values", "hl_values"]
+__all__ = [
+    "CEX_METRICS",
+    "HL_METRICS",
+    "LOTS_BASIS",
+    "HourlyMetrics",
+    "cex_values",
+    "hl_values",
+]
 
 _log = get_logger(__name__)
 _USD_PER_M: Final = 1e6
@@ -24,12 +31,26 @@ HL_METRICS: Final = (
     "hl.underwater_long_usd", "hl.underwater_short_usd", "hl.net_upnl_pct",
     "hl.smart_net_btc", "hl.whale_net_btc",
 )  # fmt: skip
+_TILT_METRICS: Final = tuple(
+    # 只有公布大户持仓比的场所才有这条序列（Bybit 没有）。
+    f"cex.tilt_z:{venue}"
+    for venue in CEX_VENUES
+    if (venue, _TILT_KIND) in TILT_ROWS
+)
 CEX_METRICS: Final = (
     *(f"cex.lots_long_btc:{venue}" for venue in CEX_VENUES),
     *(f"cex.lots_short_btc:{venue}" for venue in CEX_VENUES),
-    # 只有公布大户持仓比的场所才有这条序列（Bybit 没有）。
-    *(f"cex.tilt_z:{venue}" for venue in CEX_VENUES if (venue, _TILT_KIND) in TILT_ROWS),
+    *_TILT_METRICS,
 )
+LOTS_BASIS: Final = "lots-at-hour"
+"""批次读数（`cex.lots_*`）的 `rule_version` 后缀：数值是该整点收盘时的批次。
+
+没有后缀的旧行多数滞后一小时（记的是上一个整点的状态），不回写；读这张表时按版本分段。
+"""
+
+
+def _lots_metrics(venue: CexVenue) -> tuple[str, str]:
+    return f"cex.lots_long_btc:{venue}", f"cex.lots_short_btc:{venue}"
 
 
 def _usd(value_m: float | None) -> float | None:
@@ -75,30 +96,56 @@ def cex_values(block: CexPositionsBlock | None) -> Mapping[str, float | None]:
         return values
     for batches in block.batches:
         if batches.lots is not None:
-            values[f"cex.lots_long_btc:{batches.venue}"] = batches.lots.long_btc
-            values[f"cex.lots_short_btc:{batches.venue}"] = batches.lots.short_btc
+            long_name, short_name = _lots_metrics(batches.venue)
+            values |= {long_name: batches.lots.long_btc, short_name: batches.lots.short_btc}
     for row in block.tilt.rows:
         if row.kind == _TILT_KIND:
             values[f"cex.tilt_z:{row.venue}"] = row.z
     return values
 
 
-@dataclass(slots=True)
-class HourlyMetrics:
-    """每个整点写一次。
-
-    整点后的第一轮就写；某一组的块这时还没有（刚启动、那一轮算失败）就等到 `grace_ms` 为止，
-    仍没有才写 null。整点过后超过 `grace_ms` 才启动的进程不补写这个整点：那时的数值已经不是整点
-    的读数，补上去就是未来函数；没有行 = 没采集。
+@dataclass(frozen=True, slots=True)
+class _Group:
+    """同时写的几条序列。
 
     Attributes:
-        versions: 指标名前缀（"hl" / "cex"）→ 规则版本。
+        name: 记账用的组名，例："hl"、"cex_tilt"、"cex_lots:okx"。
+        ready: 这一轮拿得到数了。
+        grace_ms: 整点后最多等多久。
+        settled: 数值本来就停在那个整点（批次状态）：等过了宽限才到也照写。其余读数是「此刻的」，
+            晚了就不再是整点的数，只能写 null。
+        cursor_ms: 批次游标，只用于日志；与批次无关的组为 None。
+    """
+
+    name: str
+    values: Mapping[str, float | None]
+    version: str
+    ready: bool
+    grace_ms: int
+    settled: bool = False
+    cursor_ms: int | None = None
+
+
+@dataclass(slots=True)
+class HourlyMetrics:
+    """每个整点每条序列写一次，分组各写各的。
+
+    - `hl` 与 `cex_tilt`：整点后的第一轮就写；块这时还没有（刚启动、那一轮算失败）就等到 `grace_ms`
+      为止，仍没有才写 null。
+    - `cex_lots:<场所>`：批次要等收盘数据到齐才推进，整点刚过时块里还是上一小时的状态，所以等这一所
+      的游标走到该整点才写；等过 `lots_grace_ms` 就写 null。一所断更不拖累别的所。
+
+    整点过后超过宽限才启动的进程不补写这个整点：没有行 = 没采集。
+
+    Attributes:
+        versions: 指标名前缀（"hl" / "cex"）→ 规则版本；批次读数另带后缀，见 `LOTS_BASIS`。
     """
 
     store: OpsStore
     symbol: str
     versions: Mapping[str, str]
     grace_ms: int
+    lots_grace_ms: int
     _done: frozenset[tuple[str, int]] = frozenset()
     _waiting: frozenset[tuple[str, int]] = frozenset()
 
@@ -108,39 +155,101 @@ class HourlyMetrics:
         hl: HlPositionsBlock | None,
         cex: CexPositionsBlock | None,
         *,
+        cursors: Mapping[CexVenue, int],
         hl_enabled: bool = True,
     ) -> int:
         """写入该写的读数（同步，在线程里调用），返回新写入的行数。
+
+        Args:
+            cursors: 与 `cex` 同一次推进得到的批次游标；还没有状态的场所不在里面。
 
         Raises:
             chain.errors.StorageError: 写库失败；下一轮会再试。
         """
         hour_ms = floor_to(now_ms, HOUR_MS)
-        ready = {"hl": hl is not None or not hl_enabled, "cex": cex is not None}
-        values = {"hl": hl_values(hl), "cex": cex_values(cex)}
-        late = now_ms - hour_ms >= self.grace_ms
-        write: list[tuple[str, int]] = []
-        wait: list[tuple[str, int]] = []
-        skip: list[tuple[str, int]] = []
-        for group, is_ready in ready.items():
-            key = (group, hour_ms)
+        write: list[tuple[_Group, bool]] = []  # （组，数值能不能用）
+        wait: list[str] = []
+        skip: list[str] = []
+        for group in self._groups(hour_ms, hl, cex, cursors, hl_enabled=hl_enabled):
+            key = (group.name, hour_ms)
+            late = now_ms - hour_ms >= group.grace_ms
             if key in self._done:
                 continue
-            if not late:
-                (write if is_ready else wait).append(key)
+            if late and key not in self._waiting:
+                skip.append(group.name)
+            elif late or group.ready:
+                write.append((group, group.ready and (group.settled or not late)))
             else:
-                (write if key in self._waiting else skip).append(key)
-        points = [
-            MetricPoint(name, self.symbol, hour_ms, None if late else value, self.versions[group])
-            for group, _ in write
-            for name, value in values[group].items()
-        ]
-        written = self.store.insert_metric_points(points) if points else 0
-        self._done = frozenset({*write, *skip, *(k for k in self._done if k[1] == hour_ms)})
-        self._waiting = frozenset(wait)
-        if points:
-            nulls = [p.metric for p in points if p.value is None]
-            _log.info("metric_hour_written", hour_ms=hour_ms, rows=written, nulls=nulls)
-        if skip:
-            _log.info("metric_hour_not_collected", hour_ms=hour_ms, groups=[g for g, _ in skip])
+                wait.append(group.name)
+        written = self._write(hour_ms, write)
+        closed = (*(group.name for group, _ in write), *skip)
+        self._done = frozenset(
+            {*((name, hour_ms) for name in closed), *(k for k in self._done if k[1] == hour_ms)}
+        )
+        self._waiting = frozenset((name, hour_ms) for name in wait)
+        self._log_round(hour_ms, written, write, wait, skip)
         return written
+
+    def _groups(
+        self,
+        hour_ms: int,
+        hl: HlPositionsBlock | None,
+        cex: CexPositionsBlock | None,
+        cursors: Mapping[CexVenue, int],
+        *,
+        hl_enabled: bool,
+    ) -> tuple[_Group, ...]:
+        cex_all, version = cex_values(cex), self.versions["cex"]
+        disabled = {b.venue for b in cex.batches if b.state == "disabled"} if cex else set()
+        lots = tuple(
+            _Group(
+                name=f"cex_lots:{venue}",
+                values={name: cex_all[name] for name in _lots_metrics(venue)},
+                version=f"{version}+{LOTS_BASIS}",
+                ready=cex is not None and (venue in disabled or cursors.get(venue, 0) >= hour_ms),
+                grace_ms=self.lots_grace_ms,
+                settled=True,
+                cursor_ms=cursors.get(venue, 0),
+            )
+            for venue in CEX_VENUES
+        )
+        tilt = {name: cex_all[name] for name in _TILT_METRICS}
+        return (
+            _Group("hl", hl_values(hl), self.versions["hl"], hl is not None or not hl_enabled,
+                   self.grace_ms),
+            _Group("cex_tilt", tilt, version, cex is not None, self.grace_ms),
+            *lots,
+        )  # fmt: skip
+
+    def _write(self, hour_ms: int, groups: Sequence[tuple[_Group, bool]]) -> int:
+        points = [
+            MetricPoint(name, self.symbol, hour_ms, value if usable else None, group.version)
+            for group, usable in groups
+            for name, value in group.values.items()
+        ]
+        return self.store.insert_metric_points(points) if points else 0
+
+    @staticmethod
+    def _log_round(
+        hour_ms: int,
+        written: int,
+        groups: Sequence[tuple[_Group, bool]],
+        wait: Sequence[str],
+        skip: Sequence[str],
+    ) -> None:
+        for group, usable in groups:
+            if group.cursor_ms is not None and not usable:
+                _log.warning(
+                    "metric_lots_timed_out", venue=group.name.partition(":")[2], hour_ms=hour_ms,
+                    cursor_ms=group.cursor_ms, grace_ms=group.grace_ms,
+                )  # fmt: skip
+        if groups:
+            nulls = [
+                n for g, usable in groups for n, v in g.values.items() if not usable or v is None
+            ]
+            _log.info(
+                "metric_hour_written", hour_ms=hour_ms, rows=written,
+                groups=[group.name for group, _ in groups], waiting=list(wait), nulls=nulls,
+            )  # fmt: skip
+        if skip:
+            _log.info("metric_hour_not_collected", hour_ms=hour_ms, groups=list(skip))

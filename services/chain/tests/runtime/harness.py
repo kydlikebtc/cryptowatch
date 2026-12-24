@@ -12,6 +12,7 @@ from chain.config import Settings
 from chain.domain import BigTradeCell, HlLiqEventRow, HlTag, HlTrackedTrade, MktBar1m, TakerSide
 from chain.ports import ChainStore
 from chain.rules import ChainRules
+from chain.rules.outcomes import load_chain_outcome_rules
 from chain.runtime.parts import HlSources, Sources
 from chain.runtime.tuning import MINUTE_MS, Tuning
 from chain.runtime.wiring import App, build_app
@@ -151,7 +152,8 @@ def make_app(
         market_db_url="sqlite:///unused.db", status_path=None, hl_enabled=True
     )
     return build_app(
-        settings, rules, tuning=tuning, clock=clock, store=store, publisher=publisher,
+        settings, rules, outcome_rules=load_chain_outcome_rules(None), tuning=tuning, clock=clock,
+        store=store, publisher=publisher,
         sources=sources or make_sources(clock, hl=settings.hl_enabled), with_notify=with_notify,
         halted=halted,
     )  # fmt: skip

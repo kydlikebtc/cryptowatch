@@ -63,6 +63,17 @@ def test_cex_state_is_saved_and_resumed(monkeypatch: pytest.MonkeyPatch) -> None
     assert again.batches == block.batches
 
 
+def test_cursors_match_the_block_of_the_same_build() -> None:
+    clock = clock_at()
+    store, market = filled_store(clock), FakeMarketReader(clock, bars=bars(NOW_MS))
+    part = cex_part(store, market)
+    assert part.cursors == {}
+    part.build(NOW_MS + 1_000, None)
+    assert part.cursors == dict.fromkeys(CEX_VENUES, NOW_MS)
+    part.build(NOW_MS + HOUR_MS + 1_000, None)  # 新的整点还没有 OI：停在原处
+    assert part.cursors == dict.fromkeys(CEX_VENUES, NOW_MS)
+
+
 def test_one_venue_failing_keeps_the_other_two(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = clock_at()
     store, market = filled_store(clock), FakeMarketReader(clock, bars=bars(NOW_MS))
@@ -79,6 +90,7 @@ def test_one_venue_failing_keeps_the_other_two(monkeypatch: pytest.MonkeyPatch) 
     assert [b.venue for b in block.batches] == list(CEX_VENUES)
     assert store.load_calc_state(states.batch_key("bybit")) is None
     assert store.load_calc_state(states.batch_key("okx")) is not None
+    assert set(part.cursors) == {"binance", "okx"}
 
 
 def test_stale_batch_state_is_rebuilt() -> None:

@@ -30,6 +30,7 @@ __all__ = [
     "fmt_size",
     "fmt_span",
     "fmt_utc",
+    "fmt_utc_span",
     "price_key",
     "side_dir",
     "venue_lead",
@@ -101,6 +102,12 @@ def fmt_share(pct: float | None, digits: int = 0) -> str:
 def fmt_utc(ts_ms: int) -> str:
     """时刻。例：12-23 08:02 UTC。"""
     return datetime.fromtimestamp(ts_ms / _THOUSAND, tz=UTC).strftime("%m-%d %H:%M UTC")
+
+
+def fmt_utc_span(start_ms: int, end_ms: int) -> str:
+    """不跨天的时间段。例：12-23 07:45 – 08:00 UTC。"""
+    begin = fmt_utc(start_ms).removesuffix(" UTC")
+    return f"{begin} – {fmt_utc(end_ms).split(' ', 1)[1]}"
 
 
 def price_key(price: float) -> str:

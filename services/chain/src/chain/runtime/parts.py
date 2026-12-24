@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -16,7 +16,7 @@ from chain.ports import (
     MarketReader,
 )
 from chain.universe import UniverseSnapshot, WeightBudget
-from contract import CexPositionsBlock, HlPositionsBlock, LiqEstBlock
+from contract import CexPositionsBlock, CexVenue, HlPositionsBlock, LiqEstBlock
 
 __all__ = [
     "Board",
@@ -93,11 +93,17 @@ class Stamped[T]:
 
 @dataclass(slots=True)
 class Board:
-    """最近一份成功算出的块；快、慢两条车道靠它交换数据（只在事件循环线程里读写）。"""
+    """最近一份成功算出的块；快、慢两条车道靠它交换数据（只在事件循环线程里读写）。
+
+    Attributes:
+        cex_cursors: 与 `cex` 同一次推进得到的批次游标。两个字段总是一起换，中间不让出事件循环，
+            小时读数才不会拿旧的块配新的游标。
+    """
 
     hl: Stamped[HlPositionsBlock] | None = field(default=None)
     cex: Stamped[CexPositionsBlock] | None = field(default=None)
     liq_est: Stamped[LiqEstBlock] | None = field(default=None)
+    cex_cursors: Mapping[CexVenue, int] = field(default_factory=dict)
 
 
 def fresh[T](slot: Stamped[T] | None, now_ms: int, max_age_ms: int) -> T | None:

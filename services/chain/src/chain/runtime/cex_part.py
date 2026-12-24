@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from chain.calc import cex as cex_calc
@@ -54,6 +54,11 @@ class CexPart:
     @property
     def _states(self) -> dict[CexVenue, BatchState]:
         return {venue: held.state for venue, held in self._held.items()}
+
+    @property
+    def cursors(self) -> Mapping[CexVenue, int]:
+        """各所的批次已经推进到哪个整点；还没有状态的不在里面。与最近一次 `build` 的块对应。"""
+        return {venue: state.cursor_ms for venue, state in self._states.items()}
 
     def build(self, now_ms: int, hl_cost_bands: tuple[CostBand, ...] | None) -> CexPositionsBlock:
         """推进到最近一个数据到齐的整点，组装整个块。单所推进失败时用它上次的状态。"""

@@ -5,7 +5,8 @@
 - 写入幂等（按各表主键 upsert），一次调用是一个事务，返回写入（或删除）的行数；
 - 时间窗一律左闭右开 `[start_ms, end_ms)`；返回 tuple，没有数据返回空 tuple；
 - 失败抛 `chain.errors.StorageError`。
-按主题拆成三个协议只为控制文件体量，实现方给出一个同时满足三者的类。
+按主题拆成几个协议只为控制文件体量，实现方给出一个全部满足的类；哨兵事后表现那一份在
+`chain.ports_outcomes`。
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from chain.domain import (
     RatioPoint,
     TakerPoint,
 )
+from chain.ports_outcomes import OutcomeStore
 from contract import SentinelEvent
 
 __all__ = ["CexStore", "ChainStore", "HlStore", "OpsStore"]
@@ -292,5 +294,5 @@ class OpsStore(Protocol):
 
 
 @runtime_checkable
-class ChainStore(HlStore, CexStore, OpsStore, Protocol):
+class ChainStore(HlStore, CexStore, OpsStore, OutcomeStore, Protocol):
     """`chain.db` 的完整存储端口；天然满足 `sentinelkit.DeliveryStore`。"""

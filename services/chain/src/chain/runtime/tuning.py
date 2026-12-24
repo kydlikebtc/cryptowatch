@@ -32,6 +32,8 @@ class Tuning:
         tilt_max_periods: 多空统计的最近一点超过自身粒度的多少个周期算停更（分位、z、共识给 null）。
         restart_s: 常驻任务意外结束后隔多久重启。
         flush_interval_s, buffer_max_rows: HL 写缓冲的落库间隔；写库持续失败时每类最多攒多少行。
+        big_settle_s: 大额成交的窗口收完后再等多久才求值：一分钟的单元要走完几秒后才产出，断线补推的
+            还会更晚。
         moves_settle_ms: 成交到齐的等待：同一毫秒的多笔成交必须一次交给动向判定；轮询结果也等这么久
             再拿来确认动作。
         moves_adopt_ms: 地址刚获得出事件的资格时，往前补多久以内的成交。
@@ -58,6 +60,9 @@ class Tuning:
         net_max_lag_min: 全景图主动净量的某条序列比最新的落后多少分钟算停更、整条不参与。
         net_min_cover_pct: 每条参与序列在一列里至少要有这么多比例的分钟，否则该列净量为 null。
         metric_grace_s: 小时读数最晚在整点后多久写；再晚就不是「整点的读数」了。
+        metric_lots_grace_s: 批次的小时读数等各所推进到该整点，最多等多久（实测最慢约 7 分半）。
+        outcome_giveup_hold_s: 哨兵事后表现里，行情库连续正常多久之后，过期还缺数据的窗口才放弃。
+            行情服务停机后重启时最新一根先到、历史随后才补，刚恢复就放弃会丢样本。
         once_budget_weight: `once` 命令最多花多少 HL 权重。
         drain_s, close_step_s: 停机时等在途的一轮多久；每个关闭步骤最多多久。
         notify_restart_s, notify_close_s: 推送任务的重启间隔与停机收尾上限。
@@ -72,6 +77,7 @@ class Tuning:
     restart_s: float = 5.0
     flush_interval_s: float = 5.0
     buffer_max_rows: int = 200_000
+    big_settle_s: float = 60.0
     moves_settle_ms: int = 2_000
     moves_adopt_ms: int = 600_000
     moves_segment_h: int = 2
@@ -98,6 +104,8 @@ class Tuning:
     net_max_lag_min: int = 10
     net_min_cover_pct: float = 90.0
     metric_grace_s: float = 300.0
+    metric_lots_grace_s: float = 900.0
+    outcome_giveup_hold_s: float = 3_600.0
     once_budget_weight: int = 400
     drain_s: float = 8.0
     close_step_s: float = 5.0

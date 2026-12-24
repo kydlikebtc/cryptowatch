@@ -223,8 +223,8 @@ services:
     # 收到 SIGTERM 后留时间收尾（关 WS 连接、提交未落库的成交桶、关库），超时才强杀。
     stop_grace_period: ${MARKET_STOP_GRACE_PERIOD:-30s}
 
-  # 链上服务（P3）：Hyperliquid 逐户持仓（实测）、三所估算批次与清算估算带、全景图，发布六个块；
-  # 自己的哨兵事件推到与 market 相同的 NOTIFY_* 渠道。
+  # 链上服务（P3）：Hyperliquid 逐户持仓（实测）、三所估算批次与清算估算带、全景图、自己的哨兵与它们的
+  # 事后表现，发布七个块；哨兵事件推到与 market 相同的 NOTIFY_* 渠道。
   # 升级时中继必须先换成认识新块的版本，否则上报被拒收（unknown_block）；整套一起 up 时由 depends_on 保证先后。
   chain:
     <<: *python

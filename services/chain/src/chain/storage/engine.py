@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import sqlite3
+import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Final
 
@@ -26,6 +28,10 @@ _log = get_logger(__name__)
 _SQLITE: Final = "sqlite"
 _MEMORY_NAMES: Final = (None, "", ":memory:")
 _CONNECT_PRAGMAS: Final = ("PRAGMA busy_timeout=5000", "PRAGMA synchronous=NORMAL")
+_WAL_SWITCH_TIMEOUT_S: Final = 5.0
+"""切 WAL 时最多等别的连接多久，与 `busy_timeout` 一致。"""
+_WAL_RETRY_S: Final = 0.02
+_PRIMARY_CODE_MASK: Final = 0xFF
 _MARKET_ONLY_TABLE: Final = "bars_1m"
 """行情库才有的表。`CHAIN_DB_URL` 误填成行情库时靠它认出来，绝不往里建表。"""
 
@@ -45,14 +51,26 @@ def _on_begin(conn: Connection) -> None:
 
 
 def _enable_wal(engine: Engine) -> None:
-    """切到 WAL（写进文件头，长期有效）；这条语句不能在事务里执行，所以走原始连接。"""
-    raw = engine.raw_connection()
-    try:
-        cursor = raw.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.close()
-    finally:
-        raw.close()
+    """切到 WAL（写进文件头，长期有效）；这条语句不能在事务里执行，所以走原始连接。
+
+    别的连接正攥着写锁（例如另一个进程也在切同一个新库）时，SQLite 为避免死锁会立刻报忙，不理会
+    `busy_timeout`，所以在同样的时限内自己重试；库已经是 WAL 时这条语句什么都不做。
+    """
+    deadline = time.monotonic() + _WAL_SWITCH_TIMEOUT_S
+    while True:
+        try:
+            with closing(engine.raw_connection()) as raw, closing(raw.cursor()) as cursor:
+                cursor.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if not _is_busy(exc) or time.monotonic() >= deadline:
+                raise
+            _log.debug("db_wal_switch_busy", database=engine.url.database, retry_s=_WAL_RETRY_S)
+            time.sleep(_WAL_RETRY_S)
+
+
+def _is_busy(exc: sqlite3.OperationalError) -> bool:
+    return exc.sqlite_errorcode & _PRIMARY_CODE_MASK == sqlite3.SQLITE_BUSY
 
 
 def _refuse_market_db(engine: Engine) -> None:

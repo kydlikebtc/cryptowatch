@@ -35,6 +35,7 @@ from chain.runtime.maintenance import Maintenance
 from chain.runtime.metrics import HourlyMetrics
 from chain.runtime.notify_ops import NotifyRunner, undelivered_events
 from chain.runtime.outbox import Outbox, PublisherLike
+from chain.runtime.outcomes_part import OutcomesPart
 from chain.runtime.panorama_part import PanoramaPart
 from chain.runtime.parts import Board, HlSources, Sources
 from chain.runtime.sentinel_part import SentinelPart
@@ -45,6 +46,7 @@ from chain.universe import UniverseRunner, WeightBudget
 from common.clock import Clock
 from common.logging import get_logger
 from publish import PublishConfig, Publisher
+from quant.outcomes import OutcomeRules
 
 __all__ = [
     "App",
@@ -226,9 +228,9 @@ def _build_hl(
 
 
 def _build_parts(
-    settings: Settings, rules: ChainRules, tuning: Tuning, clock: Clock, sources: Sources,
-    store: ChainStore, notify: tuple[NotifyRunner, tuple[str, ...]] | None,
-    halted: Callable[[], bool], persist: bool,
+    settings: Settings, rules: ChainRules, outcome_rules: OutcomeRules, tuning: Tuning,
+    clock: Clock, sources: Sources, store: ChainStore,
+    notify: tuple[NotifyRunner, tuple[str, ...]] | None, halted: Callable[[], bool], persist: bool,
 ) -> Parts:  # fmt: skip
     symbol, venues, market, hl = settings.symbol, settings.cex_venues, sources.market, sources.hl
     runner, channels = notify if notify is not None else (None, ())
@@ -250,7 +252,8 @@ def _build_parts(
         sentinels=_guarded(
             "chain_sentinels",
             lambda: SentinelPart(
-                store, rules.sentinels, default_registry(), channels=channels, submit=submit
+                store, rules.sentinels, default_registry(), symbol=symbol,
+                big_settle_ms=round(tuning.big_settle_s * S_MS), channels=channels, submit=submit,
             ),
         ),
         big=BigTradeIngest(store, symbol, max_rows=tuning.buffer_max_rows),
@@ -259,6 +262,14 @@ def _build_parts(
         metrics=HourlyMetrics(
             store, symbol, versions,
             grace_ms=round(max(tuning.metric_grace_s, 2 * settings.interval_s) * S_MS),
+            lots_grace_ms=round(
+                max(tuning.metric_lots_grace_s, 2 * settings.cex_interval_s) * S_MS
+            ),
+        ),
+        outcomes=OutcomesPart(
+            store, market, outcome_rules, symbol=symbol,
+            sentinel_version=rules.sentinels.rule_version,
+            giveup_hold_ms=round(tuning.outcome_giveup_hold_s * S_MS), halted=halted,
         ),
     )  # fmt: skip
 
@@ -267,6 +278,7 @@ def build_app(
     settings: Settings,
     rules: ChainRules,
     *,
+    outcome_rules: OutcomeRules,
     tuning: Tuning,
     clock: Clock,
     sources: Sources,
@@ -279,10 +291,13 @@ def build_app(
     """把全部部件接起来；不发请求、不读写库。
 
     Args:
+        outcome_rules: 哨兵事后表现的规则，见 `chain.rules.outcomes`。
         persist: CEX 两个状态机推进后要不要存库；`once` 没有补历史，只在内存里算。
     """
     notify = build_notify(settings, rules, store, clock, tuning) if with_notify else None
-    parts = _build_parts(settings, rules, tuning, clock, sources, store, notify, halted, persist)
+    parts = _build_parts(
+        settings, rules, outcome_rules, tuning, clock, sources, store, notify, halted, persist
+    )
     feed = CexFeed(
         sources.cex, store, symbol=settings.symbol, rules=rules.cex,
         mmr_refresh_h=rules.liq_est.mmr_refresh_h, interval_s=settings.cex_interval_s,
@@ -299,15 +314,9 @@ def build_app(
         extra=lambda: (*outbox.health(), *(() if runner is None else runner.health())),
     )
     service = Service(
-        parts=parts,
-        health=health,
-        outbox=outbox,
-        board=Board(),
-        cadence=Cadence(settings.interval_s, settings.cex_interval_s),
-        tuning=tuning,
-        clock=clock,
-        hl_enabled=settings.hl_enabled,
-        status_path=settings.status_path,
-    )
+        parts=parts, health=health, outbox=outbox, board=Board(),
+        cadence=Cadence(settings.interval_s, settings.cex_interval_s), tuning=tuning, clock=clock,
+        hl_enabled=settings.hl_enabled, status_path=settings.status_path,
+    )  # fmt: skip
     maintenance = Maintenance(store, rules, parts.hl, clock, settings.retention_days)
     return App(rules, tuning, clock, sources, store, service, feed, maintenance, runner)

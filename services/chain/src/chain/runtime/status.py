@@ -27,7 +27,8 @@ class ChainStatus:
         cycle_ms: 最近一轮的开始时刻（只说明主循环还在转）。
         collected_ms: 自有数据源里最近一次成功取到数据的时刻（只读市场库不算）；还没有为 None。
         published_ms: 最近一次「这一轮的块全部发布成功」的时刻；还没有为 None。
-        blocks: 最近一轮产出的块。
+        blocks: 最近一轮快车道产出的块（另两条车道的块不在其中：`cex_positions`、`liq_est`、
+            `chain_sentinel_stats`）。
         coverage_pct: HL 覆盖率；算不出为 None。
         hl_weight_1h: 近一小时花掉的 HL 权重；HL 停用为 None。
     """

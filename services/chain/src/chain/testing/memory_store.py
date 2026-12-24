@@ -11,18 +11,20 @@ from chain.domain import BudgetMinute, CalcStateRecord, Delivery, MetricPoint
 from chain.rules import RETENTION_TABLES
 from chain.testing._memory_cex import MemoryCexStore
 from chain.testing._memory_hl import MemoryHlStore
+from chain.testing._memory_outcomes import MemoryOutcomeStore
 from chain.testing._memory_table import MemoryTable
 from contract import SentinelEvent
 
 __all__ = ["MemoryChainStore"]
 
 
-class MemoryChainStore(MemoryHlStore, MemoryCexStore):
+class MemoryChainStore(MemoryHlStore, MemoryCexStore, MemoryOutcomeStore):
     """完整的 `ChainStore`；`closed` 记录 `close()` 被调了几次。"""
 
     def __init__(self) -> None:
         MemoryHlStore.__init__(self)
         MemoryCexStore.__init__(self)
+        MemoryOutcomeStore.__init__(self)
         self.closed = 0
         self._metrics = MemoryTable[MetricPoint](lambda r: (r.ts_ms, r.metric, r.symbol))
         self._states = MemoryTable[CalcStateRecord](lambda r: r.key)

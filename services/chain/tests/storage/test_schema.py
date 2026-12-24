@@ -1,4 +1,4 @@
-"""表结构：覆盖规格 5.4 的全部表、主键与规格一致、窗口查询都走索引。"""
+"""表结构：覆盖规格 5.4 与 P5 新增的全部表、主键与规格一致、窗口查询都走索引。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from chain.rules import RETENTION_TABLES
 from chain.storage import open_store
 from chain.storage.repo import PRUNABLE
 
-# 规格 5.4 的表 → 主键列（与物理顺序无关）。
+# 规格 5.4 与 P5 第 3 节的表 → 主键列（与物理顺序无关）。
 SPEC_KEYS: dict[str, set[str]] = {
     "hl_addresses": {"address"},
     "hl_positions_cur": {"address", "symbol"},
@@ -36,6 +36,10 @@ SPEC_KEYS: dict[str, set[str]] = {
     "sentinel_events": {"dedup_key", "ts_ms"},
     "notify_deliveries": {"event_id", "channel"},
     "kv_meta": {"key"},
+    "sentinel_outcome_events": {"event_id"},
+    "sentinel_outcomes": {"event_id", "window_h"},
+    "sentinel_outcome_giveups": {"event_id", "window_h"},
+    "outcome_baseline_labels": {"rule_version", "window_h", "t_ms"},
 }
 
 
@@ -76,6 +80,8 @@ def test_prunable_tables_match_the_retention_rules() -> None:
         "DELETE FROM cex_big_trades WHERE open_ms < 9",
         "SELECT payload FROM sentinel_events WHERE dedup_key='k' AND ts_ms>=1 ORDER BY ts_ms",
         "DELETE FROM sentinel_events WHERE ts_ms < 9",
+        "SELECT * FROM outcome_baseline_labels WHERE rule_version='v' AND window_h=1 AND t_ms>=1 "
+        "ORDER BY t_ms",
     ],
 )  # fmt: skip
 def test_hot_queries_search_instead_of_scanning(raw: sqlite3.Connection, sql: str) -> None:

@@ -19,7 +19,7 @@ from typing import Final
 
 from common.logging import get_logger
 from contract import SentinelCat
-from sentinelkit import EngineCfg, RuleFileError, parse_engine_cfg
+from sentinelkit import EngineCfg, RuleCfg, RuleFileError, parse_engine_cfg
 
 __all__ = [
     "CHAIN_RULE_CATS",
@@ -62,7 +62,7 @@ CHAIN_RULE_PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         "cex_batch_state": frozenset(),
         "cex_tilt_consensus": frozenset(),
         "liq_est_sweep": frozenset(),
-        "big_taker_trade": frozenset({"min_tier"}),
+        "big_taker_trade": frozenset({"window_min", "min_usd", "min_tier"}),
         "chain_data_health": frozenset(
             {
                 "coverage_min_pct",
@@ -76,7 +76,11 @@ CHAIN_RULE_PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
 )
 """规则标识 → 必需的阈值键；规则文件的 `params` 必须恰好是这些键。"""
 
-_INTEGER_PARAMS: Final = frozenset({"rounds", "top_n", "min_tier", "hl_429_min_count"})
+_DAY_MIN: Final = 1_440
+_MINUTE_S: Final = 60
+_INTEGER_PARAMS: Final = frozenset(
+    {"rounds", "top_n", "min_tier", "window_min", "hl_429_min_count"}
+)
 _MAX_BY_PARAM: Final[Mapping[str, float]] = MappingProxyType(
     {
         "dist_pct": 100,
@@ -98,6 +102,18 @@ def _value_problems(where: str, name: str, value: float) -> list[str]:
     return problems
 
 
+def _window_problems(taker: RuleCfg) -> list[str]:
+    """大额成交的窗口：能对齐 UTC，且去重期盖得住一个窗口在快照里停留的时间。"""
+    window_min = taker.param("window_min")
+    where = "rules.big_taker_trade"
+    problems: list[str] = []
+    if window_min > 0 and _DAY_MIN % window_min:
+        problems.append(f"{where}.params.window_min 必须能整除 {_DAY_MIN}，窗口才对得齐 UTC")
+    if taker.dedup_s < window_min * _MINUTE_S:
+        problems.append(f"{where}.dedup_s 不能小于 window_min（换算成秒），否则同一窗口会重复报")
+    return problems
+
+
 def _threshold_problems(cfg: EngineCfg) -> list[str]:
     """阈值取值范围的问题；调用前已确认每条规则的阈值键齐全。"""
     problems = [
@@ -109,7 +125,7 @@ def _threshold_problems(cfg: EngineCfg) -> list[str]:
     whale_liq = cfg.rule("hl_whale_liq")
     if whale_liq.param("alert_usd") < whale_liq.param("min_usd"):
         problems.append("rules.hl_whale_liq.params.alert_usd 不能小于 min_usd")
-    return problems
+    return [*problems, *_window_problems(cfg.rule("big_taker_trade"))]
 
 
 def _read(path: Path | None) -> bytes:

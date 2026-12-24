@@ -3,6 +3,7 @@
 from chain.sentinel.registry import default_registry
 from chain.sentinel.snapshot import (
     CHAIN_DATA_KINDS,
+    BigTradeWindow,
     ChainDataKind,
     ChainSnapshot,
     available_kinds,
@@ -10,6 +11,7 @@ from chain.sentinel.snapshot import (
 
 __all__ = [
     "CHAIN_DATA_KINDS",
+    "BigTradeWindow",
     "ChainDataKind",
     "ChainSnapshot",
     "available_kinds",

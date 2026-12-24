@@ -164,6 +164,7 @@
    "parse_profiles"
   ],
   "chain.sentinel": [
+   "BigTradeWindow",
    "CHAIN_DATA_KINDS",
    "ChainDataKind",
    "ChainSnapshot",
@@ -2108,6 +2109,14 @@
    "parse_profiles": "(raw: 'str | bytes') -> 'ProfileRules'"
   },
   "chain.sentinel.snapshot": {
+   "BigTradeWindow": {
+    "fields": [
+     "start_ms: int",
+     "end_ms: int",
+     "cells: tuple[BigTradeCell, ...]"
+    ],
+    "methods": {}
+   },
    "ChainDataKind": [
     "hl",
     "cex",
@@ -2121,7 +2130,7 @@
      "hl: HlPositionsBlock | None",
      "cex: CexPositionsBlock | None",
      "liq_est: LiqEstBlock | None",
-     "new_big_trades: tuple[BigTradeCell, ...]",
+     "big_trades_window: BigTradeWindow",
      "health: tuple[SourceHealth, ...]",
      "magnet_label_rounds: int",
      "coverage_low_since_ms: int | None",

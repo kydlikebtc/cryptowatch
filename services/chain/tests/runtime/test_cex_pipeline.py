@@ -268,7 +268,7 @@ async def test_staged_store_puts_failed_writes_back() -> None:
 
 
 # ---------------------------------------------------------------- 大额成交流
-async def test_big_trades_are_buffered_stored_and_handed_over_once() -> None:
+async def test_big_trades_are_buffered_and_stored() -> None:
     clock, store = clock_at(), MemoryChainStore()
     ingest = BigTradeIngest(store, "BTC", max_rows=100)
     task = asyncio.create_task(
@@ -279,12 +279,9 @@ async def test_big_trades_are_buffered_stored_and_handed_over_once() -> None:
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert await ingest.flush()
-    assert len(store.big_trades("BTC", 0, 2**60)) == 2
-    taken = ingest.take_new()
-    assert [c.open_ms for c in taken] == [MINUTE_MS, 2 * MINUTE_MS]
-    assert ingest.take_new() == ()
-    ingest.give_back(taken)
-    assert ingest.take_new() == taken
+    stored = store.big_trades("BTC", 0, 2**60)
+    assert [c.open_ms for c in stored] == [MINUTE_MS, 2 * MINUTE_MS]
+    assert await ingest.flush()  # 没有新的：什么都不写
 
 
 async def test_big_trades_survive_a_store_failure() -> None:
