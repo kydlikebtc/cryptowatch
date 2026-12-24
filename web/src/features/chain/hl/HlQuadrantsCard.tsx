@@ -76,6 +76,7 @@ export function HlQuadrantsCard() {
   return (
     <BlockPanel
       name="hl_positions"
+      card="hlPositions"
       title="HL 盈亏四象限 · 实测"
       className="panel--chain"
       note={(block) =>

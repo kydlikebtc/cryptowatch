@@ -14,6 +14,12 @@ const envelope = blockFixture("sentinel_stats");
 const SPIKE: StatsKey = { rule_id: "price_spike", rule_version: "sentinel-rules-v1", dir: -1, severity: "warn" };
 const BREAKOUT: StatsKey = { ...SPIKE, rule_id: "box_breakout", dir: 1 };
 const DIVERGENCE: StatsKey = { ...SPIKE, rule_id: "cvd_divergence" };
+const SMART: StatsKey = {
+  rule_id: "hl_smart_move",
+  rule_version: "chain-sentinel-rules-v2",
+  dir: -1,
+  severity: "warn",
+};
 const PHASE: StatsKey = { ...SPIKE, rule_id: "wave_phase", dir: 0, severity: "info" };
 
 interface Setup {
@@ -21,11 +27,12 @@ interface Setup {
   readonly services?: FakeOptions;
 }
 
-/** 渲染一个徽标；`sentinel_stats` 块先拉好（页面订阅了它之后的样子）。 */
+/** 渲染一个徽标；行情与链上两份统计先拉好（页面订阅了它们之后的样子）。 */
 async function renderBadge(event: StatsKey, { nowMs = FIXTURE_NOW_MS, services: options = {} }: Setup = {}) {
   const services = fakeServices(options);
   await act(async () => {
     await services.blockStore.refresh("sentinel_stats");
+    await services.blockStore.refresh("chain_sentinel_stats");
   });
   const view = renderWithApp(
     <SentinelStatsHost nowMs={nowMs}>
@@ -178,5 +185,29 @@ describe("哨兵体检抽屉", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(badge).toHaveFocus();
+  });
+});
+
+describe("链上侧的统计", () => {
+  const chain = blockFixture("chain_sentinel_stats");
+
+  it("抽屉用链上那一份自己的基准，不拿行情侧的顶替", async () => {
+    const baseline = chain.payload.baseline.map((row) => ({ ...row, n: 177 }));
+    const { dialog } = await openDrawer(SMART, {
+      services: { chain_sentinel_stats: { ...chain, payload: { ...chain.payload, baseline } } },
+    });
+    expect(dialog).toHaveTextContent("chain-sentinel-rules-v2");
+    expect(within(dialog).getByRole("region", { name: "线上" })).toHaveTextContent("n=41");
+    expect(within(dialog).getByRole("table", { name: "同期基准" })).toHaveTextContent("177");
+  });
+
+  it("新旧各按自己那一份判断：链上那份停更，行情侧的徽标不受影响", async () => {
+    const old = { ...chain, generated_ms: chain.generated_ms - 5 * 3_600_000 };
+    const services = { chain_sentinel_stats: old };
+    const smart = await renderBadge(SMART, { services });
+    expect(screen.getByRole("button")).toHaveTextContent("数据过期");
+    smart.unmount();
+    await renderBadge(SPIKE, { services });
+    expect(screen.getByRole("button")).not.toHaveTextContent("数据过期");
   });
 });

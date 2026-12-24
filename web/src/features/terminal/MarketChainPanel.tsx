@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { useServices } from "../../app/servicesContext.ts";
 import { Panel } from "../../components/Panel.tsx";
 import type { EnvelopeByBlock, TerminalBlockName } from "../../contract/index.ts";
+import type { CardId } from "../health/sourceCards.ts";
+import { SourceTag } from "../health/SourceTag.tsx";
 import { useReplaying } from "../replay/replayContext.ts";
 import { BlockFreshness, EmptyBody } from "./BlockPanel.tsx";
 import { useBlockView } from "./blockMeta.ts";
@@ -20,6 +22,8 @@ export interface MarketChainPanelProps<M extends TerminalBlockName, C extends Te
   /** 行情侧与链上侧各自的块。 */
   readonly market: M;
   readonly chain: C;
+  /** 卡片代号：据此标出它用到的数据源有没有断开。 */
+  readonly card: CardId;
   readonly title: string;
   readonly className: string;
   /** 把两块合成一份；至少有一块时不返回 null。必须是稳定引用（模块级纯函数）。 */
@@ -69,6 +73,32 @@ function Notices({ notices, onRetry }: NoticesProps) {
   ));
 }
 
+interface MergedViewProps<M extends TerminalBlockName, C extends TerminalBlockName, T> {
+  readonly market: PayloadOf<M> | null;
+  readonly chain: PayloadOf<C> | null;
+  readonly merge: MarketChainPanelProps<M, C, T>["merge"];
+  readonly note: (merged: T) => ReactNode;
+  readonly render: (merged: T) => ReactNode;
+}
+
+/** 单独成一个组件：合并、内容与小字都在 Panel 的错误边界之内计算，算不出来也只影响这张卡。 */
+function MergedView<M extends TerminalBlockName, C extends TerminalBlockName, T>(props: MergedViewProps<M, C, T>) {
+  const { market, chain, merge, note, render } = props;
+  const merged = useMemo(() => merge(market, chain), [merge, market, chain]);
+  if (merged === null) return null;
+  return (
+    <>
+      {render(merged)}
+      <p className="panel__note">{note(merged)}</p>
+    </>
+  );
+}
+
+/** 两块里任一块换了内容就变：卡片出错后据此自动再试。 */
+function resetKeyOf(views: SideViews): string {
+  return SIDES.map((side) => views[side].state.envelope?.content_hash ?? "").join("|");
+}
+
 /**
  * 数据来自行情侧、链上侧两块的卡片外壳：任一块缺失时只显示另一块并说明缺了什么；
  * 只有一侧过期时标在那一侧，两侧都过期才压暗整张卡。单块的卡片用 BlockPanel。
@@ -76,24 +106,29 @@ function Notices({ notices, onRetry }: NoticesProps) {
 export function MarketChainPanel<M extends TerminalBlockName, C extends TerminalBlockName, T>(
   props: MarketChainPanelProps<M, C, T>,
 ) {
-  const { market, chain, title, className, merge, staleHint, note, children } = props;
+  const { market, chain, card, title, className, merge, staleHint, note, children } = props;
   const { blockStore } = useServices();
   const replaying = useReplaying();
   const marketView = useBlockView(market);
   const chainView = useBlockView(chain);
   const views: SideViews = { market: marketView, chain: chainView };
-  const merged = useMemo(
-    () => merge(marketView.payload, chainView.payload),
-    [merge, marketView.payload, chainView.payload],
-  );
+  const empty = marketView.payload === null && chainView.payload === null;
   const lead = leadSide(views);
   return (
     <Panel
       title={title}
       className={allStale(views) ? `${className} panel--stale` : className}
-      actions={merged === null ? null : <SidesFreshness views={views} />}
+      actions={
+        empty ? null : (
+          <span className="fresh fresh--head">
+            <SourceTag card={card} />
+            <SidesFreshness views={views} />
+          </span>
+        )
+      }
+      resetKey={resetKeyOf(views)}
     >
-      {merged === null ? (
+      {empty ? (
         <EmptyBody name={lead === "market" ? market : chain} view={views[lead]} />
       ) : (
         <>
@@ -103,8 +138,13 @@ export function MarketChainPanel<M extends TerminalBlockName, C extends Terminal
               void blockStore.refresh(side === "market" ? market : chain);
             }}
           />
-          {children(merged, staleSide(views))}
-          <p className="panel__note">{note(merged)}</p>
+          <MergedView<M, C, T>
+            market={marketView.payload}
+            chain={chainView.payload}
+            merge={merge}
+            note={note}
+            render={(merged) => children(merged, staleSide(views))}
+          />
         </>
       )}
     </Panel>

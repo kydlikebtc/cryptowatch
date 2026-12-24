@@ -24,6 +24,8 @@ const DAY = 24 * 60 * MIN;
 const AT = FIXTURE_NOW_MS - MIN - 2 * DAY;
 const LIVE_SCORE = "+38 偏多";
 const INDEX: HistoryIndex = { firstMs: AT - DAY, lastMs: FIXTURE_NOW_MS, blocks: [] };
+/** 要把整张终端页重画几遍的用例：全量并行时单条接近默认的 5 秒，单独放宽。 */
+const WHOLE_PAGE_TIMEOUT_MS = 15_000;
 
 /** 每个时刻的评分不同（−10 到 −89），用来认出页面上是哪个时刻。 */
 function historicScore(atMs: number): number {
@@ -108,7 +110,7 @@ describe("终端页 · 历史回放", () => {
     expect(screen.queryByRole("region", { name: "历史回放" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "回放" })).toBeInTheDocument();
     expect(services.startSync).toHaveBeenCalledTimes(2);
-  });
+  }, WHOLE_PAGE_TIMEOUT_MS);
 
   it("换时刻：内容跟着换，不会拿旧时刻算年龄而误报延迟 / 过期", async () => {
     setup(`/terminal?at=${AT}`);
@@ -121,7 +123,7 @@ describe("终端页 · 历史回放", () => {
       await showsScore(historicText(atMs));
       expect(screen.queryByText(/数据过期|数据延迟/)).not.toBeInTheDocument();
     }
-  });
+  }, WHOLE_PAGE_TIMEOUT_MS);
 
   it("那个时刻还没有评分与体检（P4 上线之前）：横幅说明，其余卡片照常", async () => {
     setup(`/terminal?at=${AT}`, { missing: ["score", "sentinel_stats"] });

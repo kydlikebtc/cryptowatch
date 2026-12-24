@@ -49,6 +49,19 @@ export function CategoryBar({ categories, counts, off, onToggle }: CategoryBarPr
   );
 }
 
+/** 关掉的类别会一直记着，容易忘：写明藏了几类，并给一键恢复。没有隐藏时不显示。 */
+export function HiddenNotice({ count, onRestore }: { readonly count: number; readonly onRestore: () => void }) {
+  if (count === 0) return null;
+  return (
+    <span className="ladder__hidden">
+      <span className="ptag ptag--snap">已隐藏 {count} 类</span>
+      <button type="button" className="btn btn--mini" onClick={onRestore}>
+        恢复
+      </button>
+    </span>
+  );
+}
+
 export interface ViewToggleProps {
   readonly viewPct: number;
   readonly showAll: boolean;

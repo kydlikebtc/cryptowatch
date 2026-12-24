@@ -2,30 +2,21 @@ import { useNow } from "../../../app/hooks.ts";
 import { APP_CONFIG } from "../../../config.ts";
 import type { MacroEvent } from "../../../contract/index.ts";
 import { fmtDateTime } from "../../../lib/format.ts";
-import { fmtCountdown, upcomingEvents } from "./macroModel.ts";
+import { EventTags } from "./EventTags.tsx";
+import { MACRO_TIME_ZONE, fmtCountdown, upcomingEvents } from "./macroModel.ts";
 
 /** 卡片上最多列几个事件。 */
 const SHOWN_EVENTS = 3;
-const TIME_ZONE = "Asia/Shanghai";
 
 function EventRow({ event, nowMs }: { readonly event: MacroEvent; readonly nowMs: number }) {
   return (
     <li className="macrocal__row">
       <span className="macrocal__name">
         {event.title}
-        {event.tentative ? (
-          <span className="ptag ptag--soon" title="官方尚未确认的暂定日期">
-            暂定
-          </span>
-        ) : null}
-        {event.verified ? null : (
-          <span className="ptag ptag--delayed" title="来自内置日程表，没有在线核对过官方日程">
-            未校验
-          </span>
-        )}
+        <EventTags event={event} />
       </span>
       <span className="macrocal__when num">
-        <span>{fmtDateTime(event.ts_ms, TIME_ZONE)} 北京时间</span> <span>{fmtCountdown(event.ts_ms - nowMs)}后</span>
+        <span>{fmtDateTime(event.ts_ms, MACRO_TIME_ZONE)} 北京时间</span> <span>{fmtCountdown(event.ts_ms - nowMs)}后</span>
       </span>
     </li>
   );

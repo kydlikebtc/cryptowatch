@@ -1,11 +1,17 @@
+import { useEffect } from "react";
+
 import { useBlock, useBlocks, useNow } from "../../app/hooks.ts";
 import { APP_CONFIG } from "../../config.ts";
 import { confirmedMsOf } from "../../data/blockStore.ts";
-import type { BlockStatus } from "../../data/blockStore.ts";
+import type { BlockStatus, BlocksState } from "../../data/blockStore.ts";
+import { createLogger } from "../../lib/logger.ts";
 import { useReplaying } from "../replay/replayContext.ts";
 import { buildHealthAlerts } from "./health.ts";
 import type { HealthAlert } from "./health.ts";
+import { unmappedSources } from "./sourceCards.ts";
 import { buildTerminalAlerts } from "./terminalAlerts.ts";
+
+const log = createLogger("health.alerts");
 
 function refreshAlert(id: string, label: string, error: string | null): HealthAlert[] {
   if (error === null) return [];
@@ -58,9 +64,21 @@ export function useSqueezeAlerts(): readonly HealthAlert[] {
   ];
 }
 
+/** 服务端加了新来源而映射表没跟上时，卡片不会标它：留一条日志，方便发现漏登记。 */
+function useUnmappedLog(states: BlocksState): void {
+  const sources = unmappedSources({
+    market: states.market.envelope?.payload.data_health ?? [],
+    chain: states.hl_positions.envelope?.payload.data_health ?? [],
+  }).join("、");
+  useEffect(() => {
+    if (sources !== "") log.warn("health.source_unmapped", { sources });
+  }, [sources]);
+}
+
 /** 终端页要在顶部展示的告警：只汇总终端页订阅的块（见 terminalAlerts.ts）。 */
 export function useTerminalAlerts(): readonly HealthAlert[] {
   const states = useBlocks();
+  useUnmappedLog(states);
   const replaying = useReplaying();
   const nowMs = useNow(APP_CONFIG.health.tickMs);
   return buildTerminalAlerts({ states, nowMs, replaying }, APP_CONFIG.health);

@@ -1,15 +1,20 @@
+import type { ReactNode } from "react";
+
 import { useLivePrice } from "../../app/hooks.ts";
+import { IsolatedCards } from "../../components/IsolatedCards.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { MarketBlock, MaxpainPull, OptionsKpi } from "../../contract/index.ts";
 import { confirmedMsOf } from "../../data/blockStore.ts";
 import { fmtAge, fmtRatio, toneOf } from "../../lib/format.ts";
 import { fmtExpiry, fmtHours, fmtLevel, fmtSigned, fmtUsdMSigned } from "../../lib/formatMarket.ts";
 import { HlMagnetKpi } from "../chain/index.ts";
+import { KpiSourceStatus } from "../health/SourceTag.tsx";
 import { useReplaying } from "../replay/replayContext.ts";
 import { ScoreKpi } from "../score/ScoreKpi.tsx";
 import { useBlockView } from "./blockMeta.ts";
 import type { BlockView } from "./blockMeta.ts";
 import { KpiCell } from "./KpiCell.tsx";
+import { MacroKpi } from "./macro/MacroKpi.tsx";
 import { PriceKpi } from "./PriceKpi.tsx";
 
 const BIAS_TEXT = { long_only: "只做多", short_only: "只做空" } as const;
@@ -139,7 +144,22 @@ function KpiStatus({ view }: { readonly view: BlockView<"market"> }) {
   );
 }
 
-/** 终端页顶部的 KPI 条：现价（实时）、趋势滤网、期权波动率、GEX、痛点磁吸、综合评分与 HL 清算磁力（后两张各自订阅 score / hl_positions）。 */
+/** 一格画不出来时的占位，其余格子照常。 */
+function brokenKpi(retry: () => void): ReactNode {
+  return (
+    <KpiCell
+      label="指标出错"
+      value="—"
+      sub={
+        <button type="button" className="btn btn--mini" onClick={retry}>
+          重试
+        </button>
+      }
+    />
+  );
+}
+
+/** 终端页顶部的 KPI 条：现价（实时）、趋势滤网、期权波动率、GEX、痛点磁吸、综合评分、HL 清算磁力与宏观倒计时（后三张各自订阅 score / hl_positions / macro）。 */
 export function KpiBar() {
   const view = useBlockView("market");
   const live = useLivePrice();
@@ -147,14 +167,18 @@ export function KpiBar() {
   const kpi = block?.options_kpi ?? null;
   return (
     <section className="kpis kpis--term" aria-label="关键指标">
-      <PriceKpi block={block} />
-      <Ma55Kpi block={block} />
-      <VolKpi kpi={kpi} />
-      <GexKpi kpi={kpi} price={live.price ?? block?.price ?? null} />
-      {block?.maxpain_pull ? <PullKpi pull={block.maxpain_pull} /> : null}
-      <ScoreKpi />
-      <HlMagnetKpi />
-      <KpiStatus view={view} />
+      <IsolatedCards fallback={brokenKpi} resetKey={block}>
+        <PriceKpi block={block} />
+        <Ma55Kpi block={block} />
+        <VolKpi kpi={kpi} />
+        <GexKpi kpi={kpi} price={live.price ?? block?.price ?? null} />
+        {block?.maxpain_pull ? <PullKpi pull={block.maxpain_pull} /> : null}
+        <ScoreKpi />
+        <HlMagnetKpi />
+        <MacroKpi />
+        <KpiStatus view={view} />
+        <KpiSourceStatus />
+      </IsolatedCards>
     </section>
   );
 }

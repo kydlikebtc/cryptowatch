@@ -58,6 +58,7 @@ export function CexTiltCard() {
   return (
     <BlockPanel
       name="cex_positions"
+      card="cexTilt"
       title="大户倾向 · 比例"
       className="panel--flush panel--est"
       note={(block) =>

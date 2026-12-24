@@ -149,7 +149,7 @@ function PanoramaBody({ block, view }: { readonly block: PanoramaBlock; readonly
  */
 export function PanoramaCard() {
   return (
-    <BlockPanel name="panorama" title="主战区全景图" className="panel--pano" note={cardNote}>
+    <BlockPanel name="panorama" card="panorama" title="主战区全景图" className="panel--pano" note={cardNote}>
       {(block) => {
         const [first] = block.views;
         return first === undefined ? null : <PanoramaBody block={block} view={first} />;

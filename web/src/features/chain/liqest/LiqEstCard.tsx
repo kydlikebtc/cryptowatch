@@ -61,7 +61,7 @@ function liqEstNote(block: LiqEstBlock): string {
 /** 清算估算带：两档参数的估算带、已扫带的预计 / 实际对照。订阅 liq_est 块。 */
 export function LiqEstCard() {
   return (
-    <BlockPanel name="liq_est" title="清算估算带 · 模型" className="panel--est" note={liqEstNote}>
+    <BlockPanel name="liq_est" card="liqEst" title="清算估算带 · 模型" className="panel--est" note={liqEstNote}>
       {(block) => <LiqEstBody block={block} />}
     </BlockPanel>
   );

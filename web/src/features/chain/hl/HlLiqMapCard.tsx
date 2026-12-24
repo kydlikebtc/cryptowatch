@@ -96,7 +96,13 @@ function liqMapNote(block: HlPositionsBlock): string {
 /** HL 清算地图：按价位的待清算名义额、两侧密集位与清算磁力。订阅 hl_positions 块。 */
 export function HlLiqMapCard() {
   return (
-    <BlockPanel name="hl_positions" title="HL 清算地图 · 实测" className="panel--chain" note={liqMapNote}>
+    <BlockPanel
+      name="hl_positions"
+      card="hlPositions"
+      title="HL 清算地图 · 实测"
+      className="panel--chain"
+      note={liqMapNote}
+    >
       {(block) => <LiqMapBody block={block} />}
     </BlockPanel>
   );

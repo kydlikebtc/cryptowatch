@@ -50,6 +50,7 @@ export function HlSmartFlowCard() {
   return (
     <BlockPanel
       name="hl_positions"
+      card="hlSmartFlow"
       title="HL 聪明钱动向 · 实测"
       className="panel--chain"
       note={(block) =>

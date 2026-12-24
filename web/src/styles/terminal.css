@@ -136,6 +136,11 @@
   color: var(--text-3);
   font-size: 0.85rem;
 }
+/* 标题栏放不下时换到下一行，不把标题挤掉 */
+.fresh--head {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .fresh__tag {
   padding: 0 0.4em;
   border: 1px solid var(--tone);

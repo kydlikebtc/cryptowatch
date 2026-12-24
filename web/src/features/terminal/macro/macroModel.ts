@@ -9,6 +9,9 @@ const CALENDAR_ID = "econ_calendar";
 const SIGNED_IDS: ReadonlySet<string> = new Set(["onchain_pnl"]);
 const MILLIONS_PER_BN = 1000;
 
+/** 日程一律按北京时间显示。 */
+export const MACRO_TIME_ZONE = "Asia/Shanghai";
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -51,6 +54,12 @@ export function upcomingEvents(events: readonly MacroEvent[], nowMs: number, lim
     .filter((event) => event.ts_ms > nowMs)
     .sort((a, b) => a.ts_ms - b.ts_ms)
     .slice(0, limit);
+}
+
+/** 接下来 `windowMs` 之内的高重要度事件，按时刻升序。 */
+export function nextBigEvents(events: readonly MacroEvent[], nowMs: number, windowMs: number): readonly MacroEvent[] {
+  const soon = events.filter((event) => event.importance === "high" && event.ts_ms - nowMs <= windowMs);
+  return upcomingEvents(soon, nowMs, soon.length);
 }
 
 /** 剩余时间：够一天按「天 + 小时」，够一小时按「小时 + 分」，否则按分钟；一律向下取整。 */

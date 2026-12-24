@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { IsolatedCards } from "../../components/IsolatedCards.tsx";
 import { useBlockView } from "../terminal/blockMeta.ts";
 import { CexBatchesCard } from "./cex/CexBatchesCard.tsx";
 import { CexTiltCard } from "./cex/CexTiltCard.tsx";
@@ -52,17 +53,23 @@ export function HlPositionsGroup() {
   const { payload } = useBlockView("hl_positions");
   return (
     <Group title="Hyperliquid 持仓层" kind="measured" hint="链上可查的真实仓位，逐个地址查询；只覆盖被追踪的地址">
-      <HlCoverageCard />
+      <IsolatedCards>
+        <HlCoverageCard />
+      </IsolatedCards>
       {payload === null ? null : (
         <div className="cgroup__cols">
           <div className="cgroup__col">
-            <HlLiqMapCard />
-            <HlCostBandsCard />
-            <HlLiqEventsCard />
+            <IsolatedCards>
+              <HlLiqMapCard />
+              <HlCostBandsCard />
+              <HlLiqEventsCard />
+            </IsolatedCards>
           </div>
           <div className="cgroup__col">
-            <HlQuadrantsCard />
-            <HlSmartFlowCard />
+            <IsolatedCards>
+              <HlQuadrantsCard />
+              <HlSmartFlowCard />
+            </IsolatedCards>
           </div>
         </div>
       )}
@@ -75,10 +82,14 @@ export function HlPositionsGroup() {
 export function CexEstimatesGroup() {
   return (
     <Group title="交易所估算层" kind="estimate" hint="交易所不公开逐户持仓，以下由公开的聚合数据推算，不是真实持仓">
-      <CexBatchesCard />
+      <IsolatedCards>
+        <CexBatchesCard />
+      </IsolatedCards>
       <div className="cgroup__cols">
-        <CexTiltCard />
-        <LiqEstCard />
+        <IsolatedCards>
+          <CexTiltCard />
+          <LiqEstCard />
+        </IsolatedCards>
       </div>
     </Group>
   );

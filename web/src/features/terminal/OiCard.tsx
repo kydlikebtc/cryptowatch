@@ -1,8 +1,9 @@
 import { Num, Pct } from "../../components/Num.tsx";
-import type { OiFlow, OiRow } from "../../contract/index.ts";
+import type { DerivativesBlock, OiFlow, OiRow } from "../../contract/index.ts";
 import { fmtUsdM, toneOf } from "../../lib/format.ts";
 import { ACCUMULATING, fmtBtc } from "../../lib/formatMarket.ts";
 import { BlockPanel } from "./BlockPanel.tsx";
+import { isLegacyDerivatives } from "./legacyDerivatives.ts";
 import { OI_FLOW_KEYS, OI_FLOW_LABEL, flowSegments } from "./oiFlow.ts";
 import { venueName } from "./venues.ts";
 
@@ -37,10 +38,20 @@ function FlowBar({ flow, venue }: { readonly flow: OiFlow | null; readonly venue
   );
 }
 
-/** 空值的说明：单个场所是历史还不够（积累中）；合计行是有场所缺数据而不合计（—）。 */
+/** 空值的说明：单个场所是历史还不够（积累中）；合计行是这会儿没法合计（—）。 */
 function SignedBtc({ value, empty }: { readonly value: number | null; readonly empty: string }) {
   if (value === null) return <span className="tone-na">{empty}</span>;
   return <Num tone={toneOf(value)}>{fmtBtc(value, { signed: true })}</Num>;
+}
+
+/** 合计行缺了哪几家：合计里没有它们，数字会比平时小，必须点名。旧快照没有这一项，不显示。 */
+function MissingTag({ venues }: { readonly venues: OiRow["missing_venues"] }) {
+  if (venues.length === 0) return null;
+  return (
+    <span className="ptag ptag--delayed oi__missing" title="合计里没有算上它，数字会比平时小">
+      缺 {venues.map(venueName).join("、")}
+    </span>
+  );
 }
 
 function OiRowView({ row }: { readonly row: OiRow }) {
@@ -49,6 +60,7 @@ function OiRowView({ row }: { readonly row: OiRow }) {
     <tr className={row.venue === "total" ? "tbl__row tbl__row--total" : "tbl__row"}>
       <th scope="row" className="tbl__td tbl__td--left tbl__sticky">
         {venueName(row.venue)}
+        <MissingTag venues={row.missing_venues} />
       </th>
       <td className="tbl__td tbl__td--right">
         <Num tone={row.oi_btc === null ? "na" : "flat"}>{fmtBtc(row.oi_btc)}</Num>
@@ -97,15 +109,24 @@ const HEADERS: readonly (readonly [string, "left" | "right"])[] = [
   ["结论", "left"],
 ];
 
+/** 合计怎么算：旧快照缺一家就整行不合计，现在是有几家算几家并点名。 */
+function totalNote(block: DerivativesBlock): string {
+  if (isLegacyDerivatives(block)) {
+    return "这份旧快照的合计要五个场所全部有数，任一场所缺数据就不合计（显示「—」）。";
+  }
+  return "合计是当前有数的场所之和，缺了哪家会在行首标出，这时合计会比平时小；变化量只在两端是同一组场所时才给，否则显示「—」。";
+}
+
 /** 全所 OI 卡：订阅 derivatives 块。 */
 export function OiCard() {
   return (
     <BlockPanel
       name="derivatives"
+      card="oi"
       title="全所 OI"
       className="panel--flush"
-      note={() =>
-        "持仓量统一为单边口径（一张合约只算一次）：Bybit 取单边字段，Hyperliquid 接口值是多空两侧之和，已除以 2。归因口径：逐小时按 价↑OI↑=开多、价↓OI↓=平多、价↓OI↑=开空、价↑OI↓=平空 累计 |ΔOI|，小时涨跌按该小时开盘到收盘算；该小时 CVD 与价格反向记为不明。币本位与 Hyperliquid 暂无成交流。合计行的 OI 与变化要求五个场所全部有数，任一场所缺数据即不合计（显示「—」），归因合计只含有成交流的场所。"
+      note={(block) =>
+        `持仓量统一为单边口径（一张合约只算一次）：Bybit 取单边字段，Hyperliquid 接口值是多空两侧之和，已除以 2。归因口径：逐小时按 价↑OI↑=开多、价↓OI↓=平多、价↓OI↑=开空、价↑OI↓=平空 累计 |ΔOI|，小时涨跌按该小时开盘到收盘算；该小时 CVD 与价格反向记为不明。币本位与 Hyperliquid 暂无成交流。${totalNote(block)}归因合计只含有成交流的场所。`
       }
     >
       {(block) => (

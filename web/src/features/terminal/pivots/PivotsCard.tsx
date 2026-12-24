@@ -94,6 +94,7 @@ export function PivotsCard() {
   return (
     <BlockPanel
       name="pivots"
+      card="pivots"
       title="三级拐点"
       className="panel--pivots"
       note={(block) =>

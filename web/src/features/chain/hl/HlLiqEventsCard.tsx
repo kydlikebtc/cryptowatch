@@ -94,6 +94,7 @@ export function HlLiqEventsCard() {
   return (
     <BlockPanel
       name="hl_positions"
+      card="hlPositions"
       title="HL 大户强平 · 实测"
       className="panel--chain"
       note={(block) =>

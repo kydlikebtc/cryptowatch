@@ -155,6 +155,7 @@ export function WaveCard() {
   return (
     <BlockPanel
       name="range"
+      card="wave"
       title="波段状态"
       className="panel--wave"
       note={(block) =>

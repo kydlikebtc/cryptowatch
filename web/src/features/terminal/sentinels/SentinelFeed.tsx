@@ -101,6 +101,7 @@ export function SentinelFeed() {
     <MarketChainPanel
       market="sentinels"
       chain="chain_sentinels"
+      card="sentinels"
       title="哨兵"
       className="panel--sentinels"
       merge={mergeSentinels}

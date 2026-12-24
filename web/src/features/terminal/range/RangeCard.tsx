@@ -172,6 +172,7 @@ export function RangeCard({ frame }: { readonly frame: RangeFrame }) {
   return (
     <BlockPanel
       name="range"
+      card="range"
       title={`${FRAME_LABEL[frame]} 动态箱体`}
       className="panel--range"
       note={(block) =>

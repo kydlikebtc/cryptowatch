@@ -6,6 +6,8 @@ import { StateView } from "../../components/StateView.tsx";
 import type { EnvelopeByBlock, TerminalBlockName } from "../../contract/index.ts";
 import { confirmedMsOf } from "../../data/blockStore.ts";
 import { fmtAge, fmtTime } from "../../lib/format.ts";
+import type { CardId } from "../health/sourceCards.ts";
+import { SourceTag } from "../health/SourceTag.tsx";
 import { useReplaying } from "../replay/replayContext.ts";
 import { TERMINAL_BLOCK_LABEL, useBlockView } from "./blockMeta.ts";
 import type { BlockView } from "./blockMeta.ts";
@@ -92,6 +94,8 @@ export function EmptyBody<N extends TerminalBlockName>({ name, view }: { readonl
 export interface BlockPanelProps<N extends TerminalBlockName> {
   /** 这张卡订阅的块（只订阅这一个）。 */
   readonly name: N;
+  /** 卡片代号：据此标出它用到的数据源有没有断开。 */
+  readonly card: CardId;
   readonly title: string;
   readonly className?: string;
   /** 卡片底部的小字口径说明。 */
@@ -99,24 +103,43 @@ export interface BlockPanelProps<N extends TerminalBlockName> {
   readonly children: (payload: EnvelopeByBlock[N]["payload"]) => ReactNode;
 }
 
+type PayloadViewProps<P> = {
+  readonly payload: P;
+  readonly note: ((payload: P) => ReactNode) | undefined;
+  readonly render: (payload: P) => ReactNode;
+};
+
+/** 单独成一个组件：内容与小字在 Panel 的错误边界之内计算，算不出来也只影响这张卡。 */
+function PayloadView<P>({ payload, note, render }: PayloadViewProps<P>) {
+  return (
+    <>
+      {render(payload)}
+      {note ? <p className="panel__note">{note(payload)}</p> : null}
+    </>
+  );
+}
+
 /** 终端页卡片的统一外壳：订阅一个块，处理加载 / 无数据 / 出错，并在标题栏标记延迟与过期。 */
 export function BlockPanel<N extends TerminalBlockName>(props: BlockPanelProps<N>) {
-  const { name, title, className, note, children } = props;
+  const { name, card, title, className, note, children } = props;
   const view = useBlockView(name);
   const stale = view.level === "stale" ? " panel--stale" : "";
   return (
     <Panel
       title={title}
       className={`${className ?? ""}${stale}`.trim() || "panel--plain"}
-      actions={<BlockFreshness view={view} />}
+      actions={
+        <span className="fresh fresh--head">
+          <SourceTag card={card} />
+          <BlockFreshness view={view} />
+        </span>
+      }
+      resetKey={view.payload}
     >
       {view.payload === null ? (
         <EmptyBody name={name} view={view} />
       ) : (
-        <>
-          {children(view.payload)}
-          {note ? <p className="panel__note">{note(view.payload)}</p> : null}
-        </>
+        <PayloadView payload={view.payload} note={note} render={children} />
       )}
     </Panel>
   );

@@ -128,6 +128,7 @@ export function StructureCard() {
   return (
     <BlockPanel
       name="structure"
+      card="structure"
       title="成交量分布 · 三线"
       className="panel--flush"
       note={(block) =>

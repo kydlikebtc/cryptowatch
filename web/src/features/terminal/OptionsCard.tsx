@@ -130,6 +130,7 @@ export function OptionsCard() {
   return (
     <BlockPanel
       name="options"
+      card="options"
       title={"期权 · Deribit"}
       className="panel--flush"
       note={(block) => `${block.dealer_assumption}。希腊值按 Black-76 由标记 IV 自算，规则 ${block.rule_version}。`}

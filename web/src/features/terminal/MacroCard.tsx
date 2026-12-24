@@ -109,7 +109,7 @@ const CARD_NOTE =
 /** 宏观卡：订阅 macro 块。 */
 export function MacroCard() {
   return (
-    <BlockPanel name="macro" title="宏观" note={() => CARD_NOTE}>
+    <BlockPanel name="macro" card="macro" title="宏观" note={() => CARD_NOTE}>
       {(block) =>
         block.items.length === 0 ? (
           <p className="tone-na">暂无宏观条目</p>

@@ -28,18 +28,31 @@ describe("哨兵流 · 规则旁的历史统计徽标", () => {
     expect(at("data_health")).toBe("data_health");
   });
 
-  it("链上侧的事件没有事后统计：与行情侧排在同一条流里，但不贴徽标", async () => {
-    const { services } = await renderTerminal();
-    await act(async () => {
-      await services.blockStore.refresh("sentinel_stats");
-    });
-    const chainRules = new Set<string>(blockFixture("chain_sentinels").payload.events.map((event) => event.rule_id));
+  it("链上侧的事件用链上服务自己的统计；没有对应行的不贴徽标", async () => {
+    await renderTerminal({ sentinels: null });
+    const events = blockFixture("chain_sentinels").payload.events;
     const rows = ruleRows(panel("哨兵"));
-    expect(rows.filter((row) => row !== null && chainRules.has(row)).length).toBeGreaterThan(0);
-    expect(rows.filter((row) => row?.includes("近 30 日")).length).toBeGreaterThan(0);
-    for (const rule of chainRules) {
-      expect(rows.filter((row) => row?.startsWith(rule) && row !== rule)).toEqual([]);
-    }
+    const at = (rule: string, dir: number) =>
+      rows[events.findIndex((event) => event.rule_id === rule && event.dir === dir)];
+    expect(at("hl_smart_move", -1)).toMatch(/^hl_smart_move近 30 日 n=41 · /);
+    // 同一条规则的另一个方向没有样本：不能把空头的数字贴给多头。
+    expect(at("hl_smart_move", 1)).toBe("hl_smart_move");
+    expect(at("hl_liq_magnet", 1)).toBe("hl_liq_magnet");
+  });
+
+  it("两侧排在同一条流里时各用各的统计", async () => {
+    await renderTerminal();
+    const rows = ruleRows(panel("哨兵"));
+    expect(rows.some((row) => row?.startsWith("price_spike近 30 日 n=64"))).toBe(true);
+    expect(rows.some((row) => row?.startsWith("hl_smart_move近 30 日 n=41"))).toBe(true);
+  });
+
+  it("只有链上那份统计暂缺：链上事件没有徽标，行情侧照常", async () => {
+    await renderTerminal({ chain_sentinel_stats: null });
+    const rows = ruleRows(panel("哨兵"));
+    expect(rows.some((row) => row?.startsWith("price_spike近 30 日"))).toBe(true);
+    expect(rows).toContain("hl_smart_move");
+    expect(rows.some((row) => row?.startsWith("hl_smart_move近 30 日"))).toBe(false);
   });
 
   it("统计块没有数据时，哨兵流照常显示、没有徽标", async () => {

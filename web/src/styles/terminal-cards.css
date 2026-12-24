@@ -32,6 +32,12 @@
 .oi__flow {
   min-width: 8rem;
 }
+/* 合计行缺了哪家：另起一行，免得把吸附的首列撑宽 */
+.oi__missing {
+  display: flex;
+  width: fit-content;
+  margin-top: 0.15rem;
+}
 .oi__verdict {
   color: var(--text-2);
 }
@@ -94,6 +100,11 @@
   margin-bottom: 0.4rem;
   font-size: 0.94rem;
   font-weight: 650;
+}
+.spot__scope {
+  margin-top: 0.3rem;
+  color: var(--text-3);
+  font-size: 0.82rem;
 }
 .spot__lists {
   display: grid;

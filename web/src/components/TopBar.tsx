@@ -8,6 +8,7 @@ import type { Me } from "../data/auth.ts";
 import type { StreamStatus } from "../data/stream.ts";
 import { fmtDate } from "../lib/format.ts";
 import { SCALES } from "../lib/prefs.ts";
+import { ExpiryNotice } from "./ExpiryNotice.tsx";
 
 const NAV = [
   { to: "/squeeze", label: "妖币雷达" },
@@ -56,6 +57,7 @@ function Subscription({ me }: { readonly me: Me | null }) {
       <div className="sub__item">
         <dt>到期</dt>
         <dd className="num">{me.expiresAtMs === null ? "长期" : fmtDate(me.expiresAtMs)}</dd>
+        {me.expiresAtMs === null ? null : <ExpiryNotice expiresAtMs={me.expiresAtMs} />}
       </div>
       <div className="sub__item" title="当前在线设备数 / 设备上限">
         <dt>设备</dt>

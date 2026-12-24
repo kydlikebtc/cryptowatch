@@ -1,7 +1,7 @@
 import { PAGES } from "../../app/pageScope.ts";
 import type { HealthFactors } from "../../config.ts";
 import { TERMINAL_BLOCK_NAMES } from "../../contract/index.ts";
-import type { BlockName } from "../../contract/index.ts";
+import type { BlockName, DataHealth } from "../../contract/index.ts";
 import { confirmedMsOf } from "../../data/blockStore.ts";
 import type { BlockState, BlocksState } from "../../data/blockStore.ts";
 import { fmtAge } from "../../lib/format.ts";
@@ -100,19 +100,28 @@ function missingAlerts(entries: readonly Entry[]): readonly HealthAlert[] {
   ];
 }
 
-/** 行情服务自己的数据源健康（market 块的 data_health）。 */
-function sourceAlerts(states: BlocksState, nowMs: number): readonly HealthAlert[] {
-  const sources = states.market.envelope?.payload.data_health ?? [];
+/** 一个服务自己上报的数据源健康，合成一条。 */
+function sourceAlert(id: string, name: string, sources: readonly DataHealth[], nowMs: number): readonly HealthAlert[] {
   const failing = sources.filter((source) => !source.ok);
   if (failing.length === 0) return [];
   return [
     {
-      id: "terminal:source",
+      id,
       kind: "source",
       level: "warn",
-      title: `行情数据源异常（${failing.length}/${sources.length}）`,
+      title: `${name}数据源异常（${failing.length}/${sources.length}）`,
       detail: failing.map((source) => describeSource(source, nowMs)).join("；"),
     },
+  ];
+}
+
+/** 行情服务在 market 块里上报，链上服务在 hl_positions 块里上报。 */
+function sourceAlerts(states: BlocksState, nowMs: number): readonly HealthAlert[] {
+  const market = states.market.envelope?.payload.data_health ?? [];
+  const chain = states.hl_positions.envelope?.payload.data_health ?? [];
+  return [
+    ...sourceAlert("terminal:source", "行情", market, nowMs),
+    ...sourceAlert("terminal:source:chain", "链上", chain, nowMs),
   ];
 }
 

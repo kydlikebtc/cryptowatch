@@ -259,7 +259,7 @@ describe("终端页 · 衍生品四卡", () => {
     expect(within(card).getByRole("list", { name: "24h 归因图例" })).toHaveTextContent("开多平空开空平多不明");
   });
 
-  it("全所 OI：有场所缺数据时合计行不合计，显示「—」而不是「积累中」，并在口径里说明", async () => {
+  it("全所 OI：合计行的空值显示「—」而不是「积累中」；口径写明合计与变化量怎么算", async () => {
     const oi = derivatives.payload.oi.map((row) =>
       row.venue === "total"
         ? { ...row, oi_btc: null, oi_usd_m: null, d4_btc: null, d24_btc: null, d24_pct: null }
@@ -272,7 +272,8 @@ describe("终端页 · 衍生品四卡", () => {
     const cells = within(total).getAllByRole("cell");
     for (const index of [0, 1, 2, 3, 4]) expect(cells[index]).toHaveTextContent("—");
     expect(total).not.toHaveTextContent("积累中");
-    expect(card).toHaveTextContent("任一场所缺数据即不合计");
+    expect(card).toHaveTextContent("合计是当前有数的场所之和");
+    expect(card).toHaveTextContent("变化量只在两端是同一组场所时才给");
   });
 
   it("全所 OI：有成交流的场所归因为空时显示「积累中」，没有成交流的仍注明", async () => {

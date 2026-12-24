@@ -16,6 +16,16 @@ export const APP_CONFIG = {
     stream: "/api/stream",
     price: "/api/price",
   },
+  priceTitle: {
+    /** 标签页标题上的现价最多多久改一次。 */
+    minIntervalMs: 1_000,
+  },
+  subscription: {
+    /** 离到期不到这么久时在顶栏提示。 */
+    noticeMs: 7 * 86_400_000,
+    /** 不到这么久时换成更醒目的样式。 */
+    urgentMs: 86_400_000,
+  },
   health: {
     /** 块年龄超过 cadence 的多少倍算「数据延迟」。 */
     delayedFactor: 1.5,
@@ -23,6 +33,10 @@ export const APP_CONFIG = {
     staleFactor: 3,
     /** 重新计算年龄的间隔。 */
     tickMs: 15_000,
+    /** 数据源失败、且距上次成功超过这么久，才标到卡片上（与服务端的「数据源异常」哨兵同一时限）。 */
+    sourceDownMs: 300_000,
+    /** 隔一阵才取一次的来源：错过这么多轮、再加上面的时限才算断开（只失败一次不算，见 sourceCards.ts）。 */
+    sourceMissedRounds: 2,
   },
   clock: {
     /** 本地时钟与服务端相差超过这么多才校正（Date 头只有秒级精度，还叠加网络延迟）。 */
@@ -55,9 +69,19 @@ export const APP_CONFIG = {
       maxSpanRows: 48,
       /** 每桶每侧最多显示几条。 */
       perSideMax: 5,
+      /** 本机最多记住多少个关掉的类别。 */
+      savedOffMax: 100,
     },
     /** GEX 柱图横轴最多标几个行权价。 */
     gexMaxTicks: 8,
+    sameWindow: {
+      /** 净买入占同时段成交量不到这个比例时，写「买卖差不多」而不分方向（自定基线）。 */
+      evenShare: 0.01,
+    },
+    macro: {
+      /** KPI 条上的宏观倒计时：高重要度事件离公布不到这么久才出现。 */
+      kpiWindowMs: 86_400_000,
+    },
     range: {
       /** 位置条在箱体两侧各留出多少（占箱宽的百分比）来画探出箱外的现价；再远就贴边显示。 */
       overflowPct: 20,

@@ -73,6 +73,7 @@ export function FundingCard() {
   return (
     <BlockPanel
       name="derivatives"
+      card="funding"
       title="资金费率"
       className="panel--flush"
       note={(block) =>

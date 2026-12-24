@@ -142,6 +142,7 @@ export function HlCostBandsCard() {
   return (
     <BlockPanel
       name="hl_positions"
+      card="hlPositions"
       title="HL 成本带 · 实测"
       className="panel--flush panel--chain"
       note={(block) =>

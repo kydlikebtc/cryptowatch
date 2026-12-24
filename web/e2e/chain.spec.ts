@@ -15,7 +15,11 @@ import { card, logout, openTerminal } from "./terminalPage.ts";
  */
 interface LadderFixture {
   readonly cadence_s: number;
-  readonly payload: { readonly upcoming: readonly unknown[]; readonly past: readonly unknown[] };
+  readonly payload: {
+    readonly rule_version: string;
+    readonly upcoming: readonly unknown[];
+    readonly past: readonly unknown[];
+  };
 }
 interface SentinelsFixture {
   readonly payload: { readonly events: readonly unknown[] };
@@ -26,6 +30,9 @@ function fixture(block: string): unknown {
 function ladderSize(block: "ladder" | "chain_ladder"): number {
   const { payload } = fixture(block) as LadderFixture;
   return payload.upcoming.length + payload.past.length;
+}
+function ruleVersion(block: "ladder" | "chain_ladder"): string {
+  return (fixture(block) as LadderFixture).payload.rule_version;
 }
 function eventCount(block: "sentinels" | "chain_sentinels"): number {
   return (fixture(block) as SentinelsFixture).payload.events.length;
@@ -108,6 +115,26 @@ test("先只有行情侧，链上块推来后不刷新页面就合并进来", as
   expect(await page.content()).not.toMatch(FULL_ADDRESS);
   await page.screenshot({ path: testInfo.outputPath("terminal-chain.png"), fullPage: true });
   expect(violations).toEqual([]);
+  await logout(page);
+});
+
+test("链上事件也有历史统计徽标，点开是链上那一份；梯度图写明两侧的规则版本", async ({ page }, testInfo) => {
+  await replayMarket(stack.env, { prices: 1 });
+  await replayChain(stack.env);
+  await open(page);
+  const badge = card(page, "哨兵").getByRole("button", { name: /近 30 日 n=41/ }).first();
+  await badge.click();
+  const drawer = page.getByRole("dialog", { name: "哨兵体检" });
+  await expect(drawer).toContainText("hl_smart_move");
+  await expect(drawer).toContainText("chain-sentinel-rules-v2");
+  await expect(drawer.getByRole("region", { name: "线上" })).toContainText("n=41");
+  await expect(drawer.getByRole("table", { name: "同期基准" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("chain-sentinel-stats.png") });
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+
+  const versions = `${ruleVersion("ladder")}、${ruleVersion("chain_ladder")}`;
+  await expect(card(page, "价格梯度图")).toContainText(`自定基线（${versions}）`);
   await logout(page);
 });
 

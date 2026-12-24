@@ -1,8 +1,10 @@
 import { Num } from "../../components/Num.tsx";
+import { APP_CONFIG } from "../../config.ts";
 import type { SpotRow, Wall, Zone } from "../../contract/index.ts";
 import { fmtUsdM, toneOf } from "../../lib/format.ts";
 import { ACCUMULATING, fmtBtc, fmtLevel } from "../../lib/formatMarket.ts";
 import { BlockPanel } from "./BlockPanel.tsx";
+import { SameWindowTable } from "./SameWindowTable.tsx";
 import { venueName } from "./venues.ts";
 
 /** 主动买卖量来自成交流，历史不足时为 null：显示「积累中」。 */
@@ -104,18 +106,22 @@ function SpotVenue({ row }: { readonly row: SpotRow }) {
   );
 }
 
+const EVEN_PCT = APP_CONFIG.terminal.sameWindow.evenShare * 100;
+
 /** 现货主动净买卖卡：订阅 derivatives 块。 */
 export function SpotCard() {
   return (
     <BlockPanel
       name="derivatives"
+      card="spot"
       title="现货主动净买卖"
       note={(block) =>
-        `单位 BTC。集中区 = 等宽价格桶内主动净量绝对值前三；挂单墙 = 现价附近按固定价位聚合的挂单量前三（桶宽与范围为自定基线，规则 ${block.rule_version}）；买墙标在桶的下沿、卖墙标在桶的上沿；「持续」= 上一轮订单簿同一价位已有相当规模的挂单，否则记「新」；订单簿过期时不显示挂单墙。Coinbase 溢价要求两所现货价时间对齐，否则留空。Coinbase 的买卖量来自实时成交流，历史不可回补，窗口不足时显示「积累中」。`
+        `单位 BTC。净买入 = 主动买 − 主动卖；「同一时段」里净买入不到成交量的 ${EVEN_PCT}% 算买卖差不多（自定基线）。集中区 = 等宽价格桶内主动净量绝对值前三；挂单墙 = 现价附近按固定价位聚合的挂单量前三（桶宽与范围为自定基线，规则 ${block.rule_version}）；买墙标在桶的下沿、卖墙标在桶的上沿；「持续」= 上一轮订单簿同一价位已有相当规模的挂单，否则记「新」；订单簿过期时不显示挂单墙。Coinbase 溢价要求两所现货价时间对齐，否则留空。Coinbase 的买卖量来自实时成交流，历史不可回补，窗口不足时显示「积累中」。`
       }
     >
       {(block) => (
         <div className="spot">
+          <SameWindowTable windows={block.flow_windows} />
           {block.spot.map((row) => (
             <SpotVenue key={row.venue} row={row} />
           ))}

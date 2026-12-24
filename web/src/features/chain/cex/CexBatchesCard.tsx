@@ -109,6 +109,7 @@ export function CexBatchesCard() {
   return (
     <BlockPanel
       name="cex_positions"
+      card="cexBatches"
       title="CEX 估算批次"
       className="panel--est"
       note={(block) =>

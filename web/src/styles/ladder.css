@@ -66,6 +66,11 @@
   gap: 0.3rem 0.6rem;
   margin-left: auto;
 }
+.ladder__hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
 /* 两态按钮（显示全部）：按下时用品牌色标出 */
 .btn--toggle[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent) 16%, transparent);

@@ -1,9 +1,10 @@
 import { Num } from "../../components/Num.tsx";
-import type { BasisAlert, BasisInfo } from "../../contract/index.ts";
+import type { BasisAlert, BasisInfo, DerivativesBlock } from "../../contract/index.ts";
 import { fmtPct, fmtRatio, toneOf } from "../../lib/format.ts";
 import { ACCUMULATING, fmtSigned, orAccumulating } from "../../lib/formatMarket.ts";
 import { BlockPanel } from "./BlockPanel.tsx";
 import { lineChart } from "./chart.ts";
+import { isLegacyDerivatives } from "./legacyDerivatives.ts";
 import { venueName } from "./venues.ts";
 
 const BOX = { width: 320, height: 72, padX: 4, padY: 8 };
@@ -96,14 +97,21 @@ function BasisBody({ basis }: { readonly basis: BasisInfo }) {
   );
 }
 
-/** 永续基差卡：订阅 derivatives 块。 */
+/** 告警档怎么判：旧快照只看标记价，现在按两种价格各算一遍、取较低的一档。 */
+function alertNote(block: DerivativesBlock): string {
+  if (isLegacyDerivatives(block)) return "这份旧快照只按标记价判断，急涨急跌时标记价慢半拍，可能误报";
+  return "标记价与最新成交价各算一遍，取较低的一档，两者方向相反或没有最新价时不告警，免得急涨急跌时标记价慢半拍造成误报";
+}
+
+/** 永续基差卡：订阅 derivatives 块。告警档由服务端按两种价格取较低者给出，卡上的数值仍是标记价口径。 */
 export function BasisCard() {
   return (
     <BlockPanel
       name="derivatives"
+      card="basis"
       title="永续基差"
       note={(block) =>
-        `基差 = 永续标记价 ÷ 现货价 − 1；当前值与 30 日均值 / z 值、折线的历史同为标记价口径（标记价 1 分钟 K 线收盘）。告警为自定基线：基差绝对值与 30 日 z 值同时越过阈值才触发，分告警 / 强告警两级，阈值见规则 ${block.rule_version}。折线中的虚线是 30 日均值。`
+        `基差 = 永续标记价 ÷ 现货价 − 1；当前值与 30 日均值 / z 值、折线的历史同为标记价口径（标记价 1 分钟 K 线收盘）。告警为自定基线：基差绝对值与 30 日 z 值同时越过阈值才触发，分告警 / 强告警两级，阈值见规则 ${block.rule_version}；${alertNote(block)}。折线中的虚线是 30 日均值。`
       }
     >
       {(block) => <BasisBody basis={block.basis} />}

@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useLivePrice, useNow } from "../../../app/hooks.ts";
+import { usePersistedState } from "../../../app/usePersistedState.ts";
 import { APP_CONFIG } from "../../../config.ts";
 import type { LadderBlock } from "../../../contract/index.ts";
 import { createLogger } from "../../../lib/logger.ts";
 import { MarketChainPanel } from "../MarketChainPanel.tsx";
 import type { SourceSide } from "../sides.ts";
 import { styleCategories } from "./categories.ts";
-import { CategoryBar, ViewToggle } from "./LadderControls.tsx";
+import { CategoryBar, HiddenNotice, ViewToggle } from "./LadderControls.tsx";
+import { NO_FILTER, PREFS_KEY, PrefsSchema, toggledOff } from "./ladderPrefs.ts";
+import type { LadderPrefs } from "./ladderPrefs.ts";
 import { LadderRows } from "./LadderRows.tsx";
 import { buildLadder } from "./layout.ts";
 import type { LadderLayout } from "./layout.ts";
@@ -22,12 +25,6 @@ function countByCategory(block: LadderBlock): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
   for (const item of [...block.upcoming, ...block.past]) counts.set(item.cat, (counts.get(item.cat) ?? 0) + 1);
   return counts;
-}
-
-function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  const next = new Set(set);
-  if (!next.delete(id)) next.add(id);
-  return next;
 }
 
 /** 悬停与固定两种「打开」状态：悬停随鼠标 / 焦点走，点击固定（再点一次或按 Esc 关闭）。 */
@@ -97,6 +94,52 @@ function useConflictLog(conflicts: readonly string[]): void {
   }, [conflicts]);
 }
 
+interface LadderBarProps {
+  readonly block: LadderBlock;
+  readonly categories: ReturnType<typeof useCategoryStyles>;
+  readonly off: ReadonlySet<string>;
+  readonly showAll: boolean;
+  readonly setPrefs: (change: (prev: LadderPrefs) => LadderPrefs) => void;
+  readonly meta: string;
+  readonly hasPrice: boolean;
+}
+
+/** 图上方的工具条：类别开关、已隐藏几类、步长与条数、「显示全部」。 */
+function LadderBar({ block, categories, off, showAll, setPrefs, meta, hasPrice }: LadderBarProps) {
+  const counts = useMemo(() => countByCategory(block), [block]);
+  return (
+    <div className="ladder__bar">
+      <CategoryBar
+        categories={categories}
+        counts={counts}
+        off={off}
+        onToggle={(id) => {
+          setPrefs((prev) => ({ ...prev, off: toggledOff(prev.off, id) }));
+        }}
+      />
+      <div className="ladder__view">
+        <HiddenNotice
+          count={block.categories.filter((category) => off.has(category.id)).length}
+          onRestore={() => {
+            setPrefs((prev) => ({ ...prev, off: [] }));
+          }}
+        />
+        <span className="ladder__meta num" data-testid="ladder-meta">
+          {meta}
+        </span>
+        <ViewToggle
+          viewPct={block.view_pct}
+          showAll={showAll}
+          disabled={!hasPrice}
+          onChange={(next) => {
+            setPrefs((prev) => ({ ...prev, showAll: next }));
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 interface LadderBodyProps {
   readonly merged: MergedLadder;
   readonly staleSide: SourceSide | null;
@@ -107,32 +150,18 @@ function LadderBody({ merged, staleSide }: LadderBodyProps) {
   useConflictLog(merged.conflicts);
   const categories = useCategoryStyles(merged, staleSide);
   const nowMs = useNow(APP_CONFIG.health.tickMs);
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
-  const [showAll, setShowAll] = useState(false);
+  const [prefs, setPrefs] = usePersistedState(PREFS_KEY, PrefsSchema, NO_FILTER);
+  const { showAll } = prefs;
+  const off = useMemo(() => new Set(prefs.off), [prefs.off]);
   const open = useOpenItem();
   const { live, price, clipping, layout } = useLadderLayout(block, off, showAll);
-  const counts = useMemo(() => countByCategory(block), [block]);
   // ladder-1.0 的 payload 没有「已发生」一侧：只画一列。
   const hasPast = block.past.length > 0 || block.categories.some((category) => category.side === "past");
   const rowCtx = { ...open, categories, step: layout.step, hasPast, nowMs, live };
+  const meta = metaText(layout, block.view_pct, clipping);
   return (
     <div className="ladder">
-      <div className="ladder__bar">
-        <CategoryBar
-          categories={categories}
-          counts={counts}
-          off={off}
-          onToggle={(id) => {
-            setOff((prev) => toggled(prev, id));
-          }}
-        />
-        <div className="ladder__view">
-          <span className="ladder__meta num" data-testid="ladder-meta">
-            {metaText(layout, block.view_pct, clipping)}
-          </span>
-          <ViewToggle viewPct={block.view_pct} showAll={showAll} disabled={price === null} onChange={setShowAll} />
-        </div>
-      </div>
+      <LadderBar {...{ block, categories, off, showAll, setPrefs, meta }} hasPrice={price !== null} />
       <div className="ladder__grid">
         <div className={hasPast ? "ladder__cols ladder__cols--past" : "ladder__cols"} aria-hidden="true">
           {hasPast ? <span>已发生</span> : null}
@@ -157,14 +186,15 @@ const CHAIN_NOTE =
   "链上侧：HL 清算密集位、成本带与大户强平是已跟踪地址的实测；虚线框的条目（清算估算带、CEX 估算批次）是用公开数据推算的，不是交易所的实际持仓或强平价；聪明钱动向为实验规则。";
 
 /** 卡片底部的口径：只说在场的那几侧。 */
-function noteText({ block, sideOf }: MergedLadder): string {
+function noteText({ block, sideOf, ruleVersions }: MergedLadder): string {
   const { perSideMax } = APP_CONFIG.terminal.ladder;
   const sides = new Set(sideOf.values());
+  const versions = ruleVersions.length === 0 ? "" : `（${ruleVersions.join("、")}）`;
   return [
     sides.has("market") ? MARKET_NOTE : "",
     sides.has("chain") ? CHAIN_NOTE : "",
     sides.size > 1 ? "现价、桶宽与视野以行情侧为准。" : "",
-    `条目优先级为自定基线。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐；左列同一档里按发生时间从近到远排。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），其余为发生时刻。`,
+    `条目优先级为自定基线${versions}。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐；左列同一档里按发生时间从近到远排。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），其余为发生时刻。`,
   ].join("");
 }
 
@@ -174,6 +204,7 @@ export function LadderCard() {
     <MarketChainPanel
       market="ladder"
       chain="chain_ladder"
+      card="ladder"
       title="价格梯度图"
       className="panel--ladder"
       merge={mergeLadders}

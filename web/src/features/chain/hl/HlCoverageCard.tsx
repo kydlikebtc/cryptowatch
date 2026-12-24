@@ -78,6 +78,7 @@ export function HlCoverageCard() {
   return (
     <BlockPanel
       name="hl_positions"
+      card="hlCoverage"
       title="HL 持仓覆盖率 · 实测"
       className="panel--chain"
       note={(block) =>

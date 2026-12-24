@@ -14,6 +14,8 @@ export interface MergedLadder {
   readonly sideOf: ReadonlyMap<string, SourceSide>;
   /** 两侧撞名的类别 id。契约不允许出现；真出现时保留行情侧的定义，条目不丢。 */
   readonly conflicts: readonly string[];
+  /** 在场各侧的规则版本，行情侧在前；旧快照不知道版本，跳过。 */
+  readonly ruleVersions: readonly string[];
 }
 
 function sidesOf(market: readonly LadderCategory[], chain: readonly LadderCategory[]): ReadonlyMap<string, SourceSide> {
@@ -26,9 +28,11 @@ function sidesOf(market: readonly LadderCategory[], chain: readonly LadderCatego
 
 export function mergeLadders(market: LadderBlock | null, chain: LadderBlock | null): MergedLadder | null {
   const sideOf = sidesOf(market?.categories ?? [], chain?.categories ?? []);
+  const versions = [market?.rule_version, chain?.rule_version];
+  const ruleVersions = versions.filter((version) => version !== undefined && version !== null);
   if (market === null || chain === null) {
     const only = market ?? chain;
-    return only === null ? null : { block: only, sideOf, conflicts: [] };
+    return only === null ? null : { block: only, sideOf, conflicts: [], ruleVersions };
   }
   const known = new Set(market.categories.map((category) => category.id));
   const added = chain.categories.filter((category) => !known.has(category.id));
@@ -41,5 +45,6 @@ export function mergeLadders(market: LadderBlock | null, chain: LadderBlock | nu
     },
     sideOf,
     conflicts: chain.categories.filter((category) => known.has(category.id)).map((category) => category.id),
+    ruleVersions,
   };
 }
