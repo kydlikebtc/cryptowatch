@@ -77,6 +77,7 @@ export interface FakeAudioApi {
   /** 创建过的音频上下文个数。 */
   readonly contexts: {
     state: AudioContextState;
+    readonly moveTo: (state: AudioContextState) => void;
     readonly resume: ReturnType<typeof vi.fn>;
     readonly close: ReturnType<typeof vi.fn>;
   }[];
@@ -101,16 +102,22 @@ export function stubAudioContext(options: FakeAudioOptions = {}): FakeAudioApi {
   const api: FakeAudioApi = { contexts: [], oscillators: [], gains: [] };
   class FakeAudioContext {
     state: AudioContextState = options.state ?? "running";
+    onstatechange: (() => void) | null = null;
     currentTime = 10;
     readonly destination = {};
     readonly resume = vi.fn(() => {
-      if (options.resumable !== false) this.state = "running";
+      if (options.resumable !== false) this.moveTo("running");
       return options.resumable === false ? Promise.reject(new Error("NotAllowedError")) : Promise.resolve();
     });
     readonly close = vi.fn(() => {
-      this.state = "closed";
+      this.moveTo("closed");
       return Promise.resolve();
     });
+    /** 换状态并像浏览器那样通知（也用来模拟系统中途打断音频）。 */
+    readonly moveTo = (state: AudioContextState): void => {
+      this.state = state;
+      this.onstatechange?.();
+    };
     constructor() {
       if (options.throwOnCreate === true) throw new Error("NotSupportedError");
       api.contexts.push(this);

@@ -6,6 +6,7 @@ import { StateView } from "../components/StateView.tsx";
 import { LoginPage } from "../pages/LoginPage.tsx";
 import { SqueezePage } from "../pages/SqueezePage.tsx";
 import { TerminalPage } from "../pages/TerminalPage.tsx";
+import { AppAlerts } from "./AppAlerts.tsx";
 import { AppShell } from "./AppShell.tsx";
 import { useSession } from "./sessionContext.ts";
 
@@ -60,7 +61,9 @@ export function AppRoutes() {
         <Route
           element={
             <RequireAuth>
-              <AppShell />
+              <AppAlerts>
+                <AppShell />
+              </AppAlerts>
             </RequireAuth>
           }
         >

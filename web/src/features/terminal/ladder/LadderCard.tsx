@@ -46,7 +46,7 @@ function useOpenItem() {
     if (pinned === id) setHovered(null);
     setPinned(pinned === id ? null : id);
   };
-  return { openId: hovered ?? pinned, onHover: setHovered, onToggle };
+  return { openId: hovered ?? pinned, pinnedId: pinned, onHover: setHovered, onToggle };
 }
 
 /** 工具条右侧的一行小字：步长、条数、折叠数，以及视野截断的情况。 */

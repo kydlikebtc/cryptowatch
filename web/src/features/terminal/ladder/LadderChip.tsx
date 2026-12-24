@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { LadderItem } from "../../../contract/index.ts";
 import { fmtAge, fmtDateTime } from "../../../lib/format.ts";
 import { fmtLevel } from "../../../lib/formatMarket.ts";
+import { LevelAlert } from "../../price-alerts/LevelAlert.tsx";
 import { dirText } from "../dir.ts";
 import { DirMark } from "../DirMark.tsx";
 import { ladderAmountText } from "./amount.ts";
@@ -95,12 +96,24 @@ export interface LadderDetailProps {
   readonly item: LadderItem;
   readonly catName: string;
   readonly nowMs: number;
+  /** 点击固定着：这时才能把鼠标移进来，下面多一行「到价提醒」。 */
+  readonly pinned: boolean;
 }
 
-/** 条目明细：价位、类别、性质、（已发生的）发生时间与方向，以及服务端给的键值对。 */
-export function LadderDetail({ item, catName, nowMs }: LadderDetailProps) {
+/** 条目明细浮层；固定时可以就地设到价提醒。 */
+export function LadderDetail({ pinned, ...detail }: LadderDetailProps) {
   return (
-    <div className="ldetail" role="tooltip">
+    <div className={pinned ? "ldetail ldetail--pinned" : "ldetail"}>
+      <DetailTip {...detail} />
+      {pinned ? <LevelAlert price={detail.item.price} label={detail.item.label} /> : null}
+    </div>
+  );
+}
+
+/** 价位、类别、性质、（已发生的）发生时间与方向，以及服务端给的键值对。 */
+function DetailTip({ item, catName, nowMs }: Omit<LadderDetailProps, "pinned">) {
+  return (
+    <div className="ldetail__tip" role="tooltip">
       <div className="ldetail__head">
         <strong>{item.label}</strong>
         <span className="num">{fmtLevel(item.price)}</span>

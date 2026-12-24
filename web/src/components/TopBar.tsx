@@ -6,6 +6,7 @@ import { useSession } from "../app/sessionContext.ts";
 import { APP_CONFIG } from "../config.ts";
 import type { Me } from "../data/auth.ts";
 import type { StreamStatus } from "../data/stream.ts";
+import { AlertStatus } from "../features/alerts/AlertStatus.tsx";
 import { fmtDate } from "../lib/format.ts";
 import { SCALES } from "../lib/prefs.ts";
 import { ExpiryNotice } from "./ExpiryNotice.tsx";
@@ -140,6 +141,7 @@ export function TopBar() {
       </nav>
       <div className="topbar__status">
         <LiveIndicator />
+        <AlertStatus />
         <Subscription me={me} />
       </div>
       <div className="topbar__tools">

@@ -48,8 +48,30 @@ export const APP_CONFIG = {
     /** 实时通道断开 / 不可用期间的轮询间隔上限（正常时按 cadence_s 轮询）。 */
     streamDownPollMs: 60_000,
     backoff: { baseMs: 1_000, maxMs: 30_000, jitter: 0.2 },
+    /** 页面隐藏满这么久后只同步提醒要用的块；回到前台立刻恢复并对账。 */
+    backgroundAfterMs: 60_000,
+    /** 在后台时每 backgroundAfterMs 记一拍；离上一拍这么久，说明电脑休眠过，醒来先对账。 */
+    suspendedAfterMs: 180_000,
     /** 订阅信息（设备数、到期日）的刷新间隔。 */
     meRefreshMs: 300_000,
+  },
+  alerts: {
+    /** 提示音：依次响的几个音（Hz）、每个音的时长与间隔（秒）、音量（0–1）。 */
+    beep: { freqsHz: [880, 1175], toneS: 0.12, gapS: 0.05, gain: 0.08 },
+    /** 几个标签页共用的锁：拿到它的那个负责出声。 */
+    soundLock: "cd.sentinel.sound",
+  },
+  priceAlerts: {
+    /** 到价提醒最多存几条（含已触发的）。 */
+    max: 20,
+    /** 价位离现价超过这么多倍（或不到几分之一）多半是位数填错，不收。 */
+    maxRatio: 10,
+    /** 一次到价最多弹几条浏览器通知，多出来的合成一条汇总。 */
+    notifyMaxPerBatch: 3,
+    /** 页面上的到价提示最多列几条。 */
+    noticeMax: 3,
+    /** 别的标签页发现到价时本页帮着响一声；发现已过去这么久就不响了。 */
+    soundMaxLagMs: 15_000,
   },
   terminal: {
     /** P1 只跑 BTC；标的代号与契约里的 symbol 一致。 */
@@ -100,8 +122,6 @@ export const APP_CONFIG = {
        * （服务重启补算或重建时会一次带出一批历史事件）。
        */
       freshMaxAgeMs: 600_000,
-      /** 提示音：依次响的几个音（Hz）、每个音的时长与间隔（秒）、音量（0–1）。 */
-      beep: { freqsHz: [880, 1175], toneS: 0.12, gapS: 0.05, gain: 0.08 },
     },
   },
   squeeze: {

@@ -64,6 +64,7 @@ describe("mergeSentinels · 两路哨兵事件合成一条流", () => {
       events: market.events,
       counts_24h: market.counts_24h,
       ruleVersions: [market.rule_version],
+      important: { events: market.important, total: market.important_n_24h, unknown: [] },
     });
     expect(mergeSentinels(null, chain)!.events).toHaveLength(chain.events.length);
     expect(mergeSentinels(null, chain)!.ruleVersions).toEqual([chain.rule_version]);
@@ -76,6 +77,30 @@ describe("mergeSentinels · 两路哨兵事件合成一条流", () => {
       block([event("c1", 1, { context: null }), event("c2", 0, { context: "自带的说明" })]),
     )!;
     expect(merged.events.map((e) => e.context)).toEqual([null, CHAIN_CONTEXT, "自带的说明"]);
+  });
+
+  it("重要清单：两侧合并去重、时间降序，总数是两侧之和（含没列出的）", () => {
+    const merged = mergeSentinels(
+      block([], { important: [event("a3", 300), event("d1", 100, { title: "行情侧" })], important_n_24h: 2 }),
+      block([], { important: [event("b2", 200), event("d1", 100, { title: "链上侧" })], important_n_24h: 70 }),
+    )!;
+    expect(ids(merged.important!.events)).toEqual(["a3", "b2", "d1"]);
+    expect(merged.important!.events.at(-1)!.title).toBe("行情侧");
+    expect(merged.important).toMatchObject({ total: 72, unknown: [] });
+  });
+
+  it("重要清单里的链上事件同样写明不带箱体状态", () => {
+    const merged = mergeSentinels(null, block([], { important: [event("c1", 1, { context: null })], important_n_24h: 1 }))!;
+    expect(merged.important!.events[0]!.context).toBe(CHAIN_CONTEXT);
+  });
+
+  it("旧快照没有这份清单：两侧都没有为 null（不是 0 条）；只有一侧没有时写明是哪一侧", () => {
+    const old = block([event("a1", 1)], { important: [], important_n_24h: null });
+    const known = block([], { important: [event("c1", 1)], important_n_24h: 1 });
+    expect(mergeSentinels(old, old)!.important).toBeNull();
+    expect(mergeSentinels(old, null)!.important).toBeNull();
+    expect(mergeSentinels(old, known)!.important).toMatchObject({ total: 1, unknown: ["market"] });
+    expect(mergeSentinels(known, old)!.important).toMatchObject({ total: 1, unknown: ["chain"] });
   });
 
   it("不改输入", () => {

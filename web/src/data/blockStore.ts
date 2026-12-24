@@ -128,8 +128,14 @@ function onFailure(name: BlockName, previous: AnyBlockState, error: unknown): Tr
 
 type Refresh = BlockStore["refresh"];
 
-/** 把并发刷新合并成一次请求；requeue 的调用在在途请求结束后再补拉一次（每个块最多排一次）。 */
-function coalesce(run: (name: BlockName, resume: boolean) => Promise<RefreshOutcome>): Refresh {
+/**
+ * 把并发刷新合并成一次请求；requeue 的调用在在途请求结束后再补拉一次（每个块最多排一次）。
+ * resume 的调用也合并进在途的请求，但要用 onResume 先标成对账中：断网时那次请求可能很久才有结果。
+ */
+function coalesce(
+  run: (name: BlockName, resume: boolean) => Promise<RefreshOutcome>,
+  onResume: (name: BlockName) => void,
+): Refresh {
   const inFlight = new Map<BlockName, Promise<RefreshOutcome>>();
   const requeued = new Map<BlockName, Promise<RefreshOutcome>>();
 
@@ -142,6 +148,7 @@ function coalesce(run: (name: BlockName, resume: boolean) => Promise<RefreshOutc
       inFlight.set(name, started);
       return started;
     }
+    if (options.resume === true) onResume(name);
     if (options.requeue !== true) return pending;
     const queued = requeued.get(name);
     if (queued) return queued;
@@ -181,7 +188,9 @@ export function createBlockStore(deps: BlockStoreDeps = {}): BlockStore {
     }
   };
 
-  const refresh = coalesce(run);
+  const refresh = coalesce(run, (name) => {
+    commit(name, { outcome: "unchanged", patch: { status: "loading" } });
+  });
 
   return {
     getState: store.getState,

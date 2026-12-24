@@ -234,7 +234,7 @@ describe("顶栏", () => {
     act(() => {
       services.liveStore.setState(() => "open");
     });
-    expect(screen.getByText("实时")).toBeInTheDocument();
+    expect(await screen.findByText("实时")).toBeInTheDocument();
   });
 });
 

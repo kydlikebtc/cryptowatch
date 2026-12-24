@@ -39,10 +39,11 @@ function isScale(value: unknown): value is Scale {
   return typeof value === "number" && (SCALES as readonly number[]).includes(value);
 }
 
-export function loadPrefs(storage: PrefsStorage): Prefs {
+/** 存储里现在的偏好；没有存过、读不到或看不懂时为 null，由调用方决定退回什么。 */
+export function readPrefs(storage: PrefsStorage): Prefs | null {
   try {
     const raw = storage.getItem(PREFS_KEY);
-    if (raw === null) return DEFAULT_PREFS;
+    if (raw === null) return null;
     const parsed = JSON.parse(raw) as StoredPrefs | null;
     if (parsed && isTheme(parsed.theme) && isScale(parsed.scale)) {
       // 两个提醒开关是后加的：旧版本存下的偏好里没有它们，一律按「关」处理。
@@ -57,14 +58,21 @@ export function loadPrefs(storage: PrefsStorage): Prefs {
   } catch (error) {
     log.warn("prefs.load_failed", { error });
   }
-  return DEFAULT_PREFS;
+  return null;
 }
 
-export function savePrefs(storage: PrefsStorage, prefs: Prefs): void {
+export function loadPrefs(storage: PrefsStorage): Prefs {
+  return readPrefs(storage) ?? DEFAULT_PREFS;
+}
+
+/** 返回是否真的存进去了（无痕模式、空间满时存不进）。 */
+export function savePrefs(storage: PrefsStorage, prefs: Prefs): boolean {
   try {
     storage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    return true;
   } catch (error) {
     log.warn("prefs.save_failed", { error, prefs });
+    return false;
   }
 }
 

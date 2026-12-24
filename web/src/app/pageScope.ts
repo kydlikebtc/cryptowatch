@@ -1,10 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 
 import { TERMINAL_BLOCK_NAMES } from "../contract/index.ts";
 import type { BlockName } from "../contract/index.ts";
+import { alertsEnabled } from "../features/alerts/browserAlerts.ts";
+import { useReplaying } from "../features/replay/replayContext.ts";
 import { createLogger } from "../lib/logger.ts";
+import { usePrefs } from "./prefsContext.ts";
 import { useServices } from "./servicesContext.ts";
+import { usePageBackground } from "./usePageBackground.ts";
 
 const log = createLogger("app.pageScope");
 
@@ -40,13 +44,48 @@ export function usePageScope(): PageScope | null {
   return pageOf(useLocation().pathname);
 }
 
-/** 把当前页面的块清单写进同步范围：切换页面时只换轮询的块，实时通道不重连。 */
+/** 哨兵提醒要用的两个块：开着提醒时在哪个页面都要同步。 */
+const ALERT_BLOCKS: readonly BlockName[] = ["sentinels", "chain_sentinels"];
+
+export interface ScopeState {
+  /** 有开着的哨兵提醒。 */
+  readonly alerting: boolean;
+  /** 页面已经在后台待了一阵。 */
+  readonly background: boolean;
+}
+
+/**
+ * 这会儿要同步哪些块：当前页面的，加上提醒要用的；页面在后台时没人看，只留提醒要用的。
+ * 实时价不在这里：它走推送通道，通道一直开着。
+ */
+export function scopeBlocks(page: PageScope | null, { alerting, background }: ScopeState): readonly BlockName[] {
+  if (page === null) return NO_BLOCKS;
+  const extra = alerting ? ALERT_BLOCKS : NO_BLOCKS;
+  if (background) return extra;
+  const missing = extra.filter((name) => !page.blocks.includes(name));
+  return missing.length === 0 ? page.blocks : [...page.blocks, ...missing];
+}
+
+/**
+ * 把要同步的块写进同步范围：切换页面、开关提醒、页面进出后台时只换轮询的块，实时通道不重连。
+ * 从休眠里醒来时先全部移出再放回：每个块都重新对账，不拿停着的那段时间说成「数据过期」，也不补响。
+ * 历史回放里没有轮询，页面在后台、休眠过都不必动它。
+ */
 export function useSyncScopeEffect(): void {
   const { syncScope } = useServices();
+  const { prefs } = usePrefs();
   const page = usePageScope();
-  const blocks = page?.blocks ?? NO_BLOCKS;
+  const { background: hidden, wakes } = usePageBackground();
+  const replaying = useReplaying();
+  const background = hidden && !replaying;
+  const alerting = alertsEnabled(prefs);
+  const handledWakes = useRef(wakes);
   useEffect(() => {
-    log.info("scope.applied", { page: page?.id ?? null, blocks });
+    const woke = handledWakes.current !== wakes && !replaying;
+    handledWakes.current = wakes;
+    const blocks = scopeBlocks(page, { alerting, background });
+    log.info("scope.applied", { page: page?.id ?? null, alerting, background, woke, blocks });
+    if (woke) syncScope.setState(() => NO_BLOCKS);
     syncScope.setState(() => blocks);
-  }, [blocks, page?.id, syncScope]);
+  }, [alerting, background, page, replaying, syncScope, wakes]);
 }

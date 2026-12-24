@@ -30,7 +30,7 @@ export interface AppServices {
     logout: () => Promise<void>;
     fetchMe: () => Promise<Me>;
   };
-  /** 当前页面要同步的块；由路由决定（见 app/pageScope.ts），同步过程中可以随时切换。 */
+  /** 现在要同步的块：由路由、提醒开关与页面是否在后台决定（见 app/pageScope.ts），同步过程中可以随时切换。 */
   readonly syncScope: Store<readonly BlockName[]>;
   /** 启动数据同步（SSE + 兜底轮询），只同步 syncScope 里的块；返回停止函数。 */
   startSync: () => () => void;

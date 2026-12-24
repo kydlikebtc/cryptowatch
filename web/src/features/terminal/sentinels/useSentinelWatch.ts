@@ -53,7 +53,7 @@ function advance({ block, nowMs, track, onFresh }: WatchDeps, events: readonly S
  * 块正在对账（status 为 loading：刚进页面，或从别的页面切回来）时先不看：这时 store 里留着的
  * 是离开前的旧数据，拿它当基线，对账回来的事件——人不在这一页时产生的——就会全被当成新的。
  * 切回来时页面组件往往先挂载、订阅范围随后才切换，所以对账开始前可能已经拿旧数据建过基线：
- * 一看到对账开始就把它作废，等对账后的第一份数据重建。
+ * 一看到对账开始就把它作废，等对账后的第一份数据重建。对账失败（网络还没通）时手上仍是旧数据，同样继续等。
  */
 export function watchSentinels(options: WatchDeps): () => void {
   const deps = { block: "sentinels" as const, ...options };
@@ -84,7 +84,8 @@ export function watchSentinels(options: WatchDeps): () => void {
     const block = blockStore.getState()[name];
     const events = block.envelope?.payload.events ?? null;
     if (events === null) return;
-    if (block.status === "loading") {
+    const failed = track.getState().seen === null && block.error !== null;
+    if (block.status === "loading" || failed) {
       hold(events.length);
       return;
     }
@@ -108,19 +109,19 @@ function useBlockWatch(block: SentinelBlockName, onFresh: WatchDeps["onFresh"]):
   useEffect(() => {
     onFreshRef.current = onFresh;
   }, [onFresh]);
-  useEffect(
-    () =>
-      watchSentinels({
-        block,
-        blockStore,
-        nowMs,
-        track,
-        onFresh: (fresh) => {
-          onFreshRef.current(fresh);
-        },
-      }),
-    [block, blockStore, nowMs, track],
-  );
+  useEffect(() => {
+    // 数据源换了（进出历史回放）：另一边见过的事件不能当基线，从头建。
+    track.setState(() => EMPTY_TRACK);
+    return watchSentinels({
+      block,
+      blockStore,
+      nowMs,
+      track,
+      onFresh: (fresh) => {
+        onFreshRef.current(fresh);
+      },
+    });
+  }, [block, blockStore, nowMs, track]);
   return useSyncExternalStore(track.subscribe, track.getState).freshUntil;
 }
 

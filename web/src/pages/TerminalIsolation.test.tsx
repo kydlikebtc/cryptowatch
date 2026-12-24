@@ -1,9 +1,11 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppRoutes } from "../app/AppRoutes.tsx";
-import type { MarketBlock } from "../contract/index.ts";
+import type { MarketBlock, SentinelEvent } from "../contract/index.ts";
+import { stubNotification } from "../test/browserAlerts.ts";
 import { blockFixture } from "../test/fixtures.ts";
+import { freshEvent, liveServices, pull, storePrefs } from "../test/liveSync.ts";
 import { fakeServices, renderWithApp } from "../test/render.tsx";
 import { panel, renderTerminal } from "../test/terminal.tsx";
 
@@ -67,6 +69,32 @@ describe("终端页 · 一张卡出错不连累别的", () => {
     expect(kpis.getByRole("group", { name: "指标出错" })).toBeInTheDocument();
     expect(kpis.getByRole("group", { name: "MA55 趋势滤网" })).toHaveTextContent("只做多");
     expect(kpis.getByRole("group", { name: "BTC 现价" })).toBeInTheDocument();
+  });
+});
+
+describe("哨兵卡自己出错", () => {
+  /** 只有卡片要读 24 小时计数，提醒不读：让卡片算不出来，而事件照样到。 */
+  function brokenFeed(added: readonly SentinelEvent[]) {
+    const base = blockFixture("sentinels");
+    const payload = trapped({ ...base.payload, events: [...added, ...base.payload.events] }, "counts_24h");
+    return { ...base, payload };
+  }
+
+  it("提醒照常弹出，其余卡片不受影响", async () => {
+    storePrefs({ sentinelNotify: true });
+    const api = stubNotification({ permission: "granted" });
+    const services = liveServices({ sentinels: brokenFeed([]) });
+    renderWithApp(<AppRoutes />, { route: "/terminal", services });
+    await waitFor(() => {
+      expect(panel("哨兵")).toHaveTextContent("这张卡显示出错了");
+    });
+    expect(panel("资金费率")).not.toHaveTextContent("这张卡显示出错了");
+    expect(api.shown).toHaveLength(0);
+
+    services.replies.sentinels = { status: "ok", envelope: brokenFeed([freshEvent(1)]), etag: '"added"' };
+    await pull(services, "sentinels");
+    expect(panel("哨兵")).toHaveTextContent("这张卡显示出错了");
+    expect(api.shown.map((note) => note.title)).toEqual(["注意 · 新事件 1"]);
   });
 });
 

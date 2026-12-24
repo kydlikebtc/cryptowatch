@@ -62,7 +62,8 @@ class Syncer {
     const { scope, fallbackPollMs, streamDownPollMs } = this.options;
     this.blocks = scope.getState();
     log.info("sync.started", { blocks: this.blocks, fallbackPollMs, streamDownPollMs });
-    for (const name of this.blocks) this.enter(name, "initial", false);
+    // 重新启动（例如退出历史回放）时存储里还留着停更前的数据，同样要先标成对账中。
+    for (const name of this.blocks) this.enter(name, "initial");
     this.unsubscribeScope = scope.subscribe(() => {
       this.onScope(scope.getState());
     });
@@ -81,8 +82,8 @@ class Syncer {
   }
 
   /** 开始同步一个块：先拉一次，再排兜底轮询。 */
-  private enter(name: BlockName, trigger: string, resume: boolean): void {
-    void this.refresh(name, trigger, { resume }).then(() => {
+  private enter(name: BlockName, trigger: string): void {
+    void this.refresh(name, trigger, { resume: true }).then(() => {
       this.schedule(name);
     });
   }
@@ -99,7 +100,7 @@ class Syncer {
       clearTimeout(this.timers.get(name));
       this.timers.delete(name);
     }
-    for (const name of added) this.enter(name, "scope", true);
+    for (const name of added) this.enter(name, "scope");
   }
 
   private pollDelayMs(name: BlockName): number {

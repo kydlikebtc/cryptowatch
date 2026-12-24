@@ -1,0 +1,104 @@
+/* 到价提醒：页面上的到价提示、抽屉里的列表、梯度图明细里的「提醒我」。颜色与控件都用现有的。 */
+
+/* 贴在页脚上方：不挤动页面内容，滚到哪里都看得见；抽屉（z 40）打开时在抽屉下面 */
+.pnotice {
+  position: fixed;
+  right: var(--pad);
+  bottom: calc(var(--footer-h) + var(--pad));
+  z-index: 30;
+  display: grid;
+  gap: 0.35rem;
+  width: min(26rem, calc(100vw - 2 * var(--pad)));
+  padding: 0.5rem 0.7rem 0.6rem;
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-raise));
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  font-size: 0.92rem;
+}
+.pnotice__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.pnotice__list {
+  display: grid;
+  gap: 0.35rem;
+}
+.pnotice__detail {
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+
+/* 管理抽屉 */
+.palert,
+.palert__form,
+.palert__sec {
+  display: grid;
+  gap: 0.5rem;
+}
+.palert {
+  gap: 1rem;
+}
+.palert__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.palert__input {
+  width: 9rem;
+  text-align: right;
+}
+/* 填之前也占着一行：说明出现时下面的内容不跳 */
+.palert__hint {
+  min-height: 1.5em;
+  color: var(--text-2);
+}
+.palert__title {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.palert__item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.palert__what {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.75rem;
+  min-width: 0;
+}
+.palert__sub {
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+.palert__sub--line {
+  flex-basis: 100%;
+}
+
+/*
+ * 梯度图条目明细里的一行。悬停时的明细不接鼠标（不挡下面的条目）；点击固定后整块要接，
+ * 否则鼠标往按钮上移的路上会碰到底下的条目，明细就换成别人的了。
+ */
+.ldetail.ldetail--pinned {
+  pointer-events: auto;
+}
+.levelalert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.4rem 0.65rem 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.levelalert__note {
+  color: var(--text-2);
+  font-size: 0.92em;
+}

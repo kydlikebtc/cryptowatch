@@ -191,6 +191,18 @@ describe("createBlockStore", () => {
     expect(store.getState().squeeze.envelope).toBe(squeeze);
   });
 
+  it("resume 时已有请求在途：不另发请求，但同样先回到 loading", async () => {
+    const { store, fetchBlockFn } = setup(okSqueeze, { status: "not_modified" });
+    await store.refresh("squeeze");
+    const pending = store.refresh("squeeze");
+    expect(store.getState().squeeze.status).toBe("ready");
+    const resumed = store.refresh("squeeze", { resume: true });
+    expect(store.getState().squeeze.status).toBe("loading");
+    expect(await Promise.all([pending, resumed])).toEqual(["unchanged", "unchanged"]);
+    expect(store.getState().squeeze.status).toBe("ready");
+    expect(fetchBlockFn).toHaveBeenCalledTimes(2);
+  });
+
   it("resume 时对账失败：回到 ready 并记下错误（旧数据照常参与延迟判断）", async () => {
     const { store } = setup(okSqueeze, new ApiError(0, "network"));
     await store.refresh("squeeze");

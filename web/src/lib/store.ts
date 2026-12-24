@@ -1,8 +1,12 @@
-/** 极简的不可变状态容器，配合 React 的 useSyncExternalStore 使用。 */
-export interface Store<T> {
+/** 只能看、不能改的一面：交给只需要订阅的使用者。 */
+export interface ReadableStore<T> {
   readonly getState: () => T;
-  readonly setState: (updater: (state: T) => T) => void;
   readonly subscribe: (listener: () => void) => () => void;
+}
+
+/** 极简的不可变状态容器，配合 React 的 useSyncExternalStore 使用。 */
+export interface Store<T> extends ReadableStore<T> {
+  readonly setState: (updater: (state: T) => T) => void;
 }
 
 export function createStore<T>(initial: T): Store<T> {

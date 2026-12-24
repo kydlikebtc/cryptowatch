@@ -296,12 +296,14 @@
   left: 0;
   z-index: 6;
   width: min(100%, 24rem);
-  padding: 0.5rem 0.65rem;
   background: var(--bg-sunken);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   font-size: 0.88rem;
   pointer-events: none;
+}
+.ldetail__tip {
+  padding: 0.5rem 0.65rem;
 }
 .ldetail__head {
   display: flex;

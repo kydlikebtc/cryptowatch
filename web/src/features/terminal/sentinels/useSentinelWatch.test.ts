@@ -127,6 +127,62 @@ describe("watchSentinels · 回到终端页（评审 U-2）", () => {
     stop();
   });
 
+  it("回来那次对账失败（刚醒来网络还没通）：不拿旧数据当基线，等真正对上账，离开期间的事件仍不提醒", async () => {
+    const waiting: ((value: unknown) => void)[] = [];
+    const fetchBlockFn = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          waiting.push(resolve);
+        }),
+    ) as unknown as FetchBlockFn;
+    const blockStore = createBlockStore({ fetchBlockFn, nowMs: () => NOW });
+    const first = blockStore.refresh("sentinels");
+    waiting.shift()!({ status: "ok", envelope: envelope(OLD), etag: '"a"' });
+    await first;
+    const track = createStore<TrackState>(EMPTY_TRACK);
+    const onFresh = vi.fn();
+    const stop = watchSentinels({ blockStore, nowMs: () => NOW, track, onFresh });
+
+    const back = blockStore.refresh("sentinels", { resume: true });
+    waiting.shift()!(Promise.reject(new Error("offline")));
+    await back;
+    expect(blockStore.getState().sentinels).toMatchObject({ status: "ready", error: expect.any(String) as string });
+    expect(track.getState().seen).toBeNull();
+
+    const retry = blockStore.refresh("sentinels");
+    waiting.shift()!({ status: "ok", envelope: envelope([made(1, 120_000), ...OLD]), etag: '"b"' });
+    await retry;
+    expect(onFresh).not.toHaveBeenCalled();
+    expect(track.getState().seen?.size).toBe(4);
+    stop();
+  });
+
+  it("一直在看、只是有一次没拉到：基线不动，恢复后的新事件照常提醒", async () => {
+    const waiting: ((value: unknown) => void)[] = [];
+    const fetchBlockFn = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          waiting.push(resolve);
+        }),
+    ) as unknown as FetchBlockFn;
+    const blockStore = createBlockStore({ fetchBlockFn, nowMs: () => NOW });
+    const track = createStore<TrackState>(EMPTY_TRACK);
+    const onFresh = vi.fn();
+    const stop = watchSentinels({ blockStore, nowMs: () => NOW, track, onFresh });
+    const first = blockStore.refresh("sentinels");
+    waiting.shift()!({ status: "ok", envelope: envelope(OLD), etag: '"a"' });
+    await first;
+    const failed = blockStore.refresh("sentinels");
+    waiting.shift()!(Promise.reject(new Error("offline")));
+    await failed;
+    const next = blockStore.refresh("sentinels");
+    const live = made(1, 5_000);
+    waiting.shift()!({ status: "ok", envelope: envelope([live, ...OLD]), etag: '"b"' });
+    await next;
+    expect(onFresh).toHaveBeenCalledWith([live]);
+    stop();
+  });
+
   it("停在终端页时照常：已有数据直接当基线，之后的新事件回调一次", async () => {
     const { blockStore, reply } = gatedStore();
     const first = blockStore.refresh("sentinels");

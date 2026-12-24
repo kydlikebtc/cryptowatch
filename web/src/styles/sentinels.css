@@ -30,6 +30,21 @@
   align-self: center;
   font-size: 0.82rem;
 }
+/* 提示音开着却出不了声：紧跟在开关后面说明 */
+.sfeed__blocked {
+  align-self: center;
+  color: var(--warn);
+  font-size: 0.82rem;
+}
+/* 列表上方的一句说明（藏了什么、清单缺哪一侧、有没有列全） */
+.sfeed__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  color: var(--text-2);
+  font-size: 0.85rem;
+}
 .sfeed__msg {
   padding: 0.4rem 0.6rem;
   background: color-mix(in srgb, var(--warn) 10%, transparent);

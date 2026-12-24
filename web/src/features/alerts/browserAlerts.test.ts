@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { getRecentLogs } from "../../../lib/logger.ts";
-import { stubAudioContext, stubNotification } from "../../../test/browserAlerts.ts";
-import { createBeeper, notifyPermission, requestNotifyPermission, showNotification } from "./alerts.ts";
+import { getRecentLogs } from "../../lib/logger.ts";
+import { stubAudioContext, stubNotification } from "../../test/browserAlerts.ts";
+import { alertsEnabled, createBeeper, notifyPermission, requestNotifyPermission, showNotification } from "./browserAlerts.ts";
 
 const PLAN = { title: "注意 · 破位", body: "一\n二", tag: "sentinel:abc" };
 const BEEP = { freqsHz: [880, 1175], toneS: 0.12, gapS: 0.05, gain: 0.08 };
@@ -130,5 +130,41 @@ describe("提示音", () => {
     beeper.close();
     expect(beeper.play()).toBe(true);
     expect(audio.contexts).toHaveLength(2);
+  });
+
+  it("状态：没点过页面是「锁着」，手势解锁后能响，中途被系统打断又回到锁着；关掉后重新开始", () => {
+    const audio = stubAudioContext({ state: "suspended" });
+    const beeper = createBeeper(BEEP);
+    const seen: string[] = [];
+    beeper.state.subscribe(() => seen.push(beeper.state.getState()));
+    expect(beeper.state.getState()).toBe("locked");
+    beeper.unlock(false);
+    expect(beeper.state.getState()).toBe("ready");
+    audio.contexts[0]!.moveTo("interrupted");
+    expect(beeper.state.getState()).toBe("locked");
+    beeper.unlock(false);
+    expect(audio.contexts[0]!.resume).toHaveBeenCalledTimes(2);
+    beeper.close();
+    expect(seen).toEqual(["ready", "locked", "ready", "locked"]);
+  });
+
+  it("状态：浏览器没有音频接口、或创建不出来，都是「不支持」", () => {
+    expect(createBeeper(BEEP).state.getState()).toBe("unsupported");
+    stubAudioContext({ throwOnCreate: true });
+    const beeper = createBeeper(BEEP);
+    beeper.unlock(true);
+    expect(beeper.state.getState()).toBe("unsupported");
+  });
+});
+
+describe("alertsEnabled · 有没有真正开着的提醒", () => {
+  it("提示音开着就算；通知还要看浏览器此刻的权限", () => {
+    expect(alertsEnabled({ sentinelSound: false, sentinelNotify: false })).toBe(false);
+    expect(alertsEnabled({ sentinelSound: true, sentinelNotify: false })).toBe(true);
+    expect(alertsEnabled({ sentinelSound: false, sentinelNotify: true })).toBe(false);
+    const api = stubNotification({ permission: "granted" });
+    expect(alertsEnabled({ sentinelSound: false, sentinelNotify: true })).toBe(true);
+    api.setPermission("denied");
+    expect(alertsEnabled({ sentinelSound: false, sentinelNotify: true })).toBe(false);
   });
 });

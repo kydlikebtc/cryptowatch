@@ -289,22 +289,24 @@ describe("终端页 · 哨兵流 · 浏览器通知开关", () => {
     expect(api.requestPermission).toHaveBeenCalledTimes(1);
     expect(notify).toHaveAttribute("aria-checked", "true");
     expect(storedPrefs()).toMatchObject({ sentinelNotify: true });
+    // 打开时先弹一条样例，让用户当场看到弹得出来。
+    expect(api.shown.map((note) => note.title)).toEqual(["通知已开启"]);
 
     await push(services, [newEvent(2, { lines: ["要点一"], context: "箱内" }), newEvent(1), ...EVENTS]);
-    expect(api.shown).toHaveLength(1);
-    expect(api.shown[0]).toMatchObject({
+    expect(api.shown).toHaveLength(2);
+    expect(api.shown[1]).toMatchObject({
       title: "注意 · 新事件 2",
       body: "要点一\n箱内",
       tag: "sentinel:feed000000000002",
     });
     // 「提示」级别的事件只高亮，不弹通知。
     await push(services, [newEvent(3, { severity: "info" }), newEvent(2), newEvent(1), ...EVENTS]);
-    expect(api.shown).toHaveLength(1);
+    expect(api.shown).toHaveLength(2);
 
     await user.click(notify);
     expect(notify).toHaveAttribute("aria-checked", "false");
     await push(services, [newEvent(4), newEvent(3), newEvent(2), newEvent(1), ...EVENTS]);
-    expect(api.shown).toHaveLength(1);
+    expect(api.shown).toHaveLength(2);
     expect(api.requestPermission).toHaveBeenCalledTimes(1);
   });
 

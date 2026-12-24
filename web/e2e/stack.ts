@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, openSync, closeSync, readFileSync } from "node:fs";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -279,6 +279,20 @@ export async function fixturesWithExtraSentinel(
     throw error;
   }
   return { dir, remove };
+}
+
+/** 推一条指定价格的实时价（顺带把各块按样例原样重发一遍，内容不变）。 */
+export async function pushPrice(env: StackEnv, price: number): Promise<void> {
+  const dir = await mkdtemp(path.join(tmpdir(), "crypto-desk-e2e-price-"));
+  try {
+    await cp(FIXTURES_DIR, dir, { recursive: true });
+    const file = path.join(dir, "price.tick.json");
+    const tick = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+    await writeFile(file, JSON.stringify({ ...tick, price }));
+    await replayMarket(env, { keepTimes: true, prices: 1, fixturesDir: dir });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /** 起一套本地栈；`ports` 让个别用例文件另起一套自己的，不影响共用的那套。 */

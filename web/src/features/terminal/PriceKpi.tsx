@@ -5,6 +5,7 @@ import { APP_CONFIG } from "../../config.ts";
 import type { MarketBlock } from "../../contract/index.ts";
 import { fmtPrice, toneOf } from "../../lib/format.ts";
 import { fmtLevel, fmtUsdSigned } from "../../lib/formatMarket.ts";
+import { PriceAlertEntry } from "../price-alerts/PriceAlertEntry.tsx";
 import { KpiCell } from "./KpiCell.tsx";
 
 /** 现价来源的小标记：实时 / 价格延迟 / 快照价（来自行情块）。 */
@@ -52,6 +53,7 @@ export function PriceKpi({ block }: { readonly block: MarketBlock | null }) {
           <span title="Coinbase 现货价 − 币安现货价">
             CB 溢价 <Num tone={toneOf(cb)}>{fmtUsdSigned(cb)}</Num>
           </span>
+          <PriceAlertEntry />
         </>
       }
     />

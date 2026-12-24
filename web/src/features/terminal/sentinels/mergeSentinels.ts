@@ -1,4 +1,5 @@
 import type { CatCount, SentinelEvent, SentinelsBlock } from "../../../contract/index.ts";
+import type { SourceSide } from "../sides.ts";
 
 /**
  * 行情侧（sentinels）与链上侧（chain_sentinels）两路哨兵事件合成一条流。纯函数，不改输入。
@@ -10,6 +11,18 @@ export interface MergedSentinels {
   readonly counts_24h: readonly CatCount[];
   /** 各块的规则版本，行情侧在前。 */
   readonly ruleVersions: readonly string[];
+  /** 近 24 小时的重要事件；在场的各侧都没有这份清单（旧快照）时为 null，不能当成 0 条。 */
+  readonly important: ImportantList | null;
+}
+
+/** 近 24 小时的重要事件（「注意」及以上）。 */
+export interface ImportantList {
+  /** 去重与排序同 events。 */
+  readonly events: readonly SentinelEvent[];
+  /** 一共多少条，含每侧超出上限没列出的。 */
+  readonly total: number;
+  /** 在场却没有这份清单的一侧（旧快照）。 */
+  readonly unknown: readonly SourceSide[];
 }
 
 /**
@@ -32,15 +45,36 @@ function sumCounts(counts: readonly CatCount[]): readonly CatCount[] {
   return [...byCat.values()];
 }
 
+/** 两侧的事件合成一条：写明链上事件不带箱体状态、按 id 去重、最新在前。 */
+function mergeEvents(market: readonly SentinelEvent[], chain: readonly SentinelEvent[]): readonly SentinelEvent[] {
+  const chainEvents = chain.map((event) => ({ ...event, context: event.context ?? CHAIN_CONTEXT }));
+  // 行情侧放在后面写入：同一个 id 两边都有时留行情侧那份（带箱体状态）。
+  const unique = new Map([...chainEvents, ...market].map((event) => [event.id, event]));
+  return [...unique.values()].sort(newestFirst);
+}
+
+function mergeImportant(market: SentinelsBlock | null, chain: SentinelsBlock | null): ImportantList | null {
+  const sides = [
+    { side: "market" as const, block: market },
+    { side: "chain" as const, block: chain },
+  ];
+  const present = sides.flatMap(({ side, block }) => (block === null ? [] : [{ side, n: block.important_n_24h }]));
+  const known = present.flatMap(({ n }) => (n === null ? [] : [n]));
+  if (known.length === 0) return null;
+  return {
+    events: mergeEvents(market?.important ?? [], chain?.important ?? []),
+    total: known.reduce((sum, n) => sum + n, 0),
+    unknown: present.filter(({ n }) => n === null).map(({ side }) => side),
+  };
+}
+
 export function mergeSentinels(market: SentinelsBlock | null, chain: SentinelsBlock | null): MergedSentinels | null {
   const blocks = [market, chain].filter((block) => block !== null);
   if (blocks.length === 0) return null;
-  const chainEvents = (chain?.events ?? []).map((event) => ({ ...event, context: event.context ?? CHAIN_CONTEXT }));
-  // 行情侧放在后面写入：同一个 id 两边都有时留行情侧那份（带箱体状态）。
-  const unique = new Map([...chainEvents, ...(market?.events ?? [])].map((event) => [event.id, event]));
   return {
-    events: [...unique.values()].sort(newestFirst),
+    events: mergeEvents(market?.events ?? [], chain?.events ?? []),
     counts_24h: sumCounts(blocks.flatMap((block) => block.counts_24h)),
     ruleVersions: blocks.map((block) => block.rule_version),
+    important: mergeImportant(market, chain),
   };
 }

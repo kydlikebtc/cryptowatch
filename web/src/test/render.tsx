@@ -1,9 +1,12 @@
 import { render } from "@testing-library/react";
 import type { RenderResult } from "@testing-library/react";
+import { isValidElement } from "react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
+import { AppAlerts } from "../app/AppAlerts.tsx";
+import { AppRoutes } from "../app/AppRoutes.tsx";
 import { PrefsProvider } from "../app/PrefsProvider.tsx";
 import { ServicesContext } from "../app/servicesContext.ts";
 import type { AppServices } from "../app/servicesContext.ts";
@@ -101,10 +104,13 @@ export function fakeServices(options: FakeOptions = {}): FakeServices {
       }),
       fetchMe: vi.fn(() => (authed ? Promise.resolve(DEMO_ME) : Promise.reject(new UnauthorizedError()))),
     },
-    // 与真实同步一致：只拉订阅范围（由路由决定）里的块，范围变了再拉新范围。
+    // 与真实同步一致：只拉订阅范围（由路由决定）里的块；范围变了只拉新进来的，先标成对账中。
     startSync: vi.fn(() => {
+      let loaded: readonly BlockName[] = [];
       const load = (): void => {
-        for (const name of syncScope.getState()) void blockStore.refresh(name);
+        const added = syncScope.getState().filter((name) => !loaded.includes(name));
+        loaded = syncScope.getState();
+        for (const name of added) void blockStore.refresh(name, { resume: true });
       };
       load();
       return vi.fn(syncScope.subscribe(load));
@@ -118,7 +124,12 @@ export interface RenderAppOptions {
   readonly initialCode?: string | null;
 }
 
-/** 在完整的 Provider 栈里渲染（路由 + 服务 + 偏好 + 会话）。 */
+/** 整套路由自带提醒层；单独渲染一个页面或一张卡片时补上，位置与真实应用相同。 */
+function withAlerts(ui: ReactNode): ReactNode {
+  return isValidElement(ui) && ui.type === AppRoutes ? ui : <AppAlerts>{ui}</AppAlerts>;
+}
+
+/** 在完整的 Provider 栈里渲染（路由 + 服务 + 偏好 + 会话 + 提醒）。 */
 export function renderWithApp(
   ui: ReactNode,
   options: RenderAppOptions = {},
@@ -128,7 +139,7 @@ export function renderWithApp(
     <ServicesContext value={services}>
       <PrefsProvider>
         <MemoryRouter initialEntries={[options.route ?? "/"]}>
-          <SessionProvider initialCode={options.initialCode ?? null}>{ui}</SessionProvider>
+          <SessionProvider initialCode={options.initialCode ?? null}>{withAlerts(ui)}</SessionProvider>
         </MemoryRouter>
       </PrefsProvider>
     </ServicesContext>,

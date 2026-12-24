@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+
 import type { LivePrice } from "../../../app/hooks.ts";
 import { Pct } from "../../../components/Num.tsx";
 import { fmtPrice } from "../../../lib/format.ts";
@@ -12,6 +14,8 @@ export interface RowContext extends ChipHandlers {
   readonly categories: readonly CategoryStyle[];
   /** 当前显示明细的条目 id。 */
   readonly openId: string | null;
+  /** 点击固定着的条目 id：只有它的明细里放能点的东西。 */
+  readonly pinnedId: string | null;
   readonly step: number;
   /** 是否画「已发生」一列（ladder-1.0 的 payload 没有这一侧，不画）。 */
   readonly hasPast: boolean;
@@ -28,27 +32,37 @@ function catOf(categories: readonly CategoryStyle[], id: string): CategoryStyle 
 }
 
 function Cell({ cell, side, ctx }: { readonly cell: LadderCell; readonly side: "upcoming" | "past"; readonly ctx: RowContext }) {
-  const opened = cell.shown.find((entry) => entry.id === ctx.openId);
   return (
     <div className={`lrow__cell lrow__cell--${side}`}>
-      {cell.shown.map((entry) => (
-        <LadderChip
-          key={entry.id}
-          entry={entry}
-          cat={catOf(ctx.categories, entry.item.cat)}
-          open={entry.id === ctx.openId}
-          nowMs={ctx.nowMs}
-          onHover={ctx.onHover}
-          onToggle={ctx.onToggle}
-        />
-      ))}
+      {cell.shown.map((entry) => {
+        const cat = catOf(ctx.categories, entry.item.cat);
+        const open = entry.id === ctx.openId;
+        // 明细浮层紧跟在自己的条目后面：用键盘时下一个就能走到里面的按钮。
+        return (
+          <Fragment key={entry.id}>
+            <LadderChip
+              entry={entry}
+              cat={cat}
+              open={open}
+              nowMs={ctx.nowMs}
+              onHover={ctx.onHover}
+              onToggle={ctx.onToggle}
+            />
+            {open ? (
+              <LadderDetail
+                item={entry.item}
+                catName={cat.name}
+                nowMs={ctx.nowMs}
+                pinned={entry.id === ctx.pinnedId}
+              />
+            ) : null}
+          </Fragment>
+        );
+      })}
       {cell.hidden > 0 ? (
         <span className="lrow__more" title="受每档每侧条数上限限制，优先级较低的条目被折叠">
           +{cell.hidden}
         </span>
-      ) : null}
-      {opened ? (
-        <LadderDetail item={opened.item} catName={catOf(ctx.categories, opened.item.cat).name} nowMs={ctx.nowMs} />
       ) : null}
     </div>
   );
