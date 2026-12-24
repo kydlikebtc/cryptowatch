@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from squeeze.domain import DeepRow, Exchange, Kline, MarketRow, OiPoint, SourceHealth
+from squeeze.storage import SqueezeRepo, StageSpell
 
 __all__ = [
     "FakeCollector",
@@ -17,6 +18,7 @@ __all__ = [
     "make_klines",
     "make_market",
     "make_oi_hist",
+    "mark_observed",
 ]
 
 HOUR_MS = 3_600_000
@@ -132,6 +134,24 @@ class FakeCollector:
             latency_ms=5 if self.ok else None,
             error=None if self.ok else "模拟故障",
         )
+
+
+def mark_observed(
+    repo: SqueezeRepo, at_ms: int, *, exchanges: Sequence[Exchange] = ("binance", "okx")
+) -> None:
+    """让这些交易所看起来在 `at_ms` 扫过一轮：之后不久的那一轮里，新出现的阶段才算「进入」。"""
+    repo.save_stage_spells(
+        [
+            StageSpell(
+                exchange=exchange,
+                inst_id=inst_id_for(exchange, "SEEN"),
+                stage_code="WATCH",
+                entered_ms=None,
+                last_seen_ms=at_ms,
+            )
+            for exchange in exchanges
+        ]
+    )
 
 
 # ---------------------------------------------------------------- 端到端场景

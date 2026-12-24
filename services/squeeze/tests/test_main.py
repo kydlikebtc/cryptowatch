@@ -92,9 +92,16 @@ def test_once_scans_persists_and_publishes(env: Path, respx_mock: respx.MockRout
     _assert_signed(core_route.calls.last.request, "core")
 
     repo = SqueezeRepo(create_db_engine(f"sqlite:///{env}"))
-    signals = repo.recent_signals(10)
+    signals, spells = repo.recent_signals(10), repo.stage_spells()
     repo.close()
-    assert len(signals) == 3
+    # 全新的库：第一轮只记下各合约现在处于什么阶段，不知道何时进入，也不产生信号。
+    assert signals == ()
+    assert [(s.sym, s.stage_entered_ms) for s in envelope.payload.candidates] == [
+        ("HOT", None),
+        ("HOT", None),
+        ("PUMP", None),
+    ]
+    assert len(spells) == 4
     assert _ClosableCollector.closed is True
 
 

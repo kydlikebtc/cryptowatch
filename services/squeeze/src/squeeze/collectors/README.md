@@ -39,6 +39,10 @@ finally:
 - **限流**：币安 `/fapi` 按官方权重计（默认预算 20 权重 / 秒，上限 2400 / 分钟的一半），
   `/futures/data` 按请求数计（默认 2.5 次 / 秒，官方 1000 次 / 5 分钟）；
   OKX `public` / `market` 默认 8 次 / 秒，`rubik` 默认 4 次 / 秒。
+- **扫描耗时估算**：一轮最少要多久由限流决定，与网络快慢无关。`scan_loads(symbols)` 按各请求的权重给出每个
+  限流分组的开销（默认设置、深扫 150 个合约：币安 236 秒、OKX 148 秒，都卡在统计类端点上）；启动时
+  `squeeze.budget` 据此核对 `SQUEEZE_INTERVAL_S × SQUEEZE_SCAN_BUDGET_RATIO`，注定超时就拒绝启动。
+  增减请求时要同步改它，`tests/collectors/test_scan_loads.py` 会拿真实开销核对。
 - **健康**：从未成功过 → 不可用；成功过之后连续失败（重试耗尽才算一次）达到
   `SQUEEZE_HTTP_HEALTH_FAIL_THRESHOLD`（默认 3）才判不可用。失败按限流分组分别计数，某一组（如 `futures_data`）
   连续失败不会被另一组的成功冲掉；`error` 里带分组名。400 / 404（`SQUEEZE_HTTP_SYMBOL_ERROR_STATUSES`，

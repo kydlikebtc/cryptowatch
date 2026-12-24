@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,10 +20,11 @@ from squeeze.config import Settings
 from squeeze.publisher import PublishConfig, Publisher
 from squeeze.scan import ScanBudget
 from squeeze.storage import RunRecord, SignalDraft, SqueezeRepo, StorageError, create_db_engine
-from squeeze.testing import make_scenario
+from squeeze.testing import make_scenario, mark_observed
 
 NOW = 1_800_000_000_000
 DAY_MS = 86_400_000
+ROUND_MS = 600_000
 RELAY = "http://relay.test"
 
 
@@ -80,6 +82,7 @@ async def test_cycle_prunes_rows_older_than_retention(
     respx_mock.post(url__startswith=RELAY).mock(return_value=httpx.Response(204))
     _old_signal(repo, NOW - 100 * DAY_MS)
     kept = _old_signal(repo, NOW - 10 * DAY_MS)
+    mark_observed(repo, NOW - ROUND_MS)
     async with httpx.AsyncClient() as client:
         report = await run_cycle(_app(repo, rules, client, retention_ms=90 * DAY_MS))
     assert report.published is True
@@ -94,6 +97,7 @@ async def test_cycle_without_retention_keeps_everything(
 ) -> None:
     respx_mock.post(url__startswith=RELAY).mock(return_value=httpx.Response(204))
     _old_signal(repo, NOW - 1000 * DAY_MS)
+    mark_observed(repo, NOW - ROUND_MS)
     async with httpx.AsyncClient() as client:
         await run_cycle(_app(repo, rules, client))
     assert len(repo.signals_since(0)) == 4
@@ -128,6 +132,7 @@ async def test_round_interrupted_while_publishing_is_made_up_by_the_next_one(
         return httpx.Response(204)
 
     route = respx_mock.post(url__startswith=RELAY).mock(side_effect=hang)
+    mark_observed(repo, NOW - ROUND_MS)
     async with httpx.AsyncClient() as client:
         app = _app(repo, rules, client)
         running = asyncio.create_task(run_cycle(app))
@@ -146,10 +151,29 @@ async def test_round_interrupted_while_publishing_is_made_up_by_the_next_one(
     assert [row.id for row in sent.payload.signals] == [str(s.id) for s in saved]
 
 
-def test_build_app_derives_budgets_and_retention(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retention_covers_the_longest_stats_period(
+    rules: SqueezeRules, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """阶段表现要回看 90 天：保留期更短会让「90 天」名不副实。默认值恰好够，不该告警。"""
+    monkeypatch.setenv("RELAY_INGEST_SECRET", "wiring-test-secret")
+    caplog.set_level(logging.WARNING)
+    assert wiring.retention_ms(Settings(), rules.signals) == 90 * DAY_MS
+    assert caplog.records == []
+
+    monkeypatch.setenv("SQUEEZE_RETENTION_DAYS", "30")
+    assert wiring.retention_ms(Settings(), rules.signals) == 90 * DAY_MS
+    assert [r.getMessage() for r in caplog.records] == ["retention_raised_to_floor"]
+    legacy = rules.signals.model_copy(update={"perf_periods_d": ()})
+    assert wiring.retention_ms(Settings(), legacy) == 30 * DAY_MS
+
+
+def test_build_app_derives_budgets_and_retention(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.setenv("RELAY_INGEST_SECRET", "wiring-test-secret")
     monkeypatch.setenv("SQUEEZE_DB_URL", "sqlite://")
     monkeypatch.setenv("SQUEEZE_INTERVAL_S", "600")
+    monkeypatch.setenv("SQUEEZE_STATUS_PATH", str(tmp_path / "s.json"))
     monkeypatch.setenv("SQUEEZE_RETENTION_DAYS", "1")  # 小于规则需要的回看期：按下限抬高
     settings = Settings()
     client = httpx.AsyncClient()

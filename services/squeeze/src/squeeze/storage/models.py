@@ -92,12 +92,15 @@ class GiveUpRow(Base):
 
 
 class StageSpellRow(Base):
-    """每个合约最近一次所处的阶段：进入时刻与最近一次见到的时刻（UTC 毫秒）。"""
+    """每个合约最近一次所处的阶段：进入时刻与最近一次见到的时刻（UTC 毫秒）。
+
+    `entered_ms` 为空表示进入时刻不明：第一次见到它时它已经在这个阶段里了。
+    """
 
     __tablename__ = "stage_spells"
 
     exchange: Mapped[str] = mapped_column(primary_key=True)
     inst_id: Mapped[str] = mapped_column(primary_key=True)
     stage_code: Mapped[str]
-    entered_ms: Mapped[int]
+    entered_ms: Mapped[int | None]
     last_seen_ms: Mapped[int]

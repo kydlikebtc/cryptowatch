@@ -169,10 +169,14 @@ def _pending_windows(
     )
 
 
-def _expired_windows(
+def expired_windows(
     signal: StoredSignal, rules: SignalRules, now_ms: int, give_up_h: float
 ) -> tuple[int, ...]:
-    """该信号未回填且已超过放弃期限的窗口。"""
+    """该信号未回填且已超过放弃期限的窗口，升序：这些不会再回填了。
+
+    与「还要不要再试」用同一条期限算出，不查放弃标记：早于回看期的老信号没有标记，但同样不会再有
+    结果；补过归因的窗口有结果，也就不会出现在这里。
+    """
     return tuple(
         w
         for w in sorted(rules.windows_h)
@@ -193,7 +197,7 @@ def _mark_given_up(
     known = repo.given_up_windows(min(s.triggered_ms for s in signals))
     fresh = 0
     for signal in signals:
-        for window_h in _expired_windows(signal, rules, now_ms, cfg.give_up_h):
+        for window_h in expired_windows(signal, rules, now_ms, cfg.give_up_h):
             if (signal.id, window_h) in known:
                 continue
             if not repo.mark_given_up(signal.id, window_h, at_ms=now_ms):

@@ -15,6 +15,7 @@ ops/*
 !ops/backup-lib.sh
 !ops/market-healthcheck.py
 !ops/chain-healthcheck.py
+!ops/squeeze-healthcheck.py
 **/__pycache__
 **/*.pyc
 **/tests

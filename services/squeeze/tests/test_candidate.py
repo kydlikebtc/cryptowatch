@@ -55,10 +55,33 @@ def test_hot_candidate_is_fully_scored(rules: SqueezeRules) -> None:
         None,
         None,
     )
-    assert (c.updated_ms, c.rule_version, c.taker_bs) == (NOW, "v0.1", 1.1)
+    assert (c.updated_ms, c.rule_version, c.taker_bs) == (NOW, "v0.2", 1.1)
     assert len(c.triggers) == 6
+    assert c.stage_entered_ms is None  # 纯评分不知道何时进入，由扫描编排填
     assert c.action_hint.startswith(rules.stages[2].action_hint)
     assert SqueezeCandidate.model_validate(c.model_dump()) == c
+
+
+def test_trigger_hits_carry_the_numbers_behind_the_score(rules: SqueezeRules) -> None:
+    """结构化的命中项与文案同源：每个因子各项之和就是该因子得分，数值是判定用的那个。"""
+    market = make_market(
+        sym="HOT",
+        chg_24h_pct=5.0,
+        vol_24h_usd=100e6,
+        funding_pct=-0.06,
+        mark_price=0.995,
+        index_price=1.0,
+    )
+    c = build_candidate(market, _hot_deep(market.inst_id), False, rules, updated_ms=NOW)
+    totals = dict.fromkeys(c.factor_scores.model_dump(), 0)
+    for hit in c.trigger_hits:
+        totals[hit.code.split(".")[0]] += hit.score
+    assert totals == c.factor_scores.model_dump()
+    values = {hit.code: hit.value for hit in c.trigger_hits}
+    assert values["f1.no_spot"] is None  # 没有数值含义
+    assert -0.06 in values.values()  # 单期资金费率
+    assert c.max_3d_30d_pct in values.values()
+    assert len({hit.code for hit in c.trigger_hits}) == len(c.trigger_hits)
 
 
 def test_missing_deep_data_scores_only_what_is_known(rules: SqueezeRules) -> None:
@@ -68,6 +91,7 @@ def test_missing_deep_data_scores_only_what_is_known(rules: SqueezeRules) -> Non
     assert c.squeeze_score == 0
     assert c.stage_code == "WATCH"
     assert c.triggers == ("未命中任何因子",)
+    assert c.trigger_hits == ()
     assert (c.oi_m, c.funding_pct, c.basis_pct, c.ls_div, c.chg_4h_pct) == (None,) * 5
 
 

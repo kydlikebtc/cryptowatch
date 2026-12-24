@@ -132,6 +132,10 @@ services:
       SQUEEZE_DB_URL: sqlite:////data/squeeze.db
       SQUEEZE_INTERVAL_S: ${SQUEEZE_INTERVAL_S:-600}
       SQUEEZE_HTTP_PROXY: ${SQUEEZE_HTTP_PROXY:-}
+      # 运行状态文件：每轮写一次「上次成功采集 / 发布的时刻」，下面的健康检查读它。
+      SQUEEZE_STATUS_PATH: /data/squeeze.status.json
+      SQUEEZE_HEALTH_STATUS_PATH: /data/squeeze.status.json
+      SQUEEZE_HEALTH_MAX_AGE_S: ${SQUEEZE_HEALTH_MAX_AGE_S:-1800}
       RELAY_INGEST_URL: http://relay:${RELAY_INGEST_PORT:-8081}
       RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -142,9 +146,14 @@ services:
       egress: {}
     volumes:
       - squeeze_data:/data
-    # 没有 HTTP 端口可探；存活靠 restart 策略，数据是否新鲜由前端的「数据延迟 / 过期」告警体现。
+    # 没有 HTTP 端口可探：看状态文件里上次成功采集（至少一所）与成功发布的时刻，任一超过
+    # SQUEEZE_HEALTH_MAX_AGE_S 即判为不健康。首轮要跑几分钟，所以启动宽限给得长。
     healthcheck:
-      disable: true
+      test: ["CMD", "python", "/usr/local/bin/squeeze-healthcheck.py"]
+      interval: 60s
+      timeout: 5s
+      start_period: 360s
+      retries: 3
     # 一轮扫描约 4 分钟：收到停止信号会中断它并收尾，这里是收尾的上限。
     stop_grace_period: 20s
 

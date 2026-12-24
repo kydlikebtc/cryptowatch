@@ -1,4 +1,5 @@
-"""一轮扫描的编排（规格 4.2–4.4）：采集 → 粗筛 → 深扫 → 评分 → 合并 → 落库 → 信号 → 回填 → 组块。
+"""一轮扫描的编排（规格 4.2–4.4）：采集 → 粗筛 → 深扫 → 评分 → 对照阶段记录 → 合并 → 回填 →
+落库 → 信号 → 组块。
 
 只依赖 `ExchangeCollector` 协议；一个交易所整体失败、单个标的缺数据都不会中断整轮，
 而是记日志并写进 `run.errors`。
@@ -15,7 +16,6 @@ from common.clock import Clock
 from common.logging import get_logger
 from contract import (
     CoreBlock,
-    DataHealth,
     Exchange,
     ExchangeCounts,
     RunInfo,
@@ -23,21 +23,22 @@ from contract import (
     SqueezeCandidate,
     SqueezeRules,
 )
-from squeeze.attribution import BackfillConfig, backfill
+from squeeze.attribution import BackfillConfig, backfill, expired_windows
 from squeeze.candidate import build_candidate
 from squeeze.domain import DeepRow, ExchangeCollector, MarketRow
 from squeeze.merge import MergeResult, merge_dual
+from squeeze.perf import stage_perf
 from squeeze.prescreen import select_for_deep
 from squeeze.signals import record_signals, to_signal_row
+from squeeze.source_state import describe_error, drain_errors, source_health
+from squeeze.spells import StageTracking, follow_stages, understated
 from squeeze.stats import stage_stats
-from squeeze.storage import RunRecord, SqueezeRepo
+from squeeze.storage import ContractKey, RunRecord, SqueezeRepo
 
 _log = get_logger(__name__)
 _EXCHANGES: Final[tuple[str, ...]] = get_args(Exchange)
 _DAY_MS: Final = 86_400_000
 _MAX_IDS_IN_ERROR: Final = 5
-_MAX_ERROR_CHARS: Final = 200
-_MAX_COLLECTOR_ERRORS: Final = 20  # 每所并入 run.errors 的采集器错误条数上限，其余只留在日志里
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +51,8 @@ class ExchangeScan:
     errors: tuple[str, ...] = ()
     failure: str | None = None
     """该所本轮整体失败（全市场 / 深扫失败或超时）的原因；非空时数据源健康强制判为不可用。"""
+    understated: frozenset[ContractKey] = frozenset()
+    """评分输入不全、分数可能偏低的合约（见 `squeeze.spells`）。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,14 +69,12 @@ class ScanBudget:
 
 @dataclass(frozen=True, slots=True)
 class ScanResult:
-    """一轮扫描的产出：两个块的 payload。"""
+    """一轮扫描的产出：两个块的 payload，以及哪些交易所真的拿到了数据。"""
 
     squeeze: SqueezeBlock
     core: CoreBlock
-
-
-def _describe(exc: BaseException) -> str:
-    return f"{type(exc).__name__}: {exc}"[:_MAX_ERROR_CHARS]
+    scored: tuple[Exchange, ...]
+    """本轮至少评出一个合约的交易所；为空说明这一轮什么都没采到（探活据此判断）。"""
 
 
 def _exchange_of(collector: ExchangeCollector) -> Exchange:
@@ -88,7 +89,8 @@ async def _spot_bases(collector: ExchangeCollector) -> tuple[frozenset[str] | No
         return await collector.fetch_spot_bases(), None
     except Exception as exc:
         _log.exception("spot_bases_failed", exchange=collector.name)
-        return None, f"{collector.name}: 现货清单获取失败，本轮按有现货处理（{_describe(exc)}）"
+        reason = describe_error(exc)
+        return None, f"{collector.name}: 现货清单获取失败，本轮按有现货处理（{reason}）"
 
 
 def _score_rows(
@@ -133,7 +135,7 @@ async def scan_exchange(
         universe = await collector.fetch_universe()
     except Exception as exc:
         _log.exception("universe_failed", exchange=exchange)
-        failure = f"{exchange}: 全市场行情获取失败（{_describe(exc)}）"
+        failure = f"{exchange}: 全市场行情获取失败（{describe_error(exc)}）"
         return ExchangeScan(exchange, errors=(failure,), failure=failure)
     if not universe:
         # 一个 USDT 永续都没有：不是「没有候选」，而是响应结构变了或被整体过滤掉了。
@@ -151,7 +153,7 @@ async def scan_exchange(
         deep_rows = await collector.fetch_deep([m.inst_id for m in picked]) if picked else []
     except Exception as exc:
         _log.exception("deep_failed", exchange=exchange, requested=len(picked))
-        failure = f"{exchange}: 深扫失败（{_describe(exc)}）"
+        failure = f"{exchange}: 深扫失败（{describe_error(exc)}）"
         return ExchangeScan(
             exchange, universe=len(universe), errors=(*errors, failure), failure=failure
         )
@@ -165,7 +167,13 @@ async def scan_exchange(
         scored=len(candidates),
         errors=len(errors) + len(score_errors),
     )
-    return ExchangeScan(exchange, len(universe), candidates, (*errors, *score_errors))
+    return ExchangeScan(
+        exchange,
+        universe=len(universe),
+        candidates=candidates,
+        errors=(*errors, *score_errors),
+        understated=understated(candidates, spot_known=spot is not None),
+    )
 
 
 async def _scan_within_budget(
@@ -183,53 +191,6 @@ async def _scan_within_budget(
         _log.error("exchange_scan_timed_out", exchange=exchange, budget_s=budget.exchange_s)
         failure = f"{exchange}: 本轮扫描超时（预算 {budget.exchange_s:g} 秒），已放弃该所本轮结果"
         return ExchangeScan(exchange, errors=(failure,), failure=failure)
-
-
-def _drain_errors(collector: ExchangeCollector) -> tuple[str, ...]:
-    """取走采集器本轮吞掉的单标的 / 单子项失败摘要（协议之外的 `pop_errors()`，没有就跳过）。"""
-    pop = getattr(collector, "pop_errors", None)
-    if pop is None:
-        return ()
-    try:
-        raw = tuple(str(item)[:_MAX_ERROR_CHARS] for item in pop())
-    except Exception:
-        _log.exception("pop_errors_failed", exchange=collector.name)
-        return ()
-    if len(raw) <= _MAX_COLLECTOR_ERRORS:
-        return raw
-    rest = len(raw) - _MAX_COLLECTOR_ERRORS
-    _log.warning(
-        "collector_errors_truncated",
-        exchange=collector.name,
-        total=len(raw),
-        kept=_MAX_COLLECTOR_ERRORS,
-    )
-    return (
-        *raw[:_MAX_COLLECTOR_ERRORS],
-        f"{collector.name}: 另有 {rest} 条采集错误未列出（见日志）",
-    )
-
-
-def _health(collector: ExchangeCollector, scan: ExchangeScan) -> DataHealth:
-    """采集器自报的健康，叠加本轮结果：该所整体失败时不管自报如何都判为不可用。
-
-    采集器按「请求」统计，看不到 HTTP 之外的失败（响应结构变了、整所超时），
-    一轮只失败一两个关键请求时也还没到它的连续失败阈值——但对用户来说这一所本轮就是没数据。
-    """
-    try:
-        h = collector.health()
-    except Exception as exc:
-        _log.exception("health_failed", exchange=collector.name)
-        return DataHealth(
-            source=collector.name, ok=False, last_ok_ms=None, latency_ms=None, error=_describe(exc)
-        )
-    if scan.failure is not None and h.ok:
-        _log.warning("health_overridden", source=h.source, failure=scan.failure)
-    ok = h.ok and scan.failure is None
-    error = None if ok else (scan.failure or h.error)
-    return DataHealth(
-        source=h.source, ok=ok, last_ok_ms=h.last_ok_ms, latency_ms=h.latency_ms, error=error
-    )
 
 
 def _listed(candidates: Sequence[SqueezeCandidate], rules: SqueezeRules) -> list[SqueezeCandidate]:
@@ -268,10 +229,16 @@ def _run_record(
 
 
 def _build_block(
-    repo: SqueezeRepo, run_id: int, record: RunRecord, merged: MergeResult, rules: SqueezeRules
+    repo: SqueezeRepo,
+    run_id: int,
+    record: RunRecord,
+    merged: MergeResult,
+    rules: SqueezeRules,
+    give_up_h: float,
 ) -> SqueezeBlock:
     """从库里读回最近信号与统计，组装 squeeze 块。"""
-    stats_since = record.finished_ms - rules.signals.stats_days * _DAY_MS
+    signal_rules, now_ms = rules.signals, record.finished_ms
+    perf_since = now_ms - max(signal_rules.perf_periods_d, default=0) * _DAY_MS
     run = RunInfo(
         id=str(run_id),
         started_ms=record.started_ms,
@@ -282,14 +249,61 @@ def _build_block(
         deep_scanned=ExchangeCounts(binance=record.deep_binance, okx=record.deep_okx),
         errors=record.errors,
     )
+    signals = tuple(
+        # 与本轮回填用同一个时刻判断：否则会把「这一轮还试过」的窗口说成已放弃。
+        to_signal_row(s, given_up_h=expired_windows(s, signal_rules, run.started_ms, give_up_h))
+        for s in repo.recent_signals(signal_rules.max_rows)
+    )
     return SqueezeBlock(
         run=run,
         rules=rules,
         candidates=merged.candidates,
         dual=merged.dual,
-        signals=tuple(to_signal_row(s) for s in repo.recent_signals(rules.signals.max_rows)),
-        stage_stats=stage_stats(repo.signals_since(stats_since), rules),
+        signals=signals,
+        stage_stats=stage_stats(
+            repo.signals_since(now_ms - signal_rules.stats_days * _DAY_MS), rules
+        ),
+        stage_perf=stage_perf(
+            repo.signals_since(perf_since, rule_version=rules.rule_version), rules, now_ms=now_ms
+        ),
     )
+
+
+def _apply_stages(
+    repo: SqueezeRepo, scans: Sequence[ExchangeScan], rules: SqueezeRules, now_ms: int
+) -> tuple[StageTracking, MergeResult]:
+    """对照阶段记录（整体失败的交易所不交进去，它的记录原样不动），再挑出榜单并做双所合并。"""
+    tracking = follow_stages(
+        repo,
+        {s.exchange: s.candidates for s in scans if s.failure is None},
+        rules.signals,
+        now_ms=now_ms,
+        understated=frozenset(key for s in scans for key in s.understated),
+    )
+    candidates = tracking.stamp([c for s in scans for c in s.candidates])
+    return tracking, merge_dual(_listed(candidates, rules), rules)
+
+
+def _persist(
+    repo: SqueezeRepo,
+    record: RunRecord,
+    merged: MergeResult,
+    tracking: StageTracking,
+    rules: SqueezeRules,
+) -> tuple[int, tuple[int, ...]]:
+    """本轮落库，返回（扫描 id，新信号 id）。先写信号后写阶段记录，理由见 `follow_stages`。"""
+    run_id = repo.save_run(record)
+    repo.replace_candidates(run_id, merged.candidates)
+    new_signals = record_signals(
+        repo,
+        run_id,
+        merged.candidates,
+        rules.signals,
+        now_ms=record.started_ms,
+        entries=tracking.entries,
+    )
+    repo.save_stage_spells(tracking.spells)
+    return run_id, new_signals
 
 
 async def run_scan(
@@ -310,34 +324,35 @@ async def run_scan(
     by_name: dict[str, ExchangeCollector] = {_exchange_of(c): c for c in collectors}
     if len(by_name) != len(collectors):
         raise ValueError("同一交易所的采集器重复")
-    started_ms = clock.now_ms()
-    limits = budget or ScanBudget()
+    started_ms, limits = clock.now_ms(), budget or ScanBudget()
     scans = await asyncio.gather(
         *(_scan_within_budget(c, rules, started_ms, limits) for c in collectors)
     )
-    merged = merge_dual(_listed([c for s in scans for c in s.candidates], rules), rules)
+    tracking, merged = _apply_stages(repo, scans, rules, started_ms)
     report = await backfill(repo, by_name, rules.signals, now_ms=started_ms, cfg=backfill_cfg)
 
-    collector_errors = tuple(e for c in collectors for e in _drain_errors(c))
+    collector_errors = tuple(e for c in collectors for e in drain_errors(c))
     errors = (*(e for s in scans for e in s.errors), *report.errors, *collector_errors)
     record = _run_record(scans, rules, started_ms, clock.now_ms(), errors)
-    run_id = repo.save_run(record)
-    repo.replace_candidates(run_id, merged.candidates)
-    new_signals = record_signals(repo, run_id, merged.candidates, rules.signals, now_ms=started_ms)
-    block = _build_block(repo, run_id, record, merged, rules)
-    core = CoreBlock(
-        data_health=tuple(_health(c, s) for c, s in zip(collectors, scans, strict=True)),
-        notices=(),
-    )
+    run_id, new_signals = _persist(repo, record, merged, tracking, rules)
+    block = _build_block(repo, run_id, record, merged, rules, backfill_cfg.give_up_h)
+    health = tuple(source_health(c, s.failure) for c, s in zip(collectors, scans, strict=True))
     _log.info(
         "scan_finished",
         run_id=run_id,
         duration_ms=block.run.duration_ms,
         candidates=len(merged.candidates),
         dual=len(merged.dual),
+        stage_entries=len(tracking.entries),
+        stage_drops_held=len(tracking.held),
         new_signals=len(new_signals),
         backfilled=report.filled,
         backfill_skipped=report.skipped,
+        perf_rows=len(block.stage_perf),
         errors=len(errors),
     )
-    return ScanResult(squeeze=block, core=core)
+    return ScanResult(
+        squeeze=block,
+        core=CoreBlock(data_health=health, notices=()),
+        scored=tuple(s.exchange for s in scans if s.candidates),
+    )

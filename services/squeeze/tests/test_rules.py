@@ -1,6 +1,7 @@
-"""规则文件：内置 v0.1 的数值与规格 4.2 一致；写错的规则启动即报错。"""
+"""规则文件：内置 v0.2 的数值与规格 4.2 一致；旧文件仍可加载；写错的规则启动即报错。"""
 
 import json
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ def _tiers(tiers: Any) -> list[tuple[float, int]]:
 
 def test_builtin_rules_match_spec(rules: SqueezeRules) -> None:
     f = rules.factors
-    assert rules.rule_version == "v0.1"
+    assert rules.rule_version == "v0.2"
     assert rules.score_cap == 100
     assert f.f1.no_spot_score == 20
     assert [(s.interval_h, s.score) for s in f.f1.interval_scores] == [(1, 14), (4, 12)]
@@ -41,6 +42,30 @@ def test_builtin_baselines(rules: SqueezeRules) -> None:
     assert (d.neg_funding_lte_pct, d.funding_diff_gte_pct) == (-0.01, 0.02)
     assert (s.cooldown_h, s.windows_h, s.settle_delay_min) == (6.0, (4, 24, 48, 72), 15)
     assert (s.min_kline_coverage_pct, s.stats_days, s.max_rows) == (90.0, 7, 200)
+    assert (s.repeat_in_stage, s.stage_gap_min, s.perf_periods_d) == (False, 30, (7, 90))
+
+
+def _builtin(name: str) -> dict[str, Any]:
+    raw = resources.files("squeeze.rules").joinpath(name).read_text("utf-8")
+    data: dict[str, Any] = json.loads(raw)
+    return data
+
+
+def test_v0_2_only_changes_when_signals_are_recorded() -> None:
+    """评分、阶段与文案一字未动：两版的分数可以直接比，变的只有信号口径。"""
+    old, new = _builtin("v0_1.json"), _builtin("v0_2.json")
+    assert (old.pop("rule_version"), new.pop("rule_version")) == ("v0.1", "v0.2")
+    added = {k: v for k, v in new["signals"].items() if k not in old["signals"]}
+    assert added == {"repeat_in_stage": False, "stage_gap_min": 30, "perf_periods_d": [7, 90]}
+    kept = {k: v for k, v in new["signals"].items() if k in old["signals"]}
+    assert {**new, "signals": kept} == old
+
+
+def test_previous_rule_file_still_loads_with_its_old_behaviour(tmp_path: Path) -> None:
+    path = tmp_path / "v0_1.json"
+    path.write_text(json.dumps(_builtin("v0_1.json")), encoding="utf-8")
+    s = load_rules(path).signals
+    assert (s.repeat_in_stage, s.stage_gap_min, s.perf_periods_d) == (True, 0, ())
 
 
 def _mutated(rules: SqueezeRules, path: tuple[str | int, ...], value: Any) -> str:

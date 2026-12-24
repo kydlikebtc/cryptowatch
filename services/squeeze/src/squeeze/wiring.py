@@ -11,11 +11,13 @@ from common.logging import get_logger
 from contract import SignalRules
 from squeeze.app import App
 from squeeze.attribution import BackfillConfig
+from squeeze.budget import check_scan_budget, check_stage_gap
 from squeeze.config import Settings
 from squeeze.domain import ExchangeCollector
 from squeeze.publisher import PublishConfig, Publisher
 from squeeze.rules import load_rules
 from squeeze.scan import ScanBudget
+from squeeze.status import StatusFile
 from squeeze.storage import SqueezeRepo, create_db_engine
 
 _log = get_logger(__name__)
@@ -64,8 +66,10 @@ def build_app(
     client: httpx.AsyncClient,
     clock: Clock,
 ) -> App:
-    """按配置装配一轮扫描的依赖（规则加载或数据库初始化失败会直接抛出）。"""
-    rules = load_rules(settings.rules_path)  # 先验规则：失败时还没打开数据库，无需清理
+    """按配置装配一轮扫描的依赖（规则加载、启动自检或数据库初始化失败会直接抛出）。"""
+    rules = load_rules(settings.rules_path)  # 先验规则与配置：失败时还没打开数据库，无需清理
+    check_stage_gap(settings, rules.signals)
+    check_scan_budget(collectors, settings, rules)
     return App(
         collectors=collectors,
         repo=SqueezeRepo(create_db_engine(settings.db_url)),
@@ -81,14 +85,16 @@ def build_app(
         ),
         scan_budget=ScanBudget(exchange_s=settings.interval_s * settings.scan_budget_ratio),
         retention_ms=retention_ms(settings, rules.signals),
+        status=StatusFile(settings.status_path),
     )
 
 
 def retention_ms(settings: Settings, signals: SignalRules) -> int:
-    """保留期（毫秒）：取配置值，但不低于阶段统计与归因回填还要用到的最长回看期。"""
+    """保留期（毫秒）：取配置值，但不低于阶段统计、阶段表现与归因回填还要用到的最长回看期。"""
     longest_h = max(signals.windows_h)
     backfill_h = longest_h + 2 * max(settings.backfill_give_up_h, longest_h)
-    floor_ms = int(max(signals.stats_days * _DAY_MS, backfill_h * _HOUR_MS)) + _DAY_MS
+    recent_ms = int(max(signals.stats_days * _DAY_MS, backfill_h * _HOUR_MS)) + _DAY_MS
+    floor_ms = max(recent_ms, max(signals.perf_periods_d, default=0) * _DAY_MS)
     wanted_ms = int(settings.retention_days * _DAY_MS)
     if wanted_ms < floor_ms:
         _log.warning(

@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import cast
 
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, Select, delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from common.logging import get_logger
 from contract import Exchange, SqueezeCandidate, StageCode
@@ -23,6 +24,7 @@ from squeeze.storage.models import (
     OutcomeRow,
     RunRow,
     SignalRow,
+    StageSpellRow,
 )
 from squeeze.storage.records import (
     OutcomeValues,
@@ -30,6 +32,7 @@ from squeeze.storage.records import (
     RunRecord,
     SignalDraft,
     SignalKey,
+    StageSpell,
     StoredSignal,
 )
 
@@ -50,6 +53,7 @@ def _to_stored(row: SignalRow, outcomes: Sequence[OutcomeRow]) -> StoredSignal:
             (o.window_h, OutcomeValues(o.ret_pct, o.mfe_pct, o.mae_pct, o.filled_ms))
             for o in sorted(outcomes, key=lambda o: o.window_h)
         ),
+        prev_stage_code=cast("StageCode | None", row.prev_stage_code),
     )
 
 
@@ -144,6 +148,7 @@ class SqueezeRepo:
                 price=d.price,
                 triggered_ms=d.triggered_ms,
                 snapshot_json=d.snapshot_json,
+                prev_stage_code=d.prev_stage_code,
             )
             for d in drafts
         ]
@@ -171,42 +176,84 @@ class SqueezeRepo:
         with self._session() as session:
             return {(ex, inst, stage): ts for ex, inst, stage, ts in session.execute(stmt)}
 
-    def _load_signals(
-        self, session: Session, rows: Sequence[SignalRow]
-    ) -> tuple[StoredSignal, ...]:
-        ids = [r.id for r in rows]
+    def _load_signals(self, stmt: Select[SignalRow]) -> tuple[StoredSignal, ...]:
+        """执行一条选信号的语句，连同各自的归因结果一起返回，顺序同语句。
+
+        归因用同一条语句做子查询，不拼一长串 id：按 90 天统计时会撞上 SQLite 的参数个数上限。
+        """
+        ids = stmt.with_only_columns(SignalRow.id)
         outcomes: dict[int, list[OutcomeRow]] = {}
-        if ids:
-            stmt = select(OutcomeRow).where(OutcomeRow.signal_id.in_(ids))
-            for outcome in session.scalars(stmt):
-                outcomes.setdefault(outcome.signal_id, []).append(outcome)
+        with self._session() as session:
+            rows = session.scalars(stmt).all()
+            if rows:
+                for o in session.scalars(select(OutcomeRow).where(OutcomeRow.signal_id.in_(ids))):
+                    outcomes.setdefault(o.signal_id, []).append(o)
         return tuple(_to_stored(r, outcomes.get(r.id, ())) for r in rows)
 
     def recent_signals(self, limit: int) -> tuple[StoredSignal, ...]:
         """最近 `limit` 条信号，按触发时间倒序（同刻按 id 倒序）。"""
-        stmt = (
+        return self._load_signals(
             select(SignalRow)
             .order_by(SignalRow.triggered_ms.desc(), SignalRow.id.desc())
             .limit(limit)
         )
-        with self._session() as session:
-            return self._load_signals(session, session.scalars(stmt).all())
 
-    def signals_since(self, since_ms: int) -> tuple[StoredSignal, ...]:
-        """触发时刻 ≥ `since_ms` 的全部信号，按触发时间倒序。"""
+    def signals_since(
+        self, since_ms: int, *, rule_version: str | None = None
+    ) -> tuple[StoredSignal, ...]:
+        """触发时刻 ≥ `since_ms` 的全部信号，按触发时间倒序；给了规则版本就只取那一版记下的。"""
         stmt = (
             select(SignalRow)
             .where(SignalRow.triggered_ms >= since_ms)
             .order_by(SignalRow.triggered_ms.desc(), SignalRow.id.desc())
         )
-        with self._session() as session:
-            return self._load_signals(session, session.scalars(stmt).all())
+        if rule_version is not None:
+            runs = select(RunRow.id).where(RunRow.rule_version == rule_version)
+            stmt = stmt.where(SignalRow.run_id.in_(runs))
+        return self._load_signals(stmt)
 
     def signal_snapshot(self, signal_id: int) -> str | None:
         """信号触发时冻结的候选快照 JSON。"""
         with self._session() as session:
             row = session.get(SignalRow, signal_id)
         return None if row is None else row.snapshot_json
+
+    # ------------------------------------------------------------ stage_spells
+
+    def stage_spells(self) -> tuple[StageSpell, ...]:
+        """每个合约最近一次停留的阶段，按（交易所, 合约）排序。"""
+        stmt = select(StageSpellRow).order_by(StageSpellRow.exchange, StageSpellRow.inst_id)
+        with self._session() as session:
+            rows = session.scalars(stmt).all()
+        return tuple(
+            StageSpell(
+                exchange=cast("Exchange", row.exchange),
+                inst_id=row.inst_id,
+                stage_code=cast("StageCode", row.stage_code),
+                entered_ms=row.entered_ms,
+                last_seen_ms=row.last_seen_ms,
+            )
+            for row in rows
+        )
+
+    def save_stage_spells(self, spells: Sequence[StageSpell]) -> None:
+        """按合约覆盖写入；没给到的合约原样不动。"""
+        if not spells:
+            return
+        with self._session.begin() as session:
+            # 先整表读进会话：之后逐行 merge 只比对内存，不再每行查一次库。
+            known = session.scalars(select(StageSpellRow)).all()
+            for spell in spells:
+                session.merge(
+                    StageSpellRow(
+                        exchange=spell.exchange,
+                        inst_id=spell.inst_id,
+                        stage_code=spell.stage_code,
+                        entered_ms=spell.entered_ms,
+                        last_seen_ms=spell.last_seen_ms,
+                    )
+                )
+        _log.debug("stage_spells_saved", written=len(spells), known=len(known))
 
     # ------------------------------------------------------------ outcomes
 
@@ -275,7 +322,8 @@ class SqueezeRepo:
     # ------------------------------------------------------------ 保留期
 
     def prune_before(self, cutoff_ms: int) -> PruneReport:
-        """删除 `cutoff_ms` 之前触发的信号（连同归因与放弃标记）和不再被引用的旧扫描记录。
+        """删除 `cutoff_ms` 之前触发的信号（连同归因与放弃标记）、不再被引用的旧扫描记录，
+        以及之后再没见过的合约的阶段记录。
 
         同一事务；`candidates`（每轮整表替换）不动，仍被它或保留信号引用的 run 也不删。
 
@@ -289,23 +337,19 @@ class SqueezeRepo:
             delete(GiveUpRow).where(GiveUpRow.signal_id.in_(old_signals)),
             delete(SignalRow).where(SignalRow.triggered_ms < cutoff_ms),
             delete(RunRow).where(RunRow.finished_ms < cutoff_ms, RunRow.id.not_in(referenced)),
+            delete(StageSpellRow).where(StageSpellRow.last_seen_ms < cutoff_ms),
         )
         try:
             with self._session.begin() as session:
-                outcomes, give_ups, signals, runs = (
+                outcomes, give_ups, signals, runs, spells = (
                     int(session.execute(step).rowcount)  # type: ignore[attr-defined]
                     for step in steps
                 )
         except SQLAlchemyError as exc:
             _log.exception("prune_failed", cutoff_ms=cutoff_ms)
             raise StorageError(f"保留期清理失败: {type(exc).__name__}") from exc
-        report = PruneReport(runs=runs, signals=signals, outcomes=outcomes, give_ups=give_ups)
-        _log.info(
-            "pruned",
-            cutoff_ms=cutoff_ms,
-            runs=runs,
-            signals=signals,
-            outcomes=outcomes,
-            give_ups=give_ups,
+        report = PruneReport(
+            runs=runs, signals=signals, outcomes=outcomes, give_ups=give_ups, spells=spells
         )
+        _log.info("pruned", cutoff_ms=cutoff_ms, **asdict(report))
         return report

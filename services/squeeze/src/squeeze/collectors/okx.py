@@ -15,7 +15,7 @@ from squeeze.collectors.deep import ErrorLog, collect_parts, describe, guarded, 
 from squeeze.collectors.errors import CollectorError, ExchangeApiError, RetryableResponseError
 from squeeze.collectors.http import HttpClient, Params
 from squeeze.collectors.parsing import as_list, as_mapping, sorted_klines
-from squeeze.domain import DeepRow, Kline, MarketRow, OiPoint, SourceHealth
+from squeeze.domain import DeepRow, Kline, MarketRow, OiPoint, ScanLoad, SourceHealth
 
 __all__ = ["GROUP_PUBLIC", "GROUP_RUBIK", "OkxCollector"]
 
@@ -37,6 +37,10 @@ _TAKER_UNIT_USD: Final = "2"
 _TAKER_ROWS: Final = 3
 _RATIO_ROWS: Final = 1
 _PAGE_SLACK: Final = 2
+# 每轮的固定请求：全市场 5 个、现货清单 1 个、深扫共用 2 个；每个合约：K 线 2 个、rubik 统计 4 个。
+_SHARED_REQUESTS: Final = 8
+_PUBLIC_PARTS: Final = 2
+_RUBIK_PARTS: Final = 4
 _RUBIK = "/api/v5/rubik/stat"
 _P_OI_HIST: Final = f"{_RUBIK}/contracts/open-interest-history"
 _P_TOP_POS: Final = f"{_RUBIK}/contracts/long-short-position-ratio-contract-top-trader"
@@ -149,6 +153,15 @@ class OkxCollector:
     def pop_errors(self) -> tuple[str, ...]:
         """取走并清空自上次调用以来的错误摘要（供引擎写进 `run.errors`）。"""
         return self._errors.pop()
+
+    def scan_loads(self, symbols: int) -> tuple[ScanLoad, ...]:
+        """深扫 `symbols` 个合约的一轮在各限流分组上的开销；这里每个请求都算 1。"""
+        s = self._settings
+        public = _SHARED_REQUESTS + symbols * _PUBLIC_PARTS
+        return (
+            ScanLoad(GROUP_PUBLIC, public, s.okx_public_rps, s.okx_public_burst),
+            ScanLoad(GROUP_RUBIK, symbols * _RUBIK_PARTS, s.okx_rubik_rps, s.okx_rubik_burst),
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()

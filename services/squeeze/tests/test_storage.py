@@ -1,5 +1,6 @@
 """SQLAlchemy 仓储：runs / candidates / signals / signal_outcomes。"""
 
+import dataclasses
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +16,7 @@ from squeeze.storage import (
     RunRecord,
     SignalDraft,
     SqueezeRepo,
+    StageSpell,
     StorageError,
     create_db_engine,
 )
@@ -224,3 +226,71 @@ def test_prune_keeps_old_run_still_referenced_by_candidates(
     report = repo.prune_before(10_000)
     assert report.runs == 0
     assert repo.load_run(run_id) is not None
+
+
+# ---------------------------------------------------------------- 阶段停留、来源阶段与按版本查询
+
+
+def _spell(inst_id: str, stage: str, entered_ms: int | None, last_seen_ms: int) -> StageSpell:
+    return StageSpell(
+        exchange="binance",
+        inst_id=inst_id,
+        stage_code=stage,  # type: ignore[arg-type]
+        entered_ms=entered_ms,
+        last_seen_ms=last_seen_ms,
+    )
+
+
+def test_stage_spells_are_upserted_per_contract(repo: SqueezeRepo) -> None:
+    assert repo.stage_spells() == ()
+    unknown = _spell("AAAUSDT", "STEALTH", None, NOW)  # 进入时刻不明：如实存空
+    other = _spell("BBBUSDT", "WATCH", NOW - 5, NOW)
+    repo.save_stage_spells([unknown, other])
+    assert set(repo.stage_spells()) == {unknown, other}
+
+    moved = _spell("AAAUSDT", "IGNITE", NOW + 9, NOW + 9)
+    okx = dataclasses.replace(moved, exchange="okx")
+    repo.save_stage_spells([moved, okx])
+    repo.save_stage_spells([])
+    assert set(repo.stage_spells()) == {moved, okx, other}
+
+
+def test_prev_stage_is_stored_with_the_signal(repo: SqueezeRepo) -> None:
+    run_id = repo.save_run(RUN)
+    first = dataclasses.replace(_draft("AAA"), prev_stage_code="WATCH")
+    repo.insert_signals(run_id, [first, _draft("BBB")])
+    assert {s.sym: s.prev_stage_code for s in repo.recent_signals(10)} == {
+        "AAA": "WATCH",
+        "BBB": None,
+    }
+
+
+def test_signals_can_be_limited_to_one_rule_version(repo: SqueezeRepo) -> None:
+    old = repo.save_run(RUN)
+    new = repo.save_run(dataclasses.replace(RUN, rule_version="v0.2"))
+    (old_id,) = repo.insert_signals(old, [_draft("AAA")])
+    (early, late) = repo.insert_signals(new, [_draft("BBB", triggered_ms=NOW - 9), _draft("CCC")])
+    values = OutcomeValues(ret_pct=1.0, mfe_pct=2.0, mae_pct=-1.0, filled_ms=NOW)
+    repo.save_outcome(late, 4, values)
+
+    assert [s.id for s in repo.signals_since(0, rule_version="v0.2")] == [late, early]
+    assert repo.signals_since(0, rule_version="v0.2")[0].outcome(4) == values
+    assert [s.id for s in repo.signals_since(NOW, rule_version="v0.2")] == [late]
+    assert [s.id for s in repo.signals_since(0, rule_version="v0.1")] == [old_id]
+    assert {s.id for s in repo.signals_since(0)} == {old_id, early, late}
+
+
+def test_outcomes_only_attach_to_the_rows_within_the_limit(repo: SqueezeRepo) -> None:
+    run_id = repo.save_run(RUN)
+    ids = repo.insert_signals(run_id, [_draft(f"S{i}", triggered_ms=NOW + i) for i in range(5)])
+    for signal_id in ids:
+        repo.save_outcome(signal_id, 4, OutcomeValues(float(signal_id), 1.0, -1.0, NOW))
+    recent = repo.recent_signals(2)
+    assert [(s.id, s.outcomes[0][1].ret_pct) for s in recent] == [(5, 5.0), (4, 4.0)]
+
+
+def test_prune_drops_spells_of_contracts_long_gone(repo: SqueezeRepo) -> None:
+    gone, seen = _spell("AAAUSDT", "WATCH", 500, 9_999), _spell("BBBUSDT", "WATCH", 500, 10_000)
+    repo.save_stage_spells([gone, seen])
+    assert repo.prune_before(10_000).spells == 1
+    assert repo.stage_spells() == (seen,)

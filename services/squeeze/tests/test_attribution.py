@@ -14,11 +14,18 @@ from squeeze.attribution import (
     BackfillConfig,
     backfill,
     compute_outcome,
+    expired_windows,
     is_due,
     window_bounds,
 )
 from squeeze.domain import Kline
-from squeeze.storage import RunRecord, SignalDraft, SqueezeRepo, create_db_engine
+from squeeze.storage import (
+    OutcomeValues,
+    RunRecord,
+    SignalDraft,
+    SqueezeRepo,
+    create_db_engine,
+)
 from squeeze.testing import FakeCollector, make_klines
 
 M15 = KLINE_15M_MS
@@ -392,3 +399,23 @@ async def test_last_window_give_up_is_still_noticed_after_the_horizon(
     )
     assert report.given_up == 4
     assert repo.given_up_windows(0) == frozenset((signal_id, w) for w in (4, 24, 48, 72))
+
+
+def test_expired_windows_are_exactly_those_never_retried(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    """页面据此写「数据不全，已放弃回填」：有结果的不算，还会再试的也不算。"""
+    signal_id = _signal(repo)
+    repo.save_outcome(signal_id, 4, OutcomeValues(1.0, 2.0, -1.0, T0 + 5 * HOUR_MS))
+    (signal,) = repo.recent_signals(1)
+    deadline = T0 + (24 + 48) * HOUR_MS + 15 * 60_000
+
+    def expired(now_ms: int) -> tuple[int, ...]:
+        return expired_windows(signal, rules.signals, now_ms, CFG.give_up_h)
+
+    assert expired(T0 + 25 * HOUR_MS) == ()
+    assert expired(deadline) == ()  # 期限当刻还会再试一次
+    assert expired(deadline + 1) == (24,)
+    # 早过了回看期、库里也没有放弃标记的老信号：同样说清楚不会再有结果。
+    assert expired(T0 + 60 * 24 * HOUR_MS) == (24, 48, 72)
+    assert repo.given_up_windows(0) == frozenset()

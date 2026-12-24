@@ -21,7 +21,9 @@ __all__ = ["DEFAULT_RULES_FILE", "SUPPORTED_WINDOWS_H", "RulesError", "load_rule
 
 _log = get_logger(__name__)
 
-DEFAULT_RULES_FILE: Final = "v0_1.json"
+DEFAULT_RULES_FILE: Final = "v0_2.json"
+"""内置的现行规则。v0.2 与 v0.1 的评分、阶段、文案相同，只把信号改成「进入阶段时才记」。
+旧文件保留在包里，要回到旧行为时用 `SQUEEZE_RULES_PATH` 指过去。"""
 SUPPORTED_WINDOWS_H: Final = (4, 24, 48, 72)
 """契约 `SignalOutcomes` 固定的四个窗口；规则里的 windows_h 只能从中取。"""
 _STAGE_CODES: Final = frozenset({"PUMPING", "IGNITE", "STEALTH", "WASHOUT", "WATCH"})
@@ -97,7 +99,7 @@ def parse_rules(raw: str | bytes, *, source: str) -> SqueezeRules:
 
 
 def load_rules(path: Path | None = None) -> SqueezeRules:
-    """加载规则；`path` 为空时用包内置的 v0.1。
+    """加载规则；`path` 为空时用包内置的 `DEFAULT_RULES_FILE`。
 
     Raises:
         RulesError: 文件读不到或内容非法。

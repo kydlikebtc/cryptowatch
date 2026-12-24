@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from contract import SqueezeRules, StageCode, StageMeta, StageThresholds
+
+STAGE_ORDER: Final[tuple[StageCode, ...]] = ("PUMPING", "IGNITE", "STEALTH", "WASHOUT", "WATCH")
+"""判定顺序，命中即止。PUMPING 只看涨幅；其余的，少算了分只会让结果往后挪、不会往前。"""
 
 
 def decide_stage(

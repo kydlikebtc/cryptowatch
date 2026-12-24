@@ -1,8 +1,10 @@
-"""信号：非 WATCH 写入、冷却期去重、快照冻结。"""
+"""信号：进入非 WATCH 阶段时写入、冷却期去重、快照冻结。"""
 
 import json
-from collections.abc import Iterator
+import logging
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,7 +12,13 @@ from contract import SqueezeCandidate, SqueezeRules, StageCode
 from squeeze.candidate import build_candidate
 from squeeze.domain import DeepRow
 from squeeze.signals import plan_signals, record_signals, to_signal_row
-from squeeze.storage import OutcomeValues, RunRecord, SqueezeRepo, create_db_engine
+from squeeze.storage import (
+    ContractKey,
+    OutcomeValues,
+    RunRecord,
+    SqueezeRepo,
+    create_db_engine,
+)
 from squeeze.testing import make_market
 
 NOW = 1_800_000_000_000
@@ -44,6 +52,13 @@ def _run(repo: SqueezeRepo) -> int:
             errors=(),
         )
     )
+
+
+def _entered(
+    cands: Sequence[SqueezeCandidate], prev: StageCode | None = "WATCH"
+) -> dict[ContractKey, StageCode | None]:
+    """把这些候选都当成本轮刚从 `prev` 进入的。"""
+    return {(c.exchange, c.inst_id): prev for c in cands}
 
 
 def test_watch_candidates_never_signal(rules: SqueezeRules) -> None:
@@ -82,23 +97,93 @@ def test_duplicates_within_one_round_collapse(rules: SqueezeRules) -> None:
     assert len(plan_signals([cand, cand], {}, now_ms=NOW, cooldown_h=6.0)) == 1
 
 
-def test_record_signals_dedupes_against_database(repo: SqueezeRepo, rules: SqueezeRules) -> None:
-    cands = [_cand(rules, "S", "STEALTH"), _cand(rules, "P", "PUMPING"), _cand(rules, "W", "WATCH")]
-    signal_rules = rules.signals
-    run_id = _run(repo)
-    assert len(record_signals(repo, run_id, cands, signal_rules, now_ms=NOW)) == 2
-    assert record_signals(repo, run_id, cands, signal_rules, now_ms=NOW + HOUR_MS) == ()
+def test_staying_in_a_stage_never_signals_again(rules: SqueezeRules) -> None:
+    """v0.2：停留多久都不再记；只有进入的那一刻记一条，并写明从哪个阶段来。"""
+    staying, entering, fresh = (_cand(rules, s, "STEALTH") for s in ("OLD", "NEW", "1ST"))
+    entries = {**_entered([entering], "WASHOUT"), **_entered([fresh], None)}
+    drafts = plan_signals(
+        [staying, entering, fresh],
+        {},
+        now_ms=NOW,
+        cooldown_h=6.0,
+        repeat_in_stage=False,
+        entries=entries,
+    )
+    assert [(d.sym, d.prev_stage_code) for d in drafts] == [("NEW", "WASHOUT"), ("1ST", None)]
 
+
+def test_repeat_in_stage_keeps_the_old_behaviour(rules: SqueezeRules) -> None:
+    """旧规则文件：不看有没有进入，过了冷却期就再记一条；恰好进入时照样写明来源。"""
+    staying, entering = _cand(rules, "OLD", "STEALTH"), _cand(rules, "NEW", "STEALTH")
+    drafts = plan_signals(
+        [staying, entering],
+        {},
+        now_ms=NOW,
+        cooldown_h=6.0,
+        repeat_in_stage=True,
+        entries=_entered([entering]),
+    )
+    assert [(d.sym, d.prev_stage_code) for d in drafts] == [("OLD", None), ("NEW", "WATCH")]
+
+
+def test_entering_watch_is_not_a_signal(rules: SqueezeRules) -> None:
+    cand = _cand(rules, "W", "WATCH")
+    entries = _entered([cand], "STEALTH")
+    assert (
+        plan_signals([cand], {}, now_ms=NOW, cooldown_h=6.0, repeat_in_stage=False, entries=entries)
+        == ()
+    )
+
+
+def test_record_signals_dedupes_against_database(repo: SqueezeRepo, rules: SqueezeRules) -> None:
+    """来回抖动：冷却期内再次进入同一阶段不重复记，换到别的阶段照记。"""
+    cands = [_cand(rules, "S", "STEALTH"), _cand(rules, "P", "PUMPING"), _cand(rules, "W", "WATCH")]
+    run_id = _run(repo)
+
+    def record(items: Sequence[SqueezeCandidate], now_ms: int) -> tuple[int, ...]:
+        return record_signals(
+            repo, run_id, items, rules.signals, now_ms=now_ms, entries=_entered(items)
+        )
+
+    assert len(record(cands, NOW)) == 2
+    assert record(cands, NOW + HOUR_MS) == ()
     moved = [cands[0].model_copy(update={"stage_code": "IGNITE"})]
-    assert len(record_signals(repo, run_id, moved, signal_rules, now_ms=NOW + HOUR_MS)) == 1
-    later = NOW + 6 * HOUR_MS
-    assert len(record_signals(repo, run_id, cands, signal_rules, now_ms=later)) == 2
+    assert len(record(moved, NOW + HOUR_MS)) == 1
+    assert len(record(cands, NOW + 6 * HOUR_MS)) == 2
     assert len(repo.recent_signals(100)) == 5
+
+
+def test_recording_logs_why_nothing_or_little_was_written(
+    repo: SqueezeRepo, rules: SqueezeRules, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    staying, entering, cooling = (_cand(rules, s, "STEALTH") for s in ("OLD", "NEW", "HOT"))
+    watch, run_id = _cand(rules, "W", "WATCH"), _run(repo)
+    record_signals(repo, run_id, [cooling], rules.signals, now_ms=NOW, entries=_entered([cooling]))
+    caplog.clear()
+    record_signals(
+        repo,
+        run_id,
+        [staying, entering, cooling, watch],
+        rules.signals,
+        now_ms=NOW + HOUR_MS,
+        entries=_entered([entering, cooling, watch]),
+    )
+    (ctx,) = _events(caplog, "signals_recorded")
+    assert (ctx["active_candidates"], ctx["entered"], ctx["written"]) == (3, 2, 1)
+    assert (ctx["staying"], ctx["suppressed_by_cooldown"]) == (1, 1)
+    assert ctx["repeat_in_stage"] is False
+
+
+def _events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, Any]]:
+    return [vars(r)["ctx"] for r in caplog.records if r.getMessage() == name]
 
 
 def test_snapshot_is_frozen_at_trigger_time(repo: SqueezeRepo, rules: SqueezeRules) -> None:
     cand = _cand(rules, "S", "STEALTH", price=2.0)
-    (signal_id,) = record_signals(repo, _run(repo), [cand], rules.signals, now_ms=NOW)
+    (signal_id,) = record_signals(
+        repo, _run(repo), [cand], rules.signals, now_ms=NOW, entries=_entered([cand])
+    )
     snapshot = repo.signal_snapshot(signal_id)
     assert snapshot is not None
     assert SqueezeCandidate.model_validate_json(snapshot) == cand
@@ -106,12 +191,15 @@ def test_snapshot_is_frozen_at_trigger_time(repo: SqueezeRepo, rules: SqueezeRul
 
 def test_to_signal_row_maps_windows(repo: SqueezeRepo, rules: SqueezeRules) -> None:
     cand = _cand(rules, "S", "STEALTH")
-    (signal_id,) = record_signals(repo, _run(repo), [cand], rules.signals, now_ms=NOW)
+    (signal_id,) = record_signals(
+        repo, _run(repo), [cand], rules.signals, now_ms=NOW, entries=_entered([cand])
+    )
     repo.save_outcome(signal_id, 4, OutcomeValues(1.0, 2.0, -1.0, NOW + 5 * HOUR_MS))
     repo.save_outcome(signal_id, 72, OutcomeValues(3.0, 4.0, -2.0, NOW + 73 * HOUR_MS))
-    row = to_signal_row(repo.recent_signals(1)[0])
+    row = to_signal_row(repo.recent_signals(1)[0], given_up_h=(24, 48))
     assert (row.id, row.exchange, row.sym, row.stage_code) == ("1", "binance", "S", "STEALTH")
     assert (row.score, row.price, row.triggered_ms) == (61, 2.0, NOW)
+    assert (row.prev_stage_code, row.given_up_h) == ("WATCH", (24, 48))
     dumped = row.model_dump(mode="json")["outcomes"]
     assert dumped["4h"] == {
         "ret_pct": 1.0,

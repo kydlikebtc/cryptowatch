@@ -80,6 +80,7 @@ COPY --from=admin-web /repo/web/dist-admin /srv/admin
 COPY --chmod=0755 ops/backup.sh ops/restore.sh ops/backup-lib.sh /usr/local/bin/
 COPY --chmod=0755 ops/market-healthcheck.py /usr/local/bin/market-healthcheck.py
 COPY --chmod=0755 ops/chain-healthcheck.py /usr/local/bin/chain-healthcheck.py
+COPY --chmod=0755 ops/squeeze-healthcheck.py /usr/local/bin/squeeze-healthcheck.py
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
@@ -88,8 +89,8 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 USER app
 WORKDIR /app
 
-# 默认按中继探活（/healthz 无需登录）；妖币雷达与行情服务没有 HTTP 端口，compose 里会覆盖掉
-# （行情服务改用 market-healthcheck.py 看上次成功采集 / 发布的时刻）。
+# 默认按中继探活（/healthz 无需登录）；妖币雷达、行情与链上服务没有 HTTP 端口，compose 里会覆盖掉
+# （各自改用 <服务>-healthcheck.py 看上次成功采集 / 发布的时刻）。
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['RELAY_PUBLIC_PORT'] + '/healthz', timeout=3)"]
 

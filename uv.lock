@@ -1296,6 +1296,7 @@ dependencies = [
     { name = "publish" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "quant" },
     { name = "sqlalchemy" },
 ]
 
@@ -1308,6 +1309,7 @@ requires-dist = [
     { name = "publish", editable = "packages/publish" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-settings", specifier = ">=2.16" },
+    { name = "quant", editable = "packages/quant" },
     { name = "sqlalchemy", specifier = ">=2.1" },
 ]
 

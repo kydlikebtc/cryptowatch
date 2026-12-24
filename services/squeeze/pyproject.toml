@@ -8,6 +8,7 @@ dependencies = [
     "common",
     "netkit",
     "publish",
+    "quant",
     "httpx[socks]>=0.29",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
@@ -19,6 +20,7 @@ contract = { workspace = true }
 common = { workspace = true }
 netkit = { workspace = true }
 publish = { workspace = true }
+quant = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

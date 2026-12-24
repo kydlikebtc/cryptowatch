@@ -76,6 +76,8 @@ make seed
 P0 的两个块与终端页的九个块（P1 六个 + P2 三个）一起灌；只要其中一部分用 `make seed-squeeze` / `make seed-market`。
 想看「数据延迟 / 过期」告警的样子：`uv run python -m squeeze replay --fixtures tests/fixtures/contract --age-s 1200`（需先导出 `.env.dev` 里的变量）。
 想连真实交易所扫一轮用 `make once`（会访问外网；直连不了时在 `.env.dev` 里填 `SQUEEZE_HTTP_PROXY`）。
+想让它常驻、按周期扫描并发布，用 `make squeeze-run`（同样访问外网，需先起中继）。
+信号只在标的进入某个阶段时记一条，所以在空库上、或距上一轮超过 30 分钟时，第一轮只记下各标的当前所处的阶段，不会产生信号。
 
 ### 5. 起前端
 
@@ -584,7 +586,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 - **梯度图**没有在服务端合并相邻条目，同一价位可能有多条，由前端分桶；「已发生」一侧本期恒为空。
 - **实时价**不落盘：中继重启后到下一次推送之前 `/api/price` 返回 503，页面显示快照价 / 价格延迟。
   发布端与中继的时钟相差超过 60 秒时，价格会被拒收（签名时间窗同样会失败）。币安价格流内部与运行时各有一层 REST 兜底，重复但无害。
-- **顶部全局告警条**只看妖币雷达的两个块；终端各块的延迟 / 过期标在各自卡片上，行情数据源健康在终端页页头。
+- **顶部全局告警条**只看妖币雷达的两个块；终端各块的延迟 / 过期标在各自卡片上；行情与链上数据源的健康在终端页页头，断开久了还会标到用它的卡片上。
   停在妖币页时前端不请求终端页的块，进了终端页才开始（P2 起有端到端用例守着）。
   已经打开的页面不会把这两张卡的时间往回拨（生产环境里生成时刻不会倒退）。
 - Hyperliquid 清算磁力、Scorer、ETF 流量等见规格「不做」一节，页面上是占位或「未接入」（CVD 背离已在 P2 接入）。
@@ -1956,6 +1958,9 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 
 用 `MARKET_RULES_PATH` 指向自己改过的规则文件的，要在 `oi` 段补上 `min_hour_minutes`，否则行情服务会拒绝启动。
 
+`SQUEEZE_INTERVAL_S` 在默认限流下只能取 472 到 1800 秒（默认 600 不受影响）：太短一轮扫不完，太长每一轮都算中断、记不下信号，
+两种情况妖币雷达都会拒绝启动并在日志里写明可用范围。升级后的第一轮只记各标的当前阶段，不出信号，页面上也暂时没有停留时长。
+
 ## 环境变量
 
 服务读取的变量（规格第 8 节）：
@@ -1965,7 +1970,8 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 `SQUEEZE_HTTP_PROXY`、`RELAY_INGEST_URL`。密钥类变量缺失时服务启动即报错，没有默认值；
 `RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 仍是模板里的 `CHANGE_ME…` 占位值或不足 32 个字符时同样拒绝启动。
 
-部署时由 compose 自动设置、不需要手填的：`RELAY_DB_URL`、`RELAY_DATA_DIR`、`SQUEEZE_DB_URL`、`RELAY_INGEST_URL`、
+部署时由 compose 自动设置、不需要手填的：`RELAY_DB_URL`、`RELAY_DATA_DIR`、`SQUEEZE_DB_URL`、`SQUEEZE_STATUS_PATH`、
+`SQUEEZE_HEALTH_STATUS_PATH`、`RELAY_INGEST_URL`、
 `RELAY_INGEST_ALLOW_IPS`（三个采集容器的固定地址）、`RELAY_TRUSTED_PROXIES`（Caddy 容器的固定地址）。
 生产环境不设 `RELAY_STATIC_DIR`，静态文件由 Caddy 托管。
 
@@ -1980,7 +1986,9 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
   `SQUEEZE_SCAN_BUDGET_RATIO`（0.5，每所扫描最多占用周期的比例，超时按该所本轮失败处理）、
   `SQUEEZE_BACKFILL_BUDGET_RATIO`（0.2，归因回填的总时间预算）、
   `SQUEEZE_BACKFILL_MAX_CONSECUTIVE_FAILURES`（3，同一所连续这么多条回填失败就跳过本轮其余的）、
-  `SQUEEZE_RETENTION_DAYS`（90）。
+  `SQUEEZE_RETENTION_DAYS`（90，也是下限）、`SQUEEZE_STATUS_PATH`（`data/squeeze.status.json`，记上次成功采集与发布的时刻，留空不写）、
+  `SQUEEZE_SCAN_BUDGET_MARGIN`（0.2，启动时检查扫描时间预算，余量低于它只告警）。
+  `SQUEEZE_HEALTH_MAX_AGE_S`（1800）只在 `ops/` 里用，建议不小于扫描间隔的 3 倍。
 - 中继加固：`RELAY_SSE_MAX_PER_SESSION`（4）、`RELAY_AUDIT_RETENTION_DAYS`（30）、`RELAY_AUDIT_PRUNE_INTERVAL_S`（3600）、
   `RELAY_AUDIT_RATE_LIMITED_MAX_IPS`（100）、`RELAY_INGEST_REPLAY_CACHE_SIZE`（1024）、
   `RELAY_CLIENT_IP_WARNING_INTERVAL_S`（300）。
@@ -2060,7 +2068,6 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **限流熔断与扫描预算没有对真实交易所触发过**：418 / 429 的主机级封禁、每所扫描超时、回填熔断都只由 respx 模拟与构造数据覆盖。
 
 - **归因回填没有对真实 K 线跑过**：需要信号满 4 小时以上，联调时只跑了一轮；逻辑只由构造数据的单元测试覆盖。
-- `python -m squeeze run` 常驻模式的 SIGINT / SIGTERM 退出只在测试里用事件模拟过。
 
 ### 中继
 
@@ -2081,7 +2088,11 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 
 - **一轮扫描约 4 分钟**，瓶颈是币安 `/futures/data` 的限流预算（默认 2.5 次 / 秒）。信号的触发时刻与候选的更新时刻取的是本轮开始时刻，
   价格是随后取到的，两者最多相差几分钟。
-- **信号量偏大**：首轮真实扫描就写了 40 条信号；持续停留在同一阶段的标的每 6 小时会再触发一次。是否改成「阶段切换才触发」待产品确认。
+- **信号只在进入阶段时记**（规则 v0.2 起）：持续停留不再重复，同一标的同一阶段 6 小时内再次进入也不重复记。
+  首次运行、升级后第一轮、某所中断超过 30 分钟后的第一轮只记基线，不出信号，页面上也暂时没有停留时长。
+- **某一轮只有部分请求失败时**，缺的评分项按 0 分算，当轮显示的分数和阶段会偏低。雷达不会据此认为标的离开了原阶段（最多等 30 分钟），
+  但失败持续更久时，恢复后会按重新进入处理，可能一次多出几条信号。
+- **阶段表现里的有效样本数按币种去重叠**，没有计入不同币同涨同跌的相关性，胜率区间仍然偏乐观。
 - **某交易所整轮失败时**，该所候选从本轮榜单消失（不保留上一轮），`core.data_health` 与 `run.errors` 会如实显示。
 - **采集器的单标的 / 单子项失败**每所最多并入 `run.errors` 20 条，其余只在日志里。
 - **两所 universe 只含加密永续**（排除了股票 / 商品 / 外汇永续与指数合约），币安倍数合约的价格是交易所原生报价（`1000PEPE` 的价格是 OKX `PEPE` 的 1000 倍）。
@@ -2107,17 +2118,18 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
   同一浏览器开很多标签页时，多出来的标签页数据会慢一些（实时通道不可用时每 60 秒轮询一次）。
 - **`login_audit` 只保留 30 天**（`RELAY_AUDIT_RETENTION_DAYS`）；被限速挡掉的登录尝试每个 IP 每个限速窗口只记一条
   （日志里带被合并的次数），所以审计表不再是「每次尝试一行」。妖币雷达的 runs / signals / 归因结果默认保留 90 天
-  （`SQUEEZE_RETENTION_DAYS`，不会低于统计与回填所需的下限）。
+  （`SQUEEZE_RETENTION_DAYS`；90 天也是下限，设得更小会自动抬高并记 `retention_raised_to_floor` 告警）。
 - **7 日回撤的盘中高点**取自日线与已收盘的 4h K 线，当前未收盘的那根 4h K 线里的新高最多滞后 4 小时才计入。
 - **4h 涨跌幅**在拿不到恰好 4 小时前的 K 线时按相邻 K 线估算，只用于展示，不参与评分。
 - **归因回填放弃**的窗口（超过 `SQUEEZE_BACKFILL_GIVE_UP_H` 仍无完整 K 线）会记 `backfill_given_up` 日志并落库，
-  本轮 `run.errors` 里有一条汇总；页面上这类信号的收益列是空的，没有单独标注「无法回填」。
+  本轮 `run.errors` 里有一条汇总；页面上把「未到期」「待回填」「无法回填」三种情况分开标明。
 - **`RELAY_CODE_PEPPER` 不能轮换**。
 - **库结构**：`market.db`、`chain.db`、`squeeze.db`、`relay.db` 都带版本号，新版本自动逐级升级。旧版本遇到更新的前三个库会拒绝启动
   （不能直接回退，见「更新版本」）；遇到更新的 `relay.db` 只告警并继续运行。实际只支持 SQLite，其他后端只会补建缺的表。
 - **写入口的网络隔离不彻底**：compose 里中继同时在 edge 与 ingest 两张网上且写入口监听 `0.0.0.0`，Caddy 容器在网络层能连到写入口端口，
   靠来源 IP 白名单与 HMAC 签名两层兜底。
-- **妖币雷达容器没有健康检查**，只有重启策略；数据是否新鲜靠前端的延迟 / 过期告警体现。
+- **妖币雷达按状态文件探活**：上次成功采集（至少一所）或成功发布超过 `SQUEEZE_HEALTH_MAX_AGE_S` 即显示不健康。
+  Docker 不会因为不健康而自动重启容器，需要自己看 `dc ps`。
 - **备份默认写在同一台机器上**，异地同步需要自己配置；`ops/.env` 不在备份里，要另外保存。
 - 中继收到 SIGTERM 优雅关闭后以 143 退出（uvicorn 的信号重放行为），不是 0。
 - 前端没有做路由级拆包与表格虚拟滚动（P0 数据量下不需要）；时间按浏览器本地时区显示。

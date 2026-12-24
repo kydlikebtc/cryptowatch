@@ -35,7 +35,7 @@ CHANNEL ?=
 WITH_ENV = set -a && . "$(abspath $(ENV_FILE))" && set +a &&
 
 .PHONY: help setup env test test-py test-web test-ops lint lint-py lint-web lint-ops \
-	dev dev-relay dev-web dev-mock seed seed-squeeze seed-market code once \
+	dev dev-relay dev-web dev-mock seed seed-squeeze seed-market code once squeeze-run \
 	market-run market-once market-backfill history-replay notify-test \
 	e2e build-web schema compose-config
 
@@ -69,6 +69,8 @@ test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_gen_dev_env.sh
 	bash ops/tests/test_market_healthcheck.sh
 	bash ops/tests/test_chain_healthcheck.sh
+	bash ops/tests/test_squeeze_healthcheck.sh
+	bash ops/tests/test_squeeze_ops.sh
 	bash ops/tests/test_compose.sh
 	bash ops/tests/test_env_templates.sh
 	bash ops/tests/test_makefile.sh
@@ -101,6 +103,8 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/tests/test_gen_dev_env.sh
 	bash -n ops/tests/test_market_healthcheck.sh
 	bash -n ops/tests/test_chain_healthcheck.sh
+	bash -n ops/tests/test_squeeze_healthcheck.sh
+	bash -n ops/tests/test_squeeze_ops.sh
 	bash -n ops/tests/test_compose.sh
 	bash -n ops/tests/test_env_templates.sh
 	bash -n ops/tests/test_makefile.sh
@@ -119,6 +123,9 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	$(UV) run ruff check ops/chain-healthcheck.py
 	$(UV) run ruff format --check ops/chain-healthcheck.py
 	$(UV) run mypy --strict ops/chain-healthcheck.py
+	$(UV) run ruff check ops/squeeze-healthcheck.py
+	$(UV) run ruff format --check ops/squeeze-healthcheck.py
+	$(UV) run mypy --strict ops/squeeze-healthcheck.py
 	@if command -v shellcheck >/dev/null 2>&1; then \
 		shellcheck ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/tests/*.sh; \
 	else \
@@ -158,6 +165,9 @@ code: $(ENV_FILE) ## 生成本地订阅码（明文只打印这一次）
 
 once: $(ENV_FILE) ## 连真实交易所扫一轮并发布（会访问外网）
 	$(WITH_ENV) $(UV) run python -m squeeze once
+
+squeeze-run: $(ENV_FILE) ## 妖币雷达常驻：按周期扫描并发布（会访问外网，需先起中继）
+	$(WITH_ENV) $(UV) run python -m squeeze run
 
 # ---------------------------------------------------------------- 行情服务（P1）
 # 三个目标都只访问公开只读行情接口，不需要任何交易所密钥；直连不了时在 $(ENV_FILE) 里填 MARKET_HTTP_PROXY。

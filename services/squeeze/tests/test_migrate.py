@@ -85,7 +85,7 @@ def test_stage_spells_has_one_row_per_instrument(old: Path) -> None:
             ("exchange", 1, 1),
             ("inst_id", 1, 2),
             ("stage_code", 1, 0),
-            ("entered_ms", 1, 0),
+            ("entered_ms", 0, 0),  # 可空：进入时刻不明时如实存空
             ("last_seen_ms", 1, 0),
         ]
 

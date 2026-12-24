@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     interval_s: Annotated[int, Field(gt=0)] = Field(600, validation_alias="SQUEEZE_INTERVAL_S")
     http_proxy: str | None = Field(None, validation_alias="SQUEEZE_HTTP_PROXY")
     rules_path: Path | None = Field(None, validation_alias="SQUEEZE_RULES_PATH")
+    status_path: Path | None = Field(
+        Path("data/squeeze.status.json"),
+        validation_alias="SQUEEZE_STATUS_PATH",
+        description="每轮写一次的运行状态文件（容器探活读它）；留空不写",
+    )
 
     relay_ingest_url: str = Field(
         "http://127.0.0.1:8081", pattern=r"^https?://", validation_alias="RELAY_INGEST_URL"
@@ -57,6 +62,11 @@ class Settings(BaseSettings):
         validation_alias="SQUEEZE_SCAN_BUDGET_RATIO",
         description="单个交易所一轮扫描的时间预算，占扫描周期的比例；超时只丢这一所本轮的结果",
     )
+    scan_budget_margin: Annotated[float, Field(ge=0, lt=1)] = Field(
+        0.2,
+        validation_alias="SQUEEZE_SCAN_BUDGET_MARGIN",
+        description="启动自检：估算的最短扫描耗时离预算不足这个比例就告警",
+    )
     backfill_budget_ratio: Annotated[float, Field(gt=0, le=1)] = Field(
         0.2,
         validation_alias="SQUEEZE_BACKFILL_BUDGET_RATIO",
@@ -80,7 +90,7 @@ class Settings(BaseSettings):
             raise ValueError("仍是 .env.example 里的占位值，请换成随机密钥")
         return value
 
-    @field_validator("http_proxy", "rules_path", mode="before")
+    @field_validator("http_proxy", "rules_path", "status_path", mode="before")
     @classmethod
     def _blank_is_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value

@@ -1,6 +1,7 @@
 """评分管线的纯函数入口：`(MarketRow, DeepRow, has_spot, rules) -> SqueezeCandidate`。
 
-不碰网络与时钟；`updated_ms` 由调用方（扫描编排）传入。双所字段先留空，由 `squeeze.merge` 填。
+不碰网络与时钟；`updated_ms` 由调用方（扫描编排）传入。双所字段先留空，由 `squeeze.merge` 填；
+进入阶段的时刻也留空，由 `squeeze.spells` 填。
 """
 
 from __future__ import annotations
@@ -10,10 +11,10 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, Final
 
-from contract import SqueezeCandidate, SqueezeRules
+from contract import SqueezeCandidate, SqueezeRules, TriggerHit
 from squeeze.domain import DeepRow, Exchange, MarketRow
 from squeeze.metrics import USD_PER_M, Metrics, compute_metrics
-from squeeze.scoring import ScoreInput, score_all
+from squeeze.scoring import ScoreInput, ScoreResult, score_all
 from squeeze.stage import decide_stage, stage_meta
 from squeeze.texts import build_action_hint, build_triggers
 
@@ -66,6 +67,11 @@ def _score_input(deep: DeepRow, has_spot: bool, m: Metrics) -> ScoreInput:
     )
 
 
+def _trigger_hits(result: ScoreResult) -> tuple[TriggerHit, ...]:
+    """命中项的结构化版本，与中文说明同源、同序。"""
+    return tuple(TriggerHit(code=h.code, score=h.score, value=h.value) for h in result.hits)
+
+
 def build_candidate(
     market: MarketRow, deep: DeepRow, has_spot: bool, rules: SqueezeRules, *, updated_ms: int
 ) -> SqueezeCandidate:
@@ -108,6 +114,7 @@ def build_candidate(
         stage_code=stage,
         stage_label=stage_meta(stage, rules).label,
         triggers=build_triggers(result, rules),
+        trigger_hits=_trigger_hits(result),
         action_hint=build_action_hint(stage, result, rules),
         rule_version=rules.rule_version,
         updated_ms=updated_ms,

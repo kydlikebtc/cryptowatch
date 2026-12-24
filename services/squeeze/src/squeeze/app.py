@@ -1,4 +1,4 @@
-"""把一轮「扫描 → 组信封 → 发布 → 按保留期清理」串起来。"""
+"""把一轮「扫描 → 组信封 → 发布 → 写状态文件 → 按保留期清理」串起来。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from squeeze.attribution import BackfillConfig
 from squeeze.domain import ExchangeCollector
 from squeeze.publisher import Publisher, build_envelopes
 from squeeze.scan import ScanBudget, run_scan
+from squeeze.status import StatusFile
 from squeeze.storage import SqueezeRepo, StorageError
 
 _log = get_logger(__name__)
@@ -30,6 +31,8 @@ class App:
     scan_budget: ScanBudget = field(default_factory=ScanBudget)
     retention_ms: int | None = None
     """runs / signals / 归因结果保留多久（毫秒）；None 表示不清理。"""
+    status: StatusFile = field(default_factory=lambda: StatusFile(None))
+    """给容器探活看的状态文件；默认不写。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +59,14 @@ async def run_cycle(app: App) -> CycleReport:
         candidates=len(result.squeeze.candidates),
         published=published,
     )
-    _log.info("cycle_done", run_id=report.run_id, candidates=report.candidates, published=published)
+    app.status.record(now_ms=app.clock.now_ms(), collected=bool(result.scored), published=published)
+    _log.info(
+        "cycle_done",
+        run_id=report.run_id,
+        candidates=report.candidates,
+        scored_exchanges=list(result.scored),
+        published=published,
+    )
     _prune(app)
     return report
 

@@ -15,7 +15,7 @@ from squeeze.collectors.deep import ErrorLog, collect_parts, describe, guarded, 
 from squeeze.collectors.errors import CollectorError
 from squeeze.collectors.http import HttpClient, Params
 from squeeze.collectors.parsing import sorted_klines, to_float
-from squeeze.domain import DeepRow, Kline, MarketRow, OiPoint, SourceHealth
+from squeeze.domain import DeepRow, Kline, MarketRow, OiPoint, ScanLoad, SourceHealth
 
 __all__ = ["GROUP_DATA", "GROUP_FAPI", "GROUP_SPOT", "BinanceCollector"]
 
@@ -33,6 +33,7 @@ _W_PREMIUM_ALL: Final = 10
 _W_OPEN_INTEREST: Final = 1
 _W_SPOT_EXCHANGE_INFO: Final = 20
 _W_REQUEST: Final = 1
+_DATA_PARTS: Final = 4  # 每个合约的 /futures/data 请求数：OI 历史、两种多空比、主动买卖量
 
 _M15_MS: Final = 900_000
 _INTERVAL_15M: Final = "15m"
@@ -145,6 +146,30 @@ class BinanceCollector:
     def pop_errors(self) -> tuple[str, ...]:
         """取走并清空自上次调用以来的错误摘要（供引擎写进 `run.errors`）。"""
         return self._errors.pop()
+
+    def scan_loads(self, symbols: int) -> tuple[ScanLoad, ...]:
+        """深扫 `symbols` 个合约的一轮在各限流分组上的开销（与上面各请求的 `cost` 一一对应）。"""
+        s = self._settings
+        shared = _W_EXCHANGE_INFO + _W_TICKER_ALL + 2 * _W_PREMIUM_ALL + _W_REQUEST
+        per_symbol = _W_OPEN_INTEREST + sum(
+            bp.kline_weight(bars + 1) for bars in (s.klines_1d_bars, s.klines_4h_bars)
+        )
+        data_cost = symbols * _DATA_PARTS * _W_REQUEST
+        return (
+            ScanLoad(
+                GROUP_FAPI,
+                shared + symbols * per_symbol,
+                s.binance_weight_per_s,
+                s.binance_weight_burst,
+            ),
+            ScanLoad(GROUP_DATA, data_cost, s.binance_data_rps, s.binance_data_burst),
+            ScanLoad(
+                GROUP_SPOT,
+                _W_SPOT_EXCHANGE_INFO,
+                s.binance_spot_weight_per_s,
+                s.binance_spot_weight_burst,
+            ),
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()

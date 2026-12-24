@@ -22,6 +22,8 @@ ENV_NAMES = (
     "SQUEEZE_BACKFILL_BUDGET_RATIO",
     "SQUEEZE_BACKFILL_MAX_CONSECUTIVE_FAILURES",
     "SQUEEZE_RETENTION_DAYS",
+    "SQUEEZE_SCAN_BUDGET_MARGIN",
+    "SQUEEZE_STATUS_PATH",
 )
 
 
@@ -80,6 +82,15 @@ def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.backfill_give_up_h == 12.0
 
 
+def test_status_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RELAY_INGEST_SECRET", "x")
+    assert load_settings().status_path == Path("data/squeeze.status.json")
+    monkeypatch.setenv("SQUEEZE_STATUS_PATH", "/data/squeeze.status.json")
+    assert load_settings().status_path == Path("/data/squeeze.status.json")
+    monkeypatch.setenv("SQUEEZE_STATUS_PATH", " ")  # 留空 = 不写
+    assert load_settings().status_path is None
+
+
 def test_blank_proxy_means_no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RELAY_INGEST_SECRET", "x")
     monkeypatch.setenv("SQUEEZE_HTTP_PROXY", "  ")
@@ -115,6 +126,7 @@ def test_budget_and_retention_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     s = load_settings()
     assert (s.scan_budget_ratio, s.backfill_budget_ratio) == (0.5, 0.2)
     assert (s.backfill_max_consecutive_failures, s.retention_days) == (3, 90.0)
+    assert s.scan_budget_margin == 0.2
 
 
 @pytest.mark.parametrize(
@@ -122,6 +134,8 @@ def test_budget_and_retention_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         ("SQUEEZE_SCAN_BUDGET_RATIO", "0"),
         ("SQUEEZE_SCAN_BUDGET_RATIO", "1.5"),
+        ("SQUEEZE_SCAN_BUDGET_MARGIN", "1"),
+        ("SQUEEZE_SCAN_BUDGET_MARGIN", "-0.1"),
         ("SQUEEZE_BACKFILL_BUDGET_RATIO", "-0.1"),
         ("SQUEEZE_BACKFILL_MAX_CONSECUTIVE_FAILURES", "0"),
         ("SQUEEZE_RETENTION_DAYS", "0"),

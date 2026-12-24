@@ -29,6 +29,7 @@ __all__ = [
     "Kline",
     "MarketRow",
     "OiPoint",
+    "ScanLoad",
     "SourceHealth",
 ]
 
@@ -124,6 +125,30 @@ class DeepRow:
     taker_bs: float | None = None
     klines_1d: tuple[Kline, ...] = ()
     klines_4h: tuple[Kline, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ScanLoad:
+    """一轮扫描在一个限流分组上的开销，用来在启动时估算最短耗时。
+
+    采集器可以提供协议之外的 `scan_loads(symbols) -> tuple[ScanLoad, ...]`。
+
+    Attributes:
+        group: 限流分组名。
+        cost: 一轮要花掉的令牌数（请求数或权重）。
+        rate_per_s: 令牌每秒补充多少。
+        burst: 桶容量，即开始时现成的令牌数。
+    """
+
+    group: str
+    cost: float
+    rate_per_s: float
+    burst: float
+
+    @property
+    def min_s(self) -> float:
+        """只算限流等待的理论最短秒数；网络耗时、重试都另算。"""
+        return max(0.0, (self.cost - self.burst) / self.rate_per_s)
 
 
 @runtime_checkable
