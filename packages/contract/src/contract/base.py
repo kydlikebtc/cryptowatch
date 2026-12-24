@@ -55,6 +55,6 @@ class FrozenModel(BaseModel):
         validate_by_alias=True,
         validate_by_name=True,
         serialize_by_alias=True,
-        # 带默认值的字段（ladder-1.1 为兼容 1.0 新增的键）序列化时恒有值：导出的 schema 里仍是必填。
+        # 带默认值的字段（小版本升级新增的键）序列化时恒有值：导出的 schema 里仍是必填。
         json_schema_serialization_defaults_required=True,
     )

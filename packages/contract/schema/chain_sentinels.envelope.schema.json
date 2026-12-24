@@ -198,6 +198,30 @@
           "title": "Events",
           "type": "array"
         },
+        "important": {
+          "default": [],
+          "description": "近 24 小时内 severity ≥ warn 的事件，排序同 events，最多 60 条；可与 events 重复，使用方按 id 去重",
+          "items": {
+            "$ref": "#/$defs/SentinelEvent"
+          },
+          "maxItems": 60,
+          "title": "Important",
+          "type": "array"
+        },
+        "important_n_24h": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "近 24 小时重要事件总数（含超出 60 条没列出的）；null 表示旧快照不知道，不是 0",
+          "title": "Important N 24H"
+        },
         "rule_version": {
           "minLength": 1,
           "title": "Rule Version",
@@ -207,13 +231,15 @@
       "required": [
         "events",
         "counts_24h",
-        "rule_version"
+        "rule_version",
+        "important",
+        "important_n_24h"
       ],
       "title": "SentinelsBlock",
       "type": "object"
     }
   },
-  "$id": "chain_sentinels-1.0/envelope",
+  "$id": "chain_sentinels-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -259,6 +285,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "chain_sentinels 块信封（chain_sentinels-1.0）",
+  "title": "chain_sentinels 块信封（chain_sentinels-1.1）",
   "type": "object"
 }

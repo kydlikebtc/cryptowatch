@@ -81,7 +81,9 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
         "available", "reason", "as_of_ms", "rule_version", "base_rate_all_pct",
         "base_rate_rows_pct", "fired_high", "fired_low", "models", "combos",
     ],
-    SentinelsBlock: ["events", "counts_24h", "rule_version"],
+    SentinelsBlock: [
+        "events", "counts_24h", "rule_version", "important", "important_n_24h",
+    ],
     SentinelEvent: [
         "id", "ts_ms", "cat", "rule_id", "rule_version", "dir", "severity", "price", "title",
         "lines", "context", "kv", "dedup_key",
@@ -91,6 +93,8 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
 
 PIVOTS_1_1_DEFAULTED = set(SPEC_FIELDS[Suspected]) - {"available", "reason"}
 """pivots-1.1 为兼容 1.0 payload 而带默认值的键（只在 Suspected 上；序列化时恒输出）。"""
+SENTINELS_1_1_DEFAULTED = {"important", "important_n_24h"}
+"""sentinels-1.1 为兼容 1.0 payload 而带默认值的键（序列化时恒输出）。"""
 
 BUILDERS = {
     "range": build_range_block,
@@ -100,7 +104,7 @@ BUILDERS = {
 EXPECTED_SPECS = {
     "range": ("range-1.0", 60),
     "pivots": ("pivots-1.1", 900),
-    "sentinels": ("sentinels-1.0", 60),
+    "sentinels": ("sentinels-1.1", 60),
 }
 
 
@@ -121,7 +125,8 @@ def envelopes(fixtures_dir: Path) -> dict[str, BlockEnvelope[Any]]:
 def test_field_sets_are_locked_and_every_key_is_required(model: type[BaseModel]) -> None:
     assert list(model.model_fields) == SPEC_FIELDS[model]
     optional = {name for name, f in model.model_fields.items() if not f.is_required()}
-    assert optional == (PIVOTS_1_1_DEFAULTED if model is Suspected else set())
+    defaulted = {Suspected: PIVOTS_1_1_DEFAULTED, SentinelsBlock: SENTINELS_1_1_DEFAULTED}
+    assert optional == defaulted.get(model, set())
 
 
 @pytest.mark.parametrize("block", list(EXPECTED_SPECS))

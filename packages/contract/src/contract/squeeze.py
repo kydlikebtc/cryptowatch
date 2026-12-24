@@ -1,10 +1,17 @@
-"""squeeze 块 payload：`SqueezeBlock` 及其组成部分（规格 2.2）。"""
+"""squeeze 块 payload（`squeeze-1.1`）：`SqueezeBlock` 及其组成部分（规格 2.2 / P5 规格 1.4）。
+
+1.1 相对 1.0 的增量，都带默认值，1.0 的 payload 仍能通过校验：
+- `SqueezeCandidate.trigger_hits`（结构化的触发项）、`stage_entered_ms`；
+- `SignalRow.prev_stage_code`、`given_up_h`；
+- `SqueezeBlock.stage_perf`（分窗口、带区间的阶段事后表现；`stage_stats` 保留一个版本）；
+- `SignalRules` 的三项，见 `contract.rules`。
+"""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from contract.base import (
     CrossPrio,
@@ -18,8 +25,17 @@ from contract.base import (
     StageCode,
 )
 from contract.rules import SqueezeRules
+from contract.sentinel_stats import WindowStats
 
 Pct0To100 = Annotated[float, Field(ge=0, le=100)]
+
+HitCode = Literal[
+    "f1.no_spot", "f1.interval", "f2.ratio", "f3.doi", "f4.funding", "f4.basis",
+    "f5.ls_div", "f5.glb_ls", "f6.max_3d", "f6.dd_7d",
+]  # fmt: skip
+"""触发项代码：`因子.条件`。评分引擎与契约共用这一份定义。"""
+SIGNAL_WINDOWS_H: Final = (4, 24, 48, 72)
+"""归因窗口，小时；与 `SignalOutcomes` 的四个字段一一对应。"""
 
 
 class ExchangeCounts(FrozenModel):
@@ -53,8 +69,18 @@ class FactorScores(FrozenModel):
     f6: NonNegInt
 
 
+class TriggerHit(FrozenModel):
+    """一个命中的触发项；没命中的不列。同一因子各项得分之和等于该因子得分。"""
+
+    code: HitCode
+    score: Annotated[int, Field(ge=1, strict=True)] = Field(description="该项贡献的分数")
+    value: float | None = Field(
+        description="判定用的数值，单位随代码（百分数 / 小时 / 比值）；没有数值含义时为 null"
+    )
+
+
 class SqueezeCandidate(FrozenModel):
-    """榜单里的一行：某交易所的一个合约。所有键必填，标 `| None` 的字段缺数据时给 null。"""
+    """榜单里的一行：某交易所的一个合约。标 `| None` 的字段缺数据时给 null。"""
 
     exchange: Exchange
     sym: str = Field(min_length=1, description="base 币种代号，两所口径一致")
@@ -91,6 +117,12 @@ class SqueezeCandidate(FrozenModel):
     peer_score: Score | None = Field(description="另一所的总分；非双所为 null")
     peer_stage: StageCode | None = Field(description="另一所的阶段；非双所为 null")
     trade_url: str = Field(min_length=1, description="交易所合约交易页外链")
+    trigger_hits: tuple[TriggerHit, ...] = Field(
+        default=(), description="命中的触发项（结构化，与 triggers 同源）；旧快照为空"
+    )
+    stage_entered_ms: Ms | None = Field(
+        default=None, description="进入当前阶段的时刻；旧快照或没有记录时为 null"
+    )
 
 
 class CandidateBrief(FrozenModel):
@@ -131,7 +163,10 @@ class Outcome(FrozenModel):
 
 
 class SignalOutcomes(FrozenModel):
-    """四个窗口的归因；JSON 键是 "4h" / "24h" / "48h" / "72h"，null 表示待回填。"""
+    """四个窗口的归因；JSON 键是 "4h" / "24h" / "48h" / "72h"。
+
+    null 表示还没到期、待回填，或已放弃回填；放弃的窗口列在 `SignalRow.given_up_h`。
+    """
 
     h4: Outcome | None = Field(alias="4h")
     h24: Outcome | None = Field(alias="24h")
@@ -150,6 +185,26 @@ class SignalRow(FrozenModel):
     price: PosFloat = Field(description="触发价")
     triggered_ms: Ms
     outcomes: SignalOutcomes
+    prev_stage_code: StageCode | None = Field(
+        default=None, description="触发前所处的阶段；首次见到该合约或旧快照为 null"
+    )
+    given_up_h: tuple[int, ...] = Field(
+        default=(),
+        description="已放弃回填的窗口（小时），升序不重复，取自 SIGNAL_WINDOWS_H；对应归因为 null",
+    )
+
+    @model_validator(mode="after")
+    def _given_up_consistent(self) -> Self:
+        hours = self.given_up_h
+        if list(hours) != sorted(set(hours)):
+            raise ValueError(f"given_up_h 必须升序且不重复: {hours}")
+        unknown = set(hours) - set(SIGNAL_WINDOWS_H)
+        if unknown:
+            raise ValueError(f"given_up_h 含未知窗口: {sorted(unknown)}")
+        filled = [h for h in hours if getattr(self.outcomes, f"h{h}") is not None]
+        if filled:
+            raise ValueError(f"已放弃的窗口不该有归因: {filled}")
+        return self
 
 
 class StageStat(FrozenModel):
@@ -164,6 +219,31 @@ class StageStat(FrozenModel):
     sample_24h: NonNegInt = Field(description="已回填 24h 的信号数")
 
 
+class StagePerf(FrozenModel):
+    """某阶段在一个周期里的事后表现。只有做多视角，没有同期基准，所以 `edge_pct` 恒为 null。"""
+
+    stage_code: StageCode
+    period_d: Annotated[int, Field(gt=0, strict=True)] = Field(description="统计周期，天")
+    rule_version: str = Field(min_length=1, description="评分规则版本；不同版本不混算")
+    n: Annotated[int, Field(ge=1, strict=True)] = Field(
+        description="信号总数，含还没到期、没回填上的"
+    )
+    by_window: tuple[WindowStats, ...] = Field(
+        min_length=1, description="各归因窗口的统计，窗口升序；样本不足 30 时只给样本数"
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        hours = [w.window_h for w in self.by_window]
+        if hours != sorted(set(hours)):
+            raise ValueError(f"by_window 的窗口必须升序且不重复: {hours}")
+        if any(w.filled > self.n for w in self.by_window):
+            raise ValueError("filled 不能大于 n")
+        if any(w.edge_pct is not None for w in self.by_window):
+            raise ValueError("阶段表现没有同期基准，edge_pct 必须为 null")
+        return self
+
+
 class SqueezeBlock(FrozenModel):
     """squeeze 块 payload。"""
 
@@ -174,4 +254,16 @@ class SqueezeBlock(FrozenModel):
     )
     dual: tuple[DualRow, ...]
     signals: tuple[SignalRow, ...] = Field(description="最近 N 条，按触发时间倒序")
-    stage_stats: tuple[StageStat, ...]
+    stage_stats: tuple[StageStat, ...] = Field(
+        description="近 stats_days 日各阶段的 24h 统计；由 stage_perf 取代，保留一个版本"
+    )
+    stage_perf: tuple[StagePerf, ...] = Field(
+        default=(), description="阶段 × 周期 × 规则版本 的事后表现；旧快照为空"
+    )
+
+    @model_validator(mode="after")
+    def _stage_perf_unique(self) -> Self:
+        keys = [(r.stage_code, r.period_d, r.rule_version) for r in self.stage_perf]
+        if len(set(keys)) != len(keys):
+            raise ValueError("stage_perf 的（阶段, 周期, 规则版本）重复")
+        return self

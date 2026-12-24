@@ -42,7 +42,7 @@ describe("mergeSentinels · 两路哨兵事件合成一条流", () => {
     expect(times).toEqual([...times].sort((a, b) => b - a));
     expect(merged.counts_24h.map((c) => [c.name, c.n])).toEqual([
       ["结构", 3],
-      ["行情", 5],
+      ["行情", 31],
       ["衍生品", 0],
       ["持仓", 13],
       ["期权", 1],

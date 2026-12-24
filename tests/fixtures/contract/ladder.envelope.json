@@ -1,7 +1,7 @@
 {
   "block": "ladder",
   "cadence_s": 60,
-  "content_hash": "6d231e9fbd7b1c4599f50bd34e54ca7958ea563d77c979d46cf57f24fdfba102",
+  "content_hash": "259431124eded6ed730a8fcc8e8ce30d4e6b5e980d9da4d9d808f155e433c92e",
   "generated_ms": 1797674400000,
   "payload": {
     "bucket_usd": 50.0,
@@ -340,6 +340,7 @@
       }
     ],
     "price": 97412.5,
+    "rule_version": "market-rules-v1+structure-rules-v1",
     "upcoming": [
       {
         "amount_m": null,
@@ -1834,5 +1835,5 @@
     ],
     "view_pct": 15.0
   },
-  "schema_version": "ladder-1.1"
+  "schema_version": "ladder-1.2"
 }

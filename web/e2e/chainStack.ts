@@ -38,7 +38,7 @@ export interface ChainReplayOptions {
   readonly fixturesDir?: string;
 }
 
-/** 回放链上服务的六个块（`python -m chain replay`，不连任何数据源）。 */
+/** 回放链上服务的各块（`python -m chain replay`，不连任何数据源）。 */
 export async function replayChain(env: StackEnv, options: ChainReplayOptions = {}): Promise<void> {
   const { ageS = 0, keepTimes = false, fixturesDir = FIXTURES_DIR } = options;
   await execFileAsync(

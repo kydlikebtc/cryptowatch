@@ -9,8 +9,8 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Final
 
-from contract import SqueezeRules, StageCode
-from squeeze.scoring import FactorResult, Hit, HitCode, ScoreResult
+from contract import HitCode, SqueezeRules, StageCode
+from squeeze.scoring import FactorResult, Hit, ScoreResult
 from squeeze.stage import stage_meta
 
 NO_HIT_TEXT: Final = "未命中任何因子"

@@ -68,7 +68,7 @@ describe("妖币页 · 概览", () => {
   it("页头显示规则版本、更新时间与本轮错误", async () => {
     await renderReady();
     const header = screen.getByTestId("squeeze-header");
-    expect(header).toHaveTextContent("规则v0.1");
+    expect(header).toHaveTextContent("规则v0.2");
     expect(header).toHaveTextContent("1 分钟前");
     expect(header).toHaveTextContent("每 10 分钟");
     expect(within(header).getByText("本轮 1 条采集错误")).toBeInTheDocument();

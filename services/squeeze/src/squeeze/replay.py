@@ -18,8 +18,11 @@ _log = get_logger(__name__)
 FIXTURE_BLOCKS: Final = ("squeeze", "core")
 # 表示「时刻」的键；duration_ms / latency_ms 是时长，不平移。
 _TIMESTAMP_KEYS: Final = frozenset(
-    {"started_ms", "finished_ms", "updated_ms", "triggered_ms", "filled_ms", "last_ok_ms"}
-)
+    {
+        "started_ms", "finished_ms", "updated_ms", "triggered_ms", "filled_ms", "last_ok_ms",
+        "stage_entered_ms",
+    }
+)  # fmt: skip
 
 
 class ReplayError(Exception):

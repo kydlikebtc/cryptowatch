@@ -49,9 +49,9 @@ describe("哨兵流 · 两块都在", () => {
     expect(items()[0]).toHaveTextContent("HL 常盈利地址开仓（空头）");
     const cats = within(card()).getByRole("group", { name: "类别筛选" });
     expect(within(cats).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "结构3", "行情5", "衍生品0", "持仓13", "期权1", "系统0",
+      "结构3", "行情31", "衍生品0", "持仓13", "期权1", "系统0",
     ]);
-    expect(card()).toHaveTextContent("自定基线（sentinel-rules-v1、chain-sentinel-rules-v1）");
+    expect(card()).toHaveTextContent("自定基线（sentinel-rules-v1、chain-sentinel-rules-v2）");
     expect(within(card()).queryByRole("note")).not.toBeInTheDocument();
   });
 

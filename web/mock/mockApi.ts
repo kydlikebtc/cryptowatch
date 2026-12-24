@@ -4,12 +4,12 @@
  *
  * 环境变量：
  *   MOCK_SCENARIO = ok（默认）| delayed | stale | no_data | error
- *   MOCK_CHAIN    = 取值同上，只作用于链上服务的六个块；不设则跟随 MOCK_SCENARIO（用来看「只有一块」「一块过期」）
+ *   MOCK_CHAIN    = 取值同上，只作用于链上服务的各块；不设则跟随 MOCK_SCENARIO（用来看「只有一块」「一块过期」）
  *   MOCK_CODE     = 可登录的演示订阅码（默认 DEMO-0000-0000，纯占位，不是任何真实订阅码）
  *   MOCK_PRICE    = live（默认，每秒跳动）| frozen（只给一次，用来看「价格延迟」）| off（没有实时价）
  *   MOCK_SENTINEL_S = 每隔多少秒冒出一条新的哨兵事件（默认 20；0 关闭）。只在 ok 场景下生效。
  *
- * 历史回放（/api/history）见 mockHistory.ts：可回看最近 7 天，评分与体检两个块从 2 天前才有快照。
+ * 历史回放（/api/history）见 mockHistory.ts：可回看最近 7 天，评分与体检的块从 2 天前才有快照。
  */
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";

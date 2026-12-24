@@ -1,0 +1,397 @@
+{
+  "block": "sentinels",
+  "cadence_s": 60,
+  "content_hash": "231e57453775fe6640eacf4b934618ca1789ad3087596ff935c162e168a98f48",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "counts_24h": [
+      {
+        "cat": "structure",
+        "n": 3,
+        "name": "结构"
+      },
+      {
+        "cat": "market",
+        "n": 2,
+        "name": "行情"
+      },
+      {
+        "cat": "derivatives",
+        "n": 0,
+        "name": "衍生品"
+      },
+      {
+        "cat": "positioning",
+        "n": 1,
+        "name": "持仓"
+      },
+      {
+        "cat": "options",
+        "n": 1,
+        "name": "期权"
+      },
+      {
+        "cat": "system",
+        "n": 0,
+        "name": "系统"
+      }
+    ],
+    "events": [
+      {
+        "cat": "structure",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "box_breakout:1h:1797580800000:up",
+        "dir": 1,
+        "id": "95422441806f4432",
+        "kv": [
+          [
+            "周期",
+            "1H"
+          ],
+          [
+            "箱体",
+            "96,650 – 97,150"
+          ],
+          [
+            "确认位",
+            "97,275"
+          ],
+          [
+            "量能倍数",
+            "1.82"
+          ],
+          [
+            "TP1",
+            "97,525"
+          ],
+          [
+            "TP2",
+            "97,725"
+          ]
+        ],
+        "lines": [
+          "收盘 97,290 越过确认位 97,275",
+          "量能为 30 日均量的 1.82 倍（温和放量）",
+          "目标位 TP1 97,525 · TP2 97,725"
+        ],
+        "price": 97290.0,
+        "rule_id": "box_breakout",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "1H 箱体向上破位",
+        "ts_ms": 1797656400000
+      },
+      {
+        "cat": "options",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "maxpain_shift:2026-12-25:oi",
+        "dir": 0,
+        "id": "0f6b3a27ab5d01c5",
+        "kv": [
+          [
+            "交割日",
+            "2026-12-25"
+          ],
+          [
+            "痛点",
+            "95,000"
+          ],
+          [
+            "OI 变动",
+            "+16.2%"
+          ]
+        ],
+        "lines": [
+          "未平仓量较 24 小时前增加 16.2%",
+          "痛点 95,000，较 24 小时前持平"
+        ],
+        "price": 97180.0,
+        "rule_id": "maxpain_shift",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "info",
+        "title": "12-25 交割日持仓变动",
+        "ts_ms": 1797652800000
+      },
+      {
+        "cat": "structure",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "wave_phase:mature:1797638400000",
+        "dir": 0,
+        "id": "c7c35199301dc4a4",
+        "kv": [
+          [
+            "阶段",
+            "2 箱体成熟"
+          ],
+          [
+            "上一阶段",
+            "1 箱体形成中"
+          ]
+        ],
+        "lines": [
+          "4H 箱龄 44 小时，达到历史中位数",
+          "留意上沿 98,600 与下沿 95,800 的破位确认"
+        ],
+        "price": 97050.0,
+        "rule_id": "wave_phase",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "info",
+        "title": "波段进入「箱体成熟」",
+        "ts_ms": 1797638400000
+      },
+      {
+        "cat": "market",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "liq_burst:long:1797624000000",
+        "dir": -1,
+        "id": "1c2e293f933a9e95",
+        "kv": [
+          [
+            "强平额",
+            "$18.4M"
+          ],
+          [
+            "倍数",
+            "4.6"
+          ],
+          [
+            "口径",
+            "币安 + Bybit，下限估计"
+          ]
+        ],
+        "lines": [
+          "近 5 分钟强平额 $18.4M，为 7 日同窗口均值的 4.6 倍",
+          "多头 $16.9M · 空头 $1.5M"
+        ],
+        "price": 96650.0,
+        "rule_id": "liq_burst",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "alert",
+        "title": "多头强平放量",
+        "ts_ms": 1797624000000
+      },
+      {
+        "cat": "structure",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "pivot_confirmed:small:high:1797566400000",
+        "dir": -1,
+        "id": "94cd7bb6708a0275",
+        "kv": [
+          [
+            "级别",
+            "小（4H）"
+          ],
+          [
+            "拐点价",
+            "98,600"
+          ],
+          [
+            "波动单位",
+            "963.4"
+          ]
+        ],
+        "lines": [
+          "4H 高点 98,600 确认：自高点回撤已达 2.0 倍 ATR",
+          "上一段涨幅 2.92%"
+        ],
+        "price": 96650.0,
+        "rule_id": "pivot_confirmed",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "小级别高点确认",
+        "ts_ms": 1797624000000
+      },
+      {
+        "cat": "positioning",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "trap_state:binance:long:1797552000000:trapped",
+        "dir": -1,
+        "id": "a4b5ceac21e53fec",
+        "kv": [
+          [
+            "场所",
+            "币安"
+          ],
+          [
+            "方向",
+            "多单"
+          ],
+          [
+            "成本区",
+            "98,050 – 98,600"
+          ],
+          [
+            "状态",
+            "被套"
+          ],
+          [
+            "强度",
+            "中"
+          ]
+        ],
+        "lines": [
+          "4H 收盘 96,650 跌出成本区 98,050 – 98,600",
+          "跌破那根量能高于均量，按有效处理"
+        ],
+        "price": 96650.0,
+        "rule_id": "trap_state",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "币安多单被套",
+        "ts_ms": 1797624000000
+      },
+      {
+        "cat": "market",
+        "context": "4H 箱体内，位于价值区上沿附近",
+        "dedup_key": "price_spike:down:1797623100000",
+        "dir": -1,
+        "id": "05257e1564e8bcc1",
+        "kv": [
+          [
+            "涨跌幅",
+            "-0.92%"
+          ],
+          [
+            "ATR 倍数",
+            "2.2"
+          ],
+          [
+            "量能/7日",
+            "3.1"
+          ]
+        ],
+        "lines": [
+          "跌幅相当于 2.2 倍 1H ATR",
+          "量能为 7 日同窗口均量的 3.1 倍、30 日的 3.4 倍"
+        ],
+        "price": 96710.0,
+        "rule_id": "price_spike",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "15 分钟急跌 0.92%",
+        "ts_ms": 1797623100000
+      },
+      {
+        "cat": "positioning",
+        "context": "4H 箱体内，位于价值区上沿附近",
+        "dedup_key": "cvd_divergence:bearish:1797570000000",
+        "dir": -1,
+        "id": "8c4c853e1c788ed6",
+        "kv": [
+          [
+            "周期",
+            "1H"
+          ],
+          [
+            "价位",
+            "98,560"
+          ],
+          [
+            "判定",
+            "待确认（缩量）"
+          ]
+        ],
+        "lines": [
+          "价格创 24 根内新高 98,560，永续 CVD 未同步创新高",
+          "第二个高点量能不足均量，先按假信号对待，等待放量确认"
+        ],
+        "price": 98480.0,
+        "rule_id": "cvd_divergence",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "1H 看跌背离（CVD）",
+        "ts_ms": 1797573600000
+      },
+      {
+        "cat": "structure",
+        "context": "4H 箱体形成中",
+        "dedup_key": "wave_phase:forming:1797566400000",
+        "dir": 0,
+        "id": "61835ad289b6361d",
+        "kv": [
+          [
+            "阶段",
+            "1 箱体形成中"
+          ],
+          [
+            "箱体",
+            "95,800 – 98,600"
+          ]
+        ],
+        "lines": [
+          "4H 新箱体成立：95,800 – 98,600",
+          "箱宽 2,800，约 2.98 倍 ATR"
+        ],
+        "price": 97640.0,
+        "rule_id": "wave_phase",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "info",
+        "title": "波段进入「箱体形成中」",
+        "ts_ms": 1797566400000
+      },
+      {
+        "cat": "positioning",
+        "context": "4H 箱体内，位于价值区上沿附近",
+        "dedup_key": "new_trap:binance:long:1797552000000",
+        "dir": 1,
+        "id": "8a7fd2cb06e26b49",
+        "kv": [
+          [
+            "场所",
+            "币安"
+          ],
+          [
+            "方向",
+            "多单"
+          ],
+          [
+            "成本区",
+            "98,050 – 98,600"
+          ],
+          [
+            "强度",
+            "待定（进场后 3 根内评估）"
+          ]
+        ],
+        "lines": [
+          "该根 4H 持仓增量进入近 30 日前 10%，主动净买为正",
+          "成本区 98,050 – 98,600"
+        ],
+        "price": 98320.0,
+        "rule_id": "new_trap",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "info",
+        "title": "币安出现集中开多",
+        "ts_ms": 1797566400000
+      },
+      {
+        "cat": "system",
+        "context": "4H 暂无箱体，等待新箱体",
+        "dedup_key": "data_health:deribit.rest",
+        "dir": 0,
+        "id": "03f828fe6afb59d6",
+        "kv": [
+          [
+            "数据源",
+            "deribit.rest"
+          ],
+          [
+            "持续",
+            "6 分钟"
+          ]
+        ],
+        "lines": [
+          "已连续 5 分钟以上取不到数据，期权相关读数暂停更新"
+        ],
+        "price": null,
+        "rule_id": "data_health",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "info",
+        "title": "数据源异常：deribit.rest",
+        "ts_ms": 1797525000000
+      }
+    ],
+    "rule_version": "sentinel-rules-v1"
+  },
+  "schema_version": "sentinels-1.0"
+}

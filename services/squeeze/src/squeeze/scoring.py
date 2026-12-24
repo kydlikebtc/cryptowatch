@@ -1,7 +1,7 @@
 """6 因子评分（规格 4.2）：纯函数，阈值全部来自 `SqueezeRules`。
 
 约定：缺失输入（None）的条件不得分、不产生命中项；分档取第一个命中的档位；总分封顶。
-每个命中项（`Hit`）带因子、得分与触发值，文案由 `squeeze.texts` 生成。
+每个命中项（`Hit`）带代码、得分与触发值，文案由 `squeeze.texts` 生成；`HitCode` 只在契约里定义。
 """
 
 from __future__ import annotations
@@ -18,23 +18,12 @@ from contract import (
     F5Rule,
     F6Rule,
     FactorScores,
+    HitCode,
     ScoreTier,
     SqueezeRules,
 )
 
 FactorKey = Literal["f1", "f2", "f3", "f4", "f5", "f6"]
-HitCode = Literal[
-    "f1.no_spot",
-    "f1.interval",
-    "f2.ratio",
-    "f3.doi",
-    "f4.funding",
-    "f4.basis",
-    "f5.ls_div",
-    "f5.glb_ls",
-    "f6.max_3d",
-    "f6.dd_7d",
-]
 
 
 @dataclass(frozen=True, slots=True)

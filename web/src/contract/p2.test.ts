@@ -153,10 +153,10 @@ describe("P2 新块 · 严格性", () => {
   });
 });
 
-describe("ladder-1.1 · 向后兼容", () => {
-  it("1.1 夹具：past 的条目都带发生时刻与方向，view_pct 来自块", () => {
+describe("ladder · 向后兼容", () => {
+  it("现行夹具：past 的条目都带发生时刻与方向，view_pct 来自块", () => {
     const { payload, schema_version } = parseEnvelope("ladder", rawFixture("ladder"));
-    expect(schema_version).toBe("ladder-1.1");
+    expect(schema_version).toBe("ladder-1.2");
     expect(payload.view_pct).toBe(15);
     expect(payload.past.length).toBeGreaterThan(0);
     for (const item of payload.past) {

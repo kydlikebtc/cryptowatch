@@ -30,7 +30,9 @@ function ladderSize(block: "ladder" | "chain_ladder"): number {
 function eventCount(block: "sentinels" | "chain_sentinels"): number {
   return (fixture(block) as SentinelsFixture).payload.events.length;
 }
-const CHAIN_BLOCKS = ["hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels"];
+const CHAIN_BLOCKS = [
+  "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels", "chain_sentinel_stats",
+];
 /** 前端每 15s 重算一次块年龄，标记的出现最多滞后这么久，再留余量。 */
 const ALERT_TIMEOUT_MS = 30_000;
 const STALE_AGE_S = (fixture("chain_ladder") as LadderFixture).cadence_s * 4;

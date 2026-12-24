@@ -255,6 +255,10 @@ def test_signals_follow_backfill_rules(squeeze: BlockEnvelope[SqueezeBlock]) -> 
         assert s.triggered_ms <= squeeze.generated_ms
         for key, outcome in s.outcomes.model_dump(mode="json").items():
             due_ms = s.triggered_ms + WINDOWS_H[key] * 3_600_000 + settle_ms
+            if WINDOWS_H[key] in s.given_up_h:
+                assert outcome is None, (s.id, key)
+                assert due_ms < squeeze.generated_ms, "只有过了期限才谈得上放弃"
+                continue
             if outcome is None:
                 assert squeeze.generated_ms < due_ms, (s.id, key)
                 continue

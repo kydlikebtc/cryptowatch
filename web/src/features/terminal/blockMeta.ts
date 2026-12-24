@@ -24,6 +24,7 @@ export const TERMINAL_BLOCK_LABEL: Readonly<Record<TerminalBlockName, string>> =
   liq_est: "清算估算带",
   panorama: "主战区全景",
   chain_ladder: "链上梯度",
+  chain_sentinel_stats: "链上哨兵体检",
   chain_sentinels: "链上哨兵",
 };
 

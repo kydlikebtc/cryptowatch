@@ -1,4 +1,7 @@
-"""样例规则：数值取自规格 4.2 的 v0.1 表；文案为自拟。仅用于夹具，不是引擎的规则文件。"""
+"""样例规则：评分数值取自规格 4.2，信号口径取自 P5 规格的 v0.2；文案为自拟。
+
+仅用于夹具，不是引擎的规则文件。
+"""
 
 from __future__ import annotations
 
@@ -94,7 +97,7 @@ _STAGES: Final = (
 )
 
 SAMPLE_RULES: Final = SqueezeRules(
-    rule_version="v0.1",
+    rule_version="v0.2",
     score_cap=100,
     list_min_score=40,
     factors=_FACTORS,
@@ -137,5 +140,8 @@ SAMPLE_RULES: Final = SqueezeRules(
         min_kline_coverage_pct=90.0,
         stats_days=7,
         max_rows=200,
+        repeat_in_stage=False,
+        stage_gap_min=30,
+        perf_periods_d=(7, 90),
     ),
 )

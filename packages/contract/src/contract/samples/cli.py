@@ -13,6 +13,7 @@ from contract.envelope import BlockEnvelope, canonical_json, dump_envelope
 from contract.samples.builder import build_core_envelope, build_squeeze_envelope
 from contract.samples.chain import build_p3_envelopes
 from contract.samples.p4 import build_p4_envelopes, build_p4_variants
+from contract.samples.p5 import build_p5_envelopes
 from contract.samples.terminal import (
     build_p2_envelopes,
     build_price_tick,
@@ -30,7 +31,9 @@ DEFAULT_FIXTURES_DIR: Final = (
 
 
 def build_all_envelopes() -> tuple[BlockEnvelope[Any], ...]:
-    """全部样例信封：P0 的 squeeze / core，P1 的六个块，P2 的三个块，P3 的六个块，P4 的两个块。"""
+    """全部样例信封：P0 的 squeeze / core，P1 的六个块，P2 的三个块，P3 的六个块，P4 的两个块，
+    P5 的一个块。
+    """
     return (
         build_squeeze_envelope(),
         build_core_envelope(),
@@ -38,6 +41,7 @@ def build_all_envelopes() -> tuple[BlockEnvelope[Any], ...]:
         *build_p2_envelopes(),
         *build_p3_envelopes(),
         *build_p4_envelopes(),
+        *build_p5_envelopes(),
     )
 
 

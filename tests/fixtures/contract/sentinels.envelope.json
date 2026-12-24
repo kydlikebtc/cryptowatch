@@ -1,7 +1,7 @@
 {
   "block": "sentinels",
   "cadence_s": 60,
-  "content_hash": "231e57453775fe6640eacf4b934618ca1789ad3087596ff935c162e168a98f48",
+  "content_hash": "2249eb31fb360652156f6265e4a304d2ce70d44663dbbcf0ab343d69e94eeb86",
   "generated_ms": 1797674400000,
   "payload": {
     "counts_24h": [
@@ -391,7 +391,186 @@
         "ts_ms": 1797525000000
       }
     ],
+    "important": [
+      {
+        "cat": "structure",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "box_breakout:1h:1797580800000:up",
+        "dir": 1,
+        "id": "95422441806f4432",
+        "kv": [
+          [
+            "周期",
+            "1H"
+          ],
+          [
+            "箱体",
+            "96,650 – 97,150"
+          ],
+          [
+            "确认位",
+            "97,275"
+          ],
+          [
+            "量能倍数",
+            "1.82"
+          ],
+          [
+            "TP1",
+            "97,525"
+          ],
+          [
+            "TP2",
+            "97,725"
+          ]
+        ],
+        "lines": [
+          "收盘 97,290 越过确认位 97,275",
+          "量能为 30 日均量的 1.82 倍（温和放量）",
+          "目标位 TP1 97,525 · TP2 97,725"
+        ],
+        "price": 97290.0,
+        "rule_id": "box_breakout",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "1H 箱体向上破位",
+        "ts_ms": 1797656400000
+      },
+      {
+        "cat": "market",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "liq_burst:long:1797624000000",
+        "dir": -1,
+        "id": "1c2e293f933a9e95",
+        "kv": [
+          [
+            "强平额",
+            "$18.4M"
+          ],
+          [
+            "倍数",
+            "4.6"
+          ],
+          [
+            "口径",
+            "币安 + Bybit，下限估计"
+          ]
+        ],
+        "lines": [
+          "近 5 分钟强平额 $18.4M，为 7 日同窗口均值的 4.6 倍",
+          "多头 $16.9M · 空头 $1.5M"
+        ],
+        "price": 96650.0,
+        "rule_id": "liq_burst",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "alert",
+        "title": "多头强平放量",
+        "ts_ms": 1797624000000
+      },
+      {
+        "cat": "structure",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "pivot_confirmed:small:high:1797566400000",
+        "dir": -1,
+        "id": "94cd7bb6708a0275",
+        "kv": [
+          [
+            "级别",
+            "小（4H）"
+          ],
+          [
+            "拐点价",
+            "98,600"
+          ],
+          [
+            "波动单位",
+            "963.4"
+          ]
+        ],
+        "lines": [
+          "4H 高点 98,600 确认：自高点回撤已达 2.0 倍 ATR",
+          "上一段涨幅 2.92%"
+        ],
+        "price": 96650.0,
+        "rule_id": "pivot_confirmed",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "小级别高点确认",
+        "ts_ms": 1797624000000
+      },
+      {
+        "cat": "positioning",
+        "context": "4H 箱体内，位于价值区内",
+        "dedup_key": "trap_state:binance:long:1797552000000:trapped",
+        "dir": -1,
+        "id": "a4b5ceac21e53fec",
+        "kv": [
+          [
+            "场所",
+            "币安"
+          ],
+          [
+            "方向",
+            "多单"
+          ],
+          [
+            "成本区",
+            "98,050 – 98,600"
+          ],
+          [
+            "状态",
+            "被套"
+          ],
+          [
+            "强度",
+            "中"
+          ]
+        ],
+        "lines": [
+          "4H 收盘 96,650 跌出成本区 98,050 – 98,600",
+          "跌破那根量能高于均量，按有效处理"
+        ],
+        "price": 96650.0,
+        "rule_id": "trap_state",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "币安多单被套",
+        "ts_ms": 1797624000000
+      },
+      {
+        "cat": "market",
+        "context": "4H 箱体内，位于价值区上沿附近",
+        "dedup_key": "price_spike:down:1797623100000",
+        "dir": -1,
+        "id": "05257e1564e8bcc1",
+        "kv": [
+          [
+            "涨跌幅",
+            "-0.92%"
+          ],
+          [
+            "ATR 倍数",
+            "2.2"
+          ],
+          [
+            "量能/7日",
+            "3.1"
+          ]
+        ],
+        "lines": [
+          "跌幅相当于 2.2 倍 1H ATR",
+          "量能为 7 日同窗口均量的 3.1 倍、30 日的 3.4 倍"
+        ],
+        "price": 96710.0,
+        "rule_id": "price_spike",
+        "rule_version": "sentinel-rules-v1",
+        "severity": "warn",
+        "title": "15 分钟急跌 0.92%",
+        "ts_ms": 1797623100000
+      }
+    ],
+    "important_n_24h": 5,
     "rule_version": "sentinel-rules-v1"
   },
-  "schema_version": "sentinels-1.0"
+  "schema_version": "sentinels-1.1"
 }

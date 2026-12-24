@@ -1,4 +1,4 @@
-"""ladder-1.1：P2 条目由 range / pivots / sentinels 样例推得；past 条目的约束；兼容 1.0 载荷。"""
+"""ladder-1.1 起：P2 条目由 range / pivots / sentinels 样例推得；past 条目的约束；兼容 1.0 载荷。"""
 
 import json
 from pathlib import Path
@@ -81,7 +81,7 @@ def test_ladder_past_items_need_time_and_dir() -> None:
 
 
 def test_ladder_1_0_payload_still_validates(fixtures_dir: Path) -> None:
-    """向后兼容：P1 时期的 ladder-1.0 夹具原样通过 1.1 的模型，缺的键取默认值。"""
+    """向后兼容：P1 时期的 ladder-1.0 夹具原样通过现行模型，缺的键取默认值。"""
     raw = json.loads(
         (fixtures_dir / "legacy" / "ladder-1.0.envelope.json").read_text(encoding="utf-8")
     )
@@ -93,9 +93,10 @@ def test_ladder_1_0_payload_still_validates(fixtures_dir: Path) -> None:
     assert all(i.time_ms is None and i.dir is None for i in block.upcoming)
     dumped = _dump(block)
     assert dumped.pop("view_pct") == DEFAULT_VIEW_PCT
+    assert dumped.pop("rule_version") is None
     for item in dumped["upcoming"]:
         assert (item.pop("time_ms"), item.pop("dir")) == (None, None)
-    assert dumped == raw["payload"], "去掉 1.1 新增的键后与 1.0 payload 完全一致"
+    assert dumped == raw["payload"], "去掉后来新增的键后与 1.0 payload 完全一致"
     assert content_hash(dumped) == raw["content_hash"]
     current = build_ladder_block()
     p1_cats = {"structure", "naked_poc", "options", "orderbook"}
@@ -114,8 +115,8 @@ def test_ladder_1_0_envelope_is_refused_at_the_envelope_layer(fixtures_dir: Path
     raw = json.loads(
         (fixtures_dir / "legacy" / "ladder-1.0.envelope.json").read_text(encoding="utf-8")
     )
-    with pytest.raises(EnvelopeValidationError, match=r"schema_version.*ladder-1\.1.*ladder-1\.0"):
+    with pytest.raises(EnvelopeValidationError, match=r"schema_version.*ladder-1\.2.*ladder-1\.0"):
         parse_envelope("ladder", raw)
-    relabelled = {**raw, "schema_version": "ladder-1.1"}  # 只改版本号也不行：哈希按补全后的内容算
+    relabelled = {**raw, "schema_version": "ladder-1.2"}  # 只改版本号也不行：哈希按补全后的内容算
     with pytest.raises(ContentHashMismatchError):
         parse_envelope("ladder", relabelled)

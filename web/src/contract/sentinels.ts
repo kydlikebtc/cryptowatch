@@ -9,8 +9,10 @@ import {
 import { Dir3Schema } from "./range.ts";
 
 /**
- * sentinels 块（`sentinels-1.0`，cadence 60s）：哨兵事件流。
+ * sentinels 块（`sentinels-1.1`，cadence 60s）：哨兵事件流。chain_sentinels 块结构相同。
  * 与 packages/contract 的 sentinels.py 一一对应。事件文案来自服务端，页面一律按纯文本渲染。
+ *
+ * 1.1 相对 1.0 只加了 `important` 与 `important_n_24h`，都带默认值，1.0 的快照仍能解析。
  */
 
 export const SENTINEL_CATS = [
@@ -31,6 +33,8 @@ export type Severity = z.infer<typeof SeveritySchema>;
 
 /** 块里最多带多少条事件。 */
 export const MAX_BLOCK_EVENTS = 40;
+/** 重要事件最多列多少条，与契约包的 MAX_IMPORTANT_EVENTS 相同。 */
+export const MAX_IMPORTANT_EVENTS = 60;
 
 export const SentinelEventSchema = z.object({
   /** sha256("{dedup_key}|{ts_ms}") 的前 16 个十六进制字符；页面只当作稳定的键使用，不重算。 */
@@ -67,5 +71,9 @@ export const SentinelsBlockSchema = z.object({
   events: z.array(SentinelEventSchema).max(MAX_BLOCK_EVENTS),
   counts_24h: z.array(CatCountSchema),
   rule_version: NonEmptyString,
+  /** 近 24 小时 severity ≥ warn 的事件，排序同 events；可与 events 重复，合并时按 id 去重。 */
+  important: z.array(SentinelEventSchema).max(MAX_IMPORTANT_EVENTS).default([]),
+  /** 近 24 小时重要事件总数（含没列出的）。null = 旧快照不知道，不能显示成 0 条。 */
+  important_n_24h: NonNegInt.nullable().default(null),
 });
 export type SentinelsBlock = z.infer<typeof SentinelsBlockSchema>;

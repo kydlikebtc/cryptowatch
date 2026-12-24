@@ -55,12 +55,13 @@ def test_candidate_field_set_matches_spec() -> None:
         "funding_pct", "basis_pct", "top_ls", "glb_ls", "ls_div", "taker_bs", "dd_7d_pct",
         "max_3d_30d_pct", "squeeze_score", "factor_scores", "stage_code", "stage_label",
         "triggers", "action_hint", "rule_version", "updated_ms", "is_dual", "cross_tag",
-        "cross_prio", "peer_score", "peer_stage", "trade_url",
+        "cross_prio", "peer_score", "peer_stage", "trade_url", "trigger_hits", "stage_entered_ms",
     ]  # fmt: skip
 
 
 def test_every_candidate_field_is_required_even_when_nullable() -> None:
-    assert all(f.is_required() for f in SqueezeCandidate.model_fields.values())
+    optional = {name for name, f in SqueezeCandidate.model_fields.items() if not f.is_required()}
+    assert optional == {"trigger_hits", "stage_entered_ms"}, "只有 1.1 新增的两个键带默认值"
     data = _candidate_dict()
     del data["oi_m"]
     with pytest.raises(ValidationError, match="oi_m"):

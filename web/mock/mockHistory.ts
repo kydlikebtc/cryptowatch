@@ -10,9 +10,9 @@ const DAY_MS = 24 * HOUR_MS;
 /** 归档从多少天前开始；允许回看的上限。 */
 const ARCHIVE_DAYS = 7;
 const MAX_LOOKBACK_DAYS = 30;
-/** 这两个块晚一些才开始归档：用来看「该时刻没有快照」。 */
+/** 这几个块晚一些才开始归档：用来看「该时刻没有快照」。 */
 const RECENT_DAYS = 2;
-const RECENT_BLOCKS: ReadonlySet<string> = new Set(["score", "sentinel_stats"]);
+const RECENT_BLOCKS: ReadonlySet<string> = new Set(["score", "sentinel_stats", "chain_sentinel_stats"]);
 
 /** 价格起伏的幅度（比例）与周期。 */
 const WAVE_SHARE = 0.015;

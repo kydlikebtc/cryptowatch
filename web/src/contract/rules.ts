@@ -122,6 +122,13 @@ export const SignalRulesSchema = z.object({
   settle_delay_min: NonNegInt,
   min_kline_coverage_pct: z.number().min(0).max(100),
   stats_days: PositiveInt,
+  /* 以下三项 squeeze-1.1 新增；默认值等于旧行为，只为读旧快照。 */
+  /** true：停留在同一阶段时过了冷却期会再记一条；false：只在进入阶段时记。 */
+  repeat_in_stage: z.boolean().default(true),
+  /** 阶段中断不超过这么多分钟仍算连续停留。 */
+  stage_gap_min: NonNegInt.default(0),
+  /** 阶段事后表现的统计周期，天。 */
+  perf_periods_d: z.array(PositiveInt).default([]),
 });
 
 export const SqueezeRulesSchema = z.object({

@@ -38,6 +38,20 @@
           "description": "生成时的现价；条目的 side 以它为准",
           "title": "Price"
         },
+        "rule_version": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "产出这些条目的规则版本。market 侧为 `{market 规则}+{结构规则}`，没有结构类条目时只有前一个；chain 侧为链上梯度图规则版本。null 表示旧快照没有记录",
+          "title": "Rule Version"
+        },
         "upcoming": {
           "description": "未发生结构；按 price 降序，同价按 priority 降序",
           "items": {
@@ -60,7 +74,8 @@
         "categories",
         "upcoming",
         "past",
-        "view_pct"
+        "view_pct",
+        "rule_version"
       ],
       "title": "LadderBlock",
       "type": "object"
@@ -231,7 +246,7 @@
       "type": "object"
     }
   },
-  "$id": "chain_ladder-1.0/envelope",
+  "$id": "chain_ladder-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -277,6 +292,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "chain_ladder 块信封（chain_ladder-1.0）",
+  "title": "chain_ladder 块信封（chain_ladder-1.1）",
   "type": "object"
 }

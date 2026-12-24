@@ -1,0 +1,1637 @@
+{
+  "block": "squeeze",
+  "cadence_s": 600,
+  "content_hash": "506c70b88eb323da46a13ac8391d879e46c563015d4415f64a629f60772f5a6a",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "candidates": [
+      {
+        "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+        "basis_pct": -0.52,
+        "chg_24h_pct": 58.4,
+        "chg_4h_pct": 12.1,
+        "cross_prio": 4,
+        "cross_tag": "🔥 双所强共振",
+        "dd_7d_pct": -3.2,
+        "doi_24h_pct": 96.3,
+        "doi_48h_pct": 142.0,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 32,
+          "f2": 10,
+          "f3": 26,
+          "f4": 18,
+          "f5": 12,
+          "f6": 10
+        },
+        "fr_int_h": 4,
+        "funding_pct": -0.182,
+        "glb_ls": 0.88,
+        "has_spot": false,
+        "inst_id": "ZEPHUSDT",
+        "is_dual": true,
+        "ls_div": 2.182,
+        "max_3d_30d_pct": 112.5,
+        "oi_m": 31.2,
+        "oi_vol_ratio": 0.0756,
+        "peer_score": 100,
+        "peer_stage": "PUMPING",
+        "price": 0.4821,
+        "rule_version": "v0.1",
+        "squeeze_score": 100,
+        "stage_code": "PUMPING",
+        "stage_label": "暴拉中",
+        "sym": "ZEPH",
+        "taker_bs": 1.21,
+        "top_ls": 1.92,
+        "trade_url": "https://www.binance.com/zh-CN/futures/ZEPHUSDT",
+        "triggers": [
+          "盘面结构：无现货，费率 4h 一结",
+          "中小盘换手：OI/成交额 0.08",
+          "OI 暴增：+142.0%",
+          "费率与基差：费率 -0.182%",
+          "筹码背离：大户/全体 2.18",
+          "基因与洗盘：30 日最大 3 日涨幅 112.5%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 412.5
+      },
+      {
+        "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+        "basis_pct": -0.47,
+        "chg_24h_pct": 56.9,
+        "chg_4h_pct": 11.8,
+        "cross_prio": 4,
+        "cross_tag": "🔥 双所强共振",
+        "dd_7d_pct": -3.4,
+        "doi_24h_pct": 88.1,
+        "doi_48h_pct": 120.4,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 32,
+          "f2": 10,
+          "f3": 26,
+          "f4": 18,
+          "f5": 12,
+          "f6": 10
+        },
+        "fr_int_h": 4,
+        "funding_pct": -0.141,
+        "glb_ls": 0.91,
+        "has_spot": false,
+        "inst_id": "ZEPH-USDT-SWAP",
+        "is_dual": true,
+        "ls_div": 1.923,
+        "max_3d_30d_pct": 111.9,
+        "oi_m": 14.6,
+        "oi_vol_ratio": 0.0775,
+        "peer_score": 100,
+        "peer_stage": "PUMPING",
+        "price": 0.4817,
+        "rule_version": "v0.1",
+        "squeeze_score": 100,
+        "stage_code": "PUMPING",
+        "stage_label": "暴拉中",
+        "sym": "ZEPH",
+        "taker_bs": 1.15,
+        "top_ls": 1.75,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/zeph-usdt-swap",
+        "triggers": [
+          "盘面结构：无现货，费率 4h 一结",
+          "中小盘换手：OI/成交额 0.08",
+          "OI 暴增：+120.4%",
+          "费率与基差：费率 -0.141%",
+          "筹码背离：大户/全体 1.92",
+          "基因与洗盘：30 日最大 3 日涨幅 111.9%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 188.3
+      },
+      {
+        "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+        "basis_pct": -0.38,
+        "chg_24h_pct": 4.2,
+        "chg_4h_pct": 1.1,
+        "cross_prio": 4,
+        "cross_tag": "🔥 双所强共振",
+        "dd_7d_pct": -18.5,
+        "doi_24h_pct": 22.5,
+        "doi_48h_pct": 31.0,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 32,
+          "f2": 6,
+          "f3": 14,
+          "f4": 12,
+          "f5": 12,
+          "f6": 12
+        },
+        "fr_int_h": 4,
+        "funding_pct": -0.021,
+        "glb_ls": 0.93,
+        "has_spot": false,
+        "inst_id": "LUMOUSDT",
+        "is_dual": true,
+        "ls_div": 1.742,
+        "max_3d_30d_pct": 48.0,
+        "oi_m": 12.4,
+        "oi_vol_ratio": 0.3212,
+        "peer_score": 88,
+        "peer_stage": "STEALTH",
+        "price": 0.07315,
+        "rule_version": "v0.1",
+        "squeeze_score": 88,
+        "stage_code": "STEALTH",
+        "stage_label": "潜伏蓄势",
+        "sym": "LUMO",
+        "taker_bs": 1.08,
+        "top_ls": 1.62,
+        "trade_url": "https://www.binance.com/zh-CN/futures/LUMOUSDT",
+        "triggers": [
+          "盘面结构：无现货，费率 4h 一结",
+          "中小盘换手：OI/成交额 0.32",
+          "OI 暴增：+31.0%",
+          "费率与基差：费率 -0.021%",
+          "筹码背离：大户/全体 1.74",
+          "基因与洗盘：30 日最大 3 日涨幅 48.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 38.6
+      },
+      {
+        "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+        "basis_pct": -0.36,
+        "chg_24h_pct": 3.9,
+        "chg_4h_pct": 0.9,
+        "cross_prio": 4,
+        "cross_tag": "🔥 双所强共振",
+        "dd_7d_pct": -18.9,
+        "doi_24h_pct": 18.0,
+        "doi_48h_pct": 26.4,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 32,
+          "f2": 6,
+          "f3": 14,
+          "f4": 12,
+          "f5": 12,
+          "f6": 12
+        },
+        "fr_int_h": 4,
+        "funding_pct": -0.015,
+        "glb_ls": 0.94,
+        "has_spot": false,
+        "inst_id": "LUMO-USDT-SWAP",
+        "is_dual": true,
+        "ls_div": 1.649,
+        "max_3d_30d_pct": 47.5,
+        "oi_m": 6.1,
+        "oi_vol_ratio": 0.3547,
+        "peer_score": 88,
+        "peer_stage": "STEALTH",
+        "price": 0.07309,
+        "rule_version": "v0.1",
+        "squeeze_score": 88,
+        "stage_code": "STEALTH",
+        "stage_label": "潜伏蓄势",
+        "sym": "LUMO",
+        "taker_bs": 1.05,
+        "top_ls": 1.55,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/lumo-usdt-swap",
+        "triggers": [
+          "盘面结构：无现货，费率 4h 一结",
+          "中小盘换手：OI/成交额 0.35",
+          "OI 暴增：+26.4%",
+          "费率与基差：费率 -0.015%",
+          "筹码背离：大户/全体 1.65",
+          "基因与洗盘：30 日最大 3 日涨幅 47.5%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 17.2
+      },
+      {
+        "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+        "basis_pct": null,
+        "chg_24h_pct": -2.4,
+        "chg_4h_pct": null,
+        "cross_prio": null,
+        "cross_tag": null,
+        "dd_7d_pct": -22.0,
+        "doi_24h_pct": 41.0,
+        "doi_48h_pct": null,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 32,
+          "f2": 6,
+          "f3": 20,
+          "f4": 14,
+          "f5": 0,
+          "f6": 16
+        },
+        "fr_int_h": 4,
+        "funding_pct": -0.074,
+        "glb_ls": null,
+        "has_spot": false,
+        "inst_id": "QUILLUSDT",
+        "is_dual": false,
+        "ls_div": null,
+        "max_3d_30d_pct": 85.0,
+        "oi_m": 4.4,
+        "oi_vol_ratio": 0.3492,
+        "peer_score": null,
+        "peer_stage": null,
+        "price": 0.1875,
+        "rule_version": "v0.1",
+        "squeeze_score": 88,
+        "stage_code": "STEALTH",
+        "stage_label": "潜伏蓄势",
+        "sym": "QUILL",
+        "taker_bs": null,
+        "top_ls": null,
+        "trade_url": "https://www.binance.com/zh-CN/futures/QUILLUSDT",
+        "triggers": [
+          "盘面结构：无现货，费率 4h 一结",
+          "中小盘换手：OI/成交额 0.35",
+          "OI 暴增：+41.0%",
+          "费率与基差：费率 -0.074%",
+          "基因与洗盘：30 日最大 3 日涨幅 85.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 12.6
+      },
+      {
+        "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+        "basis_pct": -0.21,
+        "chg_24h_pct": 15.8,
+        "chg_4h_pct": 5.5,
+        "cross_prio": null,
+        "cross_tag": null,
+        "dd_7d_pct": -5.0,
+        "doi_24h_pct": 82.5,
+        "doi_48h_pct": 64.0,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 32,
+          "f2": 6,
+          "f3": 26,
+          "f4": 14,
+          "f5": 0,
+          "f6": 0
+        },
+        "fr_int_h": 4,
+        "funding_pct": -0.058,
+        "glb_ls": 0.97,
+        "has_spot": false,
+        "inst_id": "NIMB-USDT-SWAP",
+        "is_dual": false,
+        "ls_div": 1.237,
+        "max_3d_30d_pct": 38.0,
+        "oi_m": 7.9,
+        "oi_vol_ratio": 0.2782,
+        "peer_score": null,
+        "peer_stage": null,
+        "price": 0.3344,
+        "rule_version": "v0.1",
+        "squeeze_score": 78,
+        "stage_code": "IGNITE",
+        "stage_label": "点火",
+        "sym": "NIMB",
+        "taker_bs": 1.18,
+        "top_ls": 1.2,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/nimb-usdt-swap",
+        "triggers": [
+          "盘面结构：无现货，费率 4h 一结",
+          "中小盘换手：OI/成交额 0.28",
+          "OI 暴增：+82.5%",
+          "费率与基差：费率 -0.058%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 28.4
+      },
+      {
+        "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+        "basis_pct": -0.61,
+        "chg_24h_pct": 31.2,
+        "chg_4h_pct": 9.7,
+        "cross_prio": null,
+        "cross_tag": null,
+        "dd_7d_pct": -12.5,
+        "doi_24h_pct": 35.0,
+        "doi_48h_pct": 29.0,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 14,
+          "f2": 6,
+          "f3": 14,
+          "f4": 18,
+          "f5": 12,
+          "f6": 12
+        },
+        "fr_int_h": 1,
+        "funding_pct": -0.26,
+        "glb_ls": 0.9,
+        "has_spot": true,
+        "inst_id": "EMBERUSDT",
+        "is_dual": false,
+        "ls_div": 2.278,
+        "max_3d_30d_pct": 58.0,
+        "oi_m": 28.0,
+        "oi_vol_ratio": 0.3784,
+        "peer_score": null,
+        "peer_stage": null,
+        "price": 0.845,
+        "rule_version": "v0.1",
+        "squeeze_score": 76,
+        "stage_code": "IGNITE",
+        "stage_label": "点火",
+        "sym": "EMBER",
+        "taker_bs": 1.5,
+        "top_ls": 2.05,
+        "trade_url": "https://www.binance.com/zh-CN/futures/EMBERUSDT",
+        "triggers": [
+          "盘面结构：费率 1h 一结",
+          "中小盘换手：OI/成交额 0.38",
+          "OI 暴增：+35.0%",
+          "费率与基差：费率 -0.26%",
+          "筹码背离：大户/全体 2.28",
+          "基因与洗盘：30 日最大 3 日涨幅 58.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 74.0
+      },
+      {
+        "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+        "basis_pct": -0.12,
+        "chg_24h_pct": 23.6,
+        "chg_4h_pct": 6.4,
+        "cross_prio": 2,
+        "cross_tag": "⚡ 费率差领跑",
+        "dd_7d_pct": -6.1,
+        "doi_24h_pct": 44.2,
+        "doi_48h_pct": 51.7,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 12,
+          "f2": 6,
+          "f3": 20,
+          "f4": 8,
+          "f5": 6,
+          "f6": 6
+        },
+        "fr_int_h": 4,
+        "funding_pct": -0.032,
+        "glb_ls": 1.05,
+        "has_spot": true,
+        "inst_id": "KRKNUSDT",
+        "is_dual": true,
+        "ls_div": 1.41,
+        "max_3d_30d_pct": 52.3,
+        "oi_m": 22.8,
+        "oi_vol_ratio": 0.2365,
+        "peer_score": 44,
+        "peer_stage": "WATCH",
+        "price": 2.314,
+        "rule_version": "v0.1",
+        "squeeze_score": 58,
+        "stage_code": "IGNITE",
+        "stage_label": "点火",
+        "sym": "KRKN",
+        "taker_bs": 1.32,
+        "top_ls": 1.48,
+        "trade_url": "https://www.binance.com/zh-CN/futures/KRKNUSDT",
+        "triggers": [
+          "盘面结构：费率 4h 一结",
+          "中小盘换手：OI/成交额 0.24",
+          "OI 暴增：+51.7%",
+          "费率与基差：费率 -0.032%",
+          "筹码背离：大户/全体 1.41",
+          "基因与洗盘：30 日最大 3 日涨幅 52.3%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 96.4
+      },
+      {
+        "action_hint": "条件不足，仅列入观察。",
+        "basis_pct": -0.02,
+        "chg_24h_pct": 9.5,
+        "chg_4h_pct": 2.0,
+        "cross_prio": 1,
+        "cross_tag": "⚖️ 双所同步观察",
+        "dd_7d_pct": -11.0,
+        "doi_24h_pct": 12.3,
+        "doi_48h_pct": 21.0,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 14,
+          "f2": 0,
+          "f3": 14,
+          "f4": 6,
+          "f5": 6,
+          "f6": 6
+        },
+        "fr_int_h": 1,
+        "funding_pct": -0.006,
+        "glb_ls": 1.04,
+        "has_spot": true,
+        "inst_id": "VANTAUSDT",
+        "is_dual": true,
+        "ls_div": 1.346,
+        "max_3d_30d_pct": 30.0,
+        "oi_m": 88.0,
+        "oi_vol_ratio": 0.419,
+        "peer_score": 40,
+        "peer_stage": "WATCH",
+        "price": 12.84,
+        "rule_version": "v0.1",
+        "squeeze_score": 46,
+        "stage_code": "WATCH",
+        "stage_label": "观察",
+        "sym": "VANTA",
+        "taker_bs": 1.02,
+        "top_ls": 1.4,
+        "trade_url": "https://www.binance.com/zh-CN/futures/VANTAUSDT",
+        "triggers": [
+          "盘面结构：费率 1h 一结",
+          "OI 暴增：+21.0%",
+          "费率与基差：费率 -0.006%",
+          "筹码背离：大户/全体 1.35",
+          "基因与洗盘：30 日最大 3 日涨幅 30.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 210.0
+      },
+      {
+        "action_hint": "条件不足，仅列入观察。",
+        "basis_pct": -0.09,
+        "chg_24h_pct": 22.9,
+        "chg_4h_pct": 6.1,
+        "cross_prio": 2,
+        "cross_tag": "⚡ 费率差领跑",
+        "dd_7d_pct": -6.3,
+        "doi_24h_pct": 38.5,
+        "doi_48h_pct": 47.0,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 0,
+          "f2": 6,
+          "f3": 20,
+          "f4": 6,
+          "f5": 6,
+          "f6": 6
+        },
+        "fr_int_h": 8,
+        "funding_pct": -0.008,
+        "glb_ls": 1.02,
+        "has_spot": true,
+        "inst_id": "KRKN-USDT-SWAP",
+        "is_dual": true,
+        "ls_div": 1.333,
+        "max_3d_30d_pct": 51.8,
+        "oi_m": 9.3,
+        "oi_vol_ratio": 0.223,
+        "peer_score": 58,
+        "peer_stage": "IGNITE",
+        "price": 2.3125,
+        "rule_version": "v0.1",
+        "squeeze_score": 44,
+        "stage_code": "WATCH",
+        "stage_label": "观察",
+        "sym": "KRKN",
+        "taker_bs": 1.27,
+        "top_ls": 1.36,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/krkn-usdt-swap",
+        "triggers": [
+          "中小盘换手：OI/成交额 0.22",
+          "OI 暴增：+47.0%",
+          "费率与基差：费率 -0.008%",
+          "筹码背离：大户/全体 1.33",
+          "基因与洗盘：30 日最大 3 日涨幅 51.8%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 41.7
+      },
+      {
+        "action_hint": "条件不足，仅列入观察。",
+        "basis_pct": -0.1,
+        "chg_24h_pct": -4.0,
+        "chg_4h_pct": -0.6,
+        "cross_prio": null,
+        "cross_tag": null,
+        "dd_7d_pct": -8.0,
+        "doi_24h_pct": 24.0,
+        "doi_48h_pct": 9.0,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 20,
+          "f2": 6,
+          "f3": 14,
+          "f4": 0,
+          "f5": 0,
+          "f6": 0
+        },
+        "fr_int_h": 8,
+        "funding_pct": -0.004,
+        "glb_ls": 1.0,
+        "has_spot": false,
+        "inst_id": "SABLE-USDT-SWAP",
+        "is_dual": false,
+        "ls_div": 1.1,
+        "max_3d_30d_pct": 20.0,
+        "oi_m": 3.1,
+        "oi_vol_ratio": 0.3163,
+        "peer_score": null,
+        "peer_stage": null,
+        "price": 0.02231,
+        "rule_version": "v0.1",
+        "squeeze_score": 40,
+        "stage_code": "WATCH",
+        "stage_label": "观察",
+        "sym": "SABLE",
+        "taker_bs": 0.95,
+        "top_ls": 1.1,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/sable-usdt-swap",
+        "triggers": [
+          "盘面结构：无现货",
+          "中小盘换手：OI/成交额 0.32",
+          "OI 暴增：+24.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 9.8
+      },
+      {
+        "action_hint": "条件不足，仅列入观察。",
+        "basis_pct": 0.01,
+        "chg_24h_pct": 9.2,
+        "chg_4h_pct": 1.8,
+        "cross_prio": 1,
+        "cross_tag": "⚖️ 双所同步观察",
+        "dd_7d_pct": -11.2,
+        "doi_24h_pct": 11.0,
+        "doi_48h_pct": 20.5,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 14,
+          "f2": 0,
+          "f3": 14,
+          "f4": 0,
+          "f5": 6,
+          "f6": 6
+        },
+        "fr_int_h": 1,
+        "funding_pct": 0.004,
+        "glb_ls": 1.03,
+        "has_spot": true,
+        "inst_id": "VANTA-USDT-SWAP",
+        "is_dual": true,
+        "ls_div": 1.34,
+        "max_3d_30d_pct": 29.5,
+        "oi_m": 40.2,
+        "oi_vol_ratio": 0.4232,
+        "peer_score": 46,
+        "peer_stage": "WATCH",
+        "price": 12.83,
+        "rule_version": "v0.1",
+        "squeeze_score": 40,
+        "stage_code": "WATCH",
+        "stage_label": "观察",
+        "sym": "VANTA",
+        "taker_bs": 1.0,
+        "top_ls": 1.38,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/vanta-usdt-swap",
+        "triggers": [
+          "盘面结构：费率 1h 一结",
+          "OI 暴增：+20.5%",
+          "筹码背离：大户/全体 1.34",
+          "基因与洗盘：30 日最大 3 日涨幅 29.5%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 95.0
+      },
+      {
+        "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+        "basis_pct": 0.08,
+        "chg_24h_pct": 47.3,
+        "chg_4h_pct": 18.9,
+        "cross_prio": null,
+        "cross_tag": null,
+        "dd_7d_pct": -1.0,
+        "doi_24h_pct": 61.0,
+        "doi_48h_pct": 58.2,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 0,
+          "f2": 10,
+          "f3": 20,
+          "f4": 0,
+          "f5": 0,
+          "f6": 6
+        },
+        "fr_int_h": 8,
+        "funding_pct": 0.031,
+        "glb_ls": 1.35,
+        "has_spot": true,
+        "inst_id": "PYREUSDT",
+        "is_dual": false,
+        "ls_div": 0.681,
+        "max_3d_30d_pct": 66.0,
+        "oi_m": 19.5,
+        "oi_vol_ratio": 0.125,
+        "peer_score": null,
+        "peer_stage": null,
+        "price": 0.009412,
+        "rule_version": "v0.1",
+        "squeeze_score": 36,
+        "stage_code": "PUMPING",
+        "stage_label": "暴拉中",
+        "sym": "PYRE",
+        "taker_bs": 1.4,
+        "top_ls": 0.92,
+        "trade_url": "https://www.binance.com/zh-CN/futures/PYREUSDT",
+        "triggers": [
+          "中小盘换手：OI/成交额 0.12",
+          "OI 暴增：+61.0%",
+          "基因与洗盘：30 日最大 3 日涨幅 66.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 156.0
+      },
+      {
+        "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+        "basis_pct": -0.05,
+        "chg_24h_pct": -7.8,
+        "chg_4h_pct": -2.3,
+        "cross_prio": 3,
+        "cross_tag": "🩸 双所负费共振",
+        "dd_7d_pct": -32.6,
+        "doi_24h_pct": -12.4,
+        "doi_48h_pct": -20.1,
+        "exchange": "binance",
+        "factor_scores": {
+          "f1": 0,
+          "f2": 0,
+          "f3": 0,
+          "f4": 8,
+          "f5": 0,
+          "f6": 12
+        },
+        "fr_int_h": 8,
+        "funding_pct": -0.018,
+        "glb_ls": 1.21,
+        "has_spot": true,
+        "inst_id": "ORBXUSDT",
+        "is_dual": true,
+        "ls_div": 0.909,
+        "max_3d_30d_pct": 74.0,
+        "oi_m": 41.5,
+        "oi_vol_ratio": 0.6394,
+        "peer_score": 20,
+        "peer_stage": "WASHOUT",
+        "price": 1.052,
+        "rule_version": "v0.1",
+        "squeeze_score": 20,
+        "stage_code": "WASHOUT",
+        "stage_label": "洗盘回踩",
+        "sym": "ORBX",
+        "taker_bs": 0.86,
+        "top_ls": 1.1,
+        "trade_url": "https://www.binance.com/zh-CN/futures/ORBXUSDT",
+        "triggers": [
+          "费率与基差：费率 -0.018%",
+          "基因与洗盘：30 日最大 3 日涨幅 74.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 64.9
+      },
+      {
+        "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+        "basis_pct": -0.04,
+        "chg_24h_pct": -8.1,
+        "chg_4h_pct": -2.5,
+        "cross_prio": 3,
+        "cross_tag": "🩸 双所负费共振",
+        "dd_7d_pct": -33.0,
+        "doi_24h_pct": -9.8,
+        "doi_48h_pct": -17.5,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 0,
+          "f2": 0,
+          "f3": 0,
+          "f4": 8,
+          "f5": 0,
+          "f6": 12
+        },
+        "fr_int_h": 8,
+        "funding_pct": -0.012,
+        "glb_ls": 1.18,
+        "has_spot": true,
+        "inst_id": "ORBX-USDT-SWAP",
+        "is_dual": true,
+        "ls_div": 0.89,
+        "max_3d_30d_pct": 73.2,
+        "oi_m": 15.8,
+        "oi_vol_ratio": 0.7085,
+        "peer_score": 20,
+        "peer_stage": "WASHOUT",
+        "price": 1.0514,
+        "rule_version": "v0.1",
+        "squeeze_score": 20,
+        "stage_code": "WASHOUT",
+        "stage_label": "洗盘回踩",
+        "sym": "ORBX",
+        "taker_bs": 0.9,
+        "top_ls": 1.05,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/orbx-usdt-swap",
+        "triggers": [
+          "费率与基差：费率 -0.012%",
+          "基因与洗盘：30 日最大 3 日涨幅 73.2%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 22.3
+      },
+      {
+        "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+        "basis_pct": 0.03,
+        "chg_24h_pct": 3.1,
+        "chg_4h_pct": 0.4,
+        "cross_prio": null,
+        "cross_tag": null,
+        "dd_7d_pct": -28.4,
+        "doi_24h_pct": 2.0,
+        "doi_48h_pct": -6.0,
+        "exchange": "okx",
+        "factor_scores": {
+          "f1": 0,
+          "f2": 0,
+          "f3": 0,
+          "f4": 0,
+          "f5": 0,
+          "f6": 16
+        },
+        "fr_int_h": 8,
+        "funding_pct": 0.01,
+        "glb_ls": 1.02,
+        "has_spot": true,
+        "inst_id": "HALO-USDT-SWAP",
+        "is_dual": false,
+        "ls_div": 1.127,
+        "max_3d_30d_pct": 92.0,
+        "oi_m": 37.5,
+        "oi_vol_ratio": 1.1364,
+        "peer_score": null,
+        "peer_stage": null,
+        "price": 5.612,
+        "rule_version": "v0.1",
+        "squeeze_score": 16,
+        "stage_code": "WASHOUT",
+        "stage_label": "洗盘回踩",
+        "sym": "HALO",
+        "taker_bs": 0.97,
+        "top_ls": 1.15,
+        "trade_url": "https://www.okx.com/zh-hans/trade-swap/halo-usdt-swap",
+        "triggers": [
+          "基因与洗盘：30 日最大 3 日涨幅 92.0%"
+        ],
+        "updated_ms": 1797674398200,
+        "vol_24h_m": 33.0
+      }
+    ],
+    "dual": [
+      {
+        "binance": {
+          "chg_24h_pct": 4.2,
+          "funding_pct": -0.021,
+          "inst_id": "LUMOUSDT",
+          "oi_m": 12.4,
+          "price": 0.07315,
+          "squeeze_score": 88,
+          "stage_code": "STEALTH",
+          "stage_label": "潜伏蓄势",
+          "trade_url": "https://www.binance.com/zh-CN/futures/LUMOUSDT",
+          "vol_24h_m": 38.6
+        },
+        "cross_prio": 4,
+        "cross_tag": "🔥 双所强共振",
+        "funding_diff_pct": -0.006,
+        "okx": {
+          "chg_24h_pct": 3.9,
+          "funding_pct": -0.015,
+          "inst_id": "LUMO-USDT-SWAP",
+          "oi_m": 6.1,
+          "price": 0.07309,
+          "squeeze_score": 88,
+          "stage_code": "STEALTH",
+          "stage_label": "潜伏蓄势",
+          "trade_url": "https://www.okx.com/zh-hans/trade-swap/lumo-usdt-swap",
+          "vol_24h_m": 17.2
+        },
+        "sym": "LUMO"
+      },
+      {
+        "binance": {
+          "chg_24h_pct": 58.4,
+          "funding_pct": -0.182,
+          "inst_id": "ZEPHUSDT",
+          "oi_m": 31.2,
+          "price": 0.4821,
+          "squeeze_score": 100,
+          "stage_code": "PUMPING",
+          "stage_label": "暴拉中",
+          "trade_url": "https://www.binance.com/zh-CN/futures/ZEPHUSDT",
+          "vol_24h_m": 412.5
+        },
+        "cross_prio": 4,
+        "cross_tag": "🔥 双所强共振",
+        "funding_diff_pct": -0.041,
+        "okx": {
+          "chg_24h_pct": 56.9,
+          "funding_pct": -0.141,
+          "inst_id": "ZEPH-USDT-SWAP",
+          "oi_m": 14.6,
+          "price": 0.4817,
+          "squeeze_score": 100,
+          "stage_code": "PUMPING",
+          "stage_label": "暴拉中",
+          "trade_url": "https://www.okx.com/zh-hans/trade-swap/zeph-usdt-swap",
+          "vol_24h_m": 188.3
+        },
+        "sym": "ZEPH"
+      },
+      {
+        "binance": {
+          "chg_24h_pct": -7.8,
+          "funding_pct": -0.018,
+          "inst_id": "ORBXUSDT",
+          "oi_m": 41.5,
+          "price": 1.052,
+          "squeeze_score": 20,
+          "stage_code": "WASHOUT",
+          "stage_label": "洗盘回踩",
+          "trade_url": "https://www.binance.com/zh-CN/futures/ORBXUSDT",
+          "vol_24h_m": 64.9
+        },
+        "cross_prio": 3,
+        "cross_tag": "🩸 双所负费共振",
+        "funding_diff_pct": -0.006,
+        "okx": {
+          "chg_24h_pct": -8.1,
+          "funding_pct": -0.012,
+          "inst_id": "ORBX-USDT-SWAP",
+          "oi_m": 15.8,
+          "price": 1.0514,
+          "squeeze_score": 20,
+          "stage_code": "WASHOUT",
+          "stage_label": "洗盘回踩",
+          "trade_url": "https://www.okx.com/zh-hans/trade-swap/orbx-usdt-swap",
+          "vol_24h_m": 22.3
+        },
+        "sym": "ORBX"
+      },
+      {
+        "binance": {
+          "chg_24h_pct": 23.6,
+          "funding_pct": -0.032,
+          "inst_id": "KRKNUSDT",
+          "oi_m": 22.8,
+          "price": 2.314,
+          "squeeze_score": 58,
+          "stage_code": "IGNITE",
+          "stage_label": "点火",
+          "trade_url": "https://www.binance.com/zh-CN/futures/KRKNUSDT",
+          "vol_24h_m": 96.4
+        },
+        "cross_prio": 2,
+        "cross_tag": "⚡ 费率差领跑",
+        "funding_diff_pct": -0.024,
+        "okx": {
+          "chg_24h_pct": 22.9,
+          "funding_pct": -0.008,
+          "inst_id": "KRKN-USDT-SWAP",
+          "oi_m": 9.3,
+          "price": 2.3125,
+          "squeeze_score": 44,
+          "stage_code": "WATCH",
+          "stage_label": "观察",
+          "trade_url": "https://www.okx.com/zh-hans/trade-swap/krkn-usdt-swap",
+          "vol_24h_m": 41.7
+        },
+        "sym": "KRKN"
+      },
+      {
+        "binance": {
+          "chg_24h_pct": 9.5,
+          "funding_pct": -0.006,
+          "inst_id": "VANTAUSDT",
+          "oi_m": 88.0,
+          "price": 12.84,
+          "squeeze_score": 46,
+          "stage_code": "WATCH",
+          "stage_label": "观察",
+          "trade_url": "https://www.binance.com/zh-CN/futures/VANTAUSDT",
+          "vol_24h_m": 210.0
+        },
+        "cross_prio": 1,
+        "cross_tag": "⚖️ 双所同步观察",
+        "funding_diff_pct": -0.01,
+        "okx": {
+          "chg_24h_pct": 9.2,
+          "funding_pct": 0.004,
+          "inst_id": "VANTA-USDT-SWAP",
+          "oi_m": 40.2,
+          "price": 12.83,
+          "squeeze_score": 40,
+          "stage_code": "WATCH",
+          "stage_label": "观察",
+          "trade_url": "https://www.okx.com/zh-hans/trade-swap/vanta-usdt-swap",
+          "vol_24h_m": 95.0
+        },
+        "sym": "VANTA"
+      }
+    ],
+    "rules": {
+      "dual": {
+        "funding_diff_gte_pct": 0.02,
+        "neg_funding_lte_pct": -0.01,
+        "strong_stages": [
+          "STEALTH",
+          "IGNITE",
+          "PUMPING"
+        ],
+        "tags": [
+          {
+            "description": "两所阶段都是潜伏、点火或暴拉",
+            "prio": 4,
+            "tag": "🔥 双所强共振"
+          },
+          {
+            "description": "两所资金费率都 ≤ −0.01%",
+            "prio": 3,
+            "tag": "🩸 双所负费共振"
+          },
+          {
+            "description": "两所资金费率相差 ≥ 0.02 个百分点",
+            "prio": 2,
+            "tag": "⚡ 费率差领跑"
+          },
+          {
+            "description": "两所都入围但未命中以上条件",
+            "prio": 1,
+            "tag": "⚖️ 双所同步观察"
+          }
+        ]
+      },
+      "factors": {
+        "f1": {
+          "interval_scores": [
+            {
+              "interval_h": 1,
+              "score": 14
+            },
+            {
+              "interval_h": 4,
+              "score": 12
+            }
+          ],
+          "label": "盘面结构",
+          "no_spot_score": 20
+        },
+        "f2": {
+          "label": "中小盘换手",
+          "max_oi_m": 36.0,
+          "ratio_lt": [
+            {
+              "score": 10,
+              "threshold": 0.2
+            },
+            {
+              "score": 6,
+              "threshold": 0.4
+            }
+          ]
+        },
+        "f3": {
+          "doi_gte": [
+            {
+              "score": 26,
+              "threshold": 80.0
+            },
+            {
+              "score": 20,
+              "threshold": 40.0
+            },
+            {
+              "score": 14,
+              "threshold": 20.0
+            },
+            {
+              "score": 6,
+              "threshold": 10.0
+            }
+          ],
+          "label": "OI 暴增"
+        },
+        "f4": {
+          "basis_bonus": 4,
+          "basis_lte_pct": -0.35,
+          "funding_lte": [
+            {
+              "score": 14,
+              "threshold": -0.05
+            },
+            {
+              "score": 8,
+              "threshold": -0.01
+            },
+            {
+              "score": 6,
+              "threshold": -0.005
+            }
+          ],
+          "label": "费率与基差"
+        },
+        "f5": {
+          "glb_ls_bonus": 4,
+          "glb_ls_lt": 0.95,
+          "label": "筹码背离",
+          "ls_div_gte": [
+            {
+              "score": 8,
+              "threshold": 1.5
+            },
+            {
+              "score": 6,
+              "threshold": 1.3
+            }
+          ]
+        },
+        "f6": {
+          "dd_7d_max_pct": -10.0,
+          "dd_7d_min_pct": -45.0,
+          "dd_bonus": 6,
+          "label": "基因与洗盘",
+          "max_3d_gte": [
+            {
+              "score": 10,
+              "threshold": 80.0
+            },
+            {
+              "score": 6,
+              "threshold": 45.0
+            }
+          ]
+        }
+      },
+      "list_min_score": 40,
+      "prefilter": {
+        "abs_chg_24h_gte_pct": 8.0,
+        "deep_scan_limit": 150,
+        "funding_lte_pct": -0.005,
+        "include_no_spot": true,
+        "min_vol_24h_usd": 5000000.0,
+        "top_vol_rank": 150
+      },
+      "rule_version": "v0.1",
+      "score_cap": 100,
+      "signals": {
+        "cooldown_h": 6.0,
+        "max_rows": 200,
+        "min_kline_coverage_pct": 90.0,
+        "settle_delay_min": 15,
+        "stats_days": 7,
+        "windows_h": [
+          4,
+          24,
+          48,
+          72
+        ]
+      },
+      "stage_thresholds": {
+        "ignite_chg_24h_gte": 12.0,
+        "ignite_chg_24h_lt": 40.0,
+        "ignite_score_gte": 52,
+        "pumping_chg_24h_gte": 40.0,
+        "stealth_chg_24h_gte": -10.0,
+        "stealth_chg_24h_lt": 12.0,
+        "stealth_score_gte": 56,
+        "washout_chg_24h_lt": 12.0,
+        "washout_dd_7d_lte": -15.0,
+        "washout_max_3d_30d_gte": 60.0
+      },
+      "stages": [
+        {
+          "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+          "code": "PUMPING",
+          "description": "24h 涨幅 ≥ 40%",
+          "label": "暴拉中"
+        },
+        {
+          "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+          "code": "IGNITE",
+          "description": "24h 涨幅在 12%–40% 之间且总分 ≥ 52",
+          "label": "点火"
+        },
+        {
+          "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+          "code": "STEALTH",
+          "description": "总分 ≥ 56 且 24h 涨跌在 −10%–12% 之间",
+          "label": "潜伏蓄势"
+        },
+        {
+          "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+          "code": "WASHOUT",
+          "description": "30 日内有过 ≥ 60% 的 3 日涨幅、近 7 日回撤 ≤ −15%、24h 涨幅 < 12%",
+          "label": "洗盘回踩"
+        },
+        {
+          "action_hint": "条件不足，仅列入观察。",
+          "code": "WATCH",
+          "description": "未命中以上任何阶段",
+          "label": "观察"
+        }
+      ]
+    },
+    "run": {
+      "deep_scanned": {
+        "binance": 150,
+        "okx": 121
+      },
+      "duration_ms": 95600,
+      "errors": [
+        "okx GLINT-USDT-SWAP 深扫失败：多空比接口超时"
+      ],
+      "finished_ms": 1797674398200,
+      "id": "run-20261219T095822Z",
+      "rule_version": "v0.1",
+      "started_ms": 1797674302600,
+      "universe": {
+        "binance": 542,
+        "okx": 268
+      }
+    },
+    "signals": [
+      {
+        "exchange": "okx",
+        "id": "sig-00016",
+        "outcomes": {
+          "24h": null,
+          "48h": null,
+          "4h": null,
+          "72h": null
+        },
+        "price": 0.4349,
+        "score": 100,
+        "stage_code": "PUMPING",
+        "sym": "ZEPH",
+        "triggered_ms": 1797669360000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00015",
+        "outcomes": {
+          "24h": null,
+          "48h": null,
+          "4h": null,
+          "72h": null
+        },
+        "price": 0.4352,
+        "score": 100,
+        "stage_code": "PUMPING",
+        "sym": "ZEPH",
+        "triggered_ms": 1797669000000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00014",
+        "outcomes": {
+          "24h": null,
+          "48h": null,
+          "4h": null,
+          "72h": null
+        },
+        "price": 0.812,
+        "score": 76,
+        "stage_code": "IGNITE",
+        "sym": "EMBER",
+        "triggered_ms": 1797663600000
+      },
+      {
+        "exchange": "okx",
+        "id": "sig-00013",
+        "outcomes": {
+          "24h": null,
+          "48h": null,
+          "4h": {
+            "filled_ms": 1797670140000,
+            "mae_pct": -1.12,
+            "mfe_pct": 7.21,
+            "ret_pct": 4.83
+          },
+          "72h": null
+        },
+        "price": 0.319,
+        "score": 78,
+        "stage_code": "IGNITE",
+        "sym": "NIMB",
+        "triggered_ms": 1797654600000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00012",
+        "outcomes": {
+          "24h": null,
+          "48h": null,
+          "4h": {
+            "filled_ms": 1797657540000,
+            "mae_pct": -3.31,
+            "mfe_pct": 2.1,
+            "ret_pct": -1.42
+          },
+          "72h": null
+        },
+        "price": 0.1902,
+        "score": 88,
+        "stage_code": "STEALTH",
+        "sym": "QUILL",
+        "triggered_ms": 1797642000000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00011",
+        "outcomes": {
+          "24h": null,
+          "48h": null,
+          "4h": {
+            "filled_ms": 1797639540000,
+            "mae_pct": -0.84,
+            "mfe_pct": 9.93,
+            "ret_pct": 6.18
+          },
+          "72h": null
+        },
+        "price": 2.105,
+        "score": 58,
+        "stage_code": "IGNITE",
+        "sym": "KRKN",
+        "triggered_ms": 1797624000000
+      },
+      {
+        "exchange": "okx",
+        "id": "sig-00010",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797666540000,
+            "mae_pct": -2.6,
+            "mfe_pct": 8.42,
+            "ret_pct": 5.95
+          },
+          "48h": null,
+          "4h": {
+            "filled_ms": 1797594540000,
+            "mae_pct": -1.87,
+            "mfe_pct": 2.35,
+            "ret_pct": 1.02
+          },
+          "72h": null
+        },
+        "price": 0.0689,
+        "score": 84,
+        "stage_code": "STEALTH",
+        "sym": "LUMO",
+        "triggered_ms": 1797579000000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00009",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797664740000,
+            "mae_pct": -2.76,
+            "mfe_pct": 8.72,
+            "ret_pct": 6.32
+          },
+          "48h": null,
+          "4h": {
+            "filled_ms": 1797592740000,
+            "mae_pct": -2.03,
+            "mfe_pct": 2.47,
+            "ret_pct": 0.87
+          },
+          "72h": null
+        },
+        "price": 0.0688,
+        "score": 84,
+        "stage_code": "STEALTH",
+        "sym": "LUMO",
+        "triggered_ms": 1797577200000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00008",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797650340000,
+            "mae_pct": -10.25,
+            "mfe_pct": 0.96,
+            "ret_pct": -7.88
+          },
+          "48h": null,
+          "4h": {
+            "filled_ms": 1797578340000,
+            "mae_pct": -4.47,
+            "mfe_pct": 0.96,
+            "ret_pct": -2.1
+          },
+          "72h": null
+        },
+        "price": 1.142,
+        "score": 20,
+        "stage_code": "WASHOUT",
+        "sym": "ORBX",
+        "triggered_ms": 1797562800000
+      },
+      {
+        "exchange": "okx",
+        "id": "sig-00007",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797581940000,
+            "mae_pct": -5.11,
+            "mfe_pct": 2.92,
+            "ret_pct": -1.64
+          },
+          "48h": {
+            "filled_ms": 1797668340000,
+            "mae_pct": -5.11,
+            "mfe_pct": 4.2,
+            "ret_pct": 2.41
+          },
+          "4h": {
+            "filled_ms": 1797509940000,
+            "mae_pct": -1.28,
+            "mfe_pct": 1.82,
+            "ret_pct": 0.55
+          },
+          "72h": null
+        },
+        "price": 5.48,
+        "score": 16,
+        "stage_code": "WASHOUT",
+        "sym": "HALO",
+        "triggered_ms": 1797494400000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00006",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797571140000,
+            "mae_pct": -2.42,
+            "mfe_pct": 30.06,
+            "ret_pct": 21.37
+          },
+          "48h": {
+            "filled_ms": 1797657540000,
+            "mae_pct": -2.42,
+            "mfe_pct": 41.6,
+            "ret_pct": 34.08
+          },
+          "4h": {
+            "filled_ms": 1797499140000,
+            "mae_pct": -2.42,
+            "mfe_pct": 15.38,
+            "ret_pct": 9.26
+          },
+          "72h": null
+        },
+        "price": 0.00702,
+        "score": 36,
+        "stage_code": "PUMPING",
+        "sym": "PYRE",
+        "triggered_ms": 1797483600000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00005",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797488340000,
+            "mae_pct": -1.94,
+            "mfe_pct": 17.02,
+            "ret_pct": 12.83
+          },
+          "48h": {
+            "filled_ms": 1797574740000,
+            "mae_pct": -1.94,
+            "mfe_pct": 38.86,
+            "ret_pct": 31.59
+          },
+          "4h": {
+            "filled_ms": 1797416340000,
+            "mae_pct": -1.94,
+            "mfe_pct": 6.1,
+            "ret_pct": 3.45
+          },
+          "72h": {
+            "filled_ms": 1797661140000,
+            "mae_pct": -1.94,
+            "mfe_pct": 52.43,
+            "ret_pct": 45.8
+          }
+        },
+        "price": 0.2985,
+        "score": 72,
+        "stage_code": "IGNITE",
+        "sym": "ZEPH",
+        "triggered_ms": 1797400800000
+      },
+      {
+        "exchange": "okx",
+        "id": "sig-00004",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797409140000,
+            "mae_pct": -7.09,
+            "mfe_pct": 1.31,
+            "ret_pct": -4.72
+          },
+          "48h": {
+            "filled_ms": 1797495540000,
+            "mae_pct": -12.34,
+            "mfe_pct": 1.31,
+            "ret_pct": -9.45
+          },
+          "4h": {
+            "filled_ms": 1797337140000,
+            "mae_pct": -2.26,
+            "mfe_pct": 1.31,
+            "ret_pct": -0.63
+          },
+          "72h": {
+            "filled_ms": 1797581940000,
+            "mae_pct": -13.91,
+            "mfe_pct": 1.31,
+            "ret_pct": -6.56
+          }
+        },
+        "price": 1.905,
+        "score": 62,
+        "stage_code": "STEALTH",
+        "sym": "TORQ",
+        "triggered_ms": 1797321600000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00003",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797329940000,
+            "mae_pct": -0.82,
+            "mfe_pct": 11.27,
+            "ret_pct": 8.5
+          },
+          "48h": {
+            "filled_ms": 1797416340000,
+            "mae_pct": -0.82,
+            "mfe_pct": 19.93,
+            "ret_pct": 14.38
+          },
+          "4h": {
+            "filled_ms": 1797257940000,
+            "mae_pct": -0.82,
+            "mfe_pct": 3.59,
+            "ret_pct": 1.96
+          },
+          "72h": {
+            "filled_ms": 1797502740000,
+            "mae_pct": -0.82,
+            "mfe_pct": 33.99,
+            "ret_pct": 27.61
+          }
+        },
+        "price": 0.612,
+        "score": 66,
+        "stage_code": "STEALTH",
+        "sym": "EMBER",
+        "triggered_ms": 1797242400000
+      },
+      {
+        "exchange": "okx",
+        "id": "sig-00002",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797257940000,
+            "mae_pct": -3.82,
+            "mfe_pct": 5.5,
+            "ret_pct": 3.21
+          },
+          "48h": {
+            "filled_ms": 1797344340000,
+            "mae_pct": -9.92,
+            "mfe_pct": 5.5,
+            "ret_pct": -6.87
+          },
+          "4h": {
+            "filled_ms": 1797185940000,
+            "mae_pct": -3.05,
+            "mfe_pct": 0.61,
+            "ret_pct": -1.07
+          },
+          "72h": {
+            "filled_ms": 1797430740000,
+            "mae_pct": -15.27,
+            "mfe_pct": 5.5,
+            "ret_pct": -12.9
+          }
+        },
+        "price": 1.31,
+        "score": 22,
+        "stage_code": "WASHOUT",
+        "sym": "ORBX",
+        "triggered_ms": 1797170400000
+      },
+      {
+        "exchange": "binance",
+        "id": "sig-00001",
+        "outcomes": {
+          "24h": {
+            "filled_ms": 1797221940000,
+            "mae_pct": -24.67,
+            "mfe_pct": 3.01,
+            "ret_pct": -18.27
+          },
+          "48h": {
+            "filled_ms": 1797308340000,
+            "mae_pct": -31.07,
+            "mfe_pct": 3.01,
+            "ret_pct": -26.74
+          },
+          "4h": {
+            "filled_ms": 1797149940000,
+            "mae_pct": -11.86,
+            "mfe_pct": 3.01,
+            "ret_pct": -5.84
+          },
+          "72h": {
+            "filled_ms": 1797394740000,
+            "mae_pct": -33.52,
+            "mfe_pct": 3.01,
+            "ret_pct": -22.41
+          }
+        },
+        "price": 0.0531,
+        "score": 44,
+        "stage_code": "PUMPING",
+        "sym": "DRFT",
+        "triggered_ms": 1797134400000
+      }
+    ],
+    "stage_stats": [
+      {
+        "avg_mae_24h_pct": -13.55,
+        "avg_mfe_24h_pct": 16.54,
+        "avg_ret_24h_pct": 1.55,
+        "count": 4,
+        "sample_24h": 2,
+        "stage_code": "PUMPING",
+        "win_rate_24h_pct": 50.0
+      },
+      {
+        "avg_mae_24h_pct": -1.94,
+        "avg_mfe_24h_pct": 17.02,
+        "avg_ret_24h_pct": 12.83,
+        "count": 4,
+        "sample_24h": 1,
+        "stage_code": "IGNITE",
+        "win_rate_24h_pct": 100.0
+      },
+      {
+        "avg_mae_24h_pct": -3.32,
+        "avg_mfe_24h_pct": 7.43,
+        "avg_ret_24h_pct": 4.01,
+        "count": 5,
+        "sample_24h": 4,
+        "stage_code": "STEALTH",
+        "win_rate_24h_pct": 75.0
+      },
+      {
+        "avg_mae_24h_pct": -6.39,
+        "avg_mfe_24h_pct": 3.13,
+        "avg_ret_24h_pct": -2.1,
+        "count": 3,
+        "sample_24h": 3,
+        "stage_code": "WASHOUT",
+        "win_rate_24h_pct": 33.3
+      },
+      {
+        "avg_mae_24h_pct": null,
+        "avg_mfe_24h_pct": null,
+        "avg_ret_24h_pct": null,
+        "count": 0,
+        "sample_24h": 0,
+        "stage_code": "WATCH",
+        "win_rate_24h_pct": null
+      }
+    ]
+  },
+  "schema_version": "squeeze-1.0"
+}

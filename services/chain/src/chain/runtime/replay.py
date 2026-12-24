@@ -1,4 +1,4 @@
-"""回放：把契约样例夹具里的六个块直接发给中继，不连任何数据源（前端联调与 e2e 用）。"""
+"""回放：把契约样例夹具里链上服务的各块直接发给中继，不连任何数据源（前端联调与 e2e 用）。"""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ _log = get_logger(__name__)
 
 REPLAY_BLOCKS: Final = (
     "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels",
+    "chain_sentinel_stats",
 )  # fmt: skip
 _MOMENTS: Final = frozenset({"ts_ms", "as_of_ms", "last_ok_ms", "since_ms", "time_ms"})
 """表示时刻的键：整体平移。`latency_ms` 是时长，不动。"""
@@ -39,7 +40,7 @@ class ReplayError(Exception):
 
 
 def load_fixtures(fixtures_dir: Path) -> tuple[BlockEnvelope[Any], ...]:
-    """读取并完整校验六个块的样例信封。
+    """读取并完整校验 `REPLAY_BLOCKS` 各块的样例信封。
 
     Raises:
         ReplayError: 文件读不到或校验不过。
@@ -118,7 +119,7 @@ async def replay(
     age_s: int = 0,
     keep_times: bool = False,
 ) -> bool:
-    """发布六个块，全部成功返回 True。
+    """发布 `REPLAY_BLOCKS` 各块，全部成功返回 True。
 
     Args:
         age_s: 把生成时刻设为多少秒之前（构造「数据延迟」）。

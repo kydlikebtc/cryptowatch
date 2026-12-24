@@ -13,7 +13,8 @@ function item(cat: string, price: number): LadderItem {
 }
 
 function block(categories: readonly LadderCategory[], patch: Partial<LadderBlock> = {}): LadderBlock {
-  return { price: 100, bucket_usd: 50, view_pct: 15, categories: [...categories], upcoming: [], past: [], ...patch };
+  const base = { price: 100, bucket_usd: 50, view_pct: 15, rule_version: null, upcoming: [], past: [] };
+  return { ...base, categories: [...categories], ...patch };
 }
 
 describe("mergeLadders · 行情侧与链上侧拼成一份", () => {

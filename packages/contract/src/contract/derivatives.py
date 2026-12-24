@@ -1,7 +1,11 @@
-"""derivatives 块 payload（P1 规格 3.2，`derivatives-1.0`，cadence 60s）：衍生品四卡。
+"""derivatives 块 payload（P1 规格 3.2 / P5 规格 1.3，`derivatives-1.1`，cadence 60s）：衍生品四卡。
 
 `funding` / `oi` / `spot` 三个列表都是**固定顺序、每个场所恰好一行**；某个场所拿不到数据时
 该行仍在，数值字段为 null。`d1` / `d4` / `d24` 一律是「当前值 − N 小时前的值」。
+
+1.1 相对 1.0 的增量（1.0 的 payload 仍能通过校验，新键取空）：
+- `OiRow.missing_venues`：合计行改为「当前有值的场所之和」，缺的场所点名；
+- `DerivativesBlock.flow_windows`：币安现货与永续近 1 / 4 / 24 小时的主动净买与成交量。
 """
 
 from __future__ import annotations
@@ -27,6 +31,8 @@ OI_VENUES: Final[tuple[str, ...]] = get_args(OiVenue)
 SPOT_VENUES: Final[tuple[str, ...]] = get_args(SpotVenue)
 _TOP_N: Final = 3
 _SERIES_MAX_POINTS: Final = 1440
+FLOW_WINDOWS_H: Final = (1, 4, 24)
+"""`flow_windows` 的三个窗口，小时。"""
 
 
 def _check_venue_order(name: str, actual: tuple[str, ...], expected: tuple[str, ...]) -> None:
@@ -78,13 +84,17 @@ class OiFlow(FrozenModel):
 class OiRow(FrozenModel):
     """一个场所（或合计）的永续未平仓量。"""
 
-    venue: OiVenue = Field(description='"total" 是其余五行之和（任一行缺数据则为 null）')
+    venue: OiVenue = Field(
+        description='"total" 是当前有值的场所之和，缺的写在 missing_venues；五家全缺时数值为 null'
+    )
     oi_btc: NonNegFloat | None = Field(
         description="未平仓量，单边口径，币数量（币本位 / 张数已换算）"
     )
     oi_usd_m: NonNegFloat | None = Field(description="未平仓量，单边口径，百万美元")
-    d4_btc: float | None = Field(description="oi_btc 较 4h 前的变化")
-    d24_btc: float | None = Field(description="oi_btc 较 24h 前的变化")
+    d4_btc: float | None = Field(
+        description="oi_btc 较 4h 前的变化；合计行要求两端都有值的场所集合相同，否则为 null"
+    )
+    d24_btc: float | None = Field(description="oi_btc 较 24h 前的变化；合计行的要求同 d4_btc")
     d24_pct: float | None = Field(description="d24_btc ÷ 24h 前的 oi_btc × 100")
     flow_24h: OiFlow | None = Field(
         description="没有 CVD（成交流）的场所、或历史不足 24h 时为 null"
@@ -92,6 +102,53 @@ class OiRow(FrozenModel):
     verdict: str | None = Field(
         description="一句中文结论（如「开多为主」）；flow_24h 为 null 时为 null"
     )
+    missing_venues: tuple[OiVenue, ...] = Field(
+        default=(),
+        description=(
+            "合计行没算进去的场所（当前没有值），顺序同 OI_VENUES；其余各行恒为空。"
+            "五家全缺时也为空，此时数值字段为 null"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _missing_consistent(self) -> Self:
+        missing = self.missing_venues
+        if not missing:
+            return self
+        if self.venue != "total" or "total" in missing:
+            raise ValueError("missing_venues 只能写在 total 行，且不含 total 自己")
+        if missing != tuple(v for v in OI_VENUES if v in missing):
+            raise ValueError(f"missing_venues 必须按固定顺序、不重复: {missing}")
+        if len(missing) == len(OI_VENUES) - 1:
+            raise ValueError("全部场所都缺时 missing_venues 应为空，数值字段为 null")
+        if self.oi_btc is None:
+            raise ValueError("missing_venues 非空时 total 行必须有 oi_btc")
+        return self
+
+
+class FlowWindow(FrozenModel):
+    """币安现货与永续在同一个窗口里的主动净买与成交量，币数量。
+
+    两侧用同一个终点，才能相除比较。某一侧的分钟覆盖率低于规则 `spot.min_window_coverage` 时，
+    该侧两个字段都为 null。
+    """
+
+    hours: int = Field(description="窗口长度，小时：1 / 4 / 24")
+    end_ms: Ms | None = Field(description="窗口终点（两侧相同）；两侧都算不出时为 null")
+    spot_net_btc: float | None = Field(description="币安现货主动买入量 − 主动卖出量")
+    spot_vol_btc: NonNegFloat | None = Field(description="币安现货主动买入量 + 主动卖出量")
+    perp_net_btc: float | None = Field(description="币安 U 本位永续主动买入量 − 主动卖出量")
+    perp_vol_btc: NonNegFloat | None = Field(description="币安 U 本位永续主动买入量 + 主动卖出量")
+
+    @model_validator(mode="after")
+    def _sides_all_or_nothing(self) -> Self:
+        spot = (self.spot_net_btc, self.spot_vol_btc)
+        perp = (self.perp_net_btc, self.perp_vol_btc)
+        if any((net is None) != (vol is None) for net, vol in (spot, perp)):
+            raise ValueError("同一侧的 net 与 vol 必须同时有值或同时为 null")
+        if self.end_ms is None and any(v is not None for v in (*spot, *perp)):
+            raise ValueError("end_ms 为 null 时四个数值必须都为 null")
+        return self
 
 
 class Zone(FrozenModel):
@@ -177,7 +234,12 @@ class BasisInfo(FrozenModel):
     d24: float | None = Field(description="val_pct 较 24h 前的变化，百分点")
     min24_pct: float | None = Field(description="近 24h 基差最小值")
     max24_pct: float | None = Field(description="近 24h 基差最大值")
-    alert: BasisAlert = Field(description="告警级别；val_pct 或 z30 为 null 时为 none")
+    alert: BasisAlert = Field(
+        description=(
+            "告警级别：标记价基差与永续最新价基差各自按同一组 30 日均值、标准差判档，取较低的一档；"
+            "两者方向相反、没有永续最新价、或 val_pct / z30 为 null 时为 none"
+        )
+    )
     venues: tuple[BasisVenueRow, ...] = Field(
         description="各场所当前基差，顺序 binance, bybit, okx"
     )
@@ -207,10 +269,35 @@ class DerivativesBlock(FrozenModel):
     rule_version: str = Field(
         min_length=1, description="自定基线规则表版本（费率状态、基差告警阈值等）"
     )
+    flow_windows: tuple[FlowWindow, ...] = Field(
+        default=(),
+        description="币安现货与永续的同口径主动净买，依次为近 1 / 4 / 24 小时；空表示旧快照没有",
+    )
 
     @model_validator(mode="after")
     def _fixed_rows(self) -> Self:
         _check_venue_order("funding", tuple(r.venue for r in self.funding), FUNDING_VENUES)
         _check_venue_order("oi", tuple(r.venue for r in self.oi), OI_VENUES)
         _check_venue_order("spot", tuple(r.venue for r in self.spot), SPOT_VENUES)
+        return self
+
+    @model_validator(mode="after")
+    def _total_names_the_missing(self) -> Self:
+        """合计行点的名与各行对得上。1.0 的合计行缺一家就整行为 null，不点名也合法。"""
+        total, *rows = self.oi
+        empty = tuple(r.venue for r in rows if r.oi_btc is None)
+        listed = [venue for venue in total.missing_venues if venue not in empty]
+        if listed:
+            raise ValueError(f"missing_venues 列出的场所其实有值: {listed}")
+        if total.oi_btc is not None and total.missing_venues != empty:
+            raise ValueError(
+                f"合计行有值时必须点名全部缺数据的场所: 缺 {empty}，点名 {total.missing_venues}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _flow_windows_fixed(self) -> Self:
+        hours = tuple(w.hours for w in self.flow_windows)
+        if hours and hours != FLOW_WINDOWS_H:
+            raise ValueError(f"flow_windows 必须为空或依次为 {FLOW_WINDOWS_H} 小时，实际 {hours}")
         return self

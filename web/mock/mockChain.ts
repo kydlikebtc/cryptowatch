@@ -1,5 +1,5 @@
 /**
- * 开发用假中继里链上服务的六个块：名字，以及把夹具时刻平移到「现在」附近的规则。
+ * 开发用假中继里链上服务的各块：名字，以及把夹具时刻平移到「现在」附近的规则。
  * 平移口径与服务端回放（`python -m chain replay`）一致。只在本机开发与截图自查时使用。
  */
 export const CHAIN_BLOCK_NAMES = [
@@ -9,6 +9,7 @@ export const CHAIN_BLOCK_NAMES = [
   "panorama",
   "chain_ladder",
   "chain_sentinels",
+  "chain_sentinel_stats",
 ] as const;
 export type ChainBlockName = (typeof CHAIN_BLOCK_NAMES)[number];
 

@@ -41,7 +41,10 @@ class CandidateSeed:
 
 @dataclass(frozen=True, slots=True)
 class SignalSeed:
-    """一条信号：`age_min` 是距样例生成时刻的分钟数，`outcomes` 按窗口从短到长只列已回填的。"""
+    """一条信号：`age_min` 是距样例生成时刻的分钟数，`outcomes` 按窗口从短到长只列已回填的。
+
+    `prev` 是触发前的阶段（None = 首次见到该合约）；`given_up_h` 是已放弃回填的窗口。
+    """
 
     exchange: Exchange
     sym: str
@@ -50,6 +53,8 @@ class SignalSeed:
     price: float
     age_min: int
     outcomes: tuple[tuple[float, float, float], ...] = ()
+    prev: StageCode | None = None
+    given_up_h: tuple[int, ...] = ()
 
 
 _B: Final[Exchange] = "binance"
@@ -91,33 +96,40 @@ CANDIDATES: Final[tuple[CandidateSeed, ...]] = (
                   1.10, 1.00, 0.95, -8.0, 20.0, (20, 6, 14, 0, 0, 0), "WATCH"),
 )
 
+WATCH_ENTERED_MIN: Final[dict[tuple[Exchange, str], int]] = {
+    (_O, "KRKN"): 2_610, (_B, "VANTA"): 4_020, (_O, "VANTA"): 4_050,
+}
+"""没有信号的候选进入当前阶段的时刻（分钟前）；其余取最近一条同阶段信号的触发时刻，没有为 null。"""
+
 SIGNALS: Final[tuple[SignalSeed, ...]] = (
-    SignalSeed(_O, "ZEPH", "PUMPING", 100, 0.4349, 84),
-    SignalSeed(_B, "ZEPH", "PUMPING", 100, 0.4352, 90),
-    SignalSeed(_B, "EMBER", "IGNITE", 76, 0.812, 180),
-    SignalSeed(_O, "NIMB", "IGNITE", 78, 0.319, 330, ((4.83, 7.21, -1.12),)),
-    SignalSeed(_B, "QUILL", "STEALTH", 88, 0.1902, 540, ((-1.42, 2.10, -3.31),)),
-    SignalSeed(_B, "KRKN", "IGNITE", 58, 2.105, 840, ((6.18, 9.93, -0.84),)),
-    SignalSeed(_O, "LUMO", "STEALTH", 84, 0.0689, 1590, ((1.02, 2.35, -1.87), (5.95, 8.42, -2.60))),
-    SignalSeed(_B, "LUMO", "STEALTH", 84, 0.0688, 1620, ((0.87, 2.47, -2.03), (6.32, 8.72, -2.76))),
+    SignalSeed(_O, "ZEPH", "PUMPING", 100, 0.4349, 84, prev="IGNITE"),
+    SignalSeed(_B, "ZEPH", "PUMPING", 100, 0.4352, 90, prev="IGNITE"),
+    SignalSeed(_B, "EMBER", "IGNITE", 76, 0.812, 180, prev="STEALTH"),
+    SignalSeed(_O, "NIMB", "IGNITE", 78, 0.319, 330, ((4.83, 7.21, -1.12),), "WATCH"),
+    SignalSeed(_B, "QUILL", "STEALTH", 88, 0.1902, 540, ((-1.42, 2.10, -3.31),), "WATCH"),
+    SignalSeed(_B, "KRKN", "IGNITE", 58, 2.105, 840, ((6.18, 9.93, -0.84),), "WATCH"),
+    SignalSeed(_O, "LUMO", "STEALTH", 84, 0.0689, 1590, ((1.02, 2.35, -1.87), (5.95, 8.42, -2.60)),
+               "WATCH"),
+    SignalSeed(_B, "LUMO", "STEALTH", 84, 0.0688, 1620, ((0.87, 2.47, -2.03), (6.32, 8.72, -2.76)),
+               "WATCH"),
     SignalSeed(_B, "ORBX", "WASHOUT", 20, 1.142, 1860,
-               ((-2.10, 0.96, -4.47), (-7.88, 0.96, -10.25))),
+               ((-2.10, 0.96, -4.47), (-7.88, 0.96, -10.25)), "WATCH"),
     SignalSeed(_O, "HALO", "WASHOUT", 16, 5.48, 3000,
                ((0.55, 1.82, -1.28), (-1.64, 2.92, -5.11), (2.41, 4.20, -5.11))),
     SignalSeed(_B, "PYRE", "PUMPING", 36, 0.00702, 3180,
-               ((9.26, 15.38, -2.42), (21.37, 30.06, -2.42), (34.08, 41.60, -2.42))),
+               ((9.26, 15.38, -2.42), (21.37, 30.06, -2.42), (34.08, 41.60, -2.42)), "IGNITE"),
     SignalSeed(_B, "ZEPH", "IGNITE", 72, 0.2985, 4560,
                ((3.45, 6.10, -1.94), (12.83, 17.02, -1.94), (31.59, 38.86, -1.94),
-                (45.80, 52.43, -1.94))),
+                (45.80, 52.43, -1.94)), "STEALTH"),
     SignalSeed(_O, "TORQ", "STEALTH", 62, 1.905, 5880,
-               ((-0.63, 1.31, -2.26), (-4.72, 1.31, -7.09), (-9.45, 1.31, -12.34),
-                (-6.56, 1.31, -13.91))),
+               ((-0.63, 1.31, -2.26), (-4.72, 1.31, -7.09), (-9.45, 1.31, -12.34)),
+               given_up_h=(72,)),
     SignalSeed(_B, "EMBER", "STEALTH", 66, 0.612, 7200,
                ((1.96, 3.59, -0.82), (8.50, 11.27, -0.82), (14.38, 19.93, -0.82),
-                (27.61, 33.99, -0.82))),
+                (27.61, 33.99, -0.82)), "WATCH"),
     SignalSeed(_O, "ORBX", "WASHOUT", 22, 1.31, 8400,
                ((-1.07, 0.61, -3.05), (3.21, 5.50, -3.82), (-6.87, 5.50, -9.92),
-                (-12.90, 5.50, -15.27))),
+                (-12.90, 5.50, -15.27)), "WATCH"),
     SignalSeed(_B, "DRFT", "PUMPING", 44, 0.0531, 9000,
                ((-5.84, 3.01, -11.86), (-18.27, 3.01, -24.67), (-26.74, 3.01, -31.07),
                 (-22.41, 3.01, -33.52))),

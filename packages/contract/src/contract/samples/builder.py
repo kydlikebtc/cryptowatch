@@ -13,10 +13,12 @@ from contract.samples.data import (
     CANDIDATES,
     GENERATED_MS,
     SIGNALS,
+    WATCH_ENTERED_MIN,
     CandidateSeed,
     SignalSeed,
 )
 from contract.samples.rules_data import SAMPLE_RULES
+from contract.samples.squeeze_p5 import stage_perf, trigger_hits
 from contract.squeeze import (
     CandidateBrief,
     DualRow,
@@ -84,6 +86,14 @@ def _cross_prio(a: CandidateSeed, b: CandidateSeed, rules: SqueezeRules) -> int:
     return 1
 
 
+def _stage_entered_ms(seed: CandidateSeed) -> int | None:
+    """进入当前阶段的时刻：最近一条同阶段信号的触发时刻，没有信号的查 WATCH 表。"""
+    key = (seed.exchange, seed.sym)
+    ages = [s.age_min for s in SIGNALS if (s.exchange, s.sym) == key and s.stage == seed.stage]
+    age_min = min(ages) if ages else WATCH_ENTERED_MIN.get(key)
+    return None if age_min is None else GENERATED_MS - age_min * _MIN_MS
+
+
 def _candidate(
     seed: CandidateSeed, peer: CandidateSeed | None, rules: SqueezeRules
 ) -> SqueezeCandidate:
@@ -129,6 +139,8 @@ def _candidate(
         peer_score=min(rules.score_cap, sum(peer.factors)) if peer else None,
         peer_stage=peer.stage if peer else None,
         trade_url=_trade_url(seed.exchange, seed.sym),
+        trigger_hits=trigger_hits(seed, rules),
+        stage_entered_ms=_stage_entered_ms(seed),
     )
 
 
@@ -195,6 +207,8 @@ def _signal(index: int, seed: SignalSeed, rules: SqueezeRules) -> SignalRow:
         price=seed.price,
         triggered_ms=triggered_ms,
         outcomes=SignalOutcomes(h4=h4, h24=h24, h48=h48, h72=h72),
+        prev_stage_code=seed.prev,
+        given_up_h=seed.given_up_h,
     )
 
 
@@ -249,6 +263,7 @@ def build_squeeze_block() -> SqueezeBlock:
         dual=_dual(candidates),
         signals=signals,
         stage_stats=tuple(_stage_stat(stage, signals) for stage in _STAGE_ORDER),
+        stage_perf=stage_perf(signals, rules),
     )
 
 

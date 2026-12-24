@@ -37,7 +37,7 @@ const LADDER = fixture("ladder") as LadderFixture;
 const RANGE = fixture("range") as RangeFixture;
 const PIVOTS = fixture("pivots") as PivotsFixture;
 const SENTINELS = fixture("sentinels") as SentinelsFixture;
-/** 梯度图的全部条目：未发生一侧 + 已发生一侧（ladder-1.1）。 */
+/** 梯度图的全部条目：未发生一侧 + 已发生一侧。 */
 const LADDER_ITEMS = [...LADDER.payload.upcoming, ...LADDER.payload.past];
 const PIVOT_GROUPS = ["小级别拐点", "中级别拐点", "大级别拐点"] as const;
 /** 60 秒节奏的块：延迟阈值 1.5× = 90s，过期阈值 3× = 180s；取两个阈值之间与之上的年龄。 */
@@ -56,7 +56,7 @@ const DERIVATIVE_CARDS = ["资金费率", "全所 OI", "现货主动净买卖", 
  * 前端按「同内容只接受更新的生成时刻」处理，不会把时间往回拨——生产环境里生成时刻不会倒退，这是回放特有的情况。
  */
 const AGED_CARDS = DERIVATIVE_CARDS;
-/** 终端页读的块（P1 六个 + P2 三个 + P4 两个）；妖币页一个都不该请求。 */
+/** 终端页读的块（P1 六个 + P2 三个 + P4 两个；链上服务的块见 chain.spec.ts）；妖币页一个都不该请求。 */
 const TERMINAL_BLOCKS: readonly string[] = [
   "market", "derivatives", "structure", "options", "ladder", "macro", "range", "pivots", "sentinels",
   "score", "sentinel_stats",

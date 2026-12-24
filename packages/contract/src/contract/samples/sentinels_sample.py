@@ -15,6 +15,7 @@ from contract.sentinels import (
     SentinelEvent,
     SentinelsBlock,
     Severity,
+    is_important,
     sentinel_event_id,
 )
 
@@ -222,10 +223,16 @@ def build_sentinel_events() -> tuple[SentinelEvent, ...]:
     return tuple(sorted((_event(seed) for seed in seeds), key=lambda e: (-e.ts_ms, e.id)))
 
 
+def important_since(events: tuple[SentinelEvent, ...], since_ms: int) -> tuple[SentinelEvent, ...]:
+    """`since_ms` 以来的重要事件，保持原有顺序（样例远少于上限，不涉及取舍）。"""
+    return tuple(e for e in events if e.ts_ms >= since_ms and is_important(e))
+
+
 def build_sentinels_block() -> SentinelsBlock:
     """样例 sentinels 块 payload：11 条事件，覆盖 5 个类别、三档严重度。"""
     events = build_sentinel_events()
     since_ms = ago_ms(_DAY_H)
+    important = important_since(events, since_ms)
     return SentinelsBlock(
         events=events,
         counts_24h=tuple(
@@ -237,4 +244,6 @@ def build_sentinels_block() -> SentinelsBlock:
             for cat in SENTINEL_CATS
         ),
         rule_version=sd.SENTINEL_RULE_VERSION,
+        important=important,
+        important_n_24h=len(important),
     )

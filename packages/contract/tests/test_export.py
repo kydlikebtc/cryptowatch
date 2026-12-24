@@ -13,7 +13,7 @@ BLOCKS = (
     "squeeze", "core", "market", "derivatives", "structure", "options", "ladder", "macro",
     "range", "pivots", "sentinels",
     "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels",
-    "score", "sentinel_stats",
+    "score", "sentinel_stats", "chain_sentinel_stats",
 )  # fmt: skip
 ENVELOPE_FILES = {f"{block}.envelope.schema.json" for block in BLOCKS}
 EXPECTED_FILES = ENVELOPE_FILES | {"price.tick.schema.json"}

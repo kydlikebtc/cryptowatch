@@ -1,7 +1,7 @@
 {
   "block": "derivatives",
   "cadence_s": 60,
-  "content_hash": "3d326ecab160cc3e8aef210394c2d2de6ace4786f26faf943feeda42ec21bfba",
+  "content_hash": "e5b0750e622391e3048886dc4dbec1702bc996251602efacbb6bfe0075002531",
   "generated_ms": 1797674400000,
   "payload": {
     "basis": {
@@ -1188,6 +1188,32 @@
       ],
       "z30": 0.54
     },
+    "flow_windows": [
+      {
+        "end_ms": 1797674400000,
+        "hours": 1,
+        "perp_net_btc": 388.0,
+        "perp_vol_btc": 9870.3,
+        "spot_net_btc": 142.6,
+        "spot_vol_btc": 1684.9
+      },
+      {
+        "end_ms": 1797674400000,
+        "hours": 4,
+        "perp_net_btc": -212.4,
+        "perp_vol_btc": 36120.8,
+        "spot_net_btc": 385.2,
+        "spot_vol_btc": 5912.4
+      },
+      {
+        "end_ms": 1797674400000,
+        "hours": 24,
+        "perp_net_btc": 3204.6,
+        "perp_vol_btc": 214380.5,
+        "spot_net_btc": 1426.5,
+        "spot_vol_btc": 35858.1
+      }
+    ],
     "funding": [
       {
         "d1": 0.0,
@@ -1244,9 +1270,9 @@
     ],
     "oi": [
       {
-        "d24_btc": 5689.0,
-        "d24_pct": 2.75,
-        "d4_btc": 2220.0,
+        "d24_btc": 5774.0,
+        "d24_pct": 2.91,
+        "d4_btc": 2208.0,
         "flow_24h": {
           "close_long": 3450.0,
           "close_short": 2870.0,
@@ -1254,8 +1280,11 @@
           "open_short": 3670.0,
           "unknown": 1770.0
         },
-        "oi_btc": 212190.0,
-        "oi_usd_m": 20670.0,
+        "missing_venues": [
+          "binance_coinm"
+        ],
+        "oi_btc": 204240.0,
+        "oi_usd_m": 19895.5,
         "venue": "total",
         "verdict": "全所净增仓，开多占优"
       },
@@ -1270,6 +1299,7 @@
           "open_short": 2120.0,
           "unknown": 940.0
         },
+        "missing_venues": [],
         "oi_btc": 88420.0,
         "oi_usd_m": 8613.2,
         "venue": "binance_usdm",
@@ -1286,6 +1316,7 @@
           "open_short": 1010.0,
           "unknown": 520.0
         },
+        "missing_venues": [],
         "oi_btc": 54310.0,
         "oi_usd_m": 5290.5,
         "venue": "bybit",
@@ -1302,18 +1333,20 @@
           "open_short": 540.0,
           "unknown": 310.0
         },
+        "missing_venues": [],
         "oi_btc": 31870.0,
         "oi_usd_m": 3104.5,
         "venue": "okx",
         "verdict": "平多为主，多头获利了结"
       },
       {
-        "d24_btc": -85.0,
-        "d24_pct": -1.06,
-        "d4_btc": 12.0,
+        "d24_btc": null,
+        "d24_pct": null,
+        "d4_btc": null,
         "flow_24h": null,
-        "oi_btc": 7950.0,
-        "oi_usd_m": 774.4,
+        "missing_venues": [],
+        "oi_btc": null,
+        "oi_usd_m": null,
         "venue": "binance_coinm",
         "verdict": null
       },
@@ -1322,6 +1355,7 @@
         "d24_pct": 6.81,
         "d4_btc": 669.0,
         "flow_24h": null,
+        "missing_venues": [],
         "oi_btc": 29640.0,
         "oi_usd_m": 2887.3,
         "venue": "hyperliquid",
@@ -1489,5 +1523,5 @@
       }
     ]
   },
-  "schema_version": "derivatives-1.0"
+  "schema_version": "derivatives-1.1"
 }

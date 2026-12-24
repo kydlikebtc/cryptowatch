@@ -1,5 +1,7 @@
 """sentinel_stats 块 payload（P4 规格 9.2，`sentinel_stats-1.0`，cadence 900s）：哨兵事后表现。
 
+`chain_sentinel_stats` 块（P5 规格 1.5，由 chain 服务发布）复用同一个 `SentinelStatsBlock`。
+
 每行是一个聚合键：规则 × 规则版本 × 方向 × 严重度 × 来源 × 周期。线上（live）与长回放（replay）
 分开成行、永不合并。样本不足 30 时只给样本数，**不给任何统计值**：20 次事件的「胜率 65%」与
 抛硬币分不开，这条由本模型强制，不留给前端自觉。

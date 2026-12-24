@@ -129,7 +129,7 @@ def build_market_block() -> MarketBlock:
 
 
 def build_ladder_block() -> LadderBlock:
-    """样例 ladder 块 payload（ladder-1.1）：由 structure / options / derivatives / range / pivots
+    """样例 ladder 块 payload（ladder-1.2）：由 structure / options / derivatives / range / pivots
     五个样例块汇成；背离与套单条目和 sentinels 样例里的对应事件同源。"""
     return build_ladder_from(
         build_structure_block(),

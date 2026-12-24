@@ -1,14 +1,19 @@
-"""ladder 块 payload（P1 规格 3.5 / P2 规格第 5 节，`ladder-1.1`，cadence 60s）：价格梯度图的条目。
+"""ladder 块 payload（`ladder-1.2`，cadence 60s）：价格梯度图的条目。
+
+规格：P1 3.5、P2 第 5 节、P5 1.2。
 
 后端只给出全部条目与优先级；分桶、每桶条数上限、自适应步长由前端的纯函数完成。
 
 1.1 相对 1.0 的增量（向后兼容**只到 payload 这一层**：1.0 的 payload 仍能通过本模型校验，缺的键
 取默认值。信封层不兼容——`parse_envelope` 严格核对 `schema_version`，哈希也按补全默认值后的内容
-重算，所以 1.0 的信封会被拒收：中继与计算节点要同时升级，旧版落盘的 ladder.json 会被丢弃。
-导出的 JSON Schema 描述的是 1.1 的**输出**口径，新键在其中是必填的）：
+重算，所以旧版的信封会被拒收：中继与计算节点要同时升级，旧版落盘的 ladder.json 会被丢弃。
+导出的 JSON Schema 描述的是现行版本的**输出**口径，新键在其中是必填的）：
 - `LadderItem.time_ms` / `LadderItem.dir`：`past` 一侧的条目必填，`upcoming` 一侧可为 null；
 - `LadderBlock.view_pct`：前端默认只显示现价 ±view_pct% 内的条目（自定基线 15）；
 - 新类别：`upcoming` 侧的 `range`，`past` 侧的 `div_trap` / `pivot` / `breakout`。
+
+1.2 相对 1.1 的增量：`LadderBlock.rule_version`；读旧快照时为 null。chain_ladder 块复用同一个模型
+（它的 1.1 就是加了这个字段）。
 """
 
 from __future__ import annotations
@@ -87,6 +92,14 @@ class LadderBlock(FrozenModel):
     view_pct: PosFloat = Field(
         default=DEFAULT_VIEW_PCT,
         description="前端默认只显示现价 ±view_pct% 内的条目（可切换「显示全部」）；自定基线 15",
+    )
+    rule_version: Annotated[str, Field(min_length=1)] | None = Field(
+        default=None,
+        description=(
+            "产出这些条目的规则版本。market 侧为 `{market 规则}+{结构规则}`，"
+            "没有结构类条目时只有前一个；"
+            "chain 侧为链上梯度图规则版本。null 表示旧快照没有记录"
+        ),
     )
 
     @model_validator(mode="after")

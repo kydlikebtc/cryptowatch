@@ -43,6 +43,7 @@ export const SUPPORTED_SCHEMA_MAJORS = {
   chain_sentinels: [1],
   score: [1],
   sentinel_stats: [1],
+  chain_sentinel_stats: [1],
 } as const;
 
 const SCHEMA_VERSION_PATTERN = /^([a-z][a-z0-9_]*)-(\d+)\.(\d+)$/;
@@ -85,6 +86,8 @@ export const PanoramaEnvelopeSchema = envelopeSchema(PanoramaBlockSchema);
 /** 链上持仓层的梯度条目与哨兵事件，payload 结构与 ladder / sentinels 相同。 */
 export const ChainLadderEnvelopeSchema = envelopeSchema(LadderBlockSchema);
 export const ChainSentinelsEnvelopeSchema = envelopeSchema(SentinelsBlockSchema);
+/** 链上哨兵的事后表现，payload 结构与 sentinel_stats 相同。 */
+export const ChainSentinelStatsEnvelopeSchema = envelopeSchema(SentinelStatsBlockSchema);
 
 export type SqueezeEnvelope = z.infer<typeof SqueezeEnvelopeSchema>;
 export type CoreEnvelope = z.infer<typeof CoreEnvelopeSchema>;
@@ -105,8 +108,9 @@ export type ChainLadderEnvelope = z.infer<typeof ChainLadderEnvelopeSchema>;
 export type ChainSentinelsEnvelope = z.infer<typeof ChainSentinelsEnvelopeSchema>;
 export type ScoreEnvelope = z.infer<typeof ScoreEnvelopeSchema>;
 export type SentinelStatsEnvelope = z.infer<typeof SentinelStatsEnvelopeSchema>;
+export type ChainSentinelStatsEnvelope = z.infer<typeof ChainSentinelStatsEnvelopeSchema>;
 
-/** BTC 终端页用到的块（P1 的六个 + P2 的结构引擎与哨兵三个 + P3 链上持仓层六个）。 */
+/** BTC 终端页用到的块（P1 六个 + P2 结构引擎与哨兵三个 + P3 链上持仓层六个 + P4 两个 + P5 一个）。 */
 export const TERMINAL_BLOCK_NAMES = [
   "market",
   "score", // P4：KPI 条里的评分卡
@@ -124,12 +128,16 @@ export const TERMINAL_BLOCK_NAMES = [
   "liq_est",
   "panorama",
   "chain_ladder",
+  "chain_sentinel_stats", // P5：链上哨兵的历史统计，与 sentinel_stats 合并显示
   "chain_sentinels",
 ] as const;
 export type TerminalBlockName = (typeof TERMINAL_BLOCK_NAMES)[number];
 
 /** P4 新增的块（都已在 TERMINAL_BLOCK_NAMES 里）。计算节点没升级时它们没有数据，只影响各自的卡片。 */
 export const P4_BLOCK_NAMES = ["score", "sentinel_stats"] as const satisfies readonly TerminalBlockName[];
+
+/** P5 新增的块（已在 TERMINAL_BLOCK_NAMES 里）；链上服务没升级时没有数据，只影响链上哨兵的统计徽标。 */
+export const P5_BLOCK_NAMES = ["chain_sentinel_stats"] as const satisfies readonly TerminalBlockName[];
 
 export const BLOCK_NAMES = ["squeeze", "core", ...TERMINAL_BLOCK_NAMES] as const;
 export type BlockName = (typeof BLOCK_NAMES)[number];
@@ -154,6 +162,7 @@ export interface EnvelopeByBlock {
   readonly chain_sentinels: ChainSentinelsEnvelope;
   readonly score: ScoreEnvelope;
   readonly sentinel_stats: SentinelStatsEnvelope;
+  readonly chain_sentinel_stats: ChainSentinelStatsEnvelope;
 }
 
 /** 信封共有的字段（不关心 payload 时用）。 */
@@ -179,6 +188,7 @@ export const ENVELOPE_SCHEMAS = {
   chain_sentinels: ChainSentinelsEnvelopeSchema,
   score: ScoreEnvelopeSchema,
   sentinel_stats: SentinelStatsEnvelopeSchema,
+  chain_sentinel_stats: ChainSentinelStatsEnvelopeSchema,
 } as const;
 
 const SCHEMAS = ENVELOPE_SCHEMAS;

@@ -1,4 +1,7 @@
-"""P3 样例：chain_sentinels 块。事件由 hl / cex / liq_est 三个样例块推出，`context` 恒为 null。"""
+"""P3 样例：chain_sentinels 块。事件由 hl / cex / liq_est 三个样例块推出，`context` 恒为 null。
+
+大单事件特意给到二十多条：它们把当天较早的一条重要事件挤出「最近 40 条」，只留在 `important` 里。
+"""
 
 from __future__ import annotations
 
@@ -22,8 +25,9 @@ from contract.samples.chain_ladder_sample import (
 from contract.samples.chain_path import bar_at, typical
 from contract.samples.hl_sample import build_hl_positions_block
 from contract.samples.liq_est_sample import build_liq_est_block
-from contract.samples.sentinels_sample import CAT_NAMES, usd
+from contract.samples.sentinels_sample import CAT_NAMES, important_since, usd
 from contract.sentinels import (
+    MAX_BLOCK_EVENTS,
     SENTINEL_CATS,
     CatCount,
     SentinelCat,
@@ -38,6 +42,13 @@ _DAY_MIN: Final = 24 * 60
 _SMART_MIN_USD_M: Final = 1.0
 _ALERT_LIQ_USD_M: Final = 10.0
 _CLEARED_CN: Final = {"stop": "止损", "profit": "止盈", "flat": "平出"}
+_TAKER_WINDOW_MIN: Final = 15
+# 大单窗口：(窗口起点距生成时刻几个 15 分钟, 主动买合计, 主动卖合计)，百万美元；None = 不到门槛。
+_TAKER_WINDOWS: Final[tuple[tuple[int, float | None, float | None], ...]] = (
+    (9, 6.1, 5.3), (13, 7.4, 5.8), (17, 5.2, 6.6), (21, 9.8, None), (25, 5.5, 7.1),
+    (29, 8.3, 6.0), (33, 6.7, 5.1), (37, 5.9, 9.2), (41, 7.0, 6.4), (45, 5.4, 5.6),
+    (49, 6.2, 8.8), (53, 5.7, 11.5), (54, 6.9, 14.2), (55, 8.1, 19.7),
+)  # fmt: skip
 
 
 def _event(
@@ -152,17 +163,40 @@ def _sweep(row: SweptBand) -> SentinelEvent:
     )  # fmt: skip
 
 
+def _taker_event(ago: int, side: str, usd_m: float, other_usd_m: float | None) -> SentinelEvent:
+    """一个 15 分钟窗口里某方向的大单合计；窗口收完一分钟后出事件。"""
+    start_min = ago * _TAKER_WINDOW_MIN
+    ts_min = start_min - _TAKER_WINDOW_MIN - 1
+    word = "买入" if side == "buy" else "卖出"
+    price = typical(bar_at(ts_min + 1))
+    other = "不到 $5M" if other_usd_m is None else usd_amount(other_usd_m)
+    return _event(
+        cd.event_ms(ts_min), "market", "big_taker_trade", 1 if side == "buy" else -1, "info", price,
+        f"近 15 分钟大额主动{word}合计 {usd_amount(usd_m)}",
+        (f"最集中的价位在 {usd(price // 50 * 50)} 附近，同窗口反方向 {other}",
+         "拆单与冰山单识别不出来，做市对冲单会被计入"),
+        (("方向", f"主动{word}"), ("合计", usd_amount(usd_m)), ("场所", "币安、Bybit、OKX")),
+        f"{side}:{cd.ago_min_ms(start_min)}",
+    )  # fmt: skip
+
+
+def _taker_events() -> list[SentinelEvent]:
+    rows: list[SentinelEvent] = []
+    for ago, buy, sell in _TAKER_WINDOWS:
+        if buy is not None:
+            rows.append(_taker_event(ago, "buy", buy, sell))
+        if sell is not None:
+            rows.append(_taker_event(ago, "sell", sell, buy))
+    return rows
+
+
 def _other_events() -> list[SentinelEvent]:
-    magnet_px, big_px = typical(bar_at(95)), typical(bar_at(299))
+    magnet_px = typical(bar_at(95))
     return [
         _event(cd.ago_min_ms(95), "positioning", "hl_liq_magnet", 1, "info", magnet_px,
                "HL 清算磁力转为偏上方",
                ("上方空头待清算额明显多于下方多头", "已连续 3 轮成立"),
                (("上一状态", "平衡"), ("口径", "实测")), f"up:{cd.ago_min_ms(95)}"),
-        _event(cd.event_ms(299), "market", "big_taker_trade", 1, "info", big_px,
-               "币安出现大额主动买入",
-               ("单笔母单名义额不低于 $1.0M", "拆单与冰山单识别不出来，做市对冲单会被计入"),
-               (("场所", "币安"), ("方向", "主动买")), f"binance:buy:{cd.event_ms(299)}"),
         _event(cd.ago_min_ms(1_640), "system", "chain_data_health", 0, "info", None,
                "HL 接口触发限流",
                ("已全体暂停 5 秒，随后半速运行 60 秒",),
@@ -183,16 +217,18 @@ def build_chain_sentinel_events() -> tuple[SentinelEvent, ...]:
     rows += [_whale_liq(e) for e in hl.liq_events]
     rows += _batch_events()
     rows += [_sweep(row) for row in build_liq_est_block().swept]
+    rows += _taker_events()
     rows += _other_events()
     return tuple(sorted(rows, key=lambda e: (-e.ts_ms, e.id)))
 
 
 def build_chain_sentinels_block() -> SentinelsBlock:
-    """样例 chain_sentinels 块 payload：持仓、行情、系统三类事件。"""
+    """样例 chain_sentinels 块 payload：持仓、行情、系统三类事件，最近 40 条加重要事件。"""
     events = build_chain_sentinel_events()
     since_ms = cd.ago_min_ms(_DAY_MIN)
+    important = important_since(events, since_ms)
     return SentinelsBlock(
-        events=events,
+        events=events[:MAX_BLOCK_EVENTS],
         counts_24h=tuple(
             CatCount(
                 cat=cat,
@@ -202,4 +238,6 @@ def build_chain_sentinels_block() -> SentinelsBlock:
             for cat in SENTINEL_CATS
         ),
         rule_version=cd.CHAIN_SENTINEL_VERSION,
+        important=important,
+        important_n_24h=len(important),
     )

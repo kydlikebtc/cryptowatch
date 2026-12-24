@@ -719,7 +719,7 @@
     },
     "SignalOutcomes": {
       "additionalProperties": false,
-      "description": "四个窗口的归因；JSON 键是 \"4h\" / \"24h\" / \"48h\" / \"72h\"，null 表示待回填。",
+      "description": "四个窗口的归因；JSON 键是 \"4h\" / \"24h\" / \"48h\" / \"72h\"。\n\nnull 表示还没到期、待回填，或已放弃回填；放弃的窗口列在 `SignalRow.given_up_h`。",
       "properties": {
         "24h": {
           "anyOf": [
@@ -783,6 +783,15 @@
           "title": "Exchange",
           "type": "string"
         },
+        "given_up_h": {
+          "default": [],
+          "description": "已放弃回填的窗口（小时），升序不重复，取自 SIGNAL_WINDOWS_H；对应归因为 null",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Given Up H",
+          "type": "array"
+        },
         "id": {
           "description": "信号唯一标识（不透明字符串）",
           "minLength": 1,
@@ -791,6 +800,26 @@
         },
         "outcomes": {
           "$ref": "#/$defs/SignalOutcomes"
+        },
+        "prev_stage_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "PUMPING",
+                "IGNITE",
+                "STEALTH",
+                "WASHOUT",
+                "WATCH"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "触发前所处的阶段；首次见到该合约或旧快照为 null",
+          "title": "Prev Stage Code"
         },
         "price": {
           "description": "触发价",
@@ -836,7 +865,9 @@
         "score",
         "price",
         "triggered_ms",
-        "outcomes"
+        "outcomes",
+        "prev_stage_code",
+        "given_up_h"
       ],
       "title": "SignalRow",
       "type": "object"
@@ -864,10 +895,33 @@
           "title": "Min Kline Coverage Pct",
           "type": "number"
         },
+        "perf_periods_d": {
+          "default": [],
+          "description": "阶段事后表现的统计周期，天，升序不重复；空表示不统计",
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "title": "Perf Periods D",
+          "type": "array"
+        },
+        "repeat_in_stage": {
+          "default": true,
+          "description": "true：停留在同一阶段时，过了冷却期会再记一条；false：只在进入阶段时记",
+          "title": "Repeat In Stage",
+          "type": "boolean"
+        },
         "settle_delay_min": {
           "description": "窗口结束后再等多少分钟才回填",
           "minimum": 0,
           "title": "Settle Delay Min",
+          "type": "integer"
+        },
+        "stage_gap_min": {
+          "default": 0,
+          "description": "阶段中断不超过这么多分钟仍算连续停留",
+          "minimum": 0,
+          "title": "Stage Gap Min",
           "type": "integer"
         },
         "stats_days": {
@@ -892,7 +946,10 @@
         "settle_delay_min",
         "min_kline_coverage_pct",
         "stats_days",
-        "max_rows"
+        "max_rows",
+        "repeat_in_stage",
+        "stage_gap_min",
+        "perf_periods_d"
       ],
       "title": "SignalRules",
       "type": "object"
@@ -930,7 +987,17 @@
           "title": "Signals",
           "type": "array"
         },
+        "stage_perf": {
+          "default": [],
+          "description": "阶段 × 周期 × 规则版本 的事后表现；旧快照为空",
+          "items": {
+            "$ref": "#/$defs/StagePerf"
+          },
+          "title": "Stage Perf",
+          "type": "array"
+        },
         "stage_stats": {
+          "description": "近 stats_days 日各阶段的 24h 统计；由 stage_perf 取代，保留一个版本",
           "items": {
             "$ref": "#/$defs/StageStat"
           },
@@ -944,14 +1011,15 @@
         "candidates",
         "dual",
         "signals",
-        "stage_stats"
+        "stage_stats",
+        "stage_perf"
       ],
       "title": "SqueezeBlock",
       "type": "object"
     },
     "SqueezeCandidate": {
       "additionalProperties": false,
-      "description": "榜单里的一行：某交易所的一个合约。所有键必填，标 `| None` 的字段缺数据时给 null。",
+      "description": "榜单里的一行：某交易所的一个合约。标 `| None` 的字段缺数据时给 null。",
       "properties": {
         "action_hint": {
           "title": "Action Hint",
@@ -1230,6 +1298,21 @@
           "title": "Stage Code",
           "type": "string"
         },
+        "stage_entered_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "进入当前阶段的时刻；旧快照或没有记录时为 null",
+          "title": "Stage Entered Ms"
+        },
         "stage_label": {
           "title": "Stage Label",
           "type": "string"
@@ -1271,6 +1354,15 @@
           "minLength": 1,
           "title": "Trade Url",
           "type": "string"
+        },
+        "trigger_hits": {
+          "default": [],
+          "description": "命中的触发项（结构化，与 triggers 同源）；旧快照为空",
+          "items": {
+            "$ref": "#/$defs/TriggerHit"
+          },
+          "title": "Trigger Hits",
+          "type": "array"
         },
         "triggers": {
           "description": "命中因子的中文说明",
@@ -1328,7 +1420,9 @@
         "cross_prio",
         "peer_score",
         "peer_stage",
-        "trade_url"
+        "trade_url",
+        "trigger_hits",
+        "stage_entered_ms"
       ],
       "title": "SqueezeCandidate",
       "type": "object"
@@ -1432,6 +1526,59 @@
         "action_hint"
       ],
       "title": "StageMeta",
+      "type": "object"
+    },
+    "StagePerf": {
+      "additionalProperties": false,
+      "description": "某阶段在一个周期里的事后表现。只有做多视角，没有同期基准，所以 `edge_pct` 恒为 null。",
+      "properties": {
+        "by_window": {
+          "description": "各归因窗口的统计，窗口升序；样本不足 30 时只给样本数",
+          "items": {
+            "$ref": "#/$defs/WindowStats"
+          },
+          "minItems": 1,
+          "title": "By Window",
+          "type": "array"
+        },
+        "n": {
+          "description": "信号总数，含还没到期、没回填上的",
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "period_d": {
+          "description": "统计周期，天",
+          "exclusiveMinimum": 0,
+          "title": "Period D",
+          "type": "integer"
+        },
+        "rule_version": {
+          "description": "评分规则版本；不同版本不混算",
+          "minLength": 1,
+          "title": "Rule Version",
+          "type": "string"
+        },
+        "stage_code": {
+          "enum": [
+            "PUMPING",
+            "IGNITE",
+            "STEALTH",
+            "WASHOUT",
+            "WATCH"
+          ],
+          "title": "Stage Code",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage_code",
+        "period_d",
+        "rule_version",
+        "n",
+        "by_window"
+      ],
+      "title": "StagePerf",
       "type": "object"
     },
     "StageStat": {
@@ -1586,9 +1733,243 @@
       ],
       "title": "StageThresholds",
       "type": "object"
+    },
+    "TriggerHit": {
+      "additionalProperties": false,
+      "description": "一个命中的触发项；没命中的不列。同一因子各项得分之和等于该因子得分。",
+      "properties": {
+        "code": {
+          "enum": [
+            "f1.no_spot",
+            "f1.interval",
+            "f2.ratio",
+            "f3.doi",
+            "f4.funding",
+            "f4.basis",
+            "f5.ls_div",
+            "f5.glb_ls",
+            "f6.max_3d",
+            "f6.dd_7d"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "score": {
+          "description": "该项贡献的分数",
+          "minimum": 1,
+          "title": "Score",
+          "type": "integer"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "判定用的数值，单位随代码（百分数 / 小时 / 比值）；没有数值含义时为 null",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "code",
+        "score",
+        "value"
+      ],
+      "title": "TriggerHit",
+      "type": "object"
+    },
+    "WindowStats": {
+      "additionalProperties": false,
+      "description": "一行统计在一个窗口上的数字。收益都是顺着事件方向的口径，百分数。\n\n`filled < 30` 时除 `window_h` / `filled` / `sample_tag` 外全部为 null；\n无方向事件（`dir = 0`）没有胜率、区间、顺向收益与相对基准的差。",
+      "properties": {
+        "avg_abs_ret_pct": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均 |收益|",
+          "title": "Avg Abs Ret Pct"
+        },
+        "avg_mae_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均最大不利幅度，通常 ≤ 0",
+          "title": "Avg Mae Pct"
+        },
+        "avg_mfe_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均最大有利幅度",
+          "title": "Avg Mfe Pct"
+        },
+        "avg_ret_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均顺向收益",
+          "title": "Avg Ret Pct"
+        },
+        "ci_high_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "胜率的 Wilson 95% 上界",
+          "title": "Ci High Pct"
+        },
+        "ci_low_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "胜率的 Wilson 95% 下界",
+          "title": "Ci Low Pct"
+        },
+        "cluster_share_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "与前一次触发间隔小于窗口的占比",
+          "title": "Cluster Share Pct"
+        },
+        "edge_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均顺向收益 − 方向 × 同期无条件基准的平均收益",
+          "title": "Edge Pct"
+        },
+        "filled": {
+          "description": "已回填的事件数（到期且数据齐全）",
+          "minimum": 0,
+          "title": "Filled",
+          "type": "integer"
+        },
+        "med_ret_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "顺向收益中位数",
+          "title": "Med Ret Pct"
+        },
+        "n_eff": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "互不重叠的事件数；胜率区间按它算",
+          "title": "N Eff"
+        },
+        "sample_tag": {
+          "enum": [
+            "insufficient",
+            "low_confidence",
+            "ok"
+          ],
+          "title": "Sample Tag",
+          "type": "string"
+        },
+        "win_rate_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "顺向收益 > 0 的占比",
+          "title": "Win Rate Pct"
+        },
+        "window_h": {
+          "description": "窗口长度，小时",
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_h",
+        "filled",
+        "n_eff",
+        "sample_tag",
+        "win_rate_pct",
+        "ci_low_pct",
+        "ci_high_pct",
+        "avg_ret_pct",
+        "med_ret_pct",
+        "avg_mfe_pct",
+        "avg_mae_pct",
+        "avg_abs_ret_pct",
+        "edge_pct",
+        "cluster_share_pct"
+      ],
+      "title": "WindowStats",
+      "type": "object"
     }
   },
-  "$id": "squeeze-1.0/envelope",
+  "$id": "squeeze-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -1634,6 +2015,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "squeeze 块信封（squeeze-1.0）",
+  "title": "squeeze 块信封（squeeze-1.1）",
   "type": "object"
 }

@@ -149,8 +149,11 @@ def test_oi_rows_add_up(derivatives: DerivativesBlock, market: MarketBlock) -> N
     assert market.price is not None
     for field in ("oi_btc", "oi_usd_m", "d4_btc", "d24_btc"):
         parts = [getattr(r, field) for r in venues]
-        assert getattr(total, field) == pytest.approx(sum(parts), abs=0.3), field
-    for row in derivatives.oi:
+        assert getattr(total, field) == pytest.approx(
+            sum(p for p in parts if p is not None), abs=0.3
+        ), field
+    assert total.missing_venues == tuple(r.venue for r in venues if r.oi_btc is None)
+    for row in (r for r in derivatives.oi if r.venue not in total.missing_venues):
         assert row.oi_btc is not None
         assert row.d24_btc is not None
         assert row.oi_usd_m == pytest.approx(row.oi_btc * market.price / 1e6, abs=0.06)

@@ -1,8 +1,9 @@
 """评分规则 `SqueezeRules`：规格 4.2 的类型化表达。
 
-规则文件（`squeeze/rules/v0_1.json`）就是本模型的 JSON；引擎读它来算分，
+规则文件（`squeeze/rules/*.json`）就是本模型的 JSON；引擎读它来算分，
 发布器把它原样放进 squeeze 块，前端「6 因子逻辑」页直接渲染。
-所有阈值都没有代码默认值，必须由规则文件给出。
+所有阈值都没有代码默认值，必须由规则文件给出；唯一的例外是 `SignalRules` 里 squeeze-1.1 新增的三项，
+它们的默认值只为读旧快照。
 
 分档约定：每个 `tuple[ScoreTier, ...]` 按「从严到宽」排列，取**第一个命中**的档位；
 比较方向由字段名后缀决定（`_gte` 值 ≥ 阈值、`_lte` 值 ≤ 阈值、`_lt` 值 < 阈值）。
@@ -10,9 +11,9 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from contract.base import CrossPrio, FrozenModel, NonNegFloat, NonNegInt, Score, StageCode
 
@@ -162,6 +163,22 @@ class SignalRules(FrozenModel):
     )
     stats_days: Annotated[int, Field(gt=0)] = Field(description="阶段统计回看天数")
     max_rows: Annotated[int, Field(gt=0)] = Field(description="块里下发的最近信号条数")
+    # 以下三项 squeeze-1.1 新增：默认值等于旧行为，只为读旧快照；现行规则文件必须写明。
+    repeat_in_stage: bool = Field(
+        default=True,
+        description="true：停留在同一阶段时，过了冷却期会再记一条；false：只在进入阶段时记",
+    )
+    stage_gap_min: NonNegInt = Field(default=0, description="阶段中断不超过这么多分钟仍算连续停留")
+    perf_periods_d: tuple[Annotated[int, Field(gt=0)], ...] = Field(
+        default=(), description="阶段事后表现的统计周期，天，升序不重复；空表示不统计"
+    )
+
+    @model_validator(mode="after")
+    def _periods_ascending(self) -> Self:
+        """重复的周期会让 `stage_perf` 的聚合键重复、整块发不出去：在加载规则时就拒绝。"""
+        if list(self.perf_periods_d) != sorted(set(self.perf_periods_d)):
+            raise ValueError(f"perf_periods_d 必须升序且不重复: {self.perf_periods_d}")
+        return self
 
 
 class SqueezeRules(FrozenModel):

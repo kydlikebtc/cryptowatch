@@ -153,7 +153,7 @@ function resolve(root: Json, node: Json): { node: Json; nullable: boolean } {
 function walk(root: Json, schemaNode: Json, zodNode: z.ZodType, path: string, out: Visit[]): void {
   const resolved = resolve(root, schemaNode);
   let zodInner = zodNode;
-  // 带默认值的键（ladder / pivots / macro 的 1.1 为兼容 1.0 的 payload 加的）：JSON Schema 里仍是必填，剥掉默认值再比。
+  // 带默认值的键（小版本升级为兼容旧 payload 加的）：JSON Schema 里仍是必填，剥掉默认值再比。
   if (zodInner instanceof z.ZodDefault) zodInner = zodInner.unwrap() as z.ZodType;
   const zodNullable = zodInner instanceof z.ZodNullable;
   if (zodInner instanceof z.ZodNullable) zodInner = zodInner.unwrap() as z.ZodType;
@@ -196,25 +196,26 @@ function walk(root: Json, schemaNode: Json, zodNode: z.ZodType, path: string, ou
 }
 
 describe.each([
-  ["squeeze", SqueezeEnvelopeSchema, 30],
+  ["squeeze", SqueezeEnvelopeSchema, 33],
   ["core", CoreEnvelopeSchema, 3],
   ["market", ENVELOPE_SCHEMAS.market, 5],
-  ["derivatives", ENVELOPE_SCHEMAS.derivatives, 11],
+  ["derivatives", ENVELOPE_SCHEMAS.derivatives, 12],
   ["structure", ENVELOPE_SCHEMAS.structure, 7],
   ["options", ENVELOPE_SCHEMAS.options, 5],
   ["ladder", ENVELOPE_SCHEMAS.ladder, 5],
   ["macro", ENVELOPE_SCHEMAS.macro, 4],
   ["range", ENVELOPE_SCHEMAS.range, 17],
   ["pivots", ENVELOPE_SCHEMAS.pivots, 10],
-  ["sentinels", ENVELOPE_SCHEMAS.sentinels, 4],
+  ["sentinels", ENVELOPE_SCHEMAS.sentinels, 5],
   ["hl_positions", ENVELOPE_SCHEMAS.hl_positions, 13],
   ["cex_positions", ENVELOPE_SCHEMAS.cex_positions, 9],
   ["liq_est", ENVELOPE_SCHEMAS.liq_est, 9],
   ["panorama", ENVELOPE_SCHEMAS.panorama, 8],
   ["chain_ladder", ENVELOPE_SCHEMAS.chain_ladder, 5],
-  ["chain_sentinels", ENVELOPE_SCHEMAS.chain_sentinels, 4],
+  ["chain_sentinels", ENVELOPE_SCHEMAS.chain_sentinels, 5],
   ["score", ENVELOPE_SCHEMAS.score, 14],
   ["sentinel_stats", ENVELOPE_SCHEMAS.sentinel_stats, 5],
+  ["chain_sentinel_stats", ENVELOPE_SCHEMAS.chain_sentinel_stats, 5],
 ] as const)("%s 的键集合与 JSON Schema 一致", (block, zodSchema, minObjects) => {
   const root = jsonSchema(block) as Json;
   const visits: Visit[] = [];

@@ -84,8 +84,8 @@ test("P4 的块一推来页面就显示：评分卡与口径、四个疑似拐�
   await expect(suspect).toContainText("1 / 4 个模型触发");
   await expect(card(page, "宏观")).toContainText("下一重要宏观事件");
   await expect(card(page, "宏观")).toContainText("链上净实现盈亏");
-  // 提示里只剩链上的块（这套中继没有推），P4 的两块不再列为缺失。
-  await expect(page.getByText(/(综合评分|哨兵体检).*还没有数据：计算节点尚未推送/)).toHaveCount(0);
+  // 提示里只剩链上的块（这套中继没有推，其中有一块叫「链上哨兵体检」），P4 的两块不再列为缺失。
+  await expect(page.getByText(/(综合评分|(?<!链上)哨兵体检).*还没有数据：计算节点尚未推送/)).toHaveCount(0);
 
   // 日历的时刻后面带着「北京时间」：条目很窄时要折行，不能被相邻的条目盖住。
   const calendar = card(page, "宏观").locator(".macro__item", { hasText: "下一重要宏观事件" });

@@ -76,7 +76,9 @@ def test_fixtures_shift_to_now_and_stay_valid() -> None:
     for envelope in load_fixtures(FIXTURES):
         moved = restamp(envelope, now_ms=now_ms)
         assert moved.generated_ms == now_ms
-        assert moved.content_hash != envelope.content_hash
+        # 事后表现块里没有时刻，平移前后内容相同
+        timeless = envelope.block == "chain_sentinel_stats"
+        assert (moved.content_hash == envelope.content_hash) is timeless
         kept = restamp(envelope, now_ms=now_ms, keep_times=True)
         assert kept.content_hash == envelope.content_hash
         if envelope.block == "panorama":
@@ -87,7 +89,7 @@ def test_fixtures_shift_to_now_and_stay_valid() -> None:
             assert moved.payload.as_of_ms <= now_ms
 
 
-async def test_replay_publishes_six_blocks_and_can_look_stale() -> None:
+async def test_replay_publishes_every_block_and_can_look_stale() -> None:
     clock, publisher = clock_at(), FakePublisher()
     assert await replay(FIXTURES, publisher, clock, age_s=600)
     assert tuple(publisher.blocks()) == REPLAY_BLOCKS
@@ -108,7 +110,7 @@ def test_missing_or_broken_fixture_is_reported(tmp_path: Path) -> None:
 def test_replay_command_posts_to_the_relay(env: Path) -> None:
     route = respx.post(url__startswith=f"{RELAY}/ingest/blocks/").mock(httpx.Response(200))
     assert cli.main(["replay", "--fixtures", str(FIXTURES)]) == cli.EXIT_OK
-    assert route.call_count == 6
+    assert route.call_count == len(REPLAY_BLOCKS) == 7
     route.mock(httpx.Response(422))
     assert cli.main(["replay", "--fixtures", str(FIXTURES)]) == cli.EXIT_FAILED
 

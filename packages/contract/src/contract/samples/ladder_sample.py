@@ -144,4 +144,5 @@ def build_ladder_from(
         upcoming=tuple(sorted(items, key=lambda i: (-i.price, -i.priority, i.cat, i.label))),
         past=tuple(sorted(past, key=lambda i: (-i.price, -(i.time_ms or 0), i.cat, i.label))),
         view_pct=sd.LADDER_VIEW_PCT,
+        rule_version=f"{td.RULE_VERSION}+{sd.STRUCTURE_RULE_VERSION}",
     )

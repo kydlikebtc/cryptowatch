@@ -1,7 +1,7 @@
 """命令行入口（规格 1.1、3.3、5.1、5.2、6.4、7.4、第 12 节）。
 
 - `run`：常驻，直到 SIGTERM / SIGINT；`once`：花一点权重跑一轮、发布后退出；
-- `replay --fixtures <目录>`：把六个块的契约样例发给中继，不连数据源；
+- `replay --fixtures <目录>`：把链上各块的契约样例发给中继，不连数据源；
 - `backfill`：补齐 CEX 历史，可重复执行；
 - `seed-import --file <路径>`：登记冷启动种子（规则文件里启用后才能用）；
 - `cex-replay`、`liq-calibrate`、`budget-report`：读历史，输出 JSON 报告；
@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("run", help="常驻：采集、计算、发布")
     sub.add_parser("once", help="跑一轮、发布后退出")
-    replay = sub.add_parser("replay", help="用契约样例发布六个块（不连数据源）")
+    replay = sub.add_parser("replay", help="用契约样例发布链上各块（不连数据源）")
     replay.add_argument("--fixtures", required=True, type=Path, help="含 *.envelope.json 的目录")
     replay.add_argument("--keep-times", action="store_true", help="不平移样例里的时刻")
     replay.add_argument(

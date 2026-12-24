@@ -352,4 +352,5 @@ def build_chain_ladder(
         ),
         upcoming=tuple(sorted(upcoming, key=lambda i: (-i.price, -i.priority, i.cat, i.label))),
         past=tuple(sorted(past, key=lambda i: (-i.price, -(i.time_ms or 0), i.cat, i.label))),
+        rule_version=rules.rule_version,
     )

@@ -250,9 +250,9 @@ describe("终端页 · 衍生品四卡", () => {
     const rows = within(card).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(6);
     expect(rows[0]).toHaveTextContent("全所合计");
-    expect(rows[0]).toHaveTextContent("212.2K");
-    expect(rows[0]).toHaveTextContent("$20.67B");
-    expect(rows[0]).toHaveTextContent("+5,689");
+    expect(rows[0]).toHaveTextContent("204.2K");
+    expect(rows[0]).toHaveTextContent("$19.90B");
+    expect(rows[0]).toHaveTextContent("+5,774");
     expect(rows[0]).toHaveTextContent("全所净增仓，开多占优");
     expect(within(rows[0]!).getByRole("img")).toHaveAccessibleName(/开多 6,930，平空 2,870，开空 3,670，平多 3,450，不明 1,770/);
     expect(within(rows[4]!).getByText("无成交流")).toBeInTheDocument();

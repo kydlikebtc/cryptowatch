@@ -8,6 +8,9 @@ import { createHash } from "node:crypto";
 
 /** 块里最多带多少条事件（与契约的 MAX_BLOCK_EVENTS 一致）。 */
 const MAX_EVENTS = 40;
+/** 重要事件最多列多少条（与契约的 MAX_IMPORTANT_EVENTS 一致）。 */
+const MAX_IMPORTANT = 60;
+const DAY_MS = 86_400_000;
 const ID_HEX_CHARS = 16;
 
 interface Template {
@@ -119,6 +122,9 @@ export interface SentinelsPayload {
   readonly events: readonly Readonly<Record<string, unknown>>[];
   readonly counts_24h: readonly CatCount[];
   readonly rule_version: string;
+  /** 近 24 小时 warn 以上的事件；null 的总数表示旧快照不知道。 */
+  readonly important: readonly Readonly<Record<string, unknown>>[];
+  readonly important_n_24h: number | null;
 }
 
 export interface SentinelFeedOptions {
@@ -131,7 +137,7 @@ export interface SentinelFeedOptions {
 export interface SentinelFeed {
   /** 到 nowMs 为止该有几条模拟事件。 */
   readonly count: (nowMs: number) => number;
-  /** 把模拟事件并进夹具的 payload（最新在前，总数不超过 40，类别计数同步增加）。 */
+  /** 把模拟事件并进夹具的 payload（最新在前，总数不超过 40，类别计数与重要事件同步增加）。 */
   readonly merge: (payload: SentinelsPayload, nowMs: number) => SentinelsPayload;
   /** 内容哈希跟着事件条数变：页面靠它知道块换了内容。 */
   readonly hash: (baseHash: string, nowMs: number) => string;
@@ -141,9 +147,14 @@ function sha256Hex(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-function buildEvent(index: number, tsMs: number, ruleVersion: string): Readonly<Record<string, unknown>> {
+function templateOf(index: number): Template {
   const template = TEMPLATES[(index - 1) % TEMPLATES.length];
   if (!template) throw new Error("没有可用的模拟事件模板");
+  return template;
+}
+
+function buildEvent(index: number, tsMs: number, ruleVersion: string): Readonly<Record<string, unknown>> {
+  const template = templateOf(index);
   const dedupKey = `${template.rule_id}:mock:${index}`;
   return {
     ...template,
@@ -162,18 +173,19 @@ export function createSentinelFeed({ startMs, intervalMs }: SentinelFeedOptions)
     count,
     merge: (payload, nowMs) => {
       const total = count(nowMs);
-      // 只需要最近的 40 条；更早的反正会被挤出块。
-      const first = Math.max(1, total - MAX_EVENTS + 1);
-      const fresh = Array.from({ length: total - first + 1 }, (_, offset) => {
-        const index = total - offset;
-        return buildEvent(index, startMs + index * intervalMs, payload.rule_version);
-      });
-      const added = new Map<string, number>();
-      for (const event of fresh) added.set(String(event["cat"]), (added.get(String(event["cat"])) ?? 0) + 1);
+      const build = (index: number): Readonly<Record<string, unknown>> =>
+        buildEvent(index, startMs + index * intervalMs, payload.rule_version);
+      // 近 24 小时的模拟事件序号，最新在前；只有真正进块的那几十条才去算内容与 id。
+      const inDay = total === 0 ? 0 : Math.min(total, Math.floor(DAY_MS / intervalMs));
+      const recent = Array.from({ length: inDay }, (_, offset) => total - offset);
+      const important = recent.filter((index) => templateOf(index).severity !== "info");
+      const added = (cat: string): number => recent.filter((index) => templateOf(index).cat === cat).length;
       return {
         ...payload,
-        events: [...fresh, ...payload.events].slice(0, MAX_EVENTS),
-        counts_24h: payload.counts_24h.map((entry) => ({ ...entry, n: entry.n + (added.get(entry.cat) ?? 0) })),
+        events: [...recent.slice(0, MAX_EVENTS).map(build), ...payload.events].slice(0, MAX_EVENTS),
+        counts_24h: payload.counts_24h.map((entry) => ({ ...entry, n: entry.n + added(entry.cat) })),
+        important: [...important.slice(0, MAX_IMPORTANT).map(build), ...payload.important].slice(0, MAX_IMPORTANT),
+        important_n_24h: payload.important_n_24h === null ? null : payload.important_n_24h + important.length,
       };
     },
     hash: (baseHash, nowMs) => {

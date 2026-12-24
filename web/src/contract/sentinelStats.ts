@@ -7,6 +7,7 @@ import { SeveritySchema } from "./sentinels.ts";
 /**
  * sentinel_stats 块（`sentinel_stats-1.0`，cadence 900s）：哨兵事后表现。
  * 与 packages/contract 的 sentinel_stats.py 一一对应。
+ * chain_sentinel_stats 块（链上哨兵，由链上服务发布）结构相同，页面合并两块显示。
  *
  * 展示纪律：样本不足（insufficient）时统计字段全为 null，只显示样本数，绝不显示 0；
  * 线上（live）与回放（replay）分开显示，不合并。

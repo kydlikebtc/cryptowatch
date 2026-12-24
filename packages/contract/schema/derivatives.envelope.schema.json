@@ -5,7 +5,7 @@
       "description": "永续基差。顶层数值取主场所（配置，默认 binance）；30 日统计不足时相应字段为 null。",
       "properties": {
         "alert": {
-          "description": "告警级别；val_pct 或 z30 为 null 时为 none",
+          "description": "告警级别：标记价基差与永续最新价基差各自按同一组 30 日均值、标准差判档，取较低的一档；两者方向相反、没有永续最新价、或 val_pct / z30 为 null 时为 none",
           "enum": [
             "none",
             "regular",
@@ -220,6 +220,15 @@
         "basis": {
           "$ref": "#/$defs/BasisInfo"
         },
+        "flow_windows": {
+          "default": [],
+          "description": "币安现货与永续的同口径主动净买，依次为近 1 / 4 / 24 小时；空表示旧快照没有",
+          "items": {
+            "$ref": "#/$defs/FlowWindow"
+          },
+          "title": "Flow Windows",
+          "type": "array"
+        },
         "funding": {
           "description": "固定顺序：binance, bybit, okx, hyperliquid",
           "items": {
@@ -256,9 +265,95 @@
         "oi",
         "spot",
         "basis",
-        "rule_version"
+        "rule_version",
+        "flow_windows"
       ],
       "title": "DerivativesBlock",
+      "type": "object"
+    },
+    "FlowWindow": {
+      "additionalProperties": false,
+      "description": "币安现货与永续在同一个窗口里的主动净买与成交量，币数量。\n\n两侧用同一个终点，才能相除比较。某一侧的分钟覆盖率低于规则 `spot.min_window_coverage` 时，\n该侧两个字段都为 null。",
+      "properties": {
+        "end_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "窗口终点（两侧相同）；两侧都算不出时为 null",
+          "title": "End Ms"
+        },
+        "hours": {
+          "description": "窗口长度，小时：1 / 4 / 24",
+          "title": "Hours",
+          "type": "integer"
+        },
+        "perp_net_btc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "币安 U 本位永续主动买入量 − 主动卖出量",
+          "title": "Perp Net Btc"
+        },
+        "perp_vol_btc": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "币安 U 本位永续主动买入量 + 主动卖出量",
+          "title": "Perp Vol Btc"
+        },
+        "spot_net_btc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "币安现货主动买入量 − 主动卖出量",
+          "title": "Spot Net Btc"
+        },
+        "spot_vol_btc": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "币安现货主动买入量 + 主动卖出量",
+          "title": "Spot Vol Btc"
+        }
+      },
+      "required": [
+        "hours",
+        "end_ms",
+        "spot_net_btc",
+        "spot_vol_btc",
+        "perp_net_btc",
+        "perp_vol_btc"
+      ],
+      "title": "FlowWindow",
       "type": "object"
     },
     "FundingRow": {
@@ -471,7 +566,7 @@
               "type": "null"
             }
           ],
-          "description": "oi_btc 较 24h 前的变化",
+          "description": "oi_btc 较 24h 前的变化；合计行的要求同 d4_btc",
           "title": "D24 Btc"
         },
         "d24_pct": {
@@ -495,7 +590,7 @@
               "type": "null"
             }
           ],
-          "description": "oi_btc 较 4h 前的变化",
+          "description": "oi_btc 较 4h 前的变化；合计行要求两端都有值的场所集合相同，否则为 null",
           "title": "D4 Btc"
         },
         "flow_24h": {
@@ -508,6 +603,23 @@
             }
           ],
           "description": "没有 CVD（成交流）的场所、或历史不足 24h 时为 null"
+        },
+        "missing_venues": {
+          "default": [],
+          "description": "合计行没算进去的场所（当前没有值），顺序同 OI_VENUES；其余各行恒为空。五家全缺时也为空，此时数值字段为 null",
+          "items": {
+            "enum": [
+              "total",
+              "binance_usdm",
+              "bybit",
+              "okx",
+              "binance_coinm",
+              "hyperliquid"
+            ],
+            "type": "string"
+          },
+          "title": "Missing Venues",
+          "type": "array"
         },
         "oi_btc": {
           "anyOf": [
@@ -536,7 +648,7 @@
           "title": "Oi Usd M"
         },
         "venue": {
-          "description": "\"total\" 是其余五行之和（任一行缺数据则为 null）",
+          "description": "\"total\" 是当前有值的场所之和，缺的写在 missing_venues；五家全缺时数值为 null",
           "enum": [
             "total",
             "binance_usdm",
@@ -569,7 +681,8 @@
         "d24_btc",
         "d24_pct",
         "flow_24h",
-        "verdict"
+        "verdict",
+        "missing_venues"
       ],
       "title": "OiRow",
       "type": "object"
@@ -821,7 +934,7 @@
       "type": "object"
     }
   },
-  "$id": "derivatives-1.0/envelope",
+  "$id": "derivatives-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -867,6 +980,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "derivatives 块信封（derivatives-1.0）",
+  "title": "derivatives 块信封（derivatives-1.1）",
   "type": "object"
 }

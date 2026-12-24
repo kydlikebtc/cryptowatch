@@ -175,8 +175,8 @@ def test_blocks_are_registered() -> None:
         "cex_positions": ("cex_positions-1.0", 300, CexPositionsBlock),
         "liq_est": ("liq_est-1.0", 300, LiqEstBlock),
         "panorama": ("panorama-1.0", 60, PanoramaBlock),
-        "chain_ladder": ("chain_ladder-1.0", 60, LadderBlock),
-        "chain_sentinels": ("chain_sentinels-1.0", 60, SentinelsBlock),
+        "chain_ladder": ("chain_ladder-1.1", 60, LadderBlock),
+        "chain_sentinels": ("chain_sentinels-1.1", 60, SentinelsBlock),
     }
     assert set(P3_BLOCKS) == set(expected)
     for name, (version, cadence_s, model) in expected.items():

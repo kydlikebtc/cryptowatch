@@ -4,8 +4,9 @@ import { EpochMs, NonEmptyString, PositiveNumber } from "./primitives.ts";
 import { Dir3Schema } from "./range.ts";
 
 /**
- * ladder 块（`ladder-1.1`）。1.1 相对 1.0 只加了三个键：条目的 `time_ms` / `dir` 与块的 `view_pct`。
- * 这三个键带默认值，所以 1.0 的 payload 仍能解析（与 packages/contract 的 ladder.py 一致）。
+ * ladder 块（`ladder-1.2`）；chain_ladder 块结构相同。
+ * 1.1 加了条目的 `time_ms` / `dir` 与块的 `view_pct`，1.2 加了 `rule_version`。
+ * 这些键都带默认值，所以旧版的 payload 仍能解析（与 packages/contract 的 ladder.py 一致）。
  */
 
 export const LADDER_SIDES = ["upcoming", "past"] as const;
@@ -52,5 +53,7 @@ export const LadderBlockSchema = z.object({
   past: z.array(LadderItemSchema),
   /** 默认只显示现价 ±view_pct% 内的条目（可切换「显示全部」）。 */
   view_pct: PositiveNumber.default(DEFAULT_VIEW_PCT),
+  /** 产出条目的规则版本；null = 旧快照没有记录。 */
+  rule_version: NonEmptyString.nullable().default(null),
 });
 export type LadderBlock = z.infer<typeof LadderBlockSchema>;

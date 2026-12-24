@@ -32,7 +32,7 @@ _BASELINE: Final[tuple[tuple[StatsPeriod, tuple[tuple[int, float, float], ...]],
 
 
 @dataclass(frozen=True, slots=True)
-class _Seed:
+class StatsSeed:
     rule_id: str
     dir: Dir3
     severity: Severity
@@ -45,19 +45,19 @@ class _Seed:
 
 
 _SEEDS: Final = (
-    _Seed("cvd_divergence", -1, "warn", "replay", "all", 412, (412, 412, 412, 409),
+    StatsSeed("cvd_divergence", -1, "warn", "replay", "all", 412, (412, 412, 412, 409),
           (51.2, 53.6, 55.1, 52.8)),
-    _Seed("price_spike", -1, "warn", "live", "all", 168, (168, 168, 164, 151),
+    StatsSeed("price_spike", -1, "warn", "live", "all", 168, (168, 168, 164, 151),
           (48.8, 52.4, 57.3, 54.3), (4.0, 15.0, 41.0, 66.0)),
-    _Seed("box_breakout", 1, "warn", "replay", "all", 139, (139, 139, 139, 138),
+    StatsSeed("box_breakout", 1, "warn", "replay", "all", 139, (139, 139, 139, 138),
           (54.7, 56.1, 58.3, 55.8)),
-    _Seed("price_spike", -1, "warn", "live", "30d", 64, (64, 64, 64, 58),
+    StatsSeed("price_spike", -1, "warn", "live", "30d", 64, (64, 64, 64, 58),
           (46.9, 51.6, 57.8, 53.4), (5.0, 17.0, 44.0, 69.0)),
-    _Seed("wave_phase", 0, "info", "live", "30d", 47, (47, 46, 41, 33)),
-    _Seed("box_breakout", 1, "warn", "live", "all", 34, (34, 34, 33, 29),
+    StatsSeed("wave_phase", 0, "info", "live", "30d", 47, (47, 46, 41, 33)),
+    StatsSeed("box_breakout", 1, "warn", "live", "all", 34, (34, 34, 33, 29),
           (52.9, 55.9, 60.6, 50.0)),
-    _Seed("box_breakout", 1, "warn", "live", "30d", 12, (12, 12, 11, 8)),
-    _Seed("cvd_divergence", -1, "warn", "live", "30d", 1, (1, 0, 0, 0)),
+    StatsSeed("box_breakout", 1, "warn", "live", "30d", 12, (12, 12, 11, 8)),
+    StatsSeed("cvd_divergence", -1, "warn", "live", "30d", 1, (1, 0, 0, 0)),
 )  # fmt: skip
 
 
@@ -69,8 +69,20 @@ def _wilson_pct(win_pct: float, n: int) -> tuple[float, float]:
     return round((center - half) * 100, 1), round((center + half) * 100, 1)
 
 
-def _window(seed: _Seed, index: int, base_avg: float) -> WindowStats:
-    window_h, filled = WINDOWS_H[index], seed.filled[index]
+def window_stats(
+    *,
+    window_h: int,
+    filled: int,
+    win_pct: float,
+    cluster_pct: float,
+    scale: float,
+    directed: bool = True,
+    base_avg: float | None = None,
+) -> WindowStats:
+    """由胜率与聚簇占比推出一个窗口的全部数字；`scale` 是平均 |收益|，`base_avg` 是顺向基准。
+
+    样本不足时只给样本数；`directed=False` 时没有胜率与顺向收益；`base_avg` 为空时没有相对基准的差。
+    """
     tag = sample_tag_of(filled)
     if tag == "insufficient":
         return WindowStats(
@@ -79,17 +91,15 @@ def _window(seed: _Seed, index: int, base_avg: float) -> WindowStats:
             avg_mfe_pct=None, avg_mae_pct=None, avg_abs_ret_pct=None, edge_pct=None,
             cluster_share_pct=None,
         )  # fmt: skip
-    win, cluster, scale = seed.win_pct[index], seed.cluster_pct[index], _ABS_RET[window_h]
-    n_eff = max(1, round(filled * (1 - cluster / 100)))
-    low, high = _wilson_pct(win, n_eff)
-    avg = round((win - 50) / 50 * scale, 2)
-    directed = seed.dir != 0
+    n_eff = max(1, round(filled * (1 - cluster_pct / 100)))
+    low, high = _wilson_pct(win_pct, n_eff)
+    avg = round((win_pct - 50) / 50 * scale, 2)
     return WindowStats(
         window_h=window_h,
         filled=filled,
         n_eff=n_eff,
         sample_tag=tag,
-        win_rate_pct=win if directed else None,
+        win_rate_pct=win_pct if directed else None,
         ci_low_pct=low if directed else None,
         ci_high_pct=high if directed else None,
         avg_ret_pct=avg if directed else None,
@@ -97,16 +107,29 @@ def _window(seed: _Seed, index: int, base_avg: float) -> WindowStats:
         avg_mfe_pct=round(scale * 1.1, 2),
         avg_mae_pct=round(-scale * 0.95, 2),
         avg_abs_ret_pct=scale,
-        edge_pct=round(avg - seed.dir * base_avg, 2) if directed else None,
-        cluster_share_pct=cluster,
+        edge_pct=round(avg - base_avg, 2) if directed and base_avg is not None else None,
+        cluster_share_pct=cluster_pct,
     )
 
 
-def _row(seed: _Seed) -> StatsRow:
+def _window(seed: StatsSeed, index: int, base_avg: float) -> WindowStats:
+    window_h = WINDOWS_H[index]
+    return window_stats(
+        window_h=window_h,
+        filled=seed.filled[index],
+        win_pct=seed.win_pct[index],
+        cluster_pct=seed.cluster_pct[index],
+        scale=_ABS_RET[window_h],
+        directed=seed.dir != 0,
+        base_avg=seed.dir * base_avg,
+    )
+
+
+def _row(seed: StatsSeed, rule_version: str) -> StatsRow:
     base = dict(_BASELINE)[seed.period]
     return StatsRow(
         rule_id=seed.rule_id,
-        rule_version=SENTINEL_RULE_VERSION,
+        rule_version=rule_version,
         dir=seed.dir,
         severity=seed.severity,
         source=seed.source,
@@ -116,8 +139,8 @@ def _row(seed: _Seed) -> StatsRow:
     )
 
 
-def build_sentinel_stats_block() -> SentinelStatsBlock:
-    """样例 sentinel_stats 块 payload。"""
+def stats_block(seeds: tuple[StatsSeed, ...], sentinel_rule_version: str) -> SentinelStatsBlock:
+    """由种子组装一个事后表现块；基准取同一段行情，所以两个服务的块基准相同。"""
     return SentinelStatsBlock(
         rule_version=OUTCOME_RULE_VERSION,
         windows_h=WINDOWS_H,
@@ -133,5 +156,10 @@ def build_sentinel_stats_block() -> SentinelStatsBlock:
             for period, cells in _BASELINE
             for window_h, (n, up, avg) in zip(WINDOWS_H, cells, strict=True)
         ),
-        rows=tuple(_row(seed) for seed in _SEEDS),
+        rows=tuple(_row(seed, sentinel_rule_version) for seed in seeds),
     )
+
+
+def build_sentinel_stats_block() -> SentinelStatsBlock:
+    """样例 sentinel_stats 块 payload。"""
+    return stats_block(_SEEDS, SENTINEL_RULE_VERSION)

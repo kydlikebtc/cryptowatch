@@ -1,7 +1,7 @@
 {
   "block": "chain_ladder",
   "cadence_s": 60,
-  "content_hash": "1882781949fd07abcd92858d824a98839e728f2e425c356ae99068b785204d62",
+  "content_hash": "5db1bd430e431175f8db1d8e4ec83fe68916f66fc8529f7132cb10306073b6a5",
   "generated_ms": 1797674400000,
   "payload": {
     "bucket_usd": 50.0,
@@ -485,6 +485,7 @@
       }
     ],
     "price": 97405.0,
+    "rule_version": "chain-ladder-rules-v1",
     "upcoming": [
       {
         "amount_m": 132.471,
@@ -1269,5 +1270,5 @@
     ],
     "view_pct": 15.0
   },
-  "schema_version": "chain_ladder-1.0"
+  "schema_version": "chain_ladder-1.1"
 }

@@ -81,19 +81,19 @@ def _specs(*specs: BlockSpec) -> Mapping[str, BlockSpec]:
 
 
 BLOCK_SPECS: Final[Mapping[str, BlockSpec]] = _specs(
-    BlockSpec("squeeze", "squeeze-1.0", SqueezeBlock, BlockEnvelope[SqueezeBlock], 600),
+    BlockSpec("squeeze", "squeeze-1.1", SqueezeBlock, BlockEnvelope[SqueezeBlock], 600),
     BlockSpec("core", "core-1.0", CoreBlock, BlockEnvelope[CoreBlock], 600),
     BlockSpec("market", "market-1.0", MarketBlock, BlockEnvelope[MarketBlock], 60),
     BlockSpec(
-        "derivatives", "derivatives-1.0", DerivativesBlock, BlockEnvelope[DerivativesBlock], 60
+        "derivatives", "derivatives-1.1", DerivativesBlock, BlockEnvelope[DerivativesBlock], 60
     ),
     BlockSpec("structure", "structure-1.0", StructureBlock, BlockEnvelope[StructureBlock], 60),
     BlockSpec("options", "options-1.0", OptionsBlock, BlockEnvelope[OptionsBlock], 300),
-    BlockSpec("ladder", "ladder-1.1", LadderBlock, BlockEnvelope[LadderBlock], 60),
+    BlockSpec("ladder", "ladder-1.2", LadderBlock, BlockEnvelope[LadderBlock], 60),
     BlockSpec("macro", "macro-1.1", MacroBlock, BlockEnvelope[MacroBlock], 3600),
     BlockSpec("range", "range-1.0", RangeBlock, BlockEnvelope[RangeBlock], 60),
     BlockSpec("pivots", "pivots-1.1", PivotsBlock, BlockEnvelope[PivotsBlock], 900),
-    BlockSpec("sentinels", "sentinels-1.0", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60),
+    BlockSpec("sentinels", "sentinels-1.1", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60),
     BlockSpec(
         "hl_positions", "hl_positions-1.0", HlPositionsBlock, BlockEnvelope[HlPositionsBlock], 60
     ),
@@ -104,14 +104,22 @@ BLOCK_SPECS: Final[Mapping[str, BlockSpec]] = _specs(
     BlockSpec("liq_est", "liq_est-1.0", LiqEstBlock, BlockEnvelope[LiqEstBlock], 300),
     BlockSpec("panorama", "panorama-1.0", PanoramaBlock, BlockEnvelope[PanoramaBlock], 60),
     # 下面两块的 payload 复用既有模型：与 market 服务的 ladder / sentinels 块各发各的，由前端合并。
-    BlockSpec("chain_ladder", "chain_ladder-1.0", LadderBlock, BlockEnvelope[LadderBlock], 60),
+    BlockSpec("chain_ladder", "chain_ladder-1.1", LadderBlock, BlockEnvelope[LadderBlock], 60),
     BlockSpec(
-        "chain_sentinels", "chain_sentinels-1.0", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60
+        "chain_sentinels", "chain_sentinels-1.1", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60
     ),
     BlockSpec("score", "score-1.0", ScoreBlock, BlockEnvelope[ScoreBlock], 3600),
     BlockSpec(
         "sentinel_stats",
         "sentinel_stats-1.0",
+        SentinelStatsBlock,
+        BlockEnvelope[SentinelStatsBlock],
+        900,
+    ),
+    # 链上哨兵的事后表现由 chain 服务发布：同一个块由两个进程发会互相覆盖，所以单独成块。
+    BlockSpec(
+        "chain_sentinel_stats",
+        "chain_sentinel_stats-1.0",
         SentinelStatsBlock,
         BlockEnvelope[SentinelStatsBlock],
         900,
@@ -227,7 +235,7 @@ def parse_envelope(block: str, raw: RawEnvelope) -> BlockEnvelope[Any]:
     """解析并完整校验一个信封：块名、schema_version、模型、content_hash。
 
     版本必须与本包注册的**完全一致**，不做跨版本兼容：哪怕新版 payload 模型能读旧版内容（如
-    ladder-1.1 之于 1.0），旧版信封在这里也会被拒收。发送方与接收方要同时升级。
+    ladder-1.2 之于 1.1），旧版信封在这里也会被拒收。发送方与接收方要同时升级。
 
     Args:
         block: 期望的块名（中继取自 URL 路径）。

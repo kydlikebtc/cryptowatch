@@ -9,6 +9,7 @@ P2 的 range / pivots / sentinels 样例与它们同一时刻、同一现价；l
 P3 的 hl_positions / cex_positions / liq_est / panorama 样例沿用同一时刻与同一现价；chain_ladder 与
 chain_sentinels 由前三个样例推出。样例里的地址都是合成地址，块里只有截断形式。
 P4 的 score / sentinel_stats 样例与 pivots / macro 的可用态见 `contract.samples.p4`。
+P5 的 chain_sentinel_stats 见 `contract.samples.p5`；其余块在 P5 新增的字段写在各自的主样例里。
 """
 
 from contract.samples.builder import (
@@ -50,6 +51,12 @@ from contract.samples.p4 import (
     build_score_envelope,
     build_sentinel_stats_envelope,
 )
+from contract.samples.p5 import (
+    P5_BLOCKS,
+    build_chain_sentinel_stats_block,
+    build_chain_sentinel_stats_envelope,
+    build_p5_envelopes,
+)
 from contract.samples.panorama_sample import build_panorama_block
 from contract.samples.rules_data import SAMPLE_RULES
 from contract.samples.score_sample import build_score_block
@@ -90,6 +97,7 @@ __all__ = [
     "P3_BLOCKS",
     "P4_BLOCKS",
     "P4_VARIANTS",
+    "P5_BLOCKS",
     "SAMPLE_RULES",
     "TERMINAL_BLOCKS",
     "build_all_envelopes",
@@ -99,6 +107,8 @@ __all__ = [
     "build_chain_ladder_block",
     "build_chain_ladder_envelope",
     "build_chain_sentinel_events",
+    "build_chain_sentinel_stats_block",
+    "build_chain_sentinel_stats_envelope",
     "build_chain_sentinels_block",
     "build_chain_sentinels_envelope",
     "build_core_block",
@@ -123,6 +133,7 @@ __all__ = [
     "build_p3_envelopes",
     "build_p4_envelopes",
     "build_p4_variants",
+    "build_p5_envelopes",
     "build_panorama_block",
     "build_panorama_envelope",
     "build_pivots_block",

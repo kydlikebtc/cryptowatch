@@ -213,7 +213,15 @@ import sys
 import time
 from pathlib import Path
 
-from contract import build_envelope, dump_envelope, parse_envelope, sentinel_event_id
+from contract import (
+    MAX_BLOCK_EVENTS,
+    MAX_IMPORTANT_EVENTS,
+    build_envelope,
+    dump_envelope,
+    is_important,
+    parse_envelope,
+    sentinel_event_id,
+)
 
 block = sys.argv[4]
 path = Path(sys.argv[1]) / f"{block}.envelope.json"
@@ -231,7 +239,13 @@ extra = events[0].model_copy(
         "title": sys.argv[2],
     }
 )
-payload = envelope.payload.model_copy(update={"events": (extra, *events)})
+# 与发布方一致：events 只留最近的若干条，达到重要严重度的另记一份。
+update = {"events": (extra, *events)[:MAX_BLOCK_EVENTS]}
+if is_important(extra):
+    important = envelope.payload.important
+    update["important"] = (extra, *important)[:MAX_IMPORTANT_EVENTS]
+    update["important_n_24h"] = (envelope.payload.important_n_24h or 0) + 1
+payload = envelope.payload.model_copy(update=update)
 sealed = build_envelope(
     block, payload, generated_ms=envelope.generated_ms, cadence_s=envelope.cadence_s
 )

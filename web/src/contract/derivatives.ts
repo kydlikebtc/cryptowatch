@@ -1,8 +1,11 @@
 import { z } from "zod";
 
-import { EpochMs, NonEmptyString, NonNegNumber, PositiveNumber } from "./primitives.ts";
+import { EpochMs, NonEmptyString, NonNegNumber, PositiveInt, PositiveNumber } from "./primitives.ts";
 
-/** 单位约定：*_pct 百分数，d1/d4/d24 为百分点变化，*_btc 为币数量，*_m 为百万美元。 */
+/**
+ * derivatives 块（`derivatives-1.1`）。单位约定：*_pct 百分数，d1/d4/d24 为百分点变化，*_btc 为币数量，*_m 为百万美元。
+ * 1.1 加了 `OiRow.missing_venues` 与 `flow_windows`，都带默认值，1.0 的快照仍能解析。
+ */
 
 export const FUNDING_VENUES = ["binance", "bybit", "okx", "hyperliquid"] as const;
 export const OI_VENUES = ["total", "binance_usdm", "bybit", "okx", "binance_coinm", "hyperliquid"] as const;
@@ -50,6 +53,8 @@ export const OiRowSchema = z.object({
   /** 没有成交流（CVD）的场所为 null。 */
   flow_24h: OiFlowSchema.nullable(),
   verdict: z.string().nullable(),
+  /** 只有 total 行可能非空：合计没算进去的场所（当前没有值）。 */
+  missing_venues: z.array(z.enum(OI_VENUES)).default([]),
 });
 export type OiRow = z.infer<typeof OiRowSchema>;
 
@@ -112,11 +117,27 @@ export const BasisInfoSchema = z.object({
   d24: Nullable,
   min24_pct: Nullable,
   max24_pct: Nullable,
+  /** 标记价基差与永续最新价基差各自判档，取较低的一档；方向相反或没有最新价时为 none。 */
   alert: z.enum(BASIS_ALERTS),
   venues: z.array(BasisVenueRowSchema),
   series_24h: z.array(BasisPointSchema).max(1440),
 });
 export type BasisInfo = z.infer<typeof BasisInfoSchema>;
+
+/**
+ * 币安现货与永续在同一个窗口里的主动净买与成交量，币数量；两侧终点相同，才能相除比较。
+ * 某一侧数据不够时，该侧两个字段都为 null。
+ */
+export const FlowWindowSchema = z.object({
+  /** 1 / 4 / 24。 */
+  hours: PositiveInt,
+  end_ms: EpochMs.nullable(),
+  spot_net_btc: Nullable,
+  spot_vol_btc: NonNegNumber.nullable(),
+  perp_net_btc: Nullable,
+  perp_vol_btc: NonNegNumber.nullable(),
+});
+export type FlowWindow = z.infer<typeof FlowWindowSchema>;
 
 export const DerivativesBlockSchema = z.object({
   funding: z.array(FundingRowSchema),
@@ -124,5 +145,7 @@ export const DerivativesBlockSchema = z.object({
   spot: z.array(SpotRowSchema),
   basis: BasisInfoSchema,
   rule_version: NonEmptyString,
+  /** 依次为近 1 / 4 / 24 小时；空 = 旧快照没有这项。 */
+  flow_windows: z.array(FlowWindowSchema).default([]),
 });
 export type DerivativesBlock = z.infer<typeof DerivativesBlockSchema>;

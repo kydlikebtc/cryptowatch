@@ -19,7 +19,8 @@ describe("mock · 链上服务的块", () => {
     expect(shifted(name).generated_ms).toBe(blockFixture(name).generated_ms + DELTA);
   });
 
-  it("六个块都在终端页的订阅范围里", () => {
+  it("链上的块（含哨兵体检）都在终端页的订阅范围里", () => {
+    expect(CHAIN_BLOCK_NAMES).toContain("chain_sentinel_stats");
     for (const name of CHAIN_BLOCK_NAMES) expect(TERMINAL_BLOCK_NAMES).toContain(name);
     expect(isChainBlock("panorama")).toBe(true);
     expect(isChainBlock("ladder")).toBe(false);

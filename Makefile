@@ -234,7 +234,7 @@ cex-replay: $(ENV_FILE) ## 用本地历史回放三所的估算批次，给出�
 liq-calibrate: $(ENV_FILE) ## 用实际强平校准清算估算带，结果写进 chain.db（可选 LIQ_CALIBRATE_DAYS、REPORT_OUT）
 	$(WITH_ENV) $(UV) run python -m chain liq-calibrate$(if $(LIQ_CALIBRATE_DAYS), --days "$(LIQ_CALIBRATE_DAYS)")$(REPORT_ARGS)
 
-seed-chain: $(ENV_FILE) ## 只灌链上服务的六个块（样例夹具；`make seed` 不含它们，需先起中继）
+seed-chain: $(ENV_FILE) ## 只灌链上服务的各块（样例夹具；`make seed` 不含它们，需先起中继）
 	$(WITH_ENV) $(UV) run python -m chain replay --fixtures $(FIXTURES_DIR)
 
 # ---------------------------------------------------------------- 端到端与构建

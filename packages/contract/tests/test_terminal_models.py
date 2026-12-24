@@ -10,6 +10,7 @@ from contract import (
     BasisInfo,
     DerivativesBlock,
     ExpiryRow,
+    FlowWindow,
     FundingRow,
     LadderBlock,
     LadderItem,
@@ -48,13 +49,17 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     ],
     OptionsKpi: ["dvol", "skew_25d_7d", "pc_ratio_oi", "gex_m", "gamma_flip"],
     MaxpainPull: ["pull", "mp_px", "rem_h", "expiry", "oi_share", "dist_atr", "decay_w"],
-    DerivativesBlock: ["funding", "oi", "spot", "basis", "rule_version"],
+    DerivativesBlock: ["funding", "oi", "spot", "basis", "rule_version", "flow_windows"],
     FundingRow: [
         "venue", "rate_8h_pct", "interval_h", "d1", "d4", "d24", "oi_d4_pct", "px_d4_pct",
         "state_code", "state_label", "tone",
     ],
     OiRow: [
         "venue", "oi_btc", "oi_usd_m", "d4_btc", "d24_btc", "d24_pct", "flow_24h", "verdict",
+        "missing_venues",
+    ],
+    FlowWindow: [
+        "hours", "end_ms", "spot_net_btc", "spot_vol_btc", "perp_net_btc", "perp_vol_btc",
     ],
     SpotRow: [
         "venue", "net_24h_btc", "buy_24h_btc", "sell_24h_btc", "base_7d_btc", "base_30d_btc",
@@ -78,7 +83,9 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
         "expected_move_up", "expected_move_dn", "atm_iv",
     ],
     OptionLevel: ["kind", "price", "label", "expiry"],
-    LadderBlock: ["price", "bucket_usd", "categories", "upcoming", "past", "view_pct"],
+    LadderBlock: [
+        "price", "bucket_usd", "categories", "upcoming", "past", "view_pct", "rule_version",
+    ],
     LadderItem: [
         "price", "cat", "label", "detail", "strength", "priority", "side", "amount_m", "kv",
         "time_ms", "dir",
@@ -92,12 +99,14 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
 }  # fmt: skip
 
 MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
-    LadderBlock: {"view_pct"},
+    DerivativesBlock: {"flow_windows"},
+    OiRow: {"missing_venues"},
+    LadderBlock: {"view_pct", "rule_version"},
     LadderItem: {"time_ms", "dir"},
     MacroBlock: {"events"},
     MacroItem: {"kv", "note", "attribution", "stale"},
 }
-"""ladder-1.1 / macro-1.1 为兼容 1.0 payload 而带默认值的键（仅此几个；序列化时恒输出）。"""
+"""小版本升级为兼容旧 payload 而带默认值的键（仅此几个；序列化时恒输出）。"""
 
 BUILDERS = {
     "market": build_market_block,
@@ -110,10 +119,10 @@ BUILDERS = {
 
 EXPECTED_SPECS = {
     "market": ("market-1.0", 60),
-    "derivatives": ("derivatives-1.0", 60),
+    "derivatives": ("derivatives-1.1", 60),
     "structure": ("structure-1.0", 60),
     "options": ("options-1.0", 300),
-    "ladder": ("ladder-1.1", 60),
+    "ladder": ("ladder-1.2", 60),
     "macro": ("macro-1.1", 3600),
 }
 
@@ -133,14 +142,15 @@ def test_blocks_are_registered_with_version_and_cadence(block: str) -> None:
 
 
 def test_p0_blocks_keep_their_registration() -> None:
-    assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.0"
+    assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.1"
     assert BLOCK_SPECS["core"].schema_version == "core-1.0"
     p2 = {"range", "pivots", "sentinels"}
     p3 = {
         "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels",
     }  # fmt: skip
     p4 = {"score", "sentinel_stats"}
-    assert set(BLOCK_SPECS) == {"squeeze", "core", *EXPECTED_SPECS} | p2 | p3 | p4
+    p5 = {"chain_sentinel_stats"}
+    assert set(BLOCK_SPECS) == {"squeeze", "core", *EXPECTED_SPECS} | p2 | p3 | p4 | p5
 
 
 @pytest.mark.parametrize("block", list(EXPECTED_SPECS))

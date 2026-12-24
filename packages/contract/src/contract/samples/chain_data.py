@@ -25,7 +25,8 @@ PROFILE_VERSION: Final = "hl-profile-rules-v1"
 CEX_VERSION: Final = "cex-rules-v1"
 LIQ_EST_VERSION: Final = "liq-est-rules-v1"
 PANORAMA_VERSION: Final = "panorama-rules-v1"
-CHAIN_SENTINEL_VERSION: Final = "chain-sentinel-rules-v1"
+CHAIN_LADDER_VERSION: Final = "chain-ladder-rules-v1"
+CHAIN_SENTINEL_VERSION: Final = "chain-sentinel-rules-v2"
 
 
 def sample_address(index: int) -> str:

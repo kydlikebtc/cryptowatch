@@ -6,11 +6,13 @@ import math
 from typing import Final
 
 from contract.derivatives import (
+    OI_VENUES,
     BasisAlert,
     BasisInfo,
     BasisPoint,
     BasisVenueRow,
     DerivativesBlock,
+    FlowWindow,
     FundingRow,
     OiFlow,
     OiRow,
@@ -53,6 +55,7 @@ def _oi_row(
     d24_btc: float,
     flow: tuple[float, ...] | None,
     verdict: str | None,
+    missing: tuple[str, ...] = (),
 ) -> OiRow:
     names = ("open_long", "close_long", "open_short", "close_short", "unknown")
     return OiRow.model_validate(
@@ -65,12 +68,22 @@ def _oi_row(
             "d24_pct": round(d24_btc / (oi_btc - d24_btc) * _PCT, 2),
             "flow_24h": None if flow is None else OiFlow(**dict(zip(names, flow, strict=True))),
             "verdict": verdict,
+            "missing_venues": missing,
         }
     )
 
 
+def _oi_missing_row(venue: str) -> OiRow:
+    """取不到数据的场所：行仍在，数值全为 null。"""
+    empty = dict.fromkeys(name for name in OiRow.model_fields if name != "missing_venues")
+    return OiRow.model_validate({**empty, "venue": venue})
+
+
 def _oi_rows() -> tuple[OiRow, ...]:
-    rows = tuple(_oi_row(s.venue, s.oi_btc, s.d4_btc, s.d24_btc, s.flow, s.verdict) for s in td.OI)
+    known: dict[str, OiRow] = {
+        s.venue: _oi_row(s.venue, s.oi_btc, s.d4_btc, s.d24_btc, s.flow, s.verdict) for s in td.OI
+    }
+    by_venue = known | {venue: _oi_missing_row(venue) for venue in td.OI_MISSING}
     flows = [s.flow for s in td.OI if s.flow is not None]
     total_flow = tuple(round(sum(column), 1) for column in zip(*flows, strict=True))
     total = _oi_row(
@@ -80,8 +93,9 @@ def _oi_rows() -> tuple[OiRow, ...]:
         sum(s.d24_btc for s in td.OI),
         total_flow,
         td.OI_TOTAL_VERDICT,
+        td.OI_MISSING,
     )
-    return (total, *rows)
+    return (total, *(by_venue[venue] for venue in OI_VENUES if venue != "total"))
 
 
 def _zones(seeds: tuple[tuple[float, float], ...]) -> tuple[Zone, ...]:
@@ -173,12 +187,27 @@ def _basis() -> BasisInfo:
     )
 
 
+def _flow_windows() -> tuple[FlowWindow, ...]:
+    return tuple(
+        FlowWindow(
+            hours=hours,
+            end_ms=GENERATED_MS,
+            spot_net_btc=spot_net,
+            spot_vol_btc=spot_vol,
+            perp_net_btc=perp_net,
+            perp_vol_btc=perp_vol,
+        )
+        for hours, spot_net, spot_vol, perp_net, perp_vol in td.FLOW_WINDOWS
+    )
+
+
 def build_derivatives_block() -> DerivativesBlock:
-    """样例 derivatives 块 payload：4 行费率、6 行 OI、2 行现货、基差（含 289 点序列）。"""
+    """样例 derivatives 块 payload：4 行费率、6 行 OI（一所缺数据）、2 行现货、基差、净流窗口。"""
     return DerivativesBlock(
         funding=tuple(_funding_row(seed) for seed in td.FUNDING),
         oi=_oi_rows(),
         spot=tuple(_spot_row(seed) for seed in td.SPOT),
         basis=_basis(),
         rule_version=td.RULE_VERSION,
+        flow_windows=_flow_windows(),
     )

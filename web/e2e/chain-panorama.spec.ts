@@ -51,9 +51,11 @@ const VIEW_NAME: Readonly<Record<string, string>> = {
 const HL = fixture("hl_positions") as HlFixture;
 const CEX = fixture("cex_positions") as CexFixture;
 const LIQ_EST = fixture("liq_est") as LiqEstFixture;
-const EVENT_TOTAL =
-  (fixture("sentinels") as EventsFixture).payload.events.length +
-  (fixture("chain_sentinels") as EventsFixture).payload.events.length;
+const MARKET_EVENTS = (fixture("sentinels") as EventsFixture).payload.events.length;
+const CHAIN_EVENTS = (fixture("chain_sentinels") as EventsFixture).payload.events.length;
+const EVENT_TOTAL = MARKET_EVENTS + CHAIN_EVENTS;
+/** 每个块最多带 40 条事件：链上样例已经满了，再来一条就把最旧的一条挤出去。 */
+const EVENT_TOTAL_WITH_EXTRA = MARKET_EVENTS + Math.min(CHAIN_EVENTS + 1, 40);
 const EXTRA_CHAIN_TITLE = "端到端：链上侧新事件";
 const [BACK, FRONT] = [0, 1] as const;
 
@@ -255,11 +257,11 @@ test("链上侧来了新事件：不刷新页面就插到合并流最前并高�
     await extra.remove();
   }
 
-  await expect(items).toHaveCount(EVENT_TOTAL + 1);
+  await expect(items.first()).toContainText(EXTRA_CHAIN_TITLE);
+  await expect(items).toHaveCount(EVENT_TOTAL_WITH_EXTRA);
   const fresh = sentinels.locator('[data-testid="sentinel-item"].is-fresh');
   await expect(fresh).toHaveCount(1);
   await expect(fresh).toContainText(EXTRA_CHAIN_TITLE);
-  await expect(items.first()).toContainText(EXTRA_CHAIN_TITLE);
   expect(pageLoads).toBe(0);
   await logout(page);
 });
