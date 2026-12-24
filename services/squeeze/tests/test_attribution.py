@@ -302,6 +302,38 @@ async def test_stuck_exchange_is_cut_off_by_budget_and_the_other_is_filled(
     assert "超时" in error
 
 
+class _SlowCleanupCollector(_StuckCollector):
+    """被取消后还要一小会儿才收得完（连接归还之类）。"""
+
+    entered: asyncio.Event
+    cleaned = False
+
+    async def fetch_klines_15m(self, inst_id: str, start_ms: int, end_ms: int) -> list[Kline]:
+        self.entered.set()
+        try:
+            return await super().fetch_klines_15m(inst_id, start_ms, end_ms)
+        finally:
+            await asyncio.sleep(0.01)
+            self.cleaned = True
+
+
+async def test_cancelled_backfill_waits_for_its_own_tasks(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    """停机打断时：外层一返回就会关客户端、关库，子任务不能还在后面收尾。"""
+    _signal(repo)
+    slow = _SlowCleanupCollector(name="binance")
+    slow.entered = asyncio.Event()
+    running = asyncio.create_task(
+        backfill(repo, {"binance": slow}, rules.signals, now_ms=T0 + 5 * HOUR_MS, cfg=CFG)
+    )
+    await asyncio.wait_for(slow.entered.wait(), timeout=5)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert slow.cleaned is True
+
+
 async def test_consecutive_failures_trip_the_breaker_for_that_exchange(
     repo: SqueezeRepo, rules: SqueezeRules
 ) -> None:

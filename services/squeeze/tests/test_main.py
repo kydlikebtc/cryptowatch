@@ -1,8 +1,12 @@
 """命令行：once / run / replay 端到端（采集器用替身，中继用 respx）。"""
 
 import asyncio
+import os
+import signal
+import sqlite3
 import sys
 import types
+from collections.abc import Sequence
 from pathlib import Path
 
 import httpx
@@ -15,6 +19,7 @@ from contract import parse_core_envelope, parse_squeeze_envelope
 from squeeze import __main__ as cli
 from squeeze import wiring
 from squeeze.config import load_settings
+from squeeze.domain import DeepRow
 from squeeze.storage import SqueezeRepo, create_db_engine
 from squeeze.testing import FakeCollector, make_scenario
 
@@ -151,6 +156,60 @@ async def test_run_loops_until_stopped(respx_mock: respx.MockRouter) -> None:
     assert code == cli.EXIT_OK
     assert squeeze_route.call_count == 2
     assert _ClosableCollector.closed is True
+
+
+class _HangingCollector(_ClosableCollector):
+    """深扫一直不回来：停机信号总是落在一轮的半路上。"""
+
+    entered: asyncio.Event
+
+    async def fetch_deep(self, inst_ids: Sequence[str]) -> list[DeepRow]:
+        self.entered.set()
+        await asyncio.Event().wait()
+        return []
+
+
+def _run_rows(db: Path) -> int:
+    conn = sqlite3.connect(db)
+    try:
+        return int(conn.execute("SELECT count(*) FROM runs").fetchone()[0])
+    finally:
+        conn.close()
+
+
+async def test_sigterm_in_the_middle_of_a_scan_stops_cleanly_and_leaves_no_half_round(
+    env: Path, monkeypatch: pytest.MonkeyPatch, respx_mock: respx.MockRouter
+) -> None:
+    squeeze_route, _ = _routes(respx_mock)
+    healthy, okx = make_scenario(NOW)
+    hanging = _HangingCollector(
+        name="binance", universe=healthy.universe, spot_bases=healthy.spot_bases
+    )
+    hanging.entered = asyncio.Event()
+    monkeypatch.setattr(_HangingCollector, "closed", False)
+    monkeypatch.setattr(cli, "build_collectors", lambda clock: (hanging, okx))
+    closed_repos: list[SqueezeRepo] = []
+    real_close = SqueezeRepo.close
+
+    def close(self: SqueezeRepo) -> None:
+        closed_repos.append(self)
+        real_close(self)
+
+    monkeypatch.setattr(SqueezeRepo, "close", close)
+    task = asyncio.create_task(cli.serve(load_settings(), forever=True, clock=SystemClock()))
+    await asyncio.wait_for(hanging.entered.wait(), timeout=5)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+    assert await asyncio.wait_for(task, timeout=5) == cli.EXIT_OK
+    assert _HangingCollector.closed is True
+    assert len(closed_repos) == 1
+    assert squeeze_route.call_count == 0
+    assert _run_rows(env) == 0  # 被打断的一轮什么都没写，不存在「进行中」的记录
+
+    monkeypatch.setattr(cli, "build_collectors", lambda clock: make_scenario(NOW))
+    assert await cli.serve(load_settings(), forever=False, clock=SystemClock()) == cli.EXIT_OK
+    assert _run_rows(env) == 1
+    assert squeeze_route.call_count == 1
 
 
 # ---------------------------------------------------------------- replay

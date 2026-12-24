@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import pytest
 import respx
 
 from common.clock import FixedClock
-from contract import SqueezeRules
+from contract import SqueezeRules, parse_squeeze_envelope
 from squeeze import wiring
 from squeeze.app import App, run_cycle
 from squeeze.attribution import BackfillConfig
@@ -113,6 +114,36 @@ async def test_prune_failure_does_not_fail_the_cycle(
     async with httpx.AsyncClient() as client:
         report = await run_cycle(_app(repo, rules, client, retention_ms=DAY_MS))
     assert report.published is True
+
+
+async def test_round_interrupted_while_publishing_is_made_up_by_the_next_one(
+    repo: SqueezeRepo, rules: SqueezeRules, respx_mock: respx.MockRouter
+) -> None:
+    """停机落在发布途中：这一轮的记录与信号已经完整落库，重启后的第一轮会把信号一起带出去。"""
+    posting = asyncio.Event()
+
+    async def hang(_request: httpx.Request) -> httpx.Response:
+        posting.set()
+        await asyncio.Event().wait()
+        return httpx.Response(204)
+
+    route = respx_mock.post(url__startswith=RELAY).mock(side_effect=hang)
+    async with httpx.AsyncClient() as client:
+        app = _app(repo, rules, client)
+        running = asyncio.create_task(run_cycle(app))
+        await asyncio.wait_for(posting.wait(), timeout=5)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+        saved = repo.recent_signals(10)
+        assert len(saved) == 3
+        assert repo.load_run(1) is not None
+        assert len(repo.load_candidates()) == 3
+
+        route.mock(side_effect=None, return_value=httpx.Response(204))
+        assert (await run_cycle(app)).published is True
+    sent = parse_squeeze_envelope(route.calls[-2].request.content)
+    assert [row.id for row in sent.payload.signals] == [str(s.id) for s in saved]
 
 
 def test_build_app_derives_budgets_and_retention(monkeypatch: pytest.MonkeyPatch) -> None:

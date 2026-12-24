@@ -295,9 +295,10 @@ async def _run_within_budget(
         return ()
     try:
         _, pending = await asyncio.wait(jobs.values(), timeout=budget_s)
-    except BaseException:  # 外层取消：不能把子任务留在后台
+    except BaseException:  # 外层取消：不能把子任务留在后台，外层一返回就会关客户端、关库
         for task in jobs.values():
             task.cancel()
+        await asyncio.gather(*jobs.values(), return_exceptions=True)
         raise
     for task in pending:
         task.cancel()
