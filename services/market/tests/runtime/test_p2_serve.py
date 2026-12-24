@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Sequence
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -11,10 +13,11 @@ import pytest
 
 from contract import samples
 from market.config import Settings
-from market.domain import OiSnap
+from market.domain import OiSnap, Venue
 from market.domain_p2 import LiqBucket
 from market.rules.structure_model import StructureRules
 from market.runtime import backfill, cli, compute, wiring
+from market.runtime.p2.bootstrap import Bootstrap
 from market.runtime.testing import (
     BASE_PRICE,
     FakeLiqStream,
@@ -263,3 +266,82 @@ async def test_serve_runs_without_any_push_channel(
     )
     assert code == cli.EXIT_OK
     assert relay.names() == NINE
+
+
+async def test_run_rebuilds_when_open_interest_arrives_late(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """未平仓量回补与状态重建真的接上了：写进状态走过的 4H 边界，就从零重建一次。"""
+    monkeypatch.setattr(cli, "build_dispatcher", lambda *args: None)
+    told: list[Callable[[Venue, Sequence[int]], None]] = []
+    restores: list[bool] = []
+    real_restore = Bootstrap.restore
+
+    class SilentSeeder:
+        def __init__(self, *args: Any, filled: Callable[[Venue, Sequence[int]], None]) -> None:
+            told.append(filled)
+
+        async def run(self) -> tuple[Venue, ...]:
+            return ()
+
+    def spied_restore(self: Bootstrap, *args: Any, fresh: bool = False, **kwargs: Any) -> Any:
+        restores.append(fresh)
+        return real_restore(self, *args, fresh=fresh, **kwargs)
+
+    monkeypatch.setattr(cli, "OiSeeder", SilentSeeder)
+    monkeypatch.setattr(Bootstrap, "restore", spied_restore)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(
+        cli.serve(
+            settings, forever=True, clock=clock, stop=stop, sources=venues.sources(),
+            tuning=TUNING,
+        )
+    )  # fmt: skip
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    (filled,) = told
+    filled("bybit", [NOW_MS // (240 * MIN) * 240 * MIN])
+    await asyncio.wait_for(relay.until(lambda: len(restores) == 2), 20)
+    stop.set()
+    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert restores == [False, True]
+
+
+async def test_run_backfills_again_after_a_sleep_before_catching_up(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """睡了 3 小时，每轮增量只拉 30 分钟：剩下的由立刻补跑的那一遍填上，之后才补算状态。"""
+    monkeypatch.setattr(cli, "build_dispatcher", lambda *args: None)
+    steps: list[str] = []
+    real_backfill, real_restore = backfill.run_backfill, Bootstrap.restore
+
+    async def spied_backfill(*args: Any, **kwargs: Any) -> Any:
+        report = await real_backfill(*args, **kwargs)
+        steps.append("backfill")
+        return report
+
+    def spied_restore(self: Bootstrap, *args: Any, **kwargs: Any) -> Any:
+        steps.append("restore")
+        return real_restore(self, *args, **kwargs)
+
+    monkeypatch.setattr(cli, "run_backfill", spied_backfill)
+    monkeypatch.setattr(Bootstrap, "restore", spied_restore)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(
+        cli.serve(
+            settings, forever=True, clock=clock, stop=stop, sources=venues.sources(),
+            tuning=TUNING,
+        )
+    )  # fmt: skip
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    clock.advance(180 * MIN)
+    await asyncio.wait_for(relay.until(lambda: len(steps) >= 4), 20)
+    seen = relay.names().count("range")
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("range") > seen), 20)
+    stop.set()
+    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert steps == ["backfill", "restore", "backfill", "restore"]
+    with closing(open_repo(settings.db_url)) as store:
+        slept_ms = floor_minute(NOW_MS)
+        assert store.count_bars_1m("binance", "perp", "BTC", slept_ms, slept_ms + 180 * MIN) == 180

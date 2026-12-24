@@ -75,9 +75,10 @@ def take(box: GridBox, *hours: int, **kwargs: object) -> None:
 
 
 def cycle(
-    feed: StructureFeed, repo: MarketRepo, store: P4Store, now_ms: int, *, ready: bool = True
-) -> int:
-    ctx = CycleCtx(now_ms, {}, step(now_ms) if ready else None)
+    feed: StructureFeed, repo: MarketRepo, store: P4Store, now_ms: int, *, ready: bool = True,
+    catching_up: bool = False,
+) -> int:  # fmt: skip
+    ctx = CycleCtx(now_ms, {}, step(now_ms) if ready else None, catching_up=catching_up)
     return feed.run(ctx, reader(repo, store, now_ms))
 
 
@@ -256,3 +257,16 @@ def test_cells_survive_a_failed_write(
     assert len(box.cells()) == 1
     cycle(feed, repo, store, H + 2_000)
     assert grids(store)[0] == H - HOUR
+
+
+def test_an_hour_missed_by_a_gap_waits_for_the_catch_up(
+    feed: StructureFeed, repo: MarketRepo, store: P4Store, box: GridBox
+) -> None:
+    """线上那一轮是一步跨过来的：不拿它充整点的读数，过了写入窗口也不放弃，等补算交来那一格。"""
+    late = H + SETTLE + WINDOW + MIN
+    for now_ms in (H + MIN, late):
+        assert cycle(feed, repo, store, now_ms, catching_up=True) == 0
+        assert store.kv_get(CURSOR_KEY) is None
+    take(box, H)
+    assert cycle(feed, repo, store, late + MIN, catching_up=True) > 0
+    assert (grids(store), store.kv_get(CURSOR_KEY)) == ([H], str(H))

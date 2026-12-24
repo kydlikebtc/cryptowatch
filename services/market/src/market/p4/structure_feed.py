@@ -9,9 +9,10 @@
 2. 没到齐、还没过 `H + settle` → 等下一轮；
 3. 过了 `H + settle`（面板就在这一轮算）→ 只要主序列齐了就写，落后序列影响到的助推因子不写；
 4. 主序列还没好 → 继续等，直到 `H + settle + write_window`，或面板已经落库 → 放弃这一格；
-5. P2 还没就绪（多半在补算停机期间）→ 一直等到面板落库：面板自己也在等 P2，提前放弃只会白丢一格。
+5. P2 还没就绪、或正在补算断档（停机、休眠、断网）→ 一直等到面板落库：面板自己也在等这一格，提前
+   放弃只会白丢一格。
 
-停机期间错过的整点由 P2 的重启补算交来（`structure_fill.GridBox`），每轮先写它们，再处理本轮的
+断档期间错过的整点由 P2 的补算交来（`structure_fill.GridBox`），每轮先写它们，再处理本轮的
 整点；面板在同一轮里排在后面，所以补写总在它之前。只写自己那一格的面板还没落库、且一条 `p2.*` 都
 没有的格，写过的不改也不添。因子只按整点取 `p2.*`，补更早的格不影响之后已经落库的面板。
 
@@ -81,16 +82,18 @@ class StructureFeed:
         if self._last_settled() >= grid_ms:
             return 0
         late_ms = ctx.now_ms - grid_ms
-        if ctx.step is not None and late_ms >= self._timing.settle_ms + self._timing.window_ms:
+        ready = ctx.step is not None and not ctx.catching_up
+        if ready and late_ms >= self._timing.settle_ms + self._timing.window_ms:
             return self._give_up(grid_ms, "too_late", ctx)
         if (self._p4.latest_factor_ts() or 0) >= grid_ms:
             return self._give_up(grid_ms, "panel_already_stored", ctx)
         lagging = self._lagging(reader, grid_ms)
-        unready = ctx.step is None or self._primary in lagging
+        unready = not ready or self._primary in lagging
         partial = bool(lagging) or (ctx.step is not None and bool(ctx.step.failed))
         if unready or (partial and late_ms < self._timing.settle_ms):
             _log.debug("structure_feed_waiting", grid_ms=grid_ms, late_ms=late_ms,
-                       step=ctx.step is not None, lagging=_names(lagging))  # fmt: skip
+                       step=ctx.step is not None, catching_up=ctx.catching_up,
+                       lagging=_names(lagging))  # fmt: skip
             return 0
         return self._write(ctx, reader, grid_ms, lagging)
 
@@ -112,7 +115,7 @@ class StructureFeed:
         """这一格不写了：缺口留在序列里，不拿之后的状态顶替。"""
         self._settle(grid_ms, ctx.now_ms)
         _log.warning("structure_feed_skipped", grid_ms=grid_ms, reason=reason, now_ms=ctx.now_ms,
-                     step=ctx.step is not None)  # fmt: skip
+                     step=ctx.step is not None, catching_up=ctx.catching_up)  # fmt: skip
         return 0
 
     # ------------------------------------------------------------ 停机补格

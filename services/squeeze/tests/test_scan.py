@@ -17,7 +17,7 @@ from contract import (
 )
 from squeeze.attribution import BackfillConfig
 from squeeze.publisher import build_envelopes
-from squeeze.scan import run_scan
+from squeeze.scan import SourcesDownError, run_scan
 from squeeze.storage import SqueezeRepo, create_db_engine
 from squeeze.testing import FakeCollector, make_klines, make_scenario, mark_observed
 
@@ -165,10 +165,10 @@ async def test_health_failure_and_unknown_exchange(repo: SqueezeRepo, rules: Squ
         def health(self):  # type: ignore[no-untyped-def]
             raise RuntimeError("boom")
 
-    result = await run_scan([NoHealth(name="okx")], repo, rules, FixedClock(NOW), CFG)
-    (health,) = result.core.data_health
+    with pytest.raises(SourcesDownError) as down:
+        await run_scan([NoHealth(name="okx")], repo, rules, FixedClock(NOW), CFG)
+    (health,) = down.value.core.data_health
     assert (health.source, health.ok) == ("okx", False)
-    assert result.squeeze.candidates == ()
 
     with pytest.raises(ValueError, match="未知的交易所"):
         await run_scan([FakeCollector(name="bybit")], repo, rules, FixedClock(NOW), CFG)

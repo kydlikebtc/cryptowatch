@@ -258,7 +258,7 @@ def build_p2(
         LiveFrames(store, structure, symbol, bars, params),
     )
     bootstrap = Bootstrap(Runner(calcs, structure, cfg, symbol), store, tuning)
-    return P2Service(pipeline, bootstrap, store, tuning, submit)
+    return P2Service(pipeline, bootstrap, store, tuning, submit, cycle_s=settings.interval_s)
 
 
 def build_service(
@@ -301,4 +301,5 @@ def build_service(
         service.p2 = build_p2(
             settings, rules, p2_rules, store, tuning, service.bar_cache(), submit, calcs
         )
+        service.p2.wall_ms = clock.now_ms
     return service

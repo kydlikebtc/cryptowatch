@@ -26,11 +26,12 @@ from market.sentinel.types import (
     Snapshot,
 )
 
-__all__ = ["NO_EXTRAS", "Extras", "build_snapshot", "profiled", "snapshot_days"]
+__all__ = ["NO_EXTRAS", "Extras", "build_snapshot", "carry_live", "profiled", "snapshot_days"]
 
 _log = get_logger(__name__)
 _DAYS_SUFFIX = "_days"
 _DAYS_MARGIN = 2.0
+_EXTRA_KINDS: frozenset[DataKind] = frozenset({"liq", "basis", "options", "health", "macro"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,30 @@ class Extras:
 
 
 NO_EXTRAS = Extras()
+
+
+def carry_live(walked: Snapshot | None, live: Snapshot | None) -> Snapshot | None:
+    """换上重建 / 补算的状态时，下一轮该拿来当「上一轮」的快照。
+
+    结构部分用走过来的那份；`Extras` 那些部分它走不出来，用线上最近一轮的——留空的话，靠对比前后
+    两轮的规则会少比一轮（该报的没报），或把一直中断着的数据源当成刚中断的再报一次。时刻也跟着
+    线上那份：健康是按它判断「当时算不算中断」的。
+    """
+    if walked is None or live is None:
+        return walked
+    return replace(
+        walked,
+        ts_ms=live.ts_ms,
+        price=live.price,
+        available=walked.available | (live.available & _EXTRA_KINDS),
+        market=live.market,
+        derivatives=live.derivatives,
+        options=live.options,
+        liq=live.liq,
+        expiry_stats_prev=live.expiry_stats_prev,
+        health=live.health,
+        macro=live.macro,
+    )
 
 
 def snapshot_days(cfg: EngineCfg) -> float:

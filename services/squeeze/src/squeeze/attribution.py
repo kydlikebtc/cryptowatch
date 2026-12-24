@@ -7,30 +7,40 @@
 - 结果（做多视角，百分数）：`ret = 末根收盘 / P − 1`，`mfe = 最高价 / P − 1`，
   `mae = 最低价 / P − 1`。
 - 缺口：可用 K 线少于预期的 `min_kline_coverage_pct`，或缺窗口末那一根 → 不回填，下一轮再试；
-  超过放弃期限后不再请求，放弃的那一刻记一条 warning 并落库（只记一次）。
+  超过放弃期限后，取到了仍算不出来（或交易所答复没有这个合约）才放弃，记一条 warning 并落库
+  （只记一次）。请求没成、没轮到的不算试过，下一轮再试，直到信号离开回看期。
 
 回填阶段不能拖住整轮：各交易所并发、同一所内串行；整个阶段有时间预算，
-同一所连续失败达到上限就本轮熔断（剩下的下一轮再试）。
+同一所连续失败达到上限就本轮熔断（剩下的下一轮再试；答复没有这个合约的不算）。
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
 from common.logging import get_logger
 from contract import SignalRules
+from netkit import DEFAULT_SYMBOL_ERROR_STATUSES, ExchangeApiError, HttpStatusError
 from squeeze.domain import ExchangeCollector, Kline
 from squeeze.storage import OutcomeValues, SqueezeRepo, StoredSignal
+from squeeze.windows import (
+    HOUR_MS,
+    KLINE_15M_MS,
+    MIN_MS,
+    Todo,
+    plan_backfill,
+    window_bounds,
+)
 
 _log = get_logger(__name__)
 
-KLINE_15M_MS: Final = 900_000
-_HOUR_MS: Final = 3_600_000
-_MIN_MS: Final = 60_000
 _PCT_DIGITS: Final = 4
+_NO_SUCH_CONTRACT_CODES: Final = frozenset({"51001"})  # OKX；币安用 HTTP 400 表达同一件事
+_GAVE_UP_NO_RESULT: Final = "过了放弃期限，取到 K 线仍算不出结果"
+_GAVE_UP_NO_CONTRACT: Final = "过了放弃期限，交易所答复没有这个合约"
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +81,7 @@ class BackfillReport:
     skipped: int = 0
     errors: tuple[str, ...] = ()
     given_up: int = 0
-    """本轮新确认放弃的窗口数（超过放弃期限仍未回填）。"""
+    """本轮新放弃的窗口数（过了期限，这次试过仍没有结果）。"""
 
 
 @dataclass(slots=True)
@@ -80,23 +90,8 @@ class _Tally:
 
     filled: int = 0
     skipped: int = 0
+    given_up: int = 0
     errors: list[str] = field(default_factory=list)
-
-
-def window_bounds(triggered_ms: int, window_h: int) -> tuple[int, int]:
-    """窗口内可用 K 线的开盘时刻范围 `[start, end)`。
-
-    start 是触发后第一根完整 K 线的开盘（向上取整到 15 分钟）；
-    end 是最后一根「在窗口结束前收盘」的 K 线的收盘时刻（向下取整）。
-    """
-    start = -(-triggered_ms // KLINE_15M_MS) * KLINE_15M_MS
-    end = (triggered_ms + window_h * _HOUR_MS) // KLINE_15M_MS * KLINE_15M_MS
-    return start, end
-
-
-def is_due(triggered_ms: int, window_h: int, *, now_ms: int, settle_delay_min: int) -> bool:
-    """窗口是否已到可回填的时刻。"""
-    return now_ms >= triggered_ms + window_h * _HOUR_MS + settle_delay_min * _MIN_MS
 
 
 def _usable(klines: Sequence[Kline], start: int, end: int, now_ms: int) -> list[Kline]:
@@ -144,139 +139,97 @@ def compute_outcome(
     return OutcomeCalc(values, None, used, expected)
 
 
-def _give_up_deadline_ms(
-    signal: StoredSignal, window_h: int, rules: SignalRules, give_up_h: float
-) -> float:
-    """过了这个时刻仍没回填的窗口就放弃。"""
-    return (
-        signal.triggered_ms
-        + window_h * _HOUR_MS
-        + give_up_h * _HOUR_MS
-        + rules.settle_delay_min * _MIN_MS
-    )
+def _no_longer_served(exc: Exception) -> bool:
+    """交易所明确答复没有这个合约，再问多少次都一样；网络错误、限流、服务端故障都不算。"""
+    if isinstance(exc, HttpStatusError):
+        return exc.status in DEFAULT_SYMBOL_ERROR_STATUSES
+    return isinstance(exc, ExchangeApiError) and exc.code in _NO_SUCH_CONTRACT_CODES
 
 
-def _pending_windows(
-    signal: StoredSignal, rules: SignalRules, now_ms: int, give_up_h: float
-) -> tuple[int, ...]:
-    """该信号已到期、未回填、且还没超过放弃期限的窗口。"""
-    return tuple(
-        w
-        for w in sorted(rules.windows_h)
-        if signal.outcome(w) is None
-        and is_due(signal.triggered_ms, w, now_ms=now_ms, settle_delay_min=rules.settle_delay_min)
-        and now_ms <= _give_up_deadline_ms(signal, w, rules, give_up_h)
-    )
+@dataclass(frozen=True, slots=True)
+class _Filler:
+    """一轮回填里各信号共用的东西。"""
 
+    repo: SqueezeRepo
+    rules: SignalRules
+    now_ms: int
+    cfg: BackfillConfig
 
-def expired_windows(
-    signal: StoredSignal, rules: SignalRules, now_ms: int, give_up_h: float
-) -> tuple[int, ...]:
-    """该信号未回填且已超过放弃期限的窗口，升序：这些不会再回填了。
-
-    与「还要不要再试」用同一条期限算出，不查放弃标记：早于回看期的老信号没有标记，但同样不会再有
-    结果；补过归因的窗口有结果，也就不会出现在这里。
-    """
-    return tuple(
-        w
-        for w in sorted(rules.windows_h)
-        if signal.outcome(w) is None and now_ms > _give_up_deadline_ms(signal, w, rules, give_up_h)
-    )
-
-
-def _mark_given_up(
-    repo: SqueezeRepo,
-    signals: Sequence[StoredSignal],
-    rules: SignalRules,
-    now_ms: int,
-    cfg: BackfillConfig,
-) -> int:
-    """把刚超过放弃期限的窗口落库并各记一条 warning；已记过的不重复。返回新放弃的个数。"""
-    if not signals:
-        return 0
-    known = repo.given_up_windows(min(s.triggered_ms for s in signals))
-    fresh = 0
-    for signal in signals:
-        for window_h in expired_windows(signal, rules, now_ms, cfg.give_up_h):
-            if (signal.id, window_h) in known:
-                continue
-            if not repo.mark_given_up(signal.id, window_h, at_ms=now_ms):
-                continue
-            fresh += 1
-            _log.warning(
-                "backfill_given_up",
-                signal_id=signal.id,
-                exchange=signal.exchange,
-                inst_id=signal.inst_id,
-                window_h=window_h,
-                triggered_ms=signal.triggered_ms,
-                give_up_h=cfg.give_up_h,
-                reason="超过放弃期限仍未取得完整 K 线",
-            )
-    return fresh
-
-
-async def _fill_signal(
-    repo: SqueezeRepo,
-    collector: ExchangeCollector,
-    signal: StoredSignal,
-    windows: Sequence[int],
-    rules: SignalRules,
-    now_ms: int,
-) -> tuple[int, int]:
-    """为一条信号拉一次 K 线（覆盖最长的待回填窗口），逐窗口计算并写库。返回 (回填数, 跳过数)。"""
-    start, end = window_bounds(signal.triggered_ms, max(windows))
-    klines = await collector.fetch_klines_15m(signal.inst_id, start, end)
-    filled = skipped = 0
-    for window_h in windows:
-        calc = compute_outcome(
-            price=signal.price,
-            triggered_ms=signal.triggered_ms,
+    def give_up(self, signal: StoredSignal, window_h: int, **why: object) -> int:
+        """落库并记一条 warning；已记过的不重复。返回新放弃的个数。"""
+        if not self.repo.mark_given_up(signal.id, window_h, at_ms=self.now_ms):
+            return 0
+        _log.warning(
+            "backfill_given_up",
+            signal_id=signal.id,
+            exchange=signal.exchange,
+            inst_id=signal.inst_id,
             window_h=window_h,
-            klines=klines,
-            now_ms=now_ms,
-            min_coverage_pct=rules.min_kline_coverage_pct,
+            triggered_ms=signal.triggered_ms,
+            give_up_h=self.cfg.give_up_h,
+            **why,
         )
-        log = _log.bind(signal_id=signal.id, inst_id=signal.inst_id, window_h=window_h)
-        if calc.values is None:
-            skipped += 1
-            log.warning(
-                "backfill_skipped", reason=calc.reason, used=calc.used, expected=calc.expected
+        return 1
+
+    async def fill(self, collector: ExchangeCollector, todo: Todo, tally: _Tally) -> None:
+        """为一条信号拉一次 K 线（覆盖最长的待回填窗口），逐窗口计算并写库。"""
+        signal = todo.signal
+        start, end = window_bounds(signal.triggered_ms, max(todo.windows))
+        klines = await collector.fetch_klines_15m(signal.inst_id, start, end)
+        for window_h in todo.windows:
+            calc = compute_outcome(
+                price=signal.price,
+                triggered_ms=signal.triggered_ms,
+                window_h=window_h,
+                klines=klines,
+                now_ms=self.now_ms,
+                min_coverage_pct=self.rules.min_kline_coverage_pct,
             )
-            continue
-        repo.save_outcome(signal.id, window_h, calc.values)
-        filled += 1
-        log.info(
-            "backfill_filled", ret_pct=calc.values.ret_pct, used=calc.used, expected=calc.expected
-        )
-    return filled, skipped
+            bars = {"used": calc.used, "expected": calc.expected}
+            log = _log.bind(signal_id=signal.id, inst_id=signal.inst_id, window_h=window_h)
+            if calc.values is not None:
+                self.repo.save_outcome(signal.id, window_h, calc.values)
+                tally.filled += 1
+                log.info("backfill_filled", ret_pct=calc.values.ret_pct, **bars)
+            elif window_h in todo.overdue:
+                tally.given_up += self.give_up(
+                    signal, window_h, reason=_GAVE_UP_NO_RESULT, cause=calc.reason, **bars
+                )
+            else:
+                tally.skipped += 1
+                log.warning("backfill_skipped", reason=calc.reason, **bars)
 
-
-_Todo = tuple[StoredSignal, tuple[int, ...]]
+    def settle_missing(self, todo: Todo, exc: Exception, tally: _Tally) -> None:
+        """交易所已经没有这个合约：放弃其中过期的窗口，还在期限内的不动。"""
+        cause = type(exc).__name__
+        for window_h in todo.overdue:
+            tally.given_up += self.give_up(
+                todo.signal, window_h, reason=_GAVE_UP_NO_CONTRACT, cause=cause, detail=str(exc)
+            )
 
 
 async def _fill_exchange(
-    repo: SqueezeRepo,
-    collector: ExchangeCollector,
-    todo: Sequence[_Todo],
-    rules: SignalRules,
-    now_ms: int,
-    cfg: BackfillConfig,
-    tally: _Tally,
+    filler: _Filler, collector: ExchangeCollector, todos: Sequence[Todo], tally: _Tally
 ) -> None:
     """串行回填一个交易所的信号；单条失败只记入 `tally.errors`，连续失败达到上限就熔断。"""
-    streak = 0
-    for index, (signal, windows) in enumerate(todo):
+    streak, limit = 0, filler.cfg.max_consecutive_failures
+    for index, todo in enumerate(todos):
+        signal = todo.signal
         try:
-            done, missed = await _fill_signal(repo, collector, signal, windows, rules, now_ms)
+            await filler.fill(collector, todo, tally)
         except Exception as exc:  # 单条失败不影响其余
+            gone = _no_longer_served(exc)
+            # 有答复就不是连不上：几个一起下架的合约不能熔断，否则后面正常的合约每轮都轮不到。
+            streak = 0 if gone else streak + 1
+            if gone:
+                filler.settle_missing(todo, exc, tally)
+                if todo.only_overdue:
+                    continue
             _log.exception("backfill_failed", signal_id=signal.id, inst_id=signal.inst_id)
             tally.errors.append(
                 f"{signal.exchange}: {signal.inst_id} 归因回填失败: {type(exc).__name__}"
             )
-            streak += 1
-            rest = len(todo) - index - 1
-            limit = cfg.max_consecutive_failures
+            rest = len(todos) - index - 1
             if limit is not None and streak >= limit and rest > 0:
                 _log.error(
                     "backfill_breaker_open", exchange=signal.exchange, streak=streak, skipped=rest
@@ -287,8 +240,6 @@ async def _fill_exchange(
                 return
             continue
         streak = 0
-        tally.filled += done
-        tally.skipped += missed
 
 
 async def _run_within_budget(
@@ -310,10 +261,10 @@ async def _run_within_budget(
     return tuple(name for name, task in jobs.items() if task in pending)
 
 
-def _group_by_exchange(todo: Sequence[_Todo]) -> dict[str, list[_Todo]]:
-    grouped: dict[str, list[_Todo]] = {}
-    for item in todo:
-        grouped.setdefault(item[0].exchange, []).append(item)
+def _group_by_exchange(todos: Sequence[Todo]) -> dict[str, list[Todo]]:
+    grouped: dict[str, list[Todo]] = {}
+    for todo in todos:
+        grouped.setdefault(todo.signal.exchange, []).append(todo)
     return grouped
 
 
@@ -337,6 +288,43 @@ def _given_up_errors(given_up: int) -> tuple[str, ...]:
     return (f"归因回填：{given_up} 个窗口超过放弃期限仍无完整 K 线，已放弃",)
 
 
+def _report(
+    tallies: Collection[_Tally],
+    orphan_errors: Sequence[str],
+    timed_out: Sequence[str],
+    cfg: BackfillConfig,
+) -> BackfillReport:
+    given_up = sum(t.given_up for t in tallies)
+    errors = (
+        *orphan_errors,
+        *(e for t in tallies for e in t.errors),
+        *(
+            f"{name}: 归因回填超时（预算 {cfg.budget_s or 0:g} 秒），剩余的下一轮再试"
+            for name in timed_out
+        ),
+        *_given_up_errors(given_up),
+    )
+    return BackfillReport(
+        filled=sum(t.filled for t in tallies),
+        skipped=sum(t.skipped for t in tallies),
+        errors=errors,
+        given_up=given_up,
+    )
+
+
+def _within_lookback(
+    repo: SqueezeRepo, rules: SignalRules, now_ms: int, give_up_h: float
+) -> tuple[StoredSignal, ...]:
+    """还要管的信号，旧的在前。
+
+    过了最后一个窗口的放弃期限再多看一段：没试成的过期窗口靠它重试，也到此为止，不会无限试下去。
+    """
+    longest_h = max(rules.windows_h)
+    horizon_ms = int((longest_h + give_up_h) * HOUR_MS) + rules.settle_delay_min * MIN_MS
+    lookback_ms = horizon_ms + int(max(give_up_h, longest_h) * HOUR_MS)
+    return tuple(reversed(repo.signals_since(now_ms - lookback_ms)))
+
+
 async def backfill(
     repo: SqueezeRepo,
     collectors: Mapping[str, ExchangeCollector],
@@ -346,51 +334,35 @@ async def backfill(
     cfg: BackfillConfig,
 ) -> BackfillReport:
     """回填所有到期窗口；单条信号失败只记入 `errors`，不影响其余。"""
-    longest_h = max(rules.windows_h)
-    horizon_ms = int((longest_h + cfg.give_up_h) * _HOUR_MS) + rules.settle_delay_min * _MIN_MS
-    # 多回看一段：最后一个窗口恰在 horizon 处放弃，不回看就永远看不到它「已放弃」。
-    lookback_ms = horizon_ms + int(max(cfg.give_up_h, longest_h) * _HOUR_MS)
-    recent = tuple(reversed(repo.signals_since(now_ms - lookback_ms)))  # 旧的先填
-    given_up = _mark_given_up(repo, recent, rules, now_ms, cfg)
-    todo = [
-        (signal, windows)
-        for signal in recent
-        if (windows := _pending_windows(signal, rules, now_ms, cfg.give_up_h))
-    ]
+    recent = _within_lookback(repo, rules, now_ms, cfg.give_up_h)
+    known = repo.given_up_windows(recent[0].triggered_ms) if recent else frozenset()
+    todos = plan_backfill(recent, known, rules, now_ms=now_ms, give_up_h=cfg.give_up_h)
+    filler = _Filler(repo, rules, now_ms, cfg)
     tallies: dict[str, _Tally] = {}
     jobs: dict[str, asyncio.Task[None]] = {}
     orphan_errors: list[str] = []
-    for exchange, items in _group_by_exchange(todo[: cfg.max_signals]).items():
+    for exchange, items in _group_by_exchange(todos[: cfg.max_signals]).items():
         collector = collectors.get(exchange)
         if collector is None:
             orphan_errors.extend(
-                f"{exchange}: 信号 {signal.id} 无可用采集器，无法回填" for signal, _ in items
+                f"{exchange}: 信号 {t.signal.id} 无可用采集器，无法回填" for t in items
             )
             continue
         tallies[exchange] = _Tally()
         jobs[exchange] = asyncio.create_task(
-            _fill_exchange(repo, collector, items, rules, now_ms, cfg, tallies[exchange])
+            _fill_exchange(filler, collector, items, tallies[exchange])
         )
     timed_out = await _settle_jobs(jobs, cfg.budget_s)
-    errors = [
-        *orphan_errors,
-        *(e for tally in tallies.values() for e in tally.errors),
-        *(
-            f"{name}: 归因回填超时（预算 {cfg.budget_s or 0:g} 秒），剩余的下一轮再试"
-            for name in timed_out
-        ),
-        *_given_up_errors(given_up),
-    ]
-    filled = sum(t.filled for t in tallies.values())
-    skipped = sum(t.skipped for t in tallies.values())
+    report = _report(tallies.values(), orphan_errors, timed_out, cfg)
     _log.info(
         "backfill_done",
-        pending_signals=len(todo),
-        processed=min(len(todo), cfg.max_signals),
-        filled=filled,
-        skipped=skipped,
-        given_up=given_up,
+        pending_signals=len(todos),
+        overdue_only=sum(t.only_overdue for t in todos),
+        processed=min(len(todos), cfg.max_signals),
+        filled=report.filled,
+        skipped=report.skipped,
+        given_up=report.given_up,
         timed_out=list(timed_out),
-        errors=len(errors),
+        errors=len(report.errors),
     )
-    return BackfillReport(filled=filled, skipped=skipped, errors=tuple(errors), given_up=given_up)
+    return report

@@ -218,6 +218,10 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
     pump = build_price_pump(settings, sources, rt.publisher, rt.clock, tuning)
     service = rt.service(sources, pump)
     gaps = GapMemory()
+    seeder = OiSeeder(
+        sources.rest, rt.store, settings.symbol, rt.clock, tuning,
+        filled=None if service.p2 is None else service.p2.note_oi,
+    )  # fmt: skip
     keeper = BackfillKeeper(
         lambda: run_backfill(
             sources.rest, rt.store, settings.symbol, days=settings.backfill_days,
@@ -225,12 +229,12 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
         ),
         rt.clock,
         interval_s=tuning.backfill_interval_s,
-        oi_history=OiSeeder(sources.rest, rt.store, settings.symbol, rt.clock, tuning).run,
+        oi_history=seeder.run,
     )  # fmt: skip
     notify_health = (lambda: ()) if rt.notify is None else rt.notify.health
     service.extra_health = lambda: (*pump.health(), *keeper.health(), *notify_health())
     if service.p2 is not None:  # 缺口先由回补填上，再用完整的历史准备 P2 的状态
-        service.p2.hold = lambda: not keeper.first_pass_done
+        service.p2.hold, service.p2.refill = lambda: not keeper.caught_up, keeper.rerun
     _install_stop_handlers(stop)
     trades = [
         TradeIngest(stream, rt.store, settings.symbol, tuning) for stream in sources.trade_streams

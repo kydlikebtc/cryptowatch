@@ -87,6 +87,15 @@ class P2Store(Protocol):
         """保存一个计算器状态（主键 key，后写覆盖先写）。"""
         ...
 
+    def save_calc_states(
+        self, records: Sequence[CalcStateRecord], *, replace: bool = False
+    ) -> None:
+        """一次事务里保存多个计算器状态：要么全写成，要么库里原样不动。
+
+        `replace` 时先删掉原有的全部状态（换上另一套时用）。
+        """
+        ...
+
     def load_calc_state(self, key: str) -> CalcStateRecord | None:
         """读取一个计算器状态；没有为 None。键见 `market.calc.states.state_key`。"""
         ...

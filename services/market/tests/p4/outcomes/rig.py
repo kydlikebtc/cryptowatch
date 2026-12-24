@@ -93,6 +93,10 @@ class Rig:
         self.restart()
         return self.block(now_ms, ready=ready)
 
+    def feed(self, now_ms: int) -> None:
+        """行情跟得上：库里有刚收盘的那根 1m 条。"""
+        self.repo.upsert_bars_1m([bar(now_ms // MIN * MIN - MIN, 100_000.0)])
+
     def outcome(self, event: SentinelEvent, window_h: int) -> Outcome | None:
         found = [o for o in self.store.outcomes()
                  if (o.event_id, o.window_h) == (event.id, window_h)]  # fmt: skip

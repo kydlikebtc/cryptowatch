@@ -111,18 +111,18 @@ async def test_state_save_failures_are_survived_and_retried(
     monkeypatch: pytest.MonkeyPatch, structure_rules: StructureRules,
 ) -> None:  # fmt: skip
     service = make(repo, fake)
-    real_save = repo.save_calc_state
+    real_save = repo.save_calc_states
 
-    def refuse(record: Any) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> None:
         raise StorageError("磁盘满了")
 
-    monkeypatch.setattr(repo, "save_calc_state", refuse)
+    monkeypatch.setattr(repo, "save_calc_states", refuse)
     report = await service.run_cycle()
     assert report.ok  # 状态没存上：内存里的照常用
     assert "range" in report.blocks
     assert load_states(repo, structure_rules) is None
 
-    monkeypatch.setattr(repo, "save_calc_state", real_save)
+    monkeypatch.setattr(repo, "save_calc_states", real_save)
     clock.advance(MAIN_S * 1000)
     await service.run_cycle()
     assert load_states(repo, structure_rules) is not None  # 下一轮补存

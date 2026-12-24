@@ -56,14 +56,91 @@ def both(rig: ScorerRig, tmp_path: Path) -> ScorerRig:
 
 # ---------------------------------------------------------------- 时机
 def test_waits_for_the_panel_of_this_hour(rig: ScorerRig) -> None:
-    assert not rig.job.due(NINE + SETTLE - 1)
-    assert rig.run(NINE + SETTLE) is None
     put_panel(rig.store, EIGHT, bullish())
-    assert rig.run(NINE + SETTLE + MIN) is None  # 当前整点那一行还没有
+    assert rig.block(EIGHT + SETTLE).preview is None
+    assert not rig.job.due(EIGHT + 59 * MIN)
+    assert rig.run(NINE) is None  # 九点那一行还没有：照旧，不把同一个块再发一遍
+    assert rig.run(NINE + SETTLE) is None
     put_panel(rig.store, NINE, bullish())
-    assert rig.run(NINE + SETTLE + 2 * MIN) is not None
+    assert rig.run(NINE + SETTLE + MIN) is not None
     assert not rig.job.due(NINE + 59 * MIN)
-    assert rig.job.due(NINE + HOUR + SETTLE)
+    assert rig.run(NINE + HOUR) is None  # 上一个整点的预览留着，等新的来换
+
+
+def test_nothing_goes_out_before_the_official_row(rig: ScorerRig) -> None:
+    assert rig.run(EIGHT + SETTLE) is None
+    assert rig.run(NINE + SETTLE) is None
+    assert rig.stored() == ()
+
+
+def test_an_official_row_is_scored_without_waiting_for_the_hour(rig: ScorerRig) -> None:
+    """补算只交来了正式格、当前整点还在等：先出正式分，预览到了再补发一次。"""
+    put_panel(rig.store, EIGHT, bullish())
+    block = rig.block(NINE + 30 * MIN)
+    assert (block.as_of_ms, block.live.score, block.preview) == (EIGHT, 100, None)
+    assert rig.run(NINE + 31 * MIN) is None
+    put_panel(rig.store, NINE, bullish(-1.0))
+    again = rig.block(NINE + 32 * MIN)
+    assert again.preview is not None
+    assert (again.as_of_ms, again.preview.as_of_ms) == (EIGHT, NINE)
+    assert [record.ts_ms for record in rig.stored()] == [EIGHT]
+
+
+def test_an_official_row_stored_just_after_the_hour_is_scored_at_once(rig: ScorerRig) -> None:
+    """合着盖子时这可能是几个小时里唯一的一轮。"""
+    put_panel(rig.store, EIGHT, bullish())
+    assert rig.block(EIGHT + 3 * HOUR + MIN // 3).as_of_ms == EIGHT
+
+
+def test_rows_that_came_after_their_slot_are_scored_too(both: ScorerRig) -> None:
+    """两格的面板夜里都晚到：每一格各留一条分数，页面显示较新的那一格。"""
+    for ts_ms, norm in ((T0 + 4 * HOUR, 0.5), (EIGHT, 1.0)):
+        put_panel(both.store, ts_ms, bullish(norm))
+    late = NOON + 10 * MIN
+    block = both.block(late)
+    assert (block.as_of_ms, block.live.score, block.preview) == (EIGHT, 100, None)
+    assert [(item.ts_ms, item.score) for item in block.history] == [
+        (T0 + 4 * HOUR, 54), (EIGHT, 100),
+    ]  # fmt: skip
+    kept = {(r.ts_ms, r.role, r.created_ms) for r in both.stored()}
+    assert kept == {
+        (ts_ms, role, late) for ts_ms in (T0 + 4 * HOUR, EIGHT) for role in ("live", "shadow")
+    }
+    assert both.run(late + MIN) is None
+    put_panel(both.store, NOON, bullish())
+    assert both.block(late + 2 * MIN).as_of_ms == NOON
+
+
+def test_a_row_that_came_a_week_late_is_scored_too(rig: ScorerRig) -> None:
+    """面板最多欠一周（见 `owed_slots`），分数得跟得上它。"""
+    put_panel(rig.store, EIGHT - 7 * DAY, bullish(0.5))
+    put_panel(rig.store, EIGHT, bullish())
+    rig.block(EIGHT + SETTLE)
+    assert [record.ts_ms for record in rig.stored()] == [EIGHT - 7 * DAY, EIGHT]
+
+
+def test_a_shadow_score_alone_does_not_count_as_scored(rig: ScorerRig) -> None:
+    """只留下影子的分数、线上那条没写成的格，线上还是要补。"""
+    rig.past([1], EIGHT, role="shadow", scorer_version=TRAINED)
+    for ts_ms in (T0 + 4 * HOUR, EIGHT):
+        put_panel(rig.store, ts_ms, bullish())
+    rig.block(EIGHT + SETTLE)
+    kept = [record.ts_ms for record in rig.stored() if record.role == "live"]
+    assert kept == [T0 + 4 * HOUR, EIGHT]
+
+
+def test_a_new_version_does_not_score_the_slots_of_the_old_one(
+    rig: ScorerRig, tmp_path: Path
+) -> None:
+    """换了线上版本：旧版本已经打过分的格不拿新版本补打，否则像是新版本当时就在线上。"""
+    put_panel(rig.store, T0 + 4 * HOUR, bullish())
+    rig.block(T0 + 4 * HOUR + SETTLE)
+    rig.restart(p4_rules_dir=write_rules(tmp_path, trained_rules()), scorer_live=TRAINED)
+    put_panel(rig.store, EIGHT, bullish())
+    rig.block(EIGHT + SETTLE)
+    assert {(r.ts_ms, r.scorer_version) for r in rig.stored()} == {
+        (T0 + 4 * HOUR, "scorer_v0_1"), (EIGHT, TRAINED),
+    }  # fmt: skip
 
 
 # ---------------------------------------------------------------- 正式格与预览

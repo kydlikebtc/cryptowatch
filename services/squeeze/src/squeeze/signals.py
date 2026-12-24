@@ -137,7 +137,7 @@ def _outcome(values: OutcomeValues | None) -> Outcome | None:
 def to_signal_row(signal: StoredSignal, *, given_up_h: tuple[int, ...] = ()) -> SignalRow:
     """库里的信号 → 契约 `SignalRow`；未回填的窗口为 null。
 
-    `given_up_h` 是其中不会再回填的窗口（见 `squeeze.attribution.expired_windows`）。
+    `given_up_h` 是其中不会再回填的窗口（见 `squeeze.windows.expired_windows`）。
     """
     return SignalRow(
         id=str(signal.id),

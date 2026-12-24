@@ -182,6 +182,27 @@ def test_a_gap_is_given_up_only_after_the_market_has_been_fresh_for_a_while(rig:
     assert rig.outcome(event, 1) is None, "放弃了就不再翻案"
 
 
+def test_nothing_is_given_up_right_after_the_machine_sleeps_for_days(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+) -> None:
+    """两个进程都没重启：醒来时最近一天的行情先到，更早的一小时内才补齐。"""
+    caplog.set_level("INFO")
+    events = many(5)
+    rig.feed(ramp(T0, 180))
+    for hour in range(4):
+        rig.at(T0 + hour * HOUR_MS, events if hour == 0 else ())
+    woke = T0 + 75 * HOUR_MS
+    rig.feed(ramp(woke - DAY_MS, 24 * 60))
+    rig.at(woke)
+    assert rig.gave_up() == {}
+    assert caplog.messages.count("outcomes_watch_paused") == 1
+    later = woke + 30 * MINUTE_MS
+    rig.feed(ramp(T0, 75 * 60 + 30))
+    rig.at(later)
+    assert rig.gave_up() == {}
+    assert all(rig.outcome(event, h) is not None for event in events for h in (1, 4, 24))
+
+
 def test_the_observation_period_starts_over_after_every_outage(rig: Rig) -> None:
     event, now = sentinel(TRIGGER), T0 + 10 * DAY_MS
     rig.quote(now)

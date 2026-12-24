@@ -170,7 +170,7 @@ export const ScoreBlockSchema = z.object({
   factor_set_version: NonEmptyString,
   live: ScoreViewSchema,
   shadow: ScoreViewSchema.nullable(),
-  /** 最近整点正好是正式格时为 null。 */
+  /** 最近整点正好是正式格、或那个整点的面板还没算好时为 null。 */
   preview: ScorePreviewSchema.nullable(),
   /** 近 30 日正式值，按 ts_ms 升序。 */
   history: z.array(ScorePointSchema).max(MAX_SCORE_HISTORY),

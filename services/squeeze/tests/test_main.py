@@ -1,6 +1,7 @@
 """命令行：once / run / replay 端到端（采集器用替身，中继用 respx）。"""
 
 import asyncio
+import dataclasses
 import os
 import signal
 import sqlite3
@@ -17,6 +18,7 @@ from common.clock import FixedClock, SystemClock
 from common.signing import verify
 from contract import parse_core_envelope, parse_squeeze_envelope
 from squeeze import __main__ as cli
+from squeeze import app as app_module
 from squeeze import wiring
 from squeeze.config import load_settings
 from squeeze.domain import DeepRow
@@ -163,6 +165,50 @@ async def test_run_loops_until_stopped(respx_mock: respx.MockRouter) -> None:
     assert code == cli.EXIT_OK
     assert squeeze_route.call_count == 2
     assert _ClosableCollector.closed is True
+
+
+def _dead_scenario() -> tuple[FakeCollector, ...]:
+    return tuple(
+        dataclasses.replace(c, fail=frozenset({"fetch_universe"})) for c in make_scenario(NOW)
+    )
+
+
+@pytest.mark.usefixtures("env")
+async def test_run_recovers_from_an_outage_without_waiting_a_whole_interval(
+    monkeypatch: pytest.MonkeyPatch, respx_mock: respx.MockRouter
+) -> None:
+    """间隔用默认的 600 秒：第二轮能在几秒内跑完，说明走的是提前重试。"""
+    stop = asyncio.Event()
+    squeeze_route, core_route = _routes(respx_mock)
+    collectors = _dead_scenario()
+
+    def network_is_back(_request: httpx.Request) -> httpx.Response:
+        if core_route.call_count == 0:
+            for collector in collectors:
+                collector.fail = frozenset()
+        else:
+            stop.set()
+        return httpx.Response(204)
+
+    core_route.mock(side_effect=network_is_back)
+    monkeypatch.setattr(cli, "build_collectors", lambda clock: collectors)
+    monkeypatch.setattr(app_module, "OUTAGE_RETRY_S", 0.01)
+    code = await asyncio.wait_for(
+        cli.serve(load_settings(), forever=True, clock=SystemClock(), stop=stop), timeout=10
+    )
+    assert code == cli.EXIT_OK
+    assert (squeeze_route.call_count, core_route.call_count) == (1, 2)
+
+
+@pytest.mark.usefixtures("env")
+def test_once_fails_when_no_exchange_could_be_reached(
+    monkeypatch: pytest.MonkeyPatch, respx_mock: respx.MockRouter
+) -> None:
+    """中继好好的，发出去的只有「数据源断开」：不能当成跑成了。"""
+    route = respx_mock.post(url__startswith=RELAY).mock(return_value=httpx.Response(204))
+    monkeypatch.setattr(cli, "build_collectors", lambda clock: _dead_scenario())
+    assert cli.main(["once"]) == cli.EXIT_FAILED
+    assert [call.request.url.path for call in route.calls] == ["/ingest/blocks/core"]
 
 
 class _HangingCollector(_ClosableCollector):

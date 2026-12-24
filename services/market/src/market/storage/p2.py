@@ -188,6 +188,19 @@ class P2Repo:
         row = asdict(record)
         self._db.write("save_calc_state", lambda conn: upsert(conn, _STATES, [row]))
 
+    def save_calc_states(
+        self, records: Sequence[CalcStateRecord], *, replace: bool = False
+    ) -> None:
+        rows = [asdict(record) for record in records]
+
+        def run(conn: Connection) -> None:
+            if replace:
+                conn.execute(delete(_STATES))
+            if rows:
+                upsert(conn, _STATES, rows)
+
+        self._db.write("save_calc_states", run)
+
     def load_calc_state(self, key: str) -> CalcStateRecord | None:
         stmt = select(_STATES).where(_STATES.c.key == key)
         row = self._db.read("load_calc_state", lambda conn: conn.execute(stmt).first())

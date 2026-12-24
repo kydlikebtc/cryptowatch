@@ -402,7 +402,7 @@
               "type": "null"
             }
           ],
-          "description": "最近整点正好是正式格时为 null"
+          "description": "最近整点正好是正式格、或那个整点的面板还没算好时为 null"
         },
         "range_30d": {
           "anyOf": [

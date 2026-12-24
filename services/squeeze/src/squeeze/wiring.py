@@ -12,11 +12,11 @@ from contract import SignalRules
 from squeeze.app import App
 from squeeze.attribution import BackfillConfig
 from squeeze.budget import check_scan_budget, check_stage_gap
+from squeeze.collecting import ScanBudget
 from squeeze.config import Settings
 from squeeze.domain import ExchangeCollector
 from squeeze.publisher import PublishConfig, Publisher
 from squeeze.rules import load_rules
-from squeeze.scan import ScanBudget
 from squeeze.status import StatusFile
 from squeeze.storage import SqueezeRepo, create_db_engine
 

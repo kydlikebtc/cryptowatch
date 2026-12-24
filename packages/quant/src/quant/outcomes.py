@@ -261,7 +261,8 @@ def fill(
     - 未到 `due_ms` → `not_due`；
     - 入场价 = `event.price`，为 None 时用 `first_open_after`，仍没有 → 原因 `no_price`；
     - 收益口径与入参校验见 `quant.labels.forward_label`（不用含触发时刻的那根 15m 条）；
-    - 算不出且 `now_ms` 晚于 `due_ms + give_up_h` → `give_up`，否则 `retry`。
+    - 算不出且 `now_ms` 晚于 `due_ms + give_up_h` → `give_up`，否则 `retry`。是否真的放弃（数据可能
+      还在补）由调用方定，所以日志也由它记；
       数据齐全时不看期限，补登记的旧事件照样能回填。
 
     Args:
@@ -284,9 +285,6 @@ def fill(
         reason = label
     if now_ms <= due + rules.give_up_h * HOUR_MS:
         return Fill("retry", None, reason)
-    _log.warning("outcome_give_up", event_id=event.event_id, rule_id=event.rule_id,
-                 window_h=window_h, ts_ms=event.ts_ms, reason=reason,
-                 overdue_h=round((now_ms - due) / HOUR_MS, 1))  # fmt: skip
     return Fill("give_up", None, reason)
 
 

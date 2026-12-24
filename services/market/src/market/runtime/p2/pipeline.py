@@ -25,9 +25,9 @@ from market.runtime.p2.events import StoreEventLog
 from market.runtime.p2.live import LiveFrames
 from market.runtime.p2.macro_feed import MacroFeed
 from market.runtime.p2.runner import PART_SENTINELS, RoundResult, Runner
-from market.runtime.p2.snapshot import Extras
-from market.runtime.p2.states import Meta, P2States, save_meta, save_states
-from market.runtime.p2.step import PART_STRUCTURE, StepOutput
+from market.runtime.p2.snapshot import Extras, carry_live
+from market.runtime.p2.states import Meta, P2States, meta_record, state_records
+from market.runtime.p2.step import PART_STRUCTURE, StepOutput, without_traps
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS
 from market.sentinel.types import DataKind, Snapshot
 from market.storage import StorageError
@@ -77,7 +77,10 @@ class P2Result:
         new_events: 本轮新产生的事件（要外推、并触发 sentinels 立即发布）。
         failed: 抛了异常的部分。
         skipped: 没算的块 → 原因。
-        step: 这一步的计算器输出（P4 抽取结构序列用）；整轮跳过时为 None。
+        step: 这一步的计算器输出（P4 抽取结构序列用）；整轮跳过时为 None。欠着一次从零重建时
+            不带套单（见 `step.without_traps`），页面上的块不受影响。
+        catching_up: 中间断过档，正等着从断档之前补算过来（见 `p2.ledger`）。块照常能用，但
+            `step` 是一步跨过来的，不能当作整点那一刻的读数记下来。
     """
 
     blocks: Mapping[str, BaseModel] = field(default_factory=lambda: MappingProxyType({}))
@@ -86,6 +89,7 @@ class P2Result:
     failed: tuple[str, ...] = ()
     skipped: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     step: StepOutput | None = None
+    catching_up: bool = False
 
 
 def _breakouts(states: P2States) -> tuple[BreakoutTrack, ...]:
@@ -99,7 +103,7 @@ def _breakouts(states: P2States) -> tuple[BreakoutTrack, ...]:
 
 @dataclass(slots=True)
 class P2Pipeline:
-    """线上的 P2。`adopt` 在事件循环线程里调用，`run` 在计算线程里调用，两者不会同时进行。"""
+    """线上的 P2。`adopt` / `freeze` 在事件循环线程里调用，`run` 在计算线程里，不会同时进行。"""
 
     runner: Runner
     store: Store
@@ -109,6 +113,8 @@ class P2Pipeline:
     _meta: Meta | None = None
     _saved: P2States | None = None
     _reset: bool = False
+    _frozen: bool = False
+    _walked_ms: int | None = None
     _macro: MacroFeed = field(init=False)
 
     def __post_init__(self) -> None:
@@ -122,24 +128,52 @@ class P2Pipeline:
 
     @property
     def meta(self) -> Meta | None:
-        """当前状态的来历；还没准备好为 None。"""
+        """当前状态的来历；还没准备好为 None。`stepped_ms` 是库里那份走到的时刻。"""
         return self._meta
+
+    @property
+    def walked_ms(self) -> int | None:
+        """线上那份状态走到的时刻；还没准备好为 None。"""
+        return self._walked_ms
+
+    @property
+    def frozen(self) -> bool:
+        """库里那份状态是否定在断档之前（见 `freeze`）。"""
+        return self._frozen
+
+    @property
+    def _oi_late(self) -> bool:
+        return self._meta is not None and self._meta.oi_late
 
     def note_audit(self, audit_to_ms: int, audit_bars: int) -> None:
         """更新点数基准（见 `Meta.audit_*`）；随下一轮的来历记录一起写库。还没准备好时不做事。"""
         if self._meta is not None:
             self._meta = replace(self._meta, audit_to_ms=audit_to_ms, audit_bars=audit_bars)
 
+    def note_oi_late(self) -> None:
+        """在来历里记下「还欠一次从零重建」（见 `Meta.oi_late`），随下一轮一起写库。"""
+        if self._meta is not None:
+            self._meta = replace(self._meta, oi_late=True)
+
     def adopt(self, restored: Restored) -> None:
-        """换上准备好的状态；下一轮结束时整份写回库里（先清掉旧的）。"""
-        self._states, self._prev, self._meta = restored.states, restored.prev, restored.meta
-        self._saved, self._reset = None, True
+        """换上准备好的状态并整份写回库里（先清掉旧的）；没写成的下一轮再写。
+
+        「上一轮」里补算走不出来的部分（基差、期权、健康……）沿用线上那份，这些规则才不会少比一轮。
+        """
+        self._prev = carry_live(restored.prev, self._prev)
+        self._states, self._meta, self._walked_ms = restored.states, restored.meta, restored.to_ms
+        self._saved, self._reset, self._frozen = None, True, False
+        self._save(restored.states, restored.meta.stepped_ms)
         _log.info(
             "p2_states_adopted",
             mode=restored.mode,
             stepped_ms=restored.meta.stepped_ms,
             cursor_ms=restored.states.cursor_ms,
         )
+
+    def freeze(self) -> None:
+        """把库里那份状态定在现在的位置，直到下一次 `adopt`；线上照常推进、照常出块，只是不落库。"""
+        self._frozen = True
 
     # ------------------------------------------------------------ 取数
     def _liq(self, now_ms: int) -> tuple[LiqBucket, ...]:
@@ -207,24 +241,20 @@ class P2Pipeline:
         )
 
     # ------------------------------------------------------------ 落库与出块
-    def _persist(self, result: RoundResult, now_ms: int) -> None:
+    def _save(self, states: P2States, stepped_ms: int) -> None:
         """把变化了的状态写回库里。失败只记日志：内存里的状态照常用，下一轮再写。"""
         version = self.runner.rules.rule_version
-        meta = self._meta
+        meta = None if self._meta is None else replace(self._meta, stepped_ms=stepped_ms)
+        changed = state_records(states, self._saved, version, stepped_ms)
+        source = () if meta is None else (meta_record(meta, version, stepped_ms),)
         try:
-            if self._reset:
-                self.store.delete_calc_states()
-                self._reset = False
-            written = save_states(self.store, result.states, self._saved, version, now_ms)
-            if meta is not None:
-                meta = replace(meta, stepped_ms=now_ms)
-                save_meta(self.store, meta, version, now_ms)
+            self.store.save_calc_states((*changed, *source), replace=self._reset)
         except StorageError:
-            _log.exception("p2_states_save_failed", now_ms=now_ms)
+            _log.exception("p2_states_save_failed", stepped_ms=stepped_ms, replace=self._reset)
             return
-        self._saved, self._meta = result.states, meta
-        if written:
-            _log.info("p2_states_saved", written=written, cursor_ms=result.states.cursor_ms)
+        self._saved, self._meta, self._reset = states, meta, False
+        if changed:
+            _log.info("p2_states_saved", written=len(changed), cursor_ms=states.cursor_ms)
 
     def _sentinels_block(self, now_ms: int) -> BaseModel:
         cfg, calcs = self.runner.cfg, self.runner.calcs
@@ -279,8 +309,9 @@ class P2Pipeline:
             states, frame, self._extras(inputs), self._prev, StoreEventLog(self.store),
             isolate=True, eager_profile=True,
         )  # fmt: skip
-        self._states, self._prev = result.states, result.next_prev
-        self._persist(result, now_ms)
+        self._states, self._prev, self._walked_ms = result.states, result.next_prev, now_ms
+        if not self._frozen:
+            self._save(result.states, now_ms)
         shown = result.profiled if result.profiled is not None else result.out
         range_block = shown.range_block(self.runner.rules.rule_version)
         blocks, failed = self._blocks(result, range_block, now_ms)
@@ -291,11 +322,13 @@ class P2Pipeline:
             failed=failed,
             new_events=len(result.events),
             cursor_ms=result.states.cursor_ms,
+            catching_up=self._frozen,
         )
         return P2Result(
             blocks=MappingProxyType(blocks),
             extras=self._ladder_extras(result, range_block, now_ms),
             new_events=result.events,
             failed=tuple(failed),
-            step=shown,
+            step=without_traps(shown) if self._oi_late else shown,
+            catching_up=self._frozen,
         )

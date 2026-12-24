@@ -9,15 +9,7 @@ from pathlib import Path
 import pytest
 
 from contract import SqueezeRules
-from squeeze.attribution import (
-    KLINE_15M_MS,
-    BackfillConfig,
-    backfill,
-    compute_outcome,
-    expired_windows,
-    is_due,
-    window_bounds,
-)
+from squeeze.attribution import BackfillConfig, backfill, compute_outcome
 from squeeze.domain import Kline
 from squeeze.storage import (
     OutcomeValues,
@@ -27,11 +19,14 @@ from squeeze.storage import (
     create_db_engine,
 )
 from squeeze.testing import FakeCollector, make_klines
+from squeeze.windows import KLINE_15M_MS, expired_windows, is_due, window_bounds
 
 M15 = KLINE_15M_MS
 HOUR_MS = 3_600_000
 T0 = 1_800_000_000_000 - 1_800_000_000_000 % M15  # 对齐到 15 分钟
 CFG = BackfillConfig(give_up_h=48.0, max_signals=100)
+ALL_EXPIRED = T0 + (72 + 48) * HOUR_MS + 16 * 60_000
+"""T0 触发的信号，四个窗口都刚过放弃期限。"""
 
 
 def test_window_bounds_aligned_and_unaligned() -> None:
@@ -165,7 +160,13 @@ def repo(tmp_path: Path) -> Iterator[SqueezeRepo]:
     repo.close()
 
 
-def _signal(repo: SqueezeRepo, *, exchange: str = "binance", inst_id: str = "AAAUSDT") -> int:
+def _signal(
+    repo: SqueezeRepo,
+    *,
+    exchange: str = "binance",
+    inst_id: str = "AAAUSDT",
+    triggered_ms: int = T0,
+) -> int:
     run_id = repo.save_run(
         RunRecord(
             started_ms=T0,
@@ -185,7 +186,7 @@ def _signal(repo: SqueezeRepo, *, exchange: str = "binance", inst_id: str = "AAA
         stage_code="STEALTH",
         score=60,
         price=100.0,
-        triggered_ms=T0,
+        triggered_ms=triggered_ms,
         snapshot_json="{}",
     )
     return repo.insert_signals(run_id, [draft])[0]
@@ -267,10 +268,11 @@ async def test_give_up_and_per_round_limit(repo: SqueezeRepo, rules: SqueezeRule
     assert len(collector.calls) == 2
 
     late = FakeCollector(name="binance", klines={})
-    far = T0 + (72 + 48) * HOUR_MS + 16 * 60_000
-    report = await backfill(repo, {"binance": late}, rules.signals, now_ms=far, cfg=CFG)
-    assert (report.filled, report.skipped) == (0, 0)
-    assert late.calls == []  # 全部窗口都超过放弃期限，不再请求
+    report = await backfill(repo, {"binance": late}, rules.signals, now_ms=ALL_EXPIRED, cfg=CFG)
+    assert (report.filled, report.skipped, report.given_up) == (0, 0, 2 * 3 + 4)
+    assert len(late.calls) == 3
+    report = await backfill(repo, {"binance": late}, rules.signals, now_ms=ALL_EXPIRED, cfg=CFG)
+    assert len(late.calls) == 3  # 全部窗口都放弃了，不再请求
 
 
 # ---------------------------------------------------------------- R-01：预算、分所并发、熔断
@@ -393,10 +395,8 @@ async def test_last_window_give_up_is_still_noticed_after_the_horizon(
     repo: SqueezeRepo, rules: SqueezeRules
 ) -> None:
     signal_id = _signal(repo)
-    far = T0 + (72 + 48) * HOUR_MS + 16 * 60_000
-    report = await backfill(
-        repo, {"binance": FakeCollector(name="binance")}, rules.signals, now_ms=far, cfg=CFG
-    )
+    empty = FakeCollector(name="binance")
+    report = await backfill(repo, {"binance": empty}, rules.signals, now_ms=ALL_EXPIRED, cfg=CFG)
     assert report.given_up == 4
     assert repo.given_up_windows(0) == frozenset((signal_id, w) for w in (4, 24, 48, 72))
 

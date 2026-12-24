@@ -101,6 +101,22 @@ def test_calc_state_save_load_overwrite_delete(repo: MarketRepo) -> None:
     assert repo.delete_calc_states() == 0
 
 
+def test_calc_states_are_replaced_all_or_nothing(repo: MarketRepo) -> None:
+    """换上整套状态写到一半出错：库里还是原来那一套，不能新旧混着或缺几份。"""
+    old = [CalcStateRecord(key, "v1", T0, "{}", T0) for key in ("range:4h", "wave", "traps:okx")]
+    repo.save_calc_states(old)
+    new = CalcStateRecord("range:4h", "v2", T0 + MIN, "{}", T0 + MIN)
+    broken = CalcStateRecord("wave", "v2", T0 + MIN, None, T0 + MIN)  # type: ignore[arg-type]
+    with pytest.raises(StorageError):
+        repo.save_calc_states([new, broken], replace=True)
+    assert [repo.load_calc_state(record.key) for record in old] == old
+    repo.save_calc_states([new], replace=True)
+    assert repo.load_calc_state("range:4h") == new
+    assert repo.load_calc_state("wave") is None
+    repo.save_calc_states([])
+    assert repo.delete_calc_states() == 1
+
+
 def test_deliveries_upsert_per_event_and_channel(repo: MarketRepo) -> None:
     repo.record_delivery(Delivery("e1", "telegram", "failed", 1, T0, "HTTP 429"))
     repo.record_delivery(Delivery("e1", "telegram", "sent", 2, T0 + 5))

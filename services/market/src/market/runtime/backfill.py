@@ -298,16 +298,27 @@ class BackfillKeeper:
         self._interval_s = interval_s
         self._error: str | None = None
         self._last_ok_ms: int | None = None
-        self._passes = 0
+        self._asked, self._served = 1, 0  # 要求过几遍（启动时就欠第一遍）、做到了第几遍
+        self._wake = asyncio.Event()
 
     @property
-    def first_pass_done(self) -> bool:
-        """启动后的第一遍回补是否已经跑完（成功、没补齐、异常中止都算）。
+    def caught_up(self) -> bool:
+        """启动后的第一遍、以及 `rerun` 要求的那一遍，是否都跑完了（成功、没补齐、异常中止都算）。
 
-        重启时离上次停机太久（超过 `catchup_max_min`）的那段缺口只能靠这一遍来填；P2 的状态
-        重建要等它跑完再开始，否则重建看不到缺口里的 K 线，而计算器的游标只往前走，之后也补不回来。
+        重启时离上次停机太久（超过 `catchup_max_min`）的那段缺口、以及停机期间的未平仓量只能靠
+        这一遍来填；P2 的状态准备要等它跑完再开始，否则看不到缺口里的数据，而计算器的游标只往前
+        走，之后也补不回来。
         """
-        return self._passes > 0
+        return self._served >= self._asked
+
+    def rerun(self) -> None:
+        """要求立刻再跑一遍（主机休眠醒来、网络恢复），不等它跑完；做没做完看 `caught_up`。
+
+        正在跑的那一遍不算，跑完接着跑。
+        """
+        self._asked += 1
+        self._wake.set()
+        _log.info("backfill_rerun_requested", asked=self._asked, served=self._served)
 
     def health(self) -> tuple[SourceHealth, ...]:
         """最近一次回补没补齐或异常中止时给一条「不可用」的健康条目；正常或还没跑过为空。"""
@@ -344,12 +355,13 @@ class BackfillKeeper:
 
     async def run_once(self) -> None:
         """跑一次回补并记下结果。不抛异常（任务被取消除外）。"""
+        asked = self._asked
         try:
             problems = (await self._bars_problem(), await self._oi_problem())
         except _PassStoppedError:  # 没跑完说明不了什么，保留上一遍的结论
             return
         finally:
-            self._passes += 1
+            self._served = asked
         found = [problem for problem in problems if problem is not None]
         if found:
             self._error = f"{'；'.join(found)}，稍后自动重试"
@@ -357,10 +369,15 @@ class BackfillKeeper:
             self._error, self._last_ok_ms = None, self._clock.now_ms()
 
     async def run_forever(self, stop: asyncio.Event) -> None:
-        """循环到 `stop` 置位：跑一次、等 `interval_s`、再跑。"""
+        """循环到 `stop` 置位：跑一次、等 `interval_s`（被 `rerun` 叫醒就不等了）、再跑。"""
         while not stop.is_set():
+            self._wake.clear()
             await self.run_once()
+            waits = [asyncio.ensure_future(event.wait()) for event in (stop, self._wake)]
             try:
-                await asyncio.wait_for(stop.wait(), timeout=self._interval_s)
-            except TimeoutError:
-                continue
+                await asyncio.wait(
+                    waits, timeout=self._interval_s, return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                for wait in waits:
+                    wait.cancel()

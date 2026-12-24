@@ -84,6 +84,11 @@ class Tuning:
         p2_catchup_gap_min: 重启后从上次推进到的时刻逐步补算；补算出的事件里，早于「当前时刻 −
             这么多分钟」的只落库并标成 backfilled、不外推，更近的照常推送（短暂重启不丢告警）。
         p2_rebuild_retry_s: 重建失败后隔多久再试。
+        p2_pause_min: 线上隔了超过这么多分钟（且超过 3 个主周期）没有推进，就当中间断过档（多半
+            是主机休眠）：线上照常出块，另外从断档之前逐步补算过来（见 `p2.ledger`）。要小于
+            面板整点值的写入时限（7 分钟）。
+        p2_refill_wait_min: 断档之后先回补一遍再补算，最多等它这么多分钟；有一家交易所连不上时
+            一遍要拖很久，等到头就用手上的数据补算。
         p2_history_grow_min: 库里最早的 1m 条比重建时所见的早出这么多分钟，就说明后台回补填进了
             更早的历史，需要从零重建。
         p2_history_settle_s: 最早的 1m 条时刻稳定这么久（回补告一段落）才触发上面的重建。
@@ -129,6 +134,8 @@ class Tuning:
     p2_step_min: int = 15
     p2_catchup_gap_min: int = 30
     p2_rebuild_retry_s: float = 600.0
+    p2_pause_min: int = 3
+    p2_refill_wait_min: int = 10
     p2_history_grow_min: int = 1440
     p2_history_settle_s: float = 300.0
     p2_history_audit_s: float = 60.0
@@ -186,6 +193,8 @@ class Tuning:
         p2_positives = (
             self.p2_catchup_gap_min,
             self.p2_rebuild_retry_s,
+            self.p2_pause_min,
+            self.p2_refill_wait_min,
             self.p2_history_grow_min,
             self.p2_history_settle_s,
             self.p2_history_audit_s,

@@ -5,7 +5,7 @@
 - `python -m squeeze replay --fixtures <dir> [--keep-times] [--age-s N]`：
   用夹具信封生成并发布，不连交易所。
 
-退出码：0 成功；1 运行失败（扫描异常或发布失败）；2 配置错误。
+退出码：0 成功；1 运行失败（扫描异常、一所都没采到或发布失败）；2 配置错误。
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import Final
 
 from common.clock import Clock, SystemClock
 from common.logging import configure, get_logger
-from squeeze.app import run_cycle
+from squeeze.app import run_cycle, run_round
 from squeeze.config import ConfigError, Settings, load_settings
 from squeeze.replay import ReplayError, load_fixture_envelopes, restamp
 from squeeze.rules import RulesError
@@ -87,12 +87,12 @@ async def serve(
         repo = app.repo
         if not forever:
             report = await run_cycle(app)
-            return EXIT_OK if report.published else EXIT_FAILED
+            return EXIT_OK if report.collected and report.published else EXIT_FAILED
         stop_event = stop if stop is not None else asyncio.Event()
         _install_stop_handlers(stop_event)
         _log.info("scheduler_started", interval_s=settings.interval_s)
         await run_forever(
-            lambda: run_cycle(app), interval_s=settings.interval_s, clock=clock, stop=stop_event
+            lambda: run_round(app), interval_s=settings.interval_s, clock=clock, stop=stop_event
         )
         return EXIT_OK
     finally:

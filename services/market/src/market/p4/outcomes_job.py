@@ -6,6 +6,7 @@
 **来源**：P2 的状态重建会按历史时刻产生事件，并带上「重建 / 补算期产生」的标记。它们不是线上真实
 触发的，是用现行规则重放出来的历史样本，所以照样登记、照样回填，但统计时归到 `replay` 一栏，不冒充
 `live`。标记随 P2 的事件表一起被清理，因此把这些事件的 id 另记在 `p4_kv` 里。
+已经过去半小时以上、因而没有推送的事件也带这个标记，同样归到 `replay`。
 """
 
 from __future__ import annotations
@@ -56,6 +57,13 @@ _log = get_logger(__name__)
 _BLOCK: Final = "sentinel_stats"
 _CADENCE_S: Final = BLOCK_SPECS[_BLOCK].default_cadence_s
 _MS_PER_S: Final = 1000
+_MINUTE_MS: Final = 60 * _MS_PER_S
+_HOLD_MS: Final = 120 * _MINUTE_MS
+"""休眠醒来、或行情断过之后，要连续正常多久才下「放弃」的结论。
+
+一天以内的缺口下一轮就补上，更早的靠每小时一次的回补，所以给两小时。两轮之间隔得比它还久才算休眠过
+（与链上服务同一口径）：短睡留下的缺口醒来一次就补齐，算进来的话，常开常合的电脑永远等不满两小时。
+"""
 REBUILT_KEY: Final = "outcomes.rebuilt_ids"
 """`p4_kv` 的键：由 P2 重建 / 补算产生、不算线上触发的事件 id，JSON 数组。"""
 _DIGITS: Final = 4
@@ -103,6 +111,8 @@ class OutcomesJob:
         self._baseline = BaselineLabels(store, rules)
         self._next_ms = 0
         self._was_ready = False
+        self._ran_ms: int | None = None
+        self._hold_until_ms = 0
         self._rebuilt: frozenset[str] | None = None
 
     def due(self, now_ms: int) -> bool:
@@ -114,14 +124,34 @@ class OutcomesJob:
 
         P2 这一步的输出不在（`ctx.step` 为 None）说明启动时的历史回补或状态重建还没完：照常出块，但
         缺的数据可能马上就补上，这时不下「放弃」的结论；等它就绪立刻再算一轮，不等下个周期。
+        整台机器休眠过、或行情正断着也一样：进程没有重启，P2 照样就绪，缺口却还没补。
         """
         self._register(ctx.new_events)
+        self._watch_feed(ctx.now_ms, deps.market)
         ready = ctx.step is not None
         if ctx.now_ms < self._next_ms and (self._was_ready or not ready):
             return NOTHING
-        block = self._round(ctx.now_ms, deps, settled=ready)
+        settled = ready and ctx.now_ms >= self._hold_until_ms
+        block = self._round(ctx.now_ms, deps, settled=settled)
         self._next_ms, self._was_ready = ctx.now_ms + self._every_ms, ready
         return JobResult(extra={_BLOCK: block}, cadences={_BLOCK: _CADENCE_S})
+
+    def _watch_feed(self, now_ms: int, market: Store) -> None:
+        """行情没有连着正常：中间睡过，或最新一根 1m 条已经落后，就把观察期往后推。
+
+        合着盖子的电脑每次只醒几秒、又常常没有网，只看隔了多久不够：开盖那一轮行情还是断的。
+        """
+        gap_ms = 0 if self._ran_ms is None else now_ms - self._ran_ms
+        bounds = market.bar_1m_bounds(VENUE, MARKET, self._store.symbol)
+        self._ran_ms = now_ms  # 查成了才算看过：读库失败的这一轮不能把刚才那一觉盖过去
+        lag_ms = None if bounds is None else now_ms - bounds[1] - _MINUTE_MS
+        behind = lag_ms is None or lag_ms > self._rules.settle_delay_min * _MINUTE_MS
+        if gap_ms <= _HOLD_MS and not behind:
+            return
+        if now_ms >= self._hold_until_ms:  # 已经在观察期里就不再说一遍
+            _log.info("outcomes_paused", now_ms=now_ms, gap_ms=gap_ms, bars_lag_ms=lag_ms,
+                      hold_ms=_HOLD_MS)  # fmt: skip
+        self._hold_until_ms = now_ms + _HOLD_MS
 
     # ------------------------------------------------------------ 登记
     def _register(self, events: Sequence[SentinelEvent]) -> int:
@@ -182,6 +212,8 @@ class OutcomesJob:
                 outcomes.append(got.outcome)
             elif got.status == "give_up" and settled:
                 giveups.append(Giveup(event.event_id, window_h, str(got.reason), now_ms))
+                _log.warning("outcome_give_up", event_id=event.event_id, rule_id=event.rule_id,
+                             window_h=window_h, ts_ms=event.ts_ms, reason=got.reason)  # fmt: skip
             status = "retry" if got.status == "give_up" and not settled else got.status
             tally[status if got.reason is None else f"{status}:{got.reason}"] += 1
         self._store.insert_outcomes(outcomes)

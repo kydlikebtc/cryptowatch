@@ -31,6 +31,7 @@ __all__ = [
     "PART_TRAPS",
     "StepOutput",
     "Stepper",
+    "without_traps",
 ]
 
 _log = get_logger(__name__)
@@ -77,6 +78,12 @@ class StepOutput:
             range_4h=self.range_4h, range_1h=self.range_1h, wave=self.wave,
             rule_version=rule_version,
         )  # fmt: skip
+
+
+def without_traps(out: StepOutput) -> StepOutput:
+    """套单那一部分当作没算出来：状态缺着本该用上的未平仓量时，它的读数是错的，记成空着。"""
+    failed = out.failed if PART_TRAPS in out.failed else (*out.failed, PART_TRAPS)
+    return replace(out, traps=None, failed=failed)
 
 
 _Part = Callable[[P2States, Frame, StepOutput], tuple[P2States, StepOutput]]

@@ -63,6 +63,7 @@ class Tuning:
         metric_lots_grace_s: 批次的小时读数等各所推进到该整点，最多等多久（实测最慢约 7 分半）。
         outcome_giveup_hold_s: 哨兵事后表现里，行情库连续正常多久之后，过期还缺数据的窗口才放弃。
             行情服务停机后重启时最新一根先到、历史随后才补，刚恢复就放弃会丢样本。
+            行情服务每小时才检查一次更早的缺口，所以要给它两小时。
         once_budget_weight: `once` 命令最多花多少 HL 权重。
         drain_s, close_step_s: 停机时等在途的一轮多久；每个关闭步骤最多多久。
         notify_restart_s, notify_close_s: 推送任务的重启间隔与停机收尾上限。
@@ -105,7 +106,7 @@ class Tuning:
     net_min_cover_pct: float = 90.0
     metric_grace_s: float = 300.0
     metric_lots_grace_s: float = 900.0
-    outcome_giveup_hold_s: float = 3_600.0
+    outcome_giveup_hold_s: float = 7_200.0
     once_budget_weight: int = 400
     drain_s: float = 8.0
     close_step_s: float = 5.0

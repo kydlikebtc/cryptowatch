@@ -22,7 +22,9 @@ __all__ = [
     "EventWriteError",
     "MemoryEventLog",
     "StoreEventLog",
+    "already_told",
     "grouped_round",
+    "mark_backfilled",
     "recent_events",
     "sentinel_round",
 ]
@@ -65,6 +67,24 @@ class BackfillMarker(Protocol):
     """能把事件标成「重建 / 补算期产生」的存储（`MarketRepo` 具备；不在 `Store` 协议里）。"""
 
     def mark_events_backfilled(self, event_ids: Sequence[str]) -> int: ...
+
+
+def mark_backfilled(store: Store, event_ids: Sequence[str]) -> None:
+    """把这些事件标成「重建 / 补算期产生」；存储不支持就记一条警告。"""
+    if not event_ids:
+        return
+    if not isinstance(store, BackfillMarker):
+        _log.warning("backfill_mark_unsupported", store=type(store).__name__)
+        return
+    store.mark_events_backfilled(event_ids)
+
+
+def already_told(store: Store, event: SentinelEvent) -> bool:
+    """库里已有同一件事（去重键相同）更晚的记录。
+
+    补算与线上那一轮同时在跑，可能前后脚认出同一件事；线上那条已经推过了。
+    """
+    return bool(store.sentinel_events_by_key(event.dedup_key, event.ts_ms + 1))
 
 
 def _ts(event: SentinelEvent) -> int:
@@ -135,13 +155,7 @@ class StoreEventLog:
         cutoff = self._backfill_before_ms
         if cutoff is None:
             return
-        ids = [event.id for event in events if event.ts_ms < cutoff]
-        if not ids:
-            return
-        if not isinstance(self._store, BackfillMarker):
-            _log.warning("backfill_mark_unsupported", store=type(self._store).__name__)
-            return
-        self._store.mark_events_backfilled(ids)
+        mark_backfilled(self._store, [event.id for event in events if event.ts_ms < cutoff])
 
     def add(self, events: Sequence[SentinelEvent]) -> tuple[SentinelEvent, ...]:
         """记入事件。

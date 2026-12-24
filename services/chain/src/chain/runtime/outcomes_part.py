@@ -176,6 +176,8 @@ class OutcomesPart:
                 outcomes.append(got.outcome)
             elif got.status == "give_up" and settled:
                 giveups.append(OutcomeGiveup(event.event_id, window_h, str(got.reason), now_ms))
+                _log.warning("outcome_give_up", event_id=event.event_id, rule_id=event.rule_id,
+                             window_h=window_h, ts_ms=event.ts_ms, reason=got.reason)  # fmt: skip
             status = "retry" if got.status == "give_up" and not settled else got.status
             tally[status if got.reason is None else f"{status}:{got.reason}"] += 1
         self._store.insert_outcomes(outcomes)

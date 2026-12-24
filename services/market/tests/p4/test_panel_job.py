@@ -13,6 +13,7 @@ from market.config import Settings
 from market.domain import Bar1m, MarketKind, Venue
 from market.p4 import panel_job
 from market.p4.api import NOTHING, CycleCtx, P4Deps
+from market.p4.owed_slots import owed_slots
 from market.p4.panel_job import PanelJob, PanelTiming, build_job, stored_row
 from market.p4.reader import MarketReader, ReaderParams
 from market.p4.storage import P4Store, open_p4_store
@@ -28,7 +29,8 @@ from .helpers import DAY, HOUR, MIN, SYMBOL, T0, bar, point
 from .scorer_rig import logged
 
 SETTLE = 2 * MIN
-TIMING = PanelTiming(settle_ms=SETTLE, deadline_ms=58 * MIN)
+PATIENCE = 58
+TIMING = PanelTiming(settle_ms=SETTLE, deadline_ms=58 * MIN, patience=PATIENCE)
 PARAMS = ReaderParams(own_min_coverage=0.9, basis_step_ms=5 * MIN, stable_delay_ms=6 * HOUR)
 FACTORS = load_factor_set()
 START = T0 - 3 * DAY
@@ -101,6 +103,18 @@ def run(
     assert job.run(cycle(now_ms, ready=ready), deps(repo, store, now_ms)) is NOTHING
 
 
+def look(
+    job: PanelJob, repo: MarketRepo, store: P4Store, now_ms: int, *, ready: bool = True
+) -> None:
+    """主循环的一轮：没到期就什么也不做。"""
+    if job.due(now_ms):
+        job.run(cycle(now_ms, ready=ready), deps(repo, store, now_ms))
+
+
+def slots_of(store: P4Store, *slots: int) -> list[bool]:
+    return [stored_row(store, FACTORS, slot_ms) is not None for slot_ms in slots]
+
+
 def readings(values: Sequence[FactorValue]) -> int:
     """真的算出了原始读数的因子数。"""
     return sum(value.raw is not None or value.cat is not None for value in values)
@@ -116,10 +130,12 @@ def by_rules(
 # ---------------------------------------------------------------- 到期
 def test_due_once_per_hour_after_the_settle_delay(repo: MarketRepo, store: P4Store) -> None:
     job = PanelJob(FACTORS, TIMING)
-    assert not job.due(NINE + SETTLE - 1)
-    assert job.due(NINE + SETTLE)
     fed(store, NINE)
+    look(job, repo, store, NINE + SETTLE - 1)
+    assert slots_of(store, EIGHT, NINE) == [True, False]  # 八点的早就能算，九点的还没到时候
+    assert not job.due(NINE + SETTLE - 1)
     run(job, repo, store, NINE + SETTLE)
+    assert store.latest_factor_ts() == NINE
     assert not job.due(NINE + 59 * MIN)
     assert not job.due(NINE + HOUR + SETTLE - 1)
     assert job.due(NINE + HOUR + SETTLE)
@@ -129,29 +145,189 @@ def test_due_once_per_hour_after_the_settle_delay(repo: MarketRepo, store: P4Sto
 def test_waits_until_the_inputs_of_this_hour_are_in(
     repo: MarketRepo, store: P4Store, ready: bool, cursor: int | None
 ) -> None:
-    """P2 还在回补 / 重建，或结构序列还没写到这一格：算出来就是错的正式值，先等。"""
+    """P2 还在回补 / 重建，或结构序列还没写到这一格：算出来就是错的值，先等。"""
     job = PanelJob(FACTORS, TIMING)
     if cursor is not None:
         fed(store, cursor)
     run(job, repo, store, NINE + SETTLE, ready=ready)
-    assert store.latest_factor_ts() is None
+    assert not store.factor_row(NINE)
     assert job.due(NINE + SETTLE + MIN)  # 下一轮再看
     fed(store, NINE)
     run(job, repo, store, NINE + SETTLE + MIN)
     assert store.latest_factor_ts() == NINE
 
 
-def test_does_not_wait_past_the_hour(
+def test_an_hour_is_not_waited_for_past_its_end(
     repo: MarketRepo, store: P4Store, caplog: pytest.LogCaptureFixture
 ) -> None:
     job = PanelJob(FACTORS, TIMING)
+    fed(store, EIGHT)
+    run(job, repo, store, EIGHT + SETTLE)
     run(job, repo, store, NINE + TIMING.deadline_ms - 1, ready=False)
-    assert store.latest_factor_ts() is None
+    assert store.latest_factor_ts() == EIGHT
     with caplog.at_level("WARNING", logger="market.p4.panel_job"):
         run(job, repo, store, NINE + TIMING.deadline_ms, ready=False)
     assert store.latest_factor_ts() == NINE
     fields = logged(caplog, "panel_inputs_not_ready")
-    assert (fields["p2_ready"], fields["structure_cursor"]) == (False, None)
+    assert (fields["p2_ready"], fields["structure_cursor"]) == (False, str(EIGHT))
+
+
+# ---------------------------------------------------------------- 欠着的正式格
+def test_an_official_slot_waits_a_number_of_rounds_not_of_minutes(
+    repo: MarketRepo, store: P4Store, caplog: pytest.LogCaptureFixture
+) -> None:
+    """醒着时一轮一分钟，58 轮就是到这个整点结束前；输入一直不来也不会等更久。"""
+    job = PanelJob(FACTORS, TIMING)
+    for n in range(PATIENCE - 1):
+        look(job, repo, store, EIGHT + MIN // 2 + n * MIN, ready=False)
+    assert slots_of(store, EIGHT) == [False]
+    with caplog.at_level("WARNING", logger="market.p4.panel_job"):
+        look(job, repo, store, EIGHT + MIN // 2 + (PATIENCE - 1) * MIN, ready=False)
+    assert slots_of(store, EIGHT) == [True]
+    fields = logged(caplog, "panel_inputs_not_ready")
+    assert (fields["grid_ms"], fields["rounds"]) == (EIGHT, PATIENCE)
+
+
+@pytest.mark.parametrize(
+    "gaps", [(50, 50, 50, 50, 50), (48, 16, 22, 33, 22, 31, 65), (140, 140), (235, 5)]
+)
+def test_a_slot_that_has_passed_is_still_computed_once_its_inputs_arrive(
+    repo: MarketRepo, store: P4Store, gaps: tuple[int, ...]
+) -> None:
+    """合着盖子的夜里一轮隔多久没有准：照样等补算，过了这一格也不丢，也不提前抢算。"""
+    job, now_ms = PanelJob(FACTORS, TIMING), EIGHT + 10 * MIN
+    look(job, repo, store, now_ms, ready=False)
+    for gap_min in gaps:
+        now_ms += gap_min * MIN
+        look(job, repo, store, now_ms, ready=False)
+        assert slots_of(store, EIGHT) == [False]
+    assert now_ms >= EIGHT + 4 * HOUR
+    fed(store, EIGHT)
+    look(job, repo, store, now_ms + MIN)
+    assert slots_of(store, EIGHT, EIGHT + 4 * HOUR) == [True, False]
+    assert owed_slots(store) == (EIGHT + 4 * HOUR,)
+
+
+def test_owed_slots_are_computed_oldest_first(repo: MarketRepo, store: P4Store) -> None:
+    """后一格的标准化基线要用到前一格，所以不许跳着算。"""
+    job = PanelJob(FACTORS, TIMING)
+    for hours in (0, 4, 8, 9):
+        look(job, repo, store, T0 + hours * HOUR + 10 * MIN, ready=False)
+    assert owed_slots(store) == (T0, T0 + 4 * HOUR, EIGHT)
+    fed(store, T0 + 5 * HOUR)
+    look(job, repo, store, NINE + 11 * MIN)
+    assert slots_of(store, T0, T0 + 4 * HOUR, EIGHT) == [True, True, False]
+    assert owed_slots(store) == (EIGHT,)
+
+
+def test_one_long_sleep_does_not_rush_the_slot_it_wakes_up_in(
+    repo: MarketRepo, store: P4Store
+) -> None:
+    """睡了九小时、醒来后一直开着：几分钟后补算就到，第一轮不许拿缺数据的凑合。"""
+    job = PanelJob(FACTORS, TIMING)
+    fed(store, T0)
+    look(job, repo, store, T0 + SETTLE)
+    woke = T0 + 9 * HOUR + 42 * MIN
+    for n in range(4):
+        look(job, repo, store, woke + n * MIN, ready=False)
+    assert slots_of(store, EIGHT) == [False]
+    fed(store, EIGHT)
+    look(job, repo, store, woke + 4 * MIN)
+    assert slots_of(store, EIGHT, NINE) == [True, False]
+
+
+def test_the_hourly_preview_waits_for_the_owed_slot(repo: MarketRepo, store: P4Store) -> None:
+    """正式格先落库：整点预览的基线要用到它；这一格还欠着时到了时限也不先算预览。"""
+    job = PanelJob(FACTORS, TIMING)
+    look(job, repo, store, NINE + 57 * MIN, ready=False)
+    look(job, repo, store, NINE + 58 * MIN, ready=False)
+    assert store.latest_factor_ts() is None
+    fed(store, NINE)
+    look(job, repo, store, NINE + 59 * MIN)
+    assert slots_of(store, EIGHT, NINE) == [True, True]
+
+
+def test_an_owed_slot_survives_a_restart(repo: MarketRepo, store: P4Store) -> None:
+    look(PanelJob(FACTORS, TIMING), repo, store, EIGHT + 3 * HOUR + 50 * MIN, ready=False)
+    job = PanelJob(FACTORS, TIMING)
+    look(job, repo, store, EIGHT + 4 * HOUR + 10 * MIN, ready=False)
+    assert owed_slots(store) == (EIGHT, EIGHT + 4 * HOUR)
+    fed(store, EIGHT + 4 * HOUR)
+    look(job, repo, store, EIGHT + 4 * HOUR + 11 * MIN)
+    assert slots_of(store, EIGHT, EIGHT + 4 * HOUR) == [True, True]
+    assert owed_slots(store) == ()
+
+
+def test_a_slot_that_is_already_stored_is_not_owed_again(repo: MarketRepo, store: P4Store) -> None:
+    """重启后 P2 还没就绪：算过的格不再欠着，不耽误预览到时限就算。"""
+    fed(store, EIGHT)
+    look(PanelJob(FACTORS, TIMING), repo, store, EIGHT + SETTLE)
+    look(PanelJob(FACTORS, TIMING), repo, store, NINE + 58 * MIN, ready=False)
+    assert owed_slots(store) == ()
+    assert slots_of(store, EIGHT, NINE) == [True, True]
+
+
+def test_a_slot_waits_for_its_inputs_after_more_than_a_day_offline(
+    repo: MarketRepo, store: P4Store
+) -> None:
+    """K 线能回补几十天，断网一天多照样补得齐：醒来第一轮不许拿缺数据的凑合。"""
+    job = PanelJob(FACTORS, TIMING)
+    look(job, repo, store, T0 + 10 * MIN, ready=False)
+    woke = T0 + 30 * HOUR
+    look(job, repo, store, woke, ready=False)
+    assert slots_of(store, T0) == [False]
+    fed(store, T0)
+    look(job, repo, store, woke + MIN)
+    assert slots_of(store, T0) == [True]
+
+
+def test_nothing_is_owed_for_longer_than_a_week(repo: MarketRepo, store: P4Store) -> None:
+    job = PanelJob(FACTORS, TIMING)
+    look(job, repo, store, T0 + 10 * MIN, ready=False)
+    look(job, repo, store, T0 + 7 * DAY - MIN, ready=False)
+    assert slots_of(store, T0) == [False]
+    look(job, repo, store, T0 + 7 * DAY, ready=False)
+    assert slots_of(store, T0) == [True]
+    assert owed_slots(store) == (T0 + 7 * DAY - 4 * HOUR, T0 + 7 * DAY)
+
+
+def test_a_clock_that_ran_ahead_for_one_round_blocks_nothing(
+    repo: MarketRepo, store: P4Store, caplog: pytest.LogCaptureFixture
+) -> None:
+    """记下的那一格还没到：现在的整点照算，重启也一样；等它真的到了再按平常的办。"""
+    job, ahead = PanelJob(FACTORS, TIMING), EIGHT + 2 * DAY
+    fed(store, NINE)
+    look(job, repo, store, NINE + SETTLE)
+    look(job, repo, store, ahead + 10 * MIN, ready=False)
+    assert owed_slots(store) == (ahead,)
+    fed(store, NINE + HOUR)
+    with caplog.at_level("WARNING", logger="market.p4.panel_job"):
+        look(job, repo, store, NINE + HOUR + SETTLE)
+    fields = logged(caplog, "panel_slots_ahead_of_clock")
+    assert (fields["slot_ms"], fields["ahead"]) == (EIGHT, [ahead])
+    assert not job.due(NINE + HOUR + SETTLE + MIN)
+    again = PanelJob(FACTORS, TIMING)
+    fed(store, NINE + 2 * HOUR)
+    look(again, repo, store, NINE + 2 * HOUR + SETTLE)
+    assert slots_of(store, NINE + HOUR, NINE + 2 * HOUR, ahead) == [True, True, False]
+    assert owed_slots(store) == (ahead,)
+
+
+def test_a_clock_set_back_for_one_round_forgets_no_debt(repo: MarketRepo, store: P4Store) -> None:
+    job = PanelJob(FACTORS, TIMING)
+    for hours in (4, 8):
+        look(job, repo, store, T0 + hours * HOUR + 10 * MIN, ready=False)
+    look(job, repo, store, T0 + 10 * MIN, ready=False)
+    assert owed_slots(store) == (T0, T0 + 4 * HOUR, EIGHT)
+    fed(store, EIGHT)
+    look(job, repo, store, EIGHT + 12 * MIN)
+    assert slots_of(store, T0, T0 + 4 * HOUR, EIGHT) == [True, True, True]
+
+
+def test_a_slot_the_process_never_saw_is_not_owed(repo: MarketRepo, store: P4Store) -> None:
+    fed(store, NINE)
+    look(PanelJob(FACTORS, TIMING), repo, store, NINE + SETTLE)
+    assert slots_of(store, T0 + 4 * HOUR, EIGHT) == [False, True]
 
 
 # ---------------------------------------------------------------- 算哪几格
@@ -279,6 +455,30 @@ def test_a_broken_factor_writes_nothing_and_is_tried_again(
     assert store.latest_factor_ts() == NINE
 
 
+def test_a_slot_that_always_fails_does_not_block_the_later_ones(
+    repo: MarketRepo, store: P4Store, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    """那一格的数据有问题、怎么算都报错：等满时限就划掉，后面的照算。"""
+    job = PanelJob(FACTORS, TIMING)
+    fed(store, NINE)
+
+    def broken(reader: Any, t_ms: int, *rest: Any) -> Any:
+        if t_ms == EIGHT:
+            raise ZeroDivisionError("这一格的数据坏了")
+        return build_row(reader, t_ms, *rest)
+
+    monkeypatch.setattr(panel_job, "build_row", broken)
+    for n in range(PATIENCE):
+        assert owed_slots(store) == ((EIGHT,) if n else ())
+        with pytest.raises(ZeroDivisionError):
+            look(job, repo, store, NINE + SETTLE + n * MIN // 4)
+    assert owed_slots(store) == ()
+    assert logged(caplog, "panel_slot_dropped")["slot_ms"] == EIGHT
+    look(job, repo, store, NINE + 30 * MIN)
+    assert slots_of(store, EIGHT, NINE) == [False, True]
+
+
 def test_the_log_says_what_is_missing_and_how_long_it_took(
     repo: MarketRepo, store: P4Store, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -294,11 +494,27 @@ def test_the_log_says_what_is_missing_and_how_long_it_took(
 
 
 # ---------------------------------------------------------------- 装配
-def test_build_job_reads_the_settings(settings: Settings, store: P4Store) -> None:
+def test_build_job_reads_the_settings(settings: Settings, repo: MarketRepo, store: P4Store) -> None:
     changed = settings.model_copy(update={"p4_panel_settle_s": 300})
     job = build_job(changed, store)
-    assert not job.due(NINE + 5 * MIN - 1)
-    assert job.due(NINE + 5 * MIN)
+    fed(store, NINE)
+    look(job, repo, store, NINE + 5 * MIN - 1)
+    assert slots_of(store, EIGHT, NINE) == [True, False]
+    look(job, repo, store, NINE + 5 * MIN)
+    assert slots_of(store, EIGHT, NINE) == [True, True]
+
+
+@pytest.mark.parametrize(("interval_s", "rounds"), [(60, 58), (300, 10), (1_800, 1)])
+def test_the_patience_follows_the_main_cycle(
+    settings: Settings, repo: MarketRepo, store: P4Store, interval_s: int, rounds: int
+) -> None:
+    """照主周期醒着跑，正式格最晚在整点结束前算掉。"""
+    job = build_job(settings.model_copy(update={"interval_s": interval_s}), store)
+    done = []
+    for n in range(rounds):
+        look(job, repo, store, EIGHT + SETTLE + n * interval_s * 1000, ready=False)
+        done += slots_of(store, EIGHT)
+    assert done == [False] * (rounds - 1) + [True]
 
 
 def test_the_deadline_never_comes_before_the_settle_delay(
@@ -306,8 +522,10 @@ def test_the_deadline_never_comes_before_the_settle_delay(
 ) -> None:
     changed = settings.model_copy(update={"p4_panel_settle_s": 3_599, "interval_s": 1_800})
     job = build_job(changed, store)
-    assert not job.due(NINE + 3_598_000)
-    assert job.due(NINE + 3_599_000)
+    look(job, repo, store, EIGHT + 3_598_000, ready=False)
+    assert slots_of(store, EIGHT) == [False]
+    look(job, repo, store, EIGHT + 3_599_000, ready=False)
+    assert slots_of(store, EIGHT) == [True]
 
 
 def test_a_missing_rules_file_is_an_error(

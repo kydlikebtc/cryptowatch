@@ -13,7 +13,7 @@ from market.runtime.p2.bootstrap import Bootstrap, Restored
 from market.runtime.p2.frames import PERP, Frame
 from market.runtime.p2.runner import Runner
 from market.runtime.p2.states import save_meta, save_states
-from market.runtime.p2.step import StepOutput
+from market.runtime.p2.step import PART_TRAPS, StepOutput
 from market.runtime.tuning import Tuning
 from market.sentinel.types import EngineCfg
 from market.storage.repo import MarketRepo
@@ -101,6 +101,37 @@ def test_the_hour_just_before_the_stop_is_included_while_its_state_is_intact(
     assert replace(boot, on_hour=taken).restore(END) is not None
     expected = [38, 39, 40] if included else [39, 40]
     assert taken.hours == [T0 + h * HOUR for h in expected]
+
+
+def test_the_hour_before_the_stop_waits_for_the_walk_that_moves_on(
+    boot: Bootstrap, stop_at: StopAt
+) -> None:
+    """启动时没有网，先原地准备：那一格的数据多半没到齐，交出去写下就不会再改，留给网通后的补算。"""
+    at_ms = T0 + 38 * HOUR + 2 * MIN
+    stop_at(at_ms)
+    taken = Taken()
+    listening = replace(boot, on_hour=taken)
+    assert listening.restore(at_ms) is not None
+    assert taken.hours == []
+    assert listening.restore(END) is not None
+    assert taken.hours == [T0 + h * HOUR for h in (38, 39, 40)]
+
+
+@pytest.mark.parametrize("oi_late", [True, False])
+def test_traps_are_left_out_while_a_rebuild_for_late_open_interest_is_owed(
+    boot: Bootstrap, stop_at: StopAt, repo: MarketRepo, structure_rules: StructureRules,
+    oi_late: bool,
+) -> None:  # fmt: skip
+    """状态少了那几笔套单，据此算出的净占比是错的，又不会再改：宁可空着。"""
+    at_ms, version = T0 + 38 * HOUR + 2 * MIN, structure_rules.rule_version
+    meta = stop_at(at_ms).meta
+    save_meta(repo, replace(meta, stepped_ms=at_ms, oi_late=oi_late), version, at_ms)
+    taken = Taken()
+    assert replace(boot, on_hour=taken).restore(END) is not None
+    assert taken.hours == [T0 + h * HOUR for h in (38, 39, 40)]
+    assert [out.traps is None for out in taken.outs] == [oi_late] * 3
+    assert [PART_TRAPS in out.failed for out in taken.outs] == [oi_late] * 3
+    assert all(out.range_4h is not None for out in taken.outs)
 
 
 def test_listening_changes_nothing_about_the_restored_states(

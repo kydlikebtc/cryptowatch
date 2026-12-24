@@ -349,3 +349,23 @@ def test_tuning_rejects_nonsense() -> None:
     for change in ({"oi_seed_days": 0}, {"oi_seed_recent_h": 0.0}, {"oi_seed_max_dev_pct": 0.0}):
         with pytest.raises(ValueError, match="oi_seed"):
             replace(TUNING, **change)
+
+
+async def test_whoever_depends_on_the_history_hears_which_points_were_written(
+    repo: MarketRepo, clock: ManualClock, full: list[OiSnap]
+) -> None:
+    """只报真正写进去的时刻；没有写就不出声。"""
+    heard: list[tuple[Venue, list[int]]] = []
+    before = _cut(repo, full, NOW - 3 * HOUR_MS, NOW - 2 * HOUR_MS)
+    gap = range(NOW - 3 * HOUR_MS, NOW - 2 * HOUR_MS)
+    live(repo, NOW - 4 * HOUR_MS, gap.start, "okx")
+    live(repo, gap.stop, NOW, "okx")
+    empty = HistoryVenue("okx", clock, keep_ms=4 * HOUR_MS, lost=lambda ts: ts in gap)
+    seed = OiSeeder(
+        (HistoryVenue("bybit", clock), empty), repo, "BTC", clock, TUNING,
+        filled=lambda venue, times: heard.append((venue, sorted(times))),
+    )  # fmt: skip
+    await seed.run()
+    await seed.run()
+    assert heard == [("bybit", added(repo, before))]
+    assert heard[0][1]

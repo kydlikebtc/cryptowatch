@@ -27,7 +27,7 @@ from market.runtime.p2.history import History, HistoryParams, load_history
 from market.runtime.p2.runner import Runner, step_times, walk
 from market.runtime.p2.snapshot import NO_EXTRAS
 from market.runtime.p2.states import Meta, P2States, init_states, load_meta, load_states
-from market.runtime.p2.step import StepOutput
+from market.runtime.p2.step import StepOutput, without_traps
 from market.runtime.tuning import HOUR_MS, MINUTE_MS, Tuning
 from market.sentinel.types import Snapshot
 
@@ -53,6 +53,7 @@ class Restored:
         events: 补算期里足够新、应当照常外推的事件（从零重建时为空）。
         mode: "fresh" 从零重建；"catchup" 从库里的状态补算。
         steps: 走了多少步。
+        to_ms: 准备到哪一刻（`restore` 的 `now_ms`）；比 `meta.stepped_ms` 晚不到一个步长。
     """
 
     states: P2States
@@ -61,11 +62,15 @@ class Restored:
     events: tuple[SentinelEvent, ...]
     mode: Literal["fresh", "catchup"]
     steps: int
+    to_ms: int
 
 
 @dataclass(frozen=True, slots=True)
 class _Start:
-    """从哪里开始走：状态、上一轮快照、第一步不早于的时刻、已推进到的时刻、够新事件的下限。"""
+    """从哪里开始走：状态、上一轮快照、第一步不早于的时刻、已推进到的时刻、够新事件的下限。
+
+    `oi_late` 见 `Meta.oi_late`：这份状态里的套单不全。
+    """
 
     mode: Literal["fresh", "catchup"]
     states: P2States
@@ -74,6 +79,7 @@ class _Start:
     stepped_ms: int
     fresh_since_ms: int
     steps: int
+    oi_late: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,18 +155,23 @@ class Bootstrap:
         )
         return base.states, base.snapshot
 
-    def _report_hour(self, history: History, out: StepOutput) -> None:
-        """这一步落在整点上就交给 `on_hour`；对方抛什么都不影响恢复。"""
+    def _report_hour(self, history: History, start: _Start, out: StepOutput) -> None:
+        """这一步落在整点上就交给 `on_hour`；对方抛什么都不影响恢复。
+
+        欠着一次从零重建时不交套单：据此写下的整点值是错的，重建之后也不会回头改。
+        """
         if self.on_hour is None or out.now_ms % HOUR_MS:
             return
         try:
-            self.on_hour(history.frame(out.now_ms), out)
+            self.on_hour(history.frame(out.now_ms), without_traps(out) if start.oi_late else out)
         except Exception as exc:
             _log.exception("p2_hour_listener_failed", at_ms=out.now_ms, error=type(exc).__name__)
 
     def _report_last_hour(self, history: History, start: _Start, log: StoreEventLog) -> None:
         """上次停在整点后不久：那一格可能还没来得及写，另算一份交出去，补算用的状态不动。
 
+        只在要往前走时做：启动时没有网、原地准备的那次，这一格的数据多半没到齐，写下就不会再改，
+        留给网通之后的补算。
         只在状态里还没有「收盘在整点之后」的 K 线时才算得准，所以限最短周期（15 分钟）以内。
         用另一个 `Runner`：助推因子缓存也不许受影响。算出错只少补这一格，不影响恢复。
         """
@@ -176,7 +187,7 @@ class Bootstrap:
         except Exception as exc:
             _log.exception("p2_last_hour_failed", at_ms=grid_ms, error=type(exc).__name__)
             return
-        self._report_hour(history, side.out)
+        self._report_hour(history, start, side.out)
 
     def _advance(
         self, history: History, start: _Start, now_ms: int, log: StoreEventLog,
@@ -195,7 +206,7 @@ class Bootstrap:
             states, prev, stepped_ms = result.states, result.next_prev, result.out.now_ms
             steps += 1
             if start.mode == "catchup":
-                self._report_hour(history, result.out)
+                self._report_hour(history, start, result.out)
             failed.update(result.failed)
             events.extend(e for e in result.events if e.ts_ms >= start.fresh_since_ms)
             if steps % _PROGRESS_STEPS == 0:
@@ -218,9 +229,13 @@ class Bootstrap:
         log = StoreEventLog(
             self.store, persist_since_ms=now_ms - retention_ms, backfill_before_ms=fresh_since_ms
         )
-        base_ms = min(saved[1].stepped_ms, now_ms)
-        states, prev = self._baseline(history, saved[0], base_ms, log)
-        return _Start("catchup", states, prev, base_ms + 1, base_ms, fresh_since_ms, 1), log
+        old, meta = saved
+        base_ms = min(meta.stepped_ms, now_ms)
+        states, prev = self._baseline(history, old, base_ms, log)
+        start = _Start(
+            "catchup", states, prev, base_ms + 1, base_ms, fresh_since_ms, 1, meta.oi_late
+        )
+        return start, log
 
     def restore(
         self, now_ms: int, *, fresh: bool = False, should_stop: Callable[[], bool] = lambda: False
@@ -228,7 +243,7 @@ class Bootstrap:
         """把状态准备到 `now_ms`。库里还没有主序列的 1m 条、或中途被叫停时返回 None。
 
         Args:
-            now_ms: 当前时刻；只读它之前的数据。
+            now_ms: 准备到哪一刻；只读它之前的数据。
             fresh: True 时无视库里的状态，从零重建（后台回补填进了更早的历史时用）。
             should_stop: 每一步之前问一次；返回 True 就放弃（停机时用）。
         """
@@ -244,7 +259,7 @@ class Bootstrap:
         retention_ms = round(runner.cfg.engine.retention_days * _DAY_MS)
         start, log = self._start(history, saved, first_ms, now_ms, retention_ms)
         _log.info("p2_restore_started", mode=start.mode, from_ms=start.from_ms, to_ms=now_ms)
-        if start.mode == "catchup":
+        if start.mode == "catchup" and now_ms > start.stepped_ms:
             self._report_last_hour(history, start, log)
         walked = self._advance(history, start, now_ms, log, should_stop)
         if walked is None:
@@ -260,7 +275,9 @@ class Bootstrap:
             events_to_push=len(walked.events),
         )
         meta = self._meta(history, saved, first_ms, walked.stepped_ms)
-        return Restored(walked.states, walked.prev, meta, walked.events, start.mode, walked.steps)
+        return Restored(
+            walked.states, walked.prev, meta, walked.events, start.mode, walked.steps, now_ms
+        )
 
     @staticmethod
     def _meta(
@@ -279,11 +296,12 @@ class Bootstrap:
         if old is None or old.audit_to_ms is None or old.audit_bars is None:
             from_ms = first_ms if old is None else old.history_from_ms
             bars = history.primary_count(from_ms, audit_to + MINUTE_MS)
-            return Meta(from_ms, stepped_ms, audit_to, bars)
+            return Meta(from_ms, stepped_ms, audit_to, bars, old is not None and old.oi_late)
         walked_bars = history.primary_count(old.audit_to_ms + MINUTE_MS, audit_to + MINUTE_MS)
         return Meta(
             old.history_from_ms,
             stepped_ms,
             max(audit_to, old.audit_to_ms),
             old.audit_bars + walked_bars,
+            old.oi_late,
         )

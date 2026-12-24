@@ -1,6 +1,7 @@
 """评分任务（规格 5.4 / 5.5 / 9.1）：面板落库后打分，写 `p4_score_values`，出 `score` 块。
 
 - 只有正式格落库；其余整点是线上版本的预览，只出现在块里。
+- 正式格的面板可能晚到（见 `panel_job`）：来了就打分，不等当前整点的预览，过了这一格的也照补。
 - 线上与影子版本对同一行面板各算各的。影子从加载、打分到落库，哪一步出错都只丢掉影子那一节。
 - 只追加：库里已有的分数不改写。重算结果不同说明代码在同一个 `config_hash` 下变了，记 error 日志。
 - 分数为 null 表示有数据的权重不够，照样落库（缺口要能解释），但不进历史曲线。
@@ -31,6 +32,7 @@ from contract import (
 )
 from market.config import Settings
 from market.p4.api import NOTHING, CycleCtx, JobResult, P4Deps
+from market.p4.owed_slots import MAX_OWED_MS
 from market.p4.panel_job import hour_grid, load_factors, official_of, stored_row
 from market.p4.storage import P4Store, ScoreRecord, ScoreRole, ScoreSource
 from quant.factors.panel import PanelRow
@@ -49,9 +51,10 @@ __all__ = ["RescoreReport", "ScorerJob", "build_job", "rescore"]
 
 _log = get_logger(__name__)
 _BLOCK: Final = "score"
-_MS_PER_S: Final = 1000
 _HISTORY_MS: Final = 30 * DAY_MS
 """历史曲线与分位区间的长度，契约字段 `history` / `range_30d` 规定为 30 日。"""
+_LATE_MS: Final = MAX_OWED_MS + DAY_MS
+"""往回看多久、有没有晚到的正式格：面板最多欠这么久，多留一天余量。"""
 _DECILES: Final = 10
 _RANGE_DIGITS: Final = 1
 _NO_SCORE_LABEL: Final = "数据不足"
@@ -89,6 +92,17 @@ def _persist(
                    scorer_version=result.scorer_version, config_hash=result.config_hash,
                    stored=was.score, computed=result.score, stored_coverage=was.coverage,
                    computed_coverage=result.coverage)  # fmt: skip
+
+
+def _unscored(store: P4Store, factors: FactorSet, slot_ms: int) -> tuple[PanelRow, ...]:
+    """到 `slot_ms` 为止有面板、却还没有任何线上分数的正式格，升序。
+
+    只看有没有线上身份的分数，不问是哪一版：旧版本已经打过的格，换版之后不拿新版本补打。
+    """
+    start_ms = slot_ms - _LATE_MS
+    done = {r.ts_ms for r in store.scores(start_ms, slot_ms, source="live") if r.role == "live"}
+    waiting = (ts_ms for ts_ms in official_grid(start_ms, slot_ms) if ts_ms not in done)
+    return tuple(row for ts_ms in waiting if (row := stored_row(store, factors, ts_ms)) is not None)
 
 
 # ---------------------------------------------------------------- 拼块
@@ -173,45 +187,49 @@ class ScorerJob:
 
     name = "scorer"
 
-    def __init__(
-        self, factors: FactorSet, live: LoadedScorer, shadow: LoadedScorer | None, *,
-        settle_ms: int,
-    ) -> None:  # fmt: skip
-        """
-        Args:
-            settle_ms: 面板延迟，与面板任务相同：在它之前这一格的面板不可能有。
-        """
+    def __init__(self, factors: FactorSet, live: LoadedScorer, shadow: LoadedScorer | None) -> None:
         self._factors = factors
         self._specs = dict(factors.by_id())
         self._live = live
         self._shadow = shadow
-        self._settle_ms = settle_ms
         self._cursor = -1
+        self._shown_ms = -1
         self._since_ms: int | None = None
 
     def due(self, now_ms: int) -> bool:
-        """本小时还没出过块，且过了面板延迟。"""
-        grid_ms = hour_grid(now_ms)
-        return grid_ms > self._cursor and now_ms - grid_ms >= self._settle_ms
+        """本小时的预览还没出过。晚到的正式格都在它之前落库，所以也包括在内。"""
+        return hour_grid(now_ms) > self._cursor
 
     def run(self, ctx: CycleCtx, deps: P4Deps) -> JobResult:
-        """给正式格打分、落库、出块；面板还没算好就等下一轮。"""
+        """给有了面板的正式格打分、落库、出块；没有新东西就等下一轮。"""
         store, grid_ms = deps.store, hour_grid(ctx.now_ms)
         slot_ms = official_of(grid_ms)
-        official = stored_row(store, self._factors, slot_ms)
-        current = official if slot_ms == grid_ms else stored_row(store, self._factors, grid_ms)
-        if official is None or current is None:
+        late = _unscored(store, self._factors, slot_ms)
+        official = stored_row(store, self._factors, slot_ms) or (late[-1] if late else None)
+        current = stored_row(store, self._factors, grid_ms)
+        if official is None or (current is None and official.ts_ms <= self._shown_ms):
             _log.debug("scorer_waiting_for_panel", grid_ms=grid_ms, slot_ms=slot_ms,
                        official=official is not None, current=current is not None)  # fmt: skip
             return NOTHING
-        live = score_row(official, self._live, self._factors)
-        _persist(store, self._live, live, "live", ctx.now_ms)
-        shadow = self._shadow_view(store, official, ctx.now_ms)
-        preview = None if slot_ms == grid_ms else self._preview(current)
+        for row in late:
+            if row.ts_ms < official.ts_ms:
+                self._score(store, row, ctx.now_ms)
+        live, shadow = self._score(store, official, ctx.now_ms)
+        preview = None if current is None or slot_ms == grid_ms else self._preview(current)
         block = self._block(store, official, live, shadow, preview, ctx.now_ms)
-        self._cursor = grid_ms
+        self._shown_ms = official.ts_ms
+        if current is not None:
+            self._cursor = grid_ms
         self._report(live, block)
         return JobResult(extra={_BLOCK: block})
+
+    def _score(
+        self, store: P4Store, row: PanelRow, now_ms: int
+    ) -> tuple[ScoreResult, ScoreView | None]:
+        """一格的线上与影子分数，都落库。"""
+        live = score_row(row, self._live, self._factors)
+        _persist(store, self._live, live, "live", now_ms)
+        return live, self._shadow_view(store, row, now_ms)
 
     def _shadow_view(self, store: P4Store, row: PanelRow, now_ms: int) -> ScoreView | None:
         """影子版本的一节；任何一步出错都返回 None，不影响线上。"""
@@ -329,4 +347,4 @@ def build_job(settings: Settings, store: P4Store) -> ScorerJob:
     _log.info("scorer_job_built", symbol=store.symbol, live=settings.scorer_live,
               live_hash=live.config_hash, live_status=live.rules.status,
               shadow=None if shadow is None else shadow.rules.scorer_version)  # fmt: skip
-    return ScorerJob(factors, live, shadow, settle_ms=settings.p4_panel_settle_s * _MS_PER_S)
+    return ScorerJob(factors, live, shadow)

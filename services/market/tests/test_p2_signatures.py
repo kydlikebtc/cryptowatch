@@ -98,7 +98,7 @@ def test_state_types_are_frozen_slotted_dataclasses() -> None:
 
 def test_store_inherits_p2_methods_and_repo_implements_them() -> None:
     p2_methods = set(LOCK["types"]["market.ports_p2"]["P2Store"]["methods"])
-    assert len(p2_methods) == 16
+    assert len(p2_methods) == 17
     assert P2Store in Store.__mro__
     for name in p2_methods:
         port_sig = inspect.signature(getattr(P2Store, name))

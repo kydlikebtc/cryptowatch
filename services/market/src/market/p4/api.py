@@ -65,6 +65,8 @@ class CycleCtx:
         blocks: 本轮将发布的块 payload（块名 → 模型）。没到周期而不发布的块不在里面；
             前面的任务打过的补丁已经体现在里面。
         step: P2 步进器这一步的输出（`range_*` 已补成交量分布）；P2 没准备好或整轮失败为 None。
+        catching_up: 主机休眠或断网之后，P2 还在把错过的那一段补算回来。这时的 `step` 是一步
+            跨过来的，不能当作整点那一刻的读数记下来；补算会把错过的整点交到补格信箱。
         new_events: 本轮新产生的哨兵事件。
     """
 
@@ -72,6 +74,7 @@ class CycleCtx:
     blocks: Mapping[str, BaseModel]
     step: StepOutput | None = None
     new_events: tuple[SentinelEvent, ...] = ()
+    catching_up: bool = False
 
 
 @dataclass(frozen=True, slots=True)

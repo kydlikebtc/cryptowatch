@@ -15,6 +15,7 @@ import pytest
 from common.clock import FixedClock
 from contract import SqueezeBlock, SqueezeRules, dump_envelope, parse_squeeze_envelope
 from squeeze.attribution import BackfillConfig
+from squeeze.collecting import ScanBudget, ScanInterruptedError
 from squeeze.domain import DeepRow
 from squeeze.publisher import build_envelopes
 from squeeze.rules import load_rules
@@ -37,6 +38,7 @@ HOUR_MS = 3_600_000
 ROUND_MS = 600_000
 NOW = 1_800_000_000_000 - 1_800_000_000_000 % M15
 CFG = BackfillConfig(give_up_h=48.0, max_signals=100)
+BUDGET = ScanBudget(exchange_s=300.0)
 
 
 @pytest.fixture
@@ -223,6 +225,62 @@ async def test_long_outage_starts_over_without_a_burst_of_signals(
     assert {s.triggered_ms for s in block.signals} == {NOW}
     assert set(_entered(block).values()) == {None}
     assert [e["reason"] for e in _events(caplog, "stage_baseline_only")] == ["interrupted"] * 2
+
+
+class _DozingClock:
+    """采集开始后，前几次读时钟之间各睡一觉。"""
+
+    def __init__(self, at_ms: int, naps_ms: list[int]) -> None:
+        self._now_ms = at_ms
+        self._naps = naps_ms
+        self._collecting = False
+
+    def now_ms(self) -> int:
+        if self._collecting and self._naps:
+            self._now_ms += self._naps.pop(0)
+            self._collecting = False
+        else:
+            self._collecting = True
+        return self._now_ms
+
+
+async def test_sleeping_through_the_collection_does_not_backdate_a_signal(
+    repo: SqueezeRepo, rules: SqueezeRules, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    await _scan(repo, rules, NOW)
+    at_ms, nap_ms = NOW + ROUND_MS, 8 * HOUR_MS
+    woke_ms = at_ms + nap_ms
+    collectors = _moved(woke_ms, "MID", 45.0)
+    result = await run_scan(
+        list(collectors), repo, rules, _DozingClock(at_ms, [nap_ms]), CFG, budget=BUDGET
+    )
+    assert result.squeeze.run.started_ms == woke_ms
+    assert result.squeeze.signals == ()
+    assert [c.calls.count(("fetch_universe", None)) for c in collectors] == [2, 2]
+    (logged,) = _events(caplog, "scan_interrupted")
+    assert (logged["elapsed_s"], logged["decision"]) == (8 * 3600, "collect_again")
+    assert {e["reason"] for e in _events(caplog, "stage_baseline_only")[2:]} == {"interrupted"}
+    # 醒来后的下一轮照常衔接，不再算中断。
+    before = len(_events(caplog, "stage_baseline_only"))
+    await _scan(repo, rules, woke_ms + ROUND_MS)
+    assert len(_events(caplog, "stage_baseline_only")) == before
+
+
+async def test_a_night_of_short_wakes_gives_the_round_up(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    clock = _DozingClock(NOW, [HOUR_MS] * 3)
+    with pytest.raises(ScanInterruptedError):
+        await run_scan(list(make_scenario(NOW)), repo, rules, clock, CFG, budget=BUDGET)
+    assert repo.stage_spells() == ()
+    assert repo.recent_signals(10) == ()
+
+
+async def test_a_slow_but_awake_collection_is_kept(repo: SqueezeRepo, rules: SqueezeRules) -> None:
+    clock = _DozingClock(NOW, [350_000])
+    result = await run_scan(list(make_scenario(NOW)), repo, rules, clock, CFG, budget=BUDGET)
+    assert result.squeeze.run.started_ms == NOW
 
 
 async def test_old_rule_file_keeps_repeating_after_the_cooldown(

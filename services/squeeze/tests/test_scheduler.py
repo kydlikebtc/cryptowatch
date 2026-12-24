@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from common.clock import SystemClock
+from common.clock import FixedClock, SystemClock
 from squeeze.scheduler import CANCEL_GRACE_S, next_delay_s, run_forever
 
 
@@ -36,6 +36,49 @@ async def test_loop_survives_failures_and_stops_on_event() -> None:
     )
     assert rounds == 3
     assert calls == [0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    ("retry_in_s", "interval_s", "expected"), [(0.01, 3600.0, 0.01), (60.0, 0.02, 0.02)]
+)
+async def test_round_may_ask_for_an_early_retry_but_never_a_late_one(
+    caplog: pytest.LogCaptureFixture, retry_in_s: float, interval_s: float, expected: float
+) -> None:
+    caplog.set_level(logging.INFO)
+    stop = asyncio.Event()
+    calls: list[int] = []
+
+    async def job() -> float:
+        calls.append(len(calls))
+        if len(calls) == 2:
+            stop.set()
+        return retry_in_s
+
+    rounds = await asyncio.wait_for(
+        run_forever(job, interval_s=interval_s, clock=FixedClock(0), stop=stop), timeout=5
+    )
+    assert rounds == 2
+    done = _events(caplog, "round_done")
+    assert (done[0]["next_in_s"], done[0]["early_retry"]) == (round(expected, 1), True)
+
+
+async def test_early_retry_waits_even_when_the_round_slept_past_its_interval() -> None:
+    """一轮里睡了几小时，按周期算下一轮早该开始了；连不上时仍要隔一会儿，不能立刻再撞一次。"""
+    now = [0]
+
+    class _Clock:
+        def now_ms(self) -> int:
+            return now[0]
+
+    async def job() -> float:
+        now[0] += 8 * 3_600_000
+        return 60.0
+
+    stop = asyncio.Event()
+    runner = asyncio.create_task(run_forever(job, interval_s=600, clock=_Clock(), stop=stop))
+    await asyncio.sleep(0.05)
+    stop.set()
+    assert await asyncio.wait_for(runner, timeout=5) == 1
 
 
 async def test_stop_during_wait_exits_promptly() -> None:
@@ -77,7 +120,9 @@ def _leftovers() -> set[asyncio.Task[Any]]:
     return asyncio.all_tasks() - {asyncio.current_task()}
 
 
-async def _run(job: Callable[[], Awaitable[object]], stop: asyncio.Event, **extra: float) -> int:
+async def _run(
+    job: Callable[[], Awaitable[float | None]], stop: asyncio.Event, **extra: float
+) -> int:
     """间隔给得很长：能及时返回就说明没有等到下一轮。"""
     return await run_forever(job, interval_s=3600, clock=SystemClock(), stop=stop, **extra)
 

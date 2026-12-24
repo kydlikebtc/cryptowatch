@@ -86,7 +86,8 @@
       "now_ms: int",
       "blocks: Mapping[str, BaseModel]",
       "step: StepOutput | None = …",
-      "new_events: tuple[SentinelEvent, ...] = …"
+      "new_events: tuple[SentinelEvent, ...] = …",
+      "catching_up: bool = …"
     ],
     "Giveup": [
       "event_id: str",

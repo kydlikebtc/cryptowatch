@@ -35,8 +35,10 @@ __all__ = [
     "init_states",
     "load_meta",
     "load_states",
+    "meta_record",
     "save_meta",
     "save_states",
+    "state_records",
 ]
 
 _log = get_logger(__name__)
@@ -44,7 +46,7 @@ _log = get_logger(__name__)
 META_KEY = "runtime:meta"
 """运行时自己的记录（不是计算器状态）：状态是从哪一刻的历史开始算出来的。"""
 
-CALC_REVISION: Final = "r3"
+CALC_REVISION: Final = "r4"
 """计算口径的修订号，和规则版本一起盖在每份落库的状态上。
 
 规则文件没变、但计算器的算法或输入口径变了时递增：库里旧修订的状态与新口径对不上，读出来按
@@ -52,6 +54,8 @@ CALC_REVISION: Final = "r3"
 - r2：ZigZag 换腿时新腿候选的取法（评审 L-01 / L-02）。
 - r3：OI 统一成单边口径。Bybit 套单状态里记着双边口径的 OI 增量与分位阈值，与迁移后减半的
   OI 历史（`storage.migrate` 版本 3）对不上。
+- r4：未平仓量有了历史回补。套单只在 4H 收盘那一步看 OI，之前因为缺 OI 而跳过的 K 线不会再看，
+  要用补好的历史从零认一遍。
 """
 
 
@@ -108,12 +112,14 @@ class Meta:
             的 1m 条在状态处理到那里时共有 `audit_bars` 根。之后这一段的条数变多，说明回补在
             **游标之前**填进了当时缺的 K 线；计算器只处理游标之后的条，只能从零重建（评审 L-06）。
             老的记录没有这两项，为 None（由线上那一侧按当时的库补记）。
+        oi_late: 状态走过之后才补到它本该用上的未平仓量，还欠一次从零重建。
     """
 
     history_from_ms: int
     stepped_ms: int
     audit_to_ms: int | None = None
     audit_bars: int | None = None
+    oi_late: bool = False
 
 
 def init_states(calcs: Calcs, rules: StructureRules) -> P2States:
@@ -178,19 +184,25 @@ def load_states(store: Store, rules: StructureRules) -> P2States | None:
     return states
 
 
+def state_records(
+    states: P2States, previous: P2States | None, version: str, now_ms: int
+) -> tuple[CalcStateRecord, ...]:
+    """变化了的状态对应的库行。`previous` 为 None 时全部都要写。"""
+    before = {} if previous is None else {key: state for key, state, _ in previous.records()}
+    return tuple(
+        CalcStateRecord(key, _stamp(version), cursor_ms, dump_state(state), now_ms)
+        for key, state, cursor_ms in states.records()
+        if key not in before or before[key] != state
+    )
+
+
 def save_states(
     store: Store, states: P2States, previous: P2States | None, version: str, now_ms: int
 ) -> int:
     """把变化了的状态写回库里，返回写入的份数。`previous` 为 None 时全部写入。"""
-    before = {} if previous is None else {key: state for key, state, _ in previous.records()}
-    written = 0
-    for key, state, cursor_ms in states.records():
-        if key in before and before[key] == state:
-            continue
-        record = CalcStateRecord(key, _stamp(version), cursor_ms, dump_state(state), now_ms)
-        store.save_calc_state(record)
-        written += 1
-    return written
+    records = state_records(states, previous, version, now_ms)
+    store.save_calc_states(records)
+    return len(records)
 
 
 def load_meta(store: Store, version: str) -> Meta | None:
@@ -206,22 +218,28 @@ def load_meta(store: Store, version: str) -> Meta | None:
             int(data["stepped_ms"]),
             None if audit_to is None else int(audit_to),
             None if audit_bars is None else int(audit_bars),
+            data.get("oi_late") is True,
         )
     except (ValueError, KeyError, TypeError, AttributeError):
         _log.warning("p2_meta_unreadable", payload=record.payload[:80])
         return None
 
 
-def save_meta(store: Store, meta: Meta, version: str, now_ms: int) -> None:
-    """写入状态的来历。"""
+def meta_record(meta: Meta, version: str, now_ms: int) -> CalcStateRecord:
+    """状态的来历对应的库行。"""
     payload = json.dumps(
         {
             "history_from_ms": meta.history_from_ms,
             "stepped_ms": meta.stepped_ms,
             "audit_to_ms": meta.audit_to_ms,
             "audit_bars": meta.audit_bars,
+            "oi_late": meta.oi_late,
         },
         sort_keys=True,
     )
-    record = CalcStateRecord(META_KEY, _stamp(version), meta.stepped_ms, payload, now_ms)
-    store.save_calc_state(record)
+    return CalcStateRecord(META_KEY, _stamp(version), meta.stepped_ms, payload, now_ms)
+
+
+def save_meta(store: Store, meta: Meta, version: str, now_ms: int) -> None:
+    """写入状态的来历。"""
+    store.save_calc_state(meta_record(meta, version, now_ms))

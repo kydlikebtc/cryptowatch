@@ -14,6 +14,7 @@ from contract import samples
 from market.config import Settings
 from market.p4.api import NOTHING, P4Job
 from market.p4.hooks import _checked
+from market.p4.owed_slots import OWED_KEY
 from market.p4.storage import P4Store, open_p4_store
 from market.p4.suspect_book import open_book
 from market.p4.suspect_job import SuspectJob, build_job
@@ -190,6 +191,29 @@ def test_the_panel_is_not_waited_for_forever(rig: Rig) -> None:
     rig.feed_p2(close + 64 * MIN)
     assert suspected(rig.cycle(close + 64 * MIN)).as_of_ms == T0
     assert suspected(rig.cycle(close + 65 * MIN)).as_of_ms == close
+
+
+def test_a_panel_that_is_still_owed_is_waited_for(rig: Rig) -> None:
+    """合着盖子的夜里面板可能晚几个小时，但一定会来：等它，别拿空的条件定下来。"""
+    rig.drain(NOW)
+    close = T0 + H4
+    rig.store.kv_set(OWED_KEY, f"[{close}]", close)
+    rig.feed_p2(close + 5 * HOUR)
+    assert suspected(rig.cycle(close + 5 * HOUR)).as_of_ms == T0
+    put_panel(rig.store, close)
+    rig.store.kv_set(OWED_KEY, "[]", close)
+    assert suspected(rig.cycle(close + 5 * HOUR + MIN)).as_of_ms == close
+
+
+def test_an_owed_panel_is_not_waited_for_longer_than_a_week(rig: Rig) -> None:
+    """面板任务停用了、欠账没人清：不能一直卡着。"""
+    rig.drain(NOW)
+    close = T0 + H4
+    rig.store.kv_set(OWED_KEY, f"[{close}]", close)
+    rig.feed_p2(close + WEEK)
+    assert suspected(rig.cycle(close + WEEK - MIN)).as_of_ms == T0
+    rig.cycle(close + WEEK)
+    assert state_of(rig).cursor_ms >= close
 
 
 def test_missing_panel_means_unavailable_conditions(rig: Rig) -> None:

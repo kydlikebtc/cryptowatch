@@ -398,12 +398,47 @@ async def test_keeper_knows_when_its_first_pass_is_over(clock: ManualClock) -> N
         return outcome
 
     keeper = BackfillKeeper(run, clock, interval_s=1)
-    seen = [keeper.first_pass_done]  # 还没跑过：库里可能有没补上的缺口
+    seen = [keeper.caught_up]  # 还没跑过：库里可能有没补上的缺口
     await keeper.run_once()
-    seen.append(keeper.first_pass_done)  # 失败也算跑完：不能让等它的人一直等下去
+    seen.append(keeper.caught_up)  # 失败也算跑完：不能让等它的人一直等下去
     await keeper.run_once()
-    seen.append(keeper.first_pass_done)
+    seen.append(keeper.caught_up)
     assert seen == [False, True, True]
+
+
+async def test_a_requested_rerun_starts_at_once_and_counts_as_owed_until_it_is_over(
+    clock: ManualClock,
+) -> None:
+    """主机休眠醒来：不等下一个整点的定时重跑，立刻补一遍；等它的人看得出这一遍还没做完。"""
+    stop, gate = asyncio.Event(), asyncio.Event()
+    begun: asyncio.Queue[int] = asyncio.Queue()
+    seen: list[bool] = []
+    runs = 0
+
+    async def run() -> BackfillReport:
+        nonlocal runs
+        runs += 1
+        seen.append(keeper.caught_up)
+        begun.put_nowait(runs)
+        if runs > 1:
+            await gate.wait()
+        return BackfillReport()
+
+    keeper = BackfillKeeper(run, clock, interval_s=3600)
+    loop = asyncio.ensure_future(keeper.run_forever(stop))
+    assert await asyncio.wait_for(begun.get(), 2) == 1
+    await asyncio.sleep(0.01)
+    seen.append(keeper.caught_up)
+    keeper.rerun()
+    assert await asyncio.wait_for(begun.get(), 2) == 2
+    keeper.rerun()  # 正在跑的这一遍是在这次要求之前开始的，不能算数
+    gate.set()
+    assert await asyncio.wait_for(begun.get(), 2) == 3
+    await asyncio.sleep(0.01)
+    assert [*seen, keeper.caught_up] == [False, True, False, False, True]
+    assert begun.empty()
+    stop.set()
+    await asyncio.wait_for(loop, 2)
 
 
 # ---------------------------------------------------------------- 未平仓量历史接在 K 线之后
@@ -417,12 +452,12 @@ async def test_oi_history_is_part_of_every_pass_and_shows_in_health(clock: Manua
 
     async def oi() -> tuple[str, ...]:
         order.append("oi")
-        assert not keeper.first_pass_done or len(order) > 2, "两样都补完才算第一遍跑完"
+        assert not keeper.caught_up or len(order) > 2, "两样都补完才算第一遍跑完"
         return failed.pop(0)
 
     keeper = BackfillKeeper(bars, clock, interval_s=1, oi_history=oi)
     await keeper.run_once()
-    assert keeper.first_pass_done
+    assert keeper.caught_up
     (health,) = keeper.health()
     assert health.error == "未平仓量历史没补上：bybit、okx，稍后自动重试"
     await keeper.run_once()
@@ -452,7 +487,7 @@ async def test_an_oi_history_crash_does_not_kill_the_keeper(clock: ManualClock) 
 
     keeper = BackfillKeeper(bars, clock, interval_s=1, oi_history=oi)
     await keeper.run_once()
-    assert keeper.first_pass_done
+    assert keeper.caught_up
     (health,) = keeper.health()
     assert health.error == "未平仓量历史回补异常中止：RuntimeError，稍后自动重试"
 

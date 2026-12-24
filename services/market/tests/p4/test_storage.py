@@ -146,6 +146,13 @@ def test_factor_values_round_trip_and_rerun_is_idempotent(store: P4Store) -> Non
     assert store.upsert_factor_values([], "live") == 0
 
 
+def test_a_factor_row_is_sorted_no_matter_the_order_it_was_written_in(store: P4Store) -> None:
+    mixed = [factor(T0, fid=fid, version=v) for fid, v in (("P_y", 1), ("F_x", 2), ("F_x", 1))]
+    store.upsert_factor_values(mixed, "live")
+    found = [(value.factor_id, value.version) for value in store.factor_row(T0)]
+    assert found == [("F_x", 1), ("F_x", 2), ("P_y", 1)]
+
+
 def test_seed_never_overwrites_a_live_cell(store: P4Store) -> None:
     store.upsert_factor_values([factor(T0, 1.0)], "live")
     seeds = [factor(T0, 9.0), factor(T0 - 4 * HOUR, 2.0)]

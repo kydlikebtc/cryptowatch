@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from market.p4.hooks import P4Runtime
 from market.p4.outcomes_job import OutcomesJob, build_job
 from market.p4.scheduler import SourceScheduler, Timing
 from market.p4.storage import P4Store
+from market.storage import StorageError
 from market.storage.repo import MarketRepo
 from quant.outcomes import OutcomeEvent
 from quant.rules import RulesError
@@ -115,6 +117,7 @@ def test_a_minute_bar_long_after_the_trigger_is_not_a_trigger_price(rig: Rig) ->
     rig.repo.upsert_bars_1m(bars(T0 + 28 * MIN, 5 * 60))
     event = sentinel(TRIGGER, price=None)
     rig.run(TRIGGER, [event])
+    rig.feed(due(TRIGGER, 4) + 48 * HOUR)
     rig.fresh_block(due(TRIGGER, 4) + 48 * HOUR + 1)
     assert rig.outcome(event, 4) is None
     assert rig.gave_up()[event.id, 4] == "no_price"
@@ -125,6 +128,7 @@ def test_low_coverage_waits_then_gives_up_once_and_for_all(rig: Rig) -> None:
     event = sentinel(TRIGGER)
     rig.run(TRIGGER, [event])
     deadline = due(TRIGGER, 1) + 48 * HOUR
+    rig.feed(deadline)
     rig.fresh_block(due(TRIGGER, 1))
     rig.fresh_block(deadline)
     assert rig.gave_up() == {}
@@ -173,6 +177,79 @@ def test_nothing_is_given_up_while_p2_is_still_waiting_for_the_backfill(rig: Rig
     assert rig.gave_up() == {}
 
 
+@pytest.mark.parametrize(
+    ("wake_every", "online"), [(60 * HOUR, True), (13 * MIN, False), (4 * MIN, False)],
+    ids=["asleep", "short-offline-wakes", "awake-but-offline"],
+)  # fmt: skip
+def test_nothing_is_given_up_right_after_the_machine_sleeps_for_days(
+    rig: Rig, wake_every: int, online: bool
+) -> None:
+    """进程没重启、P2 一直就绪：醒来先补到最近一天，更早的缺口要等下一次每小时的回补。
+
+    合着盖子时可能每十几分钟就醒一下、只是没有网：开盖那一轮离上一轮并不久，行情却断了几天。
+    """
+    event = sentinel(TRIGGER)
+    rig.repo.upsert_bars_1m(bars(T0, 30))
+    for minute in range(3):
+        rig.run(TRIGGER + minute * MIN, [event] if minute == 0 else ())
+    slept, woke = due(TRIGGER, 72), due(TRIGGER, 72) + 60 * HOUR
+    for now in range(slept, woke, wake_every):
+        rig.run(now)
+    if online:
+        rig.feed(woke)
+    rig.run(woke)
+    for minute in range(2, 122, 2):
+        rig.feed(woke + minute * MIN)
+        rig.run(woke + minute * MIN)
+    assert rig.gave_up() == {}
+    rig.repo.upsert_bars_1m(bars(T0, 24 * 60))  # 回补补上了头一天
+    for minute in range(122, 142, 2):
+        rig.feed(woke + minute * MIN)
+        rig.run(woke + minute * MIN)
+    assert [rig.outcome(event, h) is not None for h in (1, 4, 24)] == [True] * 3
+    assert set(rig.gave_up()) == {(event.id, 72)}  # 过了观察期还缺的才是真缺
+
+
+@pytest.mark.parametrize(
+    ("interval_s", "gaps"), [(3600, [HOUR]), (60, [*[MIN] * 100, 30 * MIN])],
+    ids=["long-cycle", "naps-every-two-hours"],
+)  # fmt: skip
+def test_the_verdict_is_not_postponed_forever(
+    rig: Rig, interval_s: int, gaps: list[int], caplog: pytest.LogCaptureFixture
+) -> None:
+    """主周期很长、或每用一个多小时就合一次盖：短睡的缺口醒来就补齐，不能让结论永远等下去。"""
+    rig.settings = rig.settings.model_copy(update={"interval_s": interval_s})
+    rig.restart()
+    event = sentinel(TRIGGER)
+    rig.run(TRIGGER, [event])
+    now, wait = due(TRIGGER, 1) + 47 * HOUR, itertools.cycle(gaps)
+    while now < due(TRIGGER, 1) + 53 * HOUR:
+        rig.feed(now)
+        rig.run(now)
+        now += next(wait)
+    assert (event.id, 1) in rig.gave_up()
+    assert caplog.messages.count("outcome_give_up") == len(rig.gave_up())  # 真放弃才说，只说一次
+
+
+def test_a_failed_read_right_after_waking_does_not_forget_the_sleep(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    event = sentinel(TRIGGER)
+    rig.run(TRIGGER, [event])
+    woke = due(TRIGGER, 72) + 60 * HOUR
+    rig.feed(woke)
+
+    def broken(*args: Any) -> Any:
+        raise StorageError("读不到")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rig.repo, "bar_1m_bounds", broken)
+        with pytest.raises(StorageError):
+            rig.run(woke)
+    rig.run(woke + MIN)
+    assert rig.gave_up() == {}
+
+
 # ---------------------------------------------------------------- 配置与装配
 @pytest.mark.parametrize(
     "changes", [{"min_n": 20}, {"ok_n": 90}, {"max_rows": MAX_STATS_ROWS + 1}], ids=str
@@ -203,6 +280,7 @@ def test_a_store_that_cannot_mark_rebuilt_events_is_reported_not_guessed(
         def __init__(self, repo: MarketRepo) -> None:
             self.sentinel_events = repo.sentinel_events
             self.bars_1m = repo.bars_1m
+            self.bar_1m_bounds = repo.bar_1m_bounds
 
     rig.repo.insert_sentinel_events([sentinel(T0)])
     plain: Any = Plain(rig.repo)

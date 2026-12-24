@@ -116,13 +116,10 @@ class PanelRepo:
 
     def factor_row(self, ts_ms: int) -> tuple[FactorValue, ...]:
         """某一格上已落库的全部因子取值，按 `(factor_id, version)` 升序；没有为空。"""
-        stmt = (
-            select(_F)
-            .where(_F.c.symbol == self.symbol, _F.c.ts_ms == ts_ms)
-            .order_by(_F.c.factor_id, _F.c.version)
-        )
+        # 不让 SQL 排序：主键以 factor_id 打头，SQLite 会为了省一次排序去扫这个币种的全部行
+        stmt = select(_F).where(_F.c.symbol == self.symbol, _F.c.ts_ms == ts_ms)
         rows = self._db.read("p4_factor_row", lambda conn: list(conn.execute(stmt)))
-        return tuple(_factor(row) for row in rows)
+        return tuple(sorted(map(_factor, rows), key=lambda v: (v.factor_id, v.version)))
 
     def factor_series(
         self, factor_id: str, version: int, start_ms: int, end_ms: int, *, official_only: bool

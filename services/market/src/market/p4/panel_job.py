@@ -1,11 +1,15 @@
 """因子面板任务（规格 3.5）：每个整点后算一行，写 `p4_factor_values`。
 
-**算哪几格**：当前整点，加上它所属的正式格（UTC 0 / 4 / 8 / 12 / 16 / 20）——启动晚了、正式格还没算过
-时补上。更早错过的正式格不补：快照类序列当时没记下来，事后补出来的一行大半是缺口，留成缺格更诚实。
+**算哪几格**：正式格（UTC 0 / 4 / 8 / 12 / 16 / 20）与当前整点的预览。
 
-**什么时候算**：过了 `MARKET_P4_PANEL_SETTLE_S`，并且这一小时的输入到齐了——P2 已就绪（否则 1m 条
-还在回补），结构序列也已经写到或放弃了这一格。正式值只算一次、不回头改，宁可晚几分钟；但最迟拖到
-这个整点结束前两轮，再等就要错过了，那时缺什么就如实记缺什么。
+- 正式格一轮到就记在账上（`owed_slots`），输入到齐了再算；电脑合着盖子时可能晚几个小时，过了这一格
+  也照样补上。先欠的先算：后一格的标准化基线要用到前一格。
+- 从头到尾一轮都没跑过的正式格不补：快照类序列当时没记下来，事后补出来的一行大半是缺口，留成缺格
+  更诚实。预览错过了也不补。
+
+**什么时候算**：过了 `MARKET_P4_PANEL_SETTLE_S`，并且这一格的输入到齐了——P2 已就绪（否则 1m 条
+还在回补），结构序列也已经写到或放弃了这一格。正式值只算一次、不回头改，宁可晚一点。输入一直不来
+也有个头：正式格等满 `patience` 轮，预览等到这个整点结束前两轮，那时缺什么就如实记缺什么。
 
 落库的行就是基线与评分的依据。已经完整落库的格不重算：事后修订的 K 线不许改写当时的读数。
 """
@@ -22,6 +26,7 @@ from typing import Final
 from common.logging import get_logger
 from market.config import Settings
 from market.p4.api import NOTHING, CycleCtx, JobResult, P4Deps
+from market.p4.owed_slots import OwedSlots, owed_slots
 from market.p4.storage import P4Store
 from market.p4.structure_feed import CURSOR_KEY
 from quant.asof import AsOf
@@ -47,10 +52,17 @@ _SPARE_CYCLES: Final = 2
 
 @dataclass(frozen=True, slots=True)
 class PanelTiming:
-    """时机，都从整点起算，毫秒：`settle_ms` 之后开始算，`deadline_ms` 之后不再等输入。"""
+    """时机。
+
+    Attributes:
+        settle_ms: 整点之后多久开始算，毫秒。
+        deadline_ms: 整点之后多久，预览就不再等输入，毫秒。
+        patience: 正式格最多等几轮。
+    """
 
     settle_ms: int
     deadline_ms: int
+    patience: int
 
 
 def hour_grid(now_ms: int) -> int:
@@ -87,7 +99,7 @@ def stored_row(store: P4Store, factors: FactorSet, ts_ms: int) -> PanelRow | Non
 
 
 class PanelJob:
-    """见模块说明。只在计算线程里用，不加锁。游标只在内存里：重启后按库里有没有那一格判断。"""
+    """见模块说明。只在计算线程里用，不加锁。除了欠账，进度只在内存里：重启后按库里有没有那一格判断。"""
 
     name = "panel"
 
@@ -101,40 +113,90 @@ class PanelJob:
         self._factors = factors
         self._timing = timing
         self._monotonic = monotonic
+        self._owed = OwedSlots(timing.patience)
+        self._noticed: int | None = None
         self._cursor = -1
 
     def due(self, now_ms: int) -> bool:
-        """本小时还没算过，且过了面板延迟。"""
+        """有正式格欠着、刚轮到新的正式格，或者本小时的预览该算了。"""
+        slot_ms = official_of(now_ms)
+        if self._noticed != slot_ms or self._owed.slots(slot_ms):
+            return True
         grid_ms = hour_grid(now_ms)
-        return grid_ms > self._cursor and now_ms - grid_ms >= self._timing.settle_ms
+        return grid_ms > self._cursor and self._settled(grid_ms, now_ms)
 
     def run(self, ctx: CycleCtx, deps: P4Deps) -> JobResult:
-        """算缺的格并落库；输入没到齐就等下一轮。面板本身不出块。"""
-        grid_ms = hour_grid(ctx.now_ms)
-        if not self._ready(ctx, deps.store, grid_ms):
-            return NOTHING
-        slot_ms = official_of(grid_ms)
-        self._report_gap(deps.store, slot_ms)
-        # 正式格在前：当前整点的标准化基线要用到它
-        for ts_ms in sorted({slot_ms, grid_ms}):
-            if stored_row(deps.store, self._factors, ts_ms) is None:
-                self._compute(ts_ms, ctx.now_ms, deps)
-        self._cursor = grid_ms
+        """先算欠着的正式格，都清了再算当前整点；输入没到齐就等下一轮。面板本身不出块。"""
+        now_ms, grid_ms = ctx.now_ms, hour_grid(ctx.now_ms)
+        self._notice(deps.store, now_ms)
+        self._owed.tick(official_of(now_ms))
+        for slot_ms in self._owed.slots(official_of(now_ms)):
+            if not self._official_ready(slot_ms, ctx, deps.store):
+                return NOTHING
+            self._pay(slot_ms, now_ms, deps)
+        if self._settled(grid_ms, now_ms) and self._preview_ready(grid_ms, ctx, deps.store):
+            self._fill(grid_ms, now_ms, deps)
+            self._cursor = grid_ms
         return NOTHING
 
-    def _ready(self, ctx: CycleCtx, store: P4Store, grid_ms: int) -> bool:
-        cursor = store.kv_get(CURSOR_KEY)
-        fed = cursor is not None and int(cursor) >= grid_ms
-        if ctx.step is not None and fed:
-            return True
-        late_ms = ctx.now_ms - grid_ms
-        state = {"grid_ms": grid_ms, "late_ms": late_ms, "p2_ready": ctx.step is not None,
-                 "structure_cursor": cursor}  # fmt: skip
-        if late_ms < self._timing.deadline_ms:
-            _log.debug("panel_waiting", **state)
+    def _notice(self, store: P4Store, now_ms: int) -> None:
+        """刚轮到的正式格还没算过就记在账上；进程的第一轮先接上重启之前的欠账。"""
+        slot_ms = official_of(now_ms)
+        if self._noticed == slot_ms:
+            return
+        if self._noticed is None:
+            self._owed.load(store)
+        if stored_row(store, self._factors, slot_ms) is None:
+            self._owed.add(store, slot_ms, now_ms)
+        self._noticed = slot_ms
+        if ahead := [owed_ms for owed_ms in owed_slots(store) if owed_ms > slot_ms]:
+            _log.warning("panel_slots_ahead_of_clock", slot_ms=slot_ms, now_ms=now_ms, ahead=ahead)
+
+    def _settled(self, ts_ms: int, now_ms: int) -> bool:
+        return now_ms - ts_ms >= self._timing.settle_ms
+
+    def _official_ready(self, slot_ms: int, ctx: CycleCtx, store: P4Store) -> bool:
+        if not self._settled(slot_ms, ctx.now_ms):
             return False
-        _log.warning("panel_inputs_not_ready", **state)
-        return True
+        overdue = self._owed.overdue(slot_ms, ctx.now_ms)
+        return self._ready(slot_ms, ctx, store, overdue, rounds=self._owed.rounds(slot_ms))
+
+    def _preview_ready(self, grid_ms: int, ctx: CycleCtx, store: P4Store) -> bool:
+        overdue = ctx.now_ms - grid_ms >= self._timing.deadline_ms
+        return self._ready(grid_ms, ctx, store, overdue)
+
+    def _ready(
+        self, ts_ms: int, ctx: CycleCtx, store: P4Store, overdue: bool, **waited: int
+    ) -> bool:
+        """这一格的输入到齐了，或者不再等了。"""
+        cursor = store.kv_get(CURSOR_KEY)
+        if ctx.step is not None and cursor is not None and int(cursor) >= ts_ms:
+            return True
+        state = {"grid_ms": ts_ms, "late_ms": ctx.now_ms - ts_ms, "p2_ready": ctx.step is not None,
+                 "structure_cursor": cursor, **waited}  # fmt: skip
+        if overdue:
+            _log.warning("panel_inputs_not_ready", **state)
+        else:
+            _log.debug("panel_waiting", **state)
+        return overdue
+
+    def _pay(self, slot_ms: int, now_ms: int, deps: P4Deps) -> None:
+        """算一格欠账。怎么算都出错的，等满时限就划掉：不能让它挡住后面的格。"""
+        try:
+            self._fill(slot_ms, now_ms, deps)
+        except Exception:
+            if self._owed.overdue(slot_ms, now_ms):
+                _log.error("panel_slot_dropped", slot_ms=slot_ms, now_ms=now_ms,
+                           rounds=self._owed.rounds(slot_ms))  # fmt: skip
+                self._owed.pay(deps.store, slot_ms, now_ms)
+            raise
+        self._owed.pay(deps.store, slot_ms, now_ms)
+
+    def _fill(self, ts_ms: int, now_ms: int, deps: P4Deps) -> None:
+        """还没落库就算。"""
+        if stored_row(deps.store, self._factors, ts_ms) is None:
+            self._report_gap(deps.store, official_of(ts_ms))
+            self._compute(ts_ms, now_ms, deps)
 
     def _report_gap(self, store: P4Store, slot_ms: int) -> None:
         """上次算到现在之间错过的正式格：只记日志，不补。"""
@@ -164,11 +226,12 @@ def build_job(settings: Settings, store: P4Store) -> PanelJob:
     Raises:
         RulesError: 因子集读不到或内容有误。
     """
-    settle_ms = settings.p4_panel_settle_s * _MS_PER_S
-    deadline_ms = HOUR_MS - _SPARE_CYCLES * settings.interval_s * _MS_PER_S
-    timing = PanelTiming(settle_ms, max(settle_ms, deadline_ms))
+    settle_ms, cycle_ms = settings.p4_panel_settle_s * _MS_PER_S, settings.interval_s * _MS_PER_S
+    deadline_ms = max(settle_ms, HOUR_MS - _SPARE_CYCLES * cycle_ms)
+    timing = PanelTiming(settle_ms, deadline_ms, max(1, deadline_ms // cycle_ms))
     factors = load_factors(settings.p4_rules_dir)
     _log.info("panel_job_built", factor_set_version=factors.factor_set_version,
               factors=len(factors.factors), settle_ms=timing.settle_ms,
-              deadline_ms=timing.deadline_ms, latest_ms=store.latest_factor_ts())  # fmt: skip
+              deadline_ms=timing.deadline_ms, patience=timing.patience,
+              latest_ms=store.latest_factor_ts())  # fmt: skip
     return PanelJob(factors, timing)

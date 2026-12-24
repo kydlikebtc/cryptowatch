@@ -32,7 +32,7 @@ class SuspectTaskRules(RuleModel):
 
     rule_version: str = Field(min_length=1)
     panel_wait_min: PosInt = Field(
-        description="4H 收盘后最多等因子面板多少分钟；面板最迟拖到整点结束前，要比 60 大一点"
+        description="4H 收盘后最多等因子面板多少分钟，要比 60 大一点；面板任务记着还欠的格另等"
     )
     bars_per_cycle: PosInt = Field(description="一轮最多补算多少根 4H 条，免得首次启动卡住主循环")
 

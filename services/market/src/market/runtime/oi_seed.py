@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from bisect import bisect_left
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Final
@@ -28,13 +28,16 @@ from market.ports import Collector, OiHistorySource, Store
 from market.ports_p5 import OI_PERIOD_MS, OiPeriod
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS, Tuning
 
-__all__ = ["OiSeeder"]
+__all__ = ["OiFilled", "OiSeeder"]
 
 _log = get_logger(__name__)
 _FIVE_MIN: Final[OiPeriod] = "5m"
 _HOURLY: Final[OiPeriod] = "1h"
 _S: Final = 1000
 _PCT: Final = 100.0
+
+OiFilled = Callable[[Venue, Sequence[int]], None]
+"""一家刚补写了哪些时刻的未平仓量。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +113,11 @@ class OiSeeder:
         symbol: str,
         clock: Clock,
         tuning: Tuning,
+        *,
+        filled: OiFilled | None = None,
     ) -> None:
+        """`filled` 在每家写库之后调用（事件循环线程）；没写进东西不调用。"""
+        self._filled = filled
         self._sources: tuple[tuple[Venue, OiHistorySource], ...] = tuple(
             (item.venue, item) for item in collectors if isinstance(item, OiHistorySource)
         )
@@ -159,6 +166,8 @@ class OiSeeder:
         rows = tuple({s.ts_ms: s for s in history if s.ts_ms in wanted}.values())
         written = await asyncio.to_thread(self._store.insert_oi, rows) if rows else 0
         self._finish(venue, plan, pair, rows, written)
+        if written and self._filled is not None:
+            self._filled(venue, [snap.ts_ms for snap in rows])
 
     # ------------------------------------------------------------ 找断档、取数
     def _plan(self, have: Sequence[OiSnap], memory: _Memory, start_ms: int, now_ms: int) -> _Plan:

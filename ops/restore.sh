@@ -340,7 +340,8 @@ report_done() {
     log warning "restore.relay_reverted" \
       "hint=中继库回到了 ${LABEL} 这份备份的状态：此后做过的吊销、延期、踢人与新发的订阅码都已回退，需要的请重新操作"
   fi
-  log info "restore.done" "label=${LABEL}" "names=${NAMES[*]}" "hint=现在可以启动服务：docker compose -f ops/compose.yml up -d"
+  log info "restore.done" "label=${LABEL}" "names=${NAMES[*]}" \
+    "hint=平时恢复：现在可以启动服务 docker compose -f ops/compose.yml up -d --no-build；正在回滚版本：先别启动，接着做 README「更新版本」回滚的第 2 步，否则新版会把刚恢复的库再升级一遍"
 }
 
 fail() {

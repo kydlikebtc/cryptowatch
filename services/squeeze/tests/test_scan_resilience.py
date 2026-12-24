@@ -15,9 +15,11 @@ import respx
 
 from common.clock import FixedClock
 from contract import SqueezeRules
+from squeeze.app import OUTAGE_RETRY_S
 from squeeze.attribution import BackfillConfig
+from squeeze.collecting import ScanBudget
 from squeeze.collectors import CollectorSettings, build_binance_collector
-from squeeze.scan import ScanBudget, run_scan
+from squeeze.scan import SourcesDownError, run_scan
 from squeeze.storage import SqueezeRepo, create_db_engine
 from squeeze.testing import FakeCollector, make_scenario
 
@@ -59,7 +61,8 @@ def _settings() -> CollectorSettings:
 
 
 def _mock_healthy_round(exchange_info: httpx.Response | None = None) -> None:
-    """全市场与现货清单正常；深扫各子项按「合约不存在」返回 400（不影响数据源健康）。
+    """全市场与现货清单正常；深扫只有持仓量取得到，其余子项按「合约不存在」返回 400
+    （不影响数据源健康）。
 
     `exchange_info` 给了就只把 exchangeInfo 换成它（其余端点照常）。
     """
@@ -70,6 +73,7 @@ def _mock_healthy_round(exchange_info: httpx.Response | None = None) -> None:
     respx.get(f"{FAPI}/fapi/v1/premiumIndex").respond(json=_load("premiumIndex"))
     respx.get(f"{FAPI}/fapi/v1/fundingInfo").respond(json=_load("fundingInfo"))
     respx.get(f"{SPOT}/api/v3/exchangeInfo").respond(json=_load("spot_exchangeInfo"))
+    respx.get(f"{FAPI}/fapi/v1/openInterest").respond(json=_load("openInterest_BTCUSDT"))
     respx.route(host="fapi.binance.com").respond(400, json=_load("error_bad_symbol"))
 
 
@@ -91,10 +95,11 @@ async def _health_after_failure(
                 _mock_healthy_round(failure)
             else:
                 _mock_all(failure)
-            second = await run_scan([collector], repo, rules, FixedClock(NOW), CFG)
+            with pytest.raises(SourcesDownError) as down:
+                await run_scan([collector], repo, rules, FixedClock(NOW), CFG)
     finally:
         await collector.aclose()
-    return first.core.data_health[0], second.core.data_health[0]
+    return first.core.data_health[0], down.value.core.data_health[0]
 
 
 @pytest.mark.parametrize(
@@ -133,10 +138,11 @@ async def test_real_collector_first_round_failure_reports_real_reason(
     try:
         with respx.mock:
             _mock_all(httpx.Response(403))
-            result = await run_scan([collector], repo, rules, FixedClock(NOW), CFG)
+            with pytest.raises(SourcesDownError) as down:
+                await run_scan([collector], repo, rules, FixedClock(NOW), CFG)
     finally:
         await collector.aclose()
-    (health,) = result.core.data_health
+    (health,) = down.value.core.data_health
     assert health.ok is False
     assert health.error is not None
     assert "尚未发出请求" not in health.error
@@ -218,3 +224,33 @@ async def test_deep_scan_stops_hitting_a_banned_host() -> None:
     assert route.call_count <= 2  # 只有最先并发出去的两个共享请求真正出网
     assert health.ok is False
     assert "418" in (health.error or "")
+
+
+@respx.mock
+async def test_early_retries_do_not_knock_on_a_banned_host(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    """一所都采不到时约一分钟就重试：封禁记录跨轮保留，封禁期内的重试一个请求都不出网。"""
+    route = respx.route(host__in=["fapi.binance.com", "api.binance.com"]).respond(
+        418, headers={"Retry-After": "7200"}
+    )
+    clock = _TickingClock(NOW)
+    collector = build_binance_collector(_settings(), clock=clock, sleep=_no_sleep)
+    counts: list[int] = []
+    try:
+        for _ in range(4):
+            with pytest.raises(SourcesDownError):
+                await run_scan([collector], repo, rules, clock, CFG)
+            counts.append(route.call_count)
+            clock.now += int(OUTAGE_RETRY_S * 1000)
+    finally:
+        await collector.aclose()
+    assert counts == [counts[0]] * 4
+
+
+class _TickingClock:
+    def __init__(self, now: int) -> None:
+        self.now = now
+
+    def now_ms(self) -> int:
+        return self.now

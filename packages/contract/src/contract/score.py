@@ -233,7 +233,9 @@ class ScoreBlock(FrozenModel):
     factor_set_version: str = Field(min_length=1)
     live: ScoreView
     shadow: ScoreView | None = Field(description="没有影子版本为 null")
-    preview: ScorePreview | None = Field(description="最近整点正好是正式格时为 null")
+    preview: ScorePreview | None = Field(
+        description="最近整点正好是正式格、或那个整点的面板还没算好时为 null"
+    )
     history: tuple[ScorePoint, ...] = Field(
         max_length=MAX_SCORE_HISTORY, description="线上版本近 30 日正式值，按 ts_ms 升序"
     )

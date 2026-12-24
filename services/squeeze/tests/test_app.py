@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
 import logging
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,13 +14,14 @@ import pytest
 import respx
 
 from common.clock import FixedClock
-from contract import SqueezeRules, parse_squeeze_envelope
+from contract import SqueezeRules, parse_core_envelope, parse_squeeze_envelope
 from squeeze import wiring
-from squeeze.app import App, run_cycle
+from squeeze.app import OUTAGE_RETRY_S, App, run_cycle, run_round
 from squeeze.attribution import BackfillConfig
+from squeeze.collecting import ScanBudget
 from squeeze.config import Settings
 from squeeze.publisher import PublishConfig, Publisher
-from squeeze.scan import ScanBudget
+from squeeze.status import StatusFile
 from squeeze.storage import RunRecord, SignalDraft, SqueezeRepo, StorageError, create_db_engine
 from squeeze.testing import make_scenario, mark_observed
 
@@ -149,6 +152,50 @@ async def test_round_interrupted_while_publishing_is_made_up_by_the_next_one(
         assert (await run_cycle(app)).published is True
     sent = parse_squeeze_envelope(route.calls[-2].request.content)
     assert [row.id for row in sent.payload.signals] == [str(s.id) for s in saved]
+
+
+def _posted(router: respx.MockRouter) -> list[str]:
+    return [call.request.url.path.rsplit("/", 1)[-1] for call in router.calls]
+
+
+async def test_outage_reports_the_sources_but_leaves_the_board_alone(
+    repo: SqueezeRepo, rules: SqueezeRules, respx_mock: respx.MockRouter, tmp_path: Path
+) -> None:
+    """两所都连不上：页面上的榜单不动（它的生成时刻不变，会照常变成「过期」），只如实报数据源断开。"""
+    respx_mock.post(url__startswith=RELAY).mock(return_value=httpx.Response(204))
+    path = tmp_path / "s.json"
+    async with httpx.AsyncClient() as client:
+        app = _app(repo, rules, client, status=StatusFile(path))
+        assert await run_round(app) is None
+        board = repo.load_candidates()
+        dead = tuple(
+            dataclasses.replace(c, fail=frozenset({"fetch_universe"})) for c in make_scenario(NOW)
+        )
+        later = NOW + ROUND_MS
+        down = dataclasses.replace(app, collectors=dead, clock=FixedClock(later))
+        assert await run_round(down) == OUTAGE_RETRY_S
+    assert _posted(respx_mock) == ["squeeze", "core", "core"]
+    core = parse_core_envelope(respx_mock.calls.last.request.content)
+    assert core.generated_ms == later
+    assert [h.ok for h in core.payload.data_health] == [False, False]
+    assert repo.load_candidates() == board
+    assert json.loads(path.read_text("utf-8")) == {
+        "cycle_ms": later,
+        "collected_ms": NOW,
+        "published_ms": later,
+    }
+
+
+async def test_one_working_exchange_keeps_the_usual_pace(
+    repo: SqueezeRepo, rules: SqueezeRules, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.post(url__startswith=RELAY).mock(return_value=httpx.Response(204))
+    binance, okx = make_scenario(NOW)
+    broken = dataclasses.replace(binance, fail=frozenset({"fetch_universe"}))
+    async with httpx.AsyncClient() as client:
+        app = dataclasses.replace(_app(repo, rules, client), collectors=(broken, okx))
+        assert await run_round(app) is None
+    assert _posted(respx_mock) == ["squeeze", "core"]
 
 
 def test_retention_covers_the_longest_stats_period(

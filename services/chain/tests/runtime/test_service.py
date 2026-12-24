@@ -140,12 +140,12 @@ async def test_big_trade_windows_wait_a_minute_in_the_real_wiring() -> None:
     assert reported() == [f"big_taker_trade:buy:{NOW_MS - 15 * MINUTE_MS}"]
 
 
-async def test_overdue_outcomes_are_given_up_only_after_an_hour_of_good_market_data() -> None:
+async def test_overdue_outcomes_are_given_up_only_after_two_hours_of_good_market_data() -> None:
     clock, store = clock_at(130_000), MemoryChainStore()
     app = make_app(clock, store, FakePublisher())
     old = build_chain_sentinel_events()[0].model_copy(update={"ts_ms": NOW_MS - 20 * 24 * HOUR_MS})
     store.insert_sentinel_events([old])
-    for minutes, windows in ((0, 0), (59, 0), (1, 4)):
+    for minutes, windows in ((0, 0), (60, 0), (59, 0), (1, 4)):
         clock.advance(minutes * MINUTE_MS)
         app.sources.market.bars = bars(clock.now_ms())  # type: ignore[attr-defined]
         await app.service.stats_round()

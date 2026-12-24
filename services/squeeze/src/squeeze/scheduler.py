@@ -32,7 +32,7 @@ def next_delay_s(started_ms: int, now_ms: int, interval_s: float) -> float:
 
 
 async def run_forever(
-    job: Callable[[], Awaitable[object]],
+    job: Callable[[], Awaitable[float | None]],
     *,
     interval_s: float,
     clock: Clock,
@@ -41,16 +41,27 @@ async def run_forever(
 ) -> int:
     """循环执行 `job` 直到 `stop` 被置位；返回开始过的轮数（含被停机打断的那一轮）。
 
+    `job` 返回秒数表示这一轮没成、想提前重试：从这一轮**结束**起等这么久，但不超过一个周期。
+    返回 None 或抛异常都按周期来。
     `stop` 在一轮途中置位时取消这一轮，最多等它收尾 `cancel_grace_s` 秒，然后正常返回。
     """
     rounds = 0
     while not stop.is_set():
         started_ms = clock.now_ms()
         rounds += 1
-        if not await _run_round(job, rounds, stop, cancel_grace_s):
+        finished, retry_in_s = await _run_round(job, rounds, stop, cancel_grace_s)
+        if not finished:
             break
-        delay_s = next_delay_s(started_ms, clock.now_ms(), interval_s)
-        _log.info("round_done", round=rounds, next_in_s=round(delay_s, 1))
+        if retry_in_s is None:
+            delay_s = next_delay_s(started_ms, clock.now_ms(), interval_s)
+        else:
+            delay_s = min(retry_in_s, interval_s)
+        _log.info(
+            "round_done",
+            round=rounds,
+            next_in_s=round(delay_s, 1),
+            early_retry=retry_in_s is not None,
+        )
         try:
             await asyncio.wait_for(stop.wait(), timeout=delay_s)
         except TimeoutError:
@@ -60,12 +71,15 @@ async def run_forever(
 
 
 async def _run_round(
-    job: Callable[[], Awaitable[object]], round_no: int, stop: asyncio.Event, cancel_grace_s: float
-) -> bool:
-    """让一轮与停机信号赛跑；跑完（含失败）返回 True，被停机打断返回 False。"""
+    job: Callable[[], Awaitable[float | None]],
+    round_no: int,
+    stop: asyncio.Event,
+    cancel_grace_s: float,
+) -> tuple[bool, float | None]:
+    """让一轮与停机信号赛跑，返回（是否跑完，`job` 的返回值）。失败也算跑完，返回值为 None。"""
 
-    async def call() -> None:
-        await job()
+    async def call() -> float | None:
+        return await job()
 
     running = asyncio.create_task(call(), name=f"round:{round_no}")
     stopping = asyncio.create_task(stop.wait(), name="round_stop")
@@ -78,9 +92,9 @@ async def _run_round(
         if not finished:
             reason = "stop" if stop.is_set() else "cancelled"
             await _interrupt(running, round_no, reason, cancel_grace_s)
-        _log_failure(running, round_no, interrupted=not finished)
+        retry_in_s = _settle(running, round_no, interrupted=not finished)
         await asyncio.gather(stopping, return_exceptions=True)
-    return finished
+    return finished, retry_in_s
 
 
 async def _interrupt(
@@ -104,11 +118,14 @@ async def _interrupt(
     )
 
 
-def _log_failure(running: asyncio.Task[Any], round_no: int, *, interrupted: bool) -> None:
-    """一轮以异常结束时记日志；单轮失败不影响下一轮，也不影响停机。"""
+def _settle(
+    running: asyncio.Task[float | None], round_no: int, *, interrupted: bool
+) -> float | None:
+    """取这一轮的返回值；以异常结束时记日志，不影响下一轮，也不影响停机。"""
     if not running.done() or (interrupted and running.cancelled()):
-        return  # 已放弃，或就是我们取消的
+        return None  # 已放弃，或就是我们取消的
     try:
-        running.result()
+        return running.result()
     except (Exception, asyncio.CancelledError):  # 没人取消却冒出来的取消，也只算这一轮失败
         _log.exception("round_failed", round=round_no, interrupted=interrupted)
+        return None

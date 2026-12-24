@@ -60,6 +60,7 @@ class P4Link:
             blocks=MappingProxyType(dict(blocks)),
             step=None if p2 is None else p2.step,
             new_events=() if p2 is None else p2.new_events,
+            catching_up=p2 is not None and p2.catching_up,
         )
         out = await asyncio.to_thread(self._runtime.on_cycle, ctx)
         self._cadences = out.cadences

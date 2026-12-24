@@ -26,8 +26,10 @@ class SqueezeStatus:
 
     Attributes:
         cycle_ms: 最近一轮结束的时刻（只说明主循环还在转）。
-        collected_ms: 最近一次**采集成功**的那一轮：至少有一个交易所评出了合约；还没有过为 None。
-        published_ms: 最近一次**全部块发布成功**的那一轮；还没有过为 None。
+        collected_ms: 最近一次**采集成功**的那一轮：至少有一个交易所评出了合约，或全市场正常、
+            只是没有合约入围；还没有过为 None。
+        published_ms: 最近一次**该发的块全部发布成功**的那一轮；还没有过为 None。一所都没采到的
+            那轮只该发数据源状态：发出去了也算，「没采到」由 `collected_ms` 反映。
     """
 
     cycle_ms: int

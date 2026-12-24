@@ -133,6 +133,7 @@ class MarketWatch:
     """跨轮看着行情库：缺失、落后、恢复各记一次日志，并给出能不能下「放弃」的结论。
 
     行情服务停机几天后重启，最新一根先到、历史随后才补齐；刚恢复就放弃会白白丢掉那段样本。
+    整台机器休眠几天也一样，而且两个进程都不知道自己停过：两次查看隔得太久就当作刚恢复。
     """
 
     def __init__(self, market: MarketReader, symbol: str, *, max_lag_ms: int, hold_ms: int) -> None:
@@ -141,10 +142,12 @@ class MarketWatch:
         self._max_lag_ms = max(max_lag_ms, _MIN_LAG_MS)
         self._hold_ms = hold_ms
         self._fresh_since_ms: int | None = None
+        self._looked_ms: int | None = None
         self._down = False
 
     def look(self, now_ms: int) -> MarketState:
         """查一次最新一根；从不抛异常。"""
+        self._note_pause(now_ms)
         try:
             latest = self._market.latest_bar_ms(PRICE_VENUE, _MARKET, self._symbol)
         except MarketDbError as exc:
@@ -162,6 +165,15 @@ class MarketWatch:
             self._fresh_since_ms = now_ms
         settled = now_ms - self._fresh_since_ms >= self._hold_ms
         return MarketState(end_ms, fresh=True, settled=settled)
+
+    def _note_pause(self, now_ms: int) -> None:
+        """两次查看隔了不止一个观察期：中间没有人看着，不能算「连续正常」。"""
+        before_ms, self._looked_ms = self._looked_ms, now_ms
+        if before_ms is None or now_ms - before_ms <= self._hold_ms:
+            return
+        self._fresh_since_ms = None
+        _log.info("outcomes_watch_paused", now_ms=now_ms, gap_ms=now_ms - before_ms,
+                  hold_ms=self._hold_ms, decision="observe_again")  # fmt: skip
 
     def passed(self, now_ms: int) -> None:
         """这一轮要读的都读到了：之前不可用的话，到这时才算恢复。"""

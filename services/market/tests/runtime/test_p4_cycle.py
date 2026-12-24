@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
+from random import Random
 from typing import Any
 
 import httpx
@@ -32,6 +33,7 @@ from market.rules.structure_model import StructureRules
 from market.runtime import cli
 from market.runtime.cycle import CycleReport, Service
 from market.runtime.p2.history import HistoryParams, load_history
+from market.runtime.p2.states import load_states
 from market.runtime.sources import Sources
 from market.runtime.testing import (
     FakeFullVenue,
@@ -380,3 +382,114 @@ async def test_hours_missed_while_the_process_was_down_are_filled_before_the_pan
     said = [record.getMessage() for record in caplog.records]
     assert said.index("structure_feed_filled") < said.index("panel_stored")
     assert "structure_feed_gap" not in said
+
+
+async def test_hours_missed_while_the_machine_was_asleep_are_filled_too(
+    stage: Stage, caplog: pytest.LogCaptureFixture
+) -> None:
+    """同一个进程从 10:00 睡到 13:10：11 / 12 / 13 点的 `p2.*` 与重启一样补上。"""
+    nap_ms = 3 * HOUR + 10 * MIN
+    with closing(open_repo("sqlite://")) as store, caplog.at_level("INFO"):
+        seed_bars(store, (NOW_MS + nap_ms - T0) // MIN)
+        service, clock = stage.open(store, connect_p4)
+        service.p4.follow(service.p2)
+        await service.run_cycle()
+        clock.advance(nap_ms)
+        await service.run_cycle()
+        found = [point.ts_ms for point in p2_series(store)["p2.range4h.in_range"]]
+    ten = NOW_MS // HOUR * HOUR
+    assert found[-3:] == [ten + n * HOUR for n in (1, 2, 3)]
+    said = [record.getMessage() for record in caplog.records]
+    assert "structure_feed_filled" in said
+    assert "structure_feed_gap" not in said
+
+
+@pytest.mark.parametrize("hangs", [False, True])
+async def test_a_night_with_the_lid_closed_loses_neither_blocks_nor_hours(
+    stage: Stage, structure_rules: StructureRules, hangs: bool
+) -> None:
+    """合着盖子每 13 分钟醒一下、只跑一轮，早上开盖：每一轮都出箱体与哨兵，每个整点都留下记录，
+
+    最后的状态与一夜没睡的机器完全一样。`hangs`：有一家交易所连不上，叫过的回补一直跑不完。
+    """
+    wakes, morning_ms = 24, NOW_MS + 24 * 13 * MIN
+    last_ms = morning_ms + 15 * MIN
+    with closing(open_repo("sqlite://")) as store:
+        seed_bars(store, (last_ms - T0) // MIN)
+        service, clock = stage.open(store, connect_p4)
+        assert service.p2 is not None
+        service.p4.follow(service.p2)
+        await service.run_cycle()
+        service.p2_wait = False
+        service.p2.hold = lambda: hangs
+        for wake in range(1, wakes + 16):
+            clock.advance(13 * MIN if wake <= wakes else MIN)
+            report = await service.run_cycle()
+            assert (wake, {"range", "sentinels"} <= set(report.blocks)) == (wake, True)
+        found = [point.ts_ms for point in p2_series(store)["p2.range4h.in_range"]]
+        slept, frozen = load_states(store, structure_rules), service.p2.pipeline.frozen
+    ten = NOW_MS // HOUR * HOUR
+    hours = (last_ms - ten) // HOUR
+    assert found[-hours:] == [ten + n * HOUR for n in range(1, hours + 1)]
+    assert not frozen
+    with closing(open_repo("sqlite://")) as store:
+        seed_bars(store, (last_ms - T0) // MIN)
+        service, clock = stage.open(store, connect_p4)
+        for _ in range((last_ms - NOW_MS) // (3 * MIN) + 1):
+            await service.run_cycle()
+            clock.advance(3 * MIN)
+        awake = load_states(store, structure_rules)
+    assert slept is not None
+    assert slept == awake
+
+
+def uneven(seed: int, longest: int) -> list[int]:
+    """十个小时左右、长短不一的间隔，分钟。"""
+    rng, gaps = Random(seed), list[int]()  # noqa: S311 - 只要可复现，不涉及安全
+    while sum(gaps) < 600:
+        gaps.append(rng.randint(13, longest))
+    return gaps
+
+
+NIGHTS = {
+    "every_30": [30] * 20, "every_66": [66] * 9, "every_100": [100] * 6, "every_140": [140] * 5,
+    "uneven_a": uneven(1, 140), "uneven_b": uneven(2, 140), "uneven_c": uneven(3, 90),
+    "one_long_sleep": [9 * 60 + 20], "offline_for_over_a_day": [60, 180, 27 * 60],
+    "reopened_just_after_the_hour": [102, 65, 66, 60],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("night", NIGHTS)
+async def test_a_night_of_rare_rounds_loses_no_official_slot(stage: Stage, night: str) -> None:
+    """短醒只有几秒时，60 秒的主周期要攒半小时到两个多小时才轮到一次，每一轮都在等补算。
+
+    轮到过的正式格一个不少：都有面板、有分数，而且是等到了结构因子才算的。早上开盖后恢复如常。
+    叫过的回补到下一轮之前跑完，与真实的看护一致。
+    """
+    gaps = NIGHTS[night]
+    morning_ms = NOW_MS + sum(gaps) * MIN
+    last_ms = morning_ms + 15 * MIN
+    asked, rounds = list[int](), [NOW_MS]
+    with closing(open_repo("sqlite://")) as store:
+        seed_bars(store, (last_ms - T0) // MIN)
+        service, clock = stage.open(store, connect_p4)
+        assert service.p2 is not None
+        service.p4.follow(service.p2)
+        await service.run_cycle()
+        service.p2_wait = False
+        service.p2.hold = lambda: asked[-1:] == [clock.now_ms()]
+        service.p2.refill = lambda: asked.append(clock.now_ms())
+        for gap_min in (*gaps, *[1] * 15):
+            clock.advance(gap_min * MIN)
+            rounds.append(clock.now_ms())
+            report = await service.run_cycle()
+            assert {"range", "sentinels"} <= set(report.blocks)
+        p4 = P4Store(store._db, "BTC")
+        slots = sorted({at_ms // (4 * HOUR) * 4 * HOUR for at_ms in rounds})
+        rows = {ts_ms: {v.factor_id: v for v in p4.factor_row(ts_ms)} for ts_ms in slots}
+        scored = [s.ts_ms for s in p4.scores(0, last_ms, source="live") if s.role == "live"]
+    assert all(rows.values())
+    waited = [ts_ms for ts_ms in slots if rows[ts_ms]["S_wave_phase"].reason is None]
+    assert waited == slots[1:]  # 第一格在启动之前，本来就没有结构序列
+    assert scored == slots
+    assert not service.p2.pipeline.frozen

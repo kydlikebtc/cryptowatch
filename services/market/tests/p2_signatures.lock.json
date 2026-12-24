@@ -625,6 +625,7 @@
      "sentinel_events_by_key": "(self, dedup_key: 'str', since_ms: 'int') -> 'tuple[SentinelEvent, ...]'",
      "prune_sentinel_events": "(self, cutoff_ms: 'int') -> 'int'",
      "save_calc_state": "(self, record: 'CalcStateRecord') -> 'None'",
+     "save_calc_states": "(self, records: 'Sequence[CalcStateRecord]', *, replace: 'bool' = False) -> 'None'",
      "load_calc_state": "(self, key: 'str') -> 'CalcStateRecord | None'",
      "delete_calc_states": "(self) -> 'int'",
      "record_delivery": "(self, delivery: 'Delivery') -> 'None'",

@@ -1,9 +1,9 @@
 """疑似拐点任务（规格第 6 节 / 9.3）：替换 `pivots.suspected`，每周重估组合库。
 
-每根 4H 条收盘后：等 P2 的小级 ZigZag 处理过它、因子面板也落了这一格（最多等 `panel_wait_min`），
-就冻结样本行 → 给未决的行补判定 → 到了周一就重估 → 重建要展示的内容。其余各轮只把上次的结果
-重新打进当轮的 `pivots` 块。首次启动与停机之后按顺序补算，每轮最多 `bars_per_cycle` 根，
-补完之前页面显示「正在补算」，不拿半截样本的统计出来。
+每根 4H 条收盘后：等 P2 的小级 ZigZag 处理过它、因子面板也落了这一格（最多等 `panel_wait_min`；
+面板任务记着还欠这一格时接着等，见 `owed_slots`），就冻结样本行 → 给未决的行补判定 → 到了周一就
+重估 → 重建要展示的内容。其余各轮只把上次的结果重新打进当轮的 `pivots` 块。首次启动与停机之后按
+顺序补算，每轮最多 `bars_per_cycle` 根，补完之前页面显示「正在补算」，不拿半截样本的统计出来。
 
 真值见 `suspect_truth`，样本行见 `suspect_book`，重估见 `suspect_weekly`，展示见 `suspect_view`。
 """
@@ -17,6 +17,7 @@ from common.logging import get_logger
 from contract import PivotsBlock, Suspected
 from market.config import Settings
 from market.p4.api import NOTHING, CycleCtx, JobResult, P4Deps
+from market.p4.owed_slots import is_stale, owed_slots
 from market.p4.storage import P4Store
 from market.p4.suspect_book import PANEL_FACTORS, freeze, open_book, panel_row
 from market.p4.suspect_rules import SuspectConfig, load_config
@@ -80,9 +81,10 @@ class SuspectJob:
     ) -> tuple[int, ...]:
         """可以处理的 4H 收盘时刻，升序，最多一批；前一根没好就不跳过它。"""
         wait_ms = self._config.task.panel_wait_min * MINUTE_MS
+        owed = {slot_ms for slot_ms in owed_slots(store) if not is_stale(slot_ms, now_ms)}
 
         def settled(close_ms: int) -> bool:
-            if now_ms - close_ms >= wait_ms:
+            if now_ms - close_ms >= wait_ms and close_ms not in owed:
                 return True
             row = panel_row(store, self._config.factors, close_ms)
             return row is not None and len(row.values) == len(PANEL_FACTORS)

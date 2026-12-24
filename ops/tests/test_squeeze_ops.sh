@@ -94,6 +94,8 @@ check "构建上下文放行了雷达的探活脚本" \
 check "生产模板：探活阈值 1800" same "$(value_of "${TEMPLATE}" SQUEEZE_HEALTH_MAX_AGE_S)" 1800
 check "生产模板：写明扫描间隔的下限" grep -q '不能低于 472' "${TEMPLATE}"
 check "开发模板：写明扫描间隔的下限" grep -q '不能低于 472' "${DEV_TEMPLATE}"
+check "生产模板：写明扫描间隔的上限" grep -q '不能超过 1800' "${TEMPLATE}"
+check "开发模板：写明扫描间隔的上限" grep -q '不能超过 1800' "${DEV_TEMPLATE}"
 check "开发模板：列出状态文件路径" same "$(assigned_names "${DEV_TEMPLATE}" SQUEEZE_STATUS_PATH)" SQUEEZE_STATUS_PATH
 
 shortest_interval() {
