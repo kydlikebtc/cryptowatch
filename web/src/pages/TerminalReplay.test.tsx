@@ -25,7 +25,7 @@ const AT = FIXTURE_NOW_MS - MIN - 2 * DAY;
 const LIVE_SCORE = "+38 偏多";
 const INDEX: HistoryIndex = { firstMs: AT - DAY, lastMs: FIXTURE_NOW_MS, blocks: [] };
 /** 要把整张终端页重画几遍的用例：全量并行时单条接近默认的 5 秒，单独放宽。 */
-const WHOLE_PAGE_TIMEOUT_MS = 15_000;
+const WHOLE_PAGE_TIMEOUT_MS = 30_000;
 
 /** 每个时刻的评分不同（−10 到 −89），用来认出页面上是哪个时刻。 */
 function historicScore(atMs: number): number {

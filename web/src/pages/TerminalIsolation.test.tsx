@@ -97,7 +97,10 @@ describe("外壳一层", () => {
       services: fakeServices({ market: { ...market, payload } }),
     });
     expect(await screen.findByRole("region", { name: "资金费率" })).toBeInTheDocument();
-    expect(screen.getByTestId("health-banner")).toHaveTextContent("告警条显示出错");
+    // 卡片框架先于数据出现，出错要等 market 块到了才会发生
+    await waitFor(() => {
+      expect(screen.getByTestId("health-banner")).toHaveTextContent("告警条显示出错");
+    });
     expect(screen.queryByText("页面显示出错了")).not.toBeInTheDocument();
   });
 

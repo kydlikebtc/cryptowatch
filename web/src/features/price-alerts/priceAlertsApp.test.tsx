@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -37,6 +37,10 @@ describe("到价提醒 · 整套应用", () => {
     const services = fakeServices();
     renderWithApp(<AppRoutes />, { route: "/squeeze", services });
     await screen.findByRole("heading", { name: "妖币雷达" });
+    // 标题出现时副作用未必跑完，盯价的订阅可能还没挂上；块到齐说明那一轮副作用已经跑过。
+    await waitFor(() => {
+      expect(services.blockStore.getState().squeeze.status).toBe("ready");
+    });
     tick(services, 97_400, 0);
     expect(notice()).toBeNull();
     tick(services, 97_510, 1);
