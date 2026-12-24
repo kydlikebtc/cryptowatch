@@ -116,6 +116,7 @@ check "列清单不改任何东西" test "$(files "${A}")|$(rows "${A}")" = "${b
 # ---------------------------------------------------------------- 完整恢复
 check "完整恢复成功" restore "${A}" "RELAY_CODE_PEPPER=${PEPPER_VALUE}" -- "${DAY}"
 check "四个库与块文件都回到备份时的内容" test "$(rows "${A}")" = "${OLD}"
+# shellcheck disable=SC2010 # 文件名都是脚本自己生成的，没有特殊字符
 saved="$(ls "${A}/relay" | grep -E '^relay\.db\.before-restore-[0-9]{8}T[0-9]{6}Z$' || true)"
 check "旧库按 <库>.before-restore-<UTC 时间戳> 保留" test -n "${saved}"
 check "保留的旧库打得开，内容是恢复前的" test "$(sqlite3 "${A}/relay/${saved:-none}" 'SELECT v FROM t;' 2>&1)" = "new"
@@ -130,6 +131,7 @@ check_not "胡椒不进日志" grep -q "${PEPPER_VALUE}" "${A}/log"
 
 # 紧接着再恢复一次：时间戳可能落在同一秒，先前保留的旧库不能被盖掉。
 check "马上再恢复一次成功" restore "${A}" "RELAY_CODE_PEPPER=${PEPPER_VALUE}" -- "${DAY}"
+# shellcheck disable=SC2010 # 文件名都是脚本自己生成的，没有特殊字符
 check "两次的保留件都在" test "$(ls "${A}/relay" | grep -c '^relay\.db\.before-restore-[0-9TZ]*$')" = "2"
 
 # 标准输出里的删除命令照抄就能用：拿假的 docker 执行「backup」后面那一段。
@@ -186,6 +188,7 @@ check "跳过运行检测（RESTORE_FORCE=1）时成功" restore "${D}" RESTORE_
 check_not "目标旁边没有旧的 -wal / -shm / -journal" \
   sh -c "ls '${D}/relay' '${D}/squeeze' | grep -Eq '^(relay|squeeze)\.db-(wal|shm|journal)\$'"
 check "恢复出来的是备份的内容" test "$(rows "${D}")" = "${OLD}"
+# shellcheck disable=SC2010 # 文件名都是脚本自己生成的，没有特殊字符
 saved="$(ls "${D}/relay" | grep -E '^relay\.db\.before-restore-[0-9TZ]+$' || true)"
 check "旧库连同它的 -wal 一起保留，未合并的数据没丢" test "$(sqlite3 "${D}/relay/${saved:-none}" 'SELECT v FROM t;' 2>&1)" = "in-wal"
 check "跳过检测时有告警" logged "${D}" restore.forced '"level":"warning"'

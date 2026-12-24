@@ -5,6 +5,7 @@
 P4_PASSED=0
 P4_FAILED=0
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck disable=SC2034 # 引用方用
 OPS_DIR="${REPO_DIR}/ops"
 # 需要装载各服务配置的检查用它；没有虚拟环境时由引用方跳过那几项。
 P4_PYTHON="${P4_PYTHON:-${REPO_DIR}/.venv/bin/python}"

@@ -162,7 +162,8 @@ async def test_hung_handshake_times_out() -> None:
 async def test_sends_application_heartbeats_while_the_connection_is_quiet() -> None:
     clock = ManualClock(T0)
     conn = FakeConn(clock)
-    config = replace(FAST, heartbeat_interval_s=0.01, idle_timeout_s=0.08)
+    # 两个时限拉开 50 倍：机器忙到卡顿几百毫秒时，断开之前也发得出三次心跳
+    config = replace(FAST, heartbeat_interval_s=0.01, idle_timeout_s=0.5)
     session = WsSession(
         url=URL,
         connect=FakeConnect(clock, [conn]),
@@ -175,7 +176,7 @@ async def test_sends_application_heartbeats_while_the_connection_is_quiet() -> N
     events = await _take(session, 2)  # WsOpened，随后因为一直没有应答而空闲超时
 
     assert conn.sent.count("ping") >= 3
-    assert events[1] == WsClosed("超过 0.08 秒未收到报文", None, T0)
+    assert events[1] == WsClosed("超过 0.5 秒未收到报文", None, T0)
     assert conn.closed
 
 

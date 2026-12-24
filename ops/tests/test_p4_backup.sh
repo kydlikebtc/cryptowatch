@@ -157,6 +157,7 @@ check "四个库与块文件都在以名字命名的目录里" \
   test "$(ls "${N}/backups/${NAME}" | tr '\n' ' ')" = "chain.db.gz market.db.gz relay.db.gz squeeze.db.gz "
 check_not "命名备份不另建日期目录" test -e "${N}/backups/2026-06-30"
 check_not "命名备份不做轮转" logged "${N}" rotate.start
+# shellcheck disable=SC2010 # 文件名都是脚本自己生成的，没有特殊字符
 check "命名备份不动已有的日期目录" test "$(ls "${N}/backups" | grep -v "^${NAME}\$")" = "${before}"
 content="$(cksum "${N}/backups/${NAME}/"* || true)"
 check "同名且已有产物：拒绝（2）" test "$(exit_code run_named "${N}" "${NAME}")" = "2"

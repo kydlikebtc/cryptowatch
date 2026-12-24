@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -57,7 +57,10 @@ describe("两个标签页 · 在其中一个重新授权通知", () => {
 
     await userEvent.click(clicked.notify);
     expect(clicked.notify).toHaveAttribute("aria-checked", "true");
-    expect(other.notify).toHaveAttribute("aria-checked", "true");
+    // 另一个标签页的重新渲染不在点击的等待范围里，机器忙时会晚一拍。
+    await waitFor(() => {
+      expect(other.notify).toHaveAttribute("aria-checked", "true");
+    });
     expect(other.services.syncScope.getState()).toContain("sentinels");
 
     tick(other.services, 97_510, 1);

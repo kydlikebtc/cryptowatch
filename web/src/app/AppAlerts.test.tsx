@@ -150,8 +150,9 @@ describe("全站哨兵提醒", () => {
   });
 
   it("从妖币页进回放：横幅里写明回放时不提醒", async () => {
-    renderReplay({ route: "/squeeze" });
+    const { services } = renderReplay({ route: "/squeeze" });
     await screen.findByRole("heading", { name: "妖币雷达" });
+    await settled(services); // 数据到位时骨架换成正式页面，骨架上的回放按钮随之移除：要点换好之后的那个
     await userEvent.click(screen.getByRole("button", { name: "回放" }));
     expect(await screen.findByRole("region", { name: "历史回放" })).toHaveTextContent(
       "回放时不提醒，回到实时后按你的设置恢复",

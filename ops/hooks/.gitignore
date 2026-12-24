@@ -1,0 +1,4 @@
+# 备份收尾命令（BACKUP_AFTER_COMMAND）用到的脚本与程序放在这个目录（容器里是 /hooks，只读）。
+# 只有本文件进版本库，理由同 ops/rules。
+*
+!.gitignore

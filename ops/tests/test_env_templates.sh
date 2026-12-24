@@ -131,7 +131,7 @@ else
 fi
 
 # ---------------------------------------------------------------- P3：链上服务的变量
-readonly CHAIN_DEV_VARS="CHAIN_CEX_INTERVAL_S CHAIN_CEX_VENUES CHAIN_DB_URL CHAIN_HL_ENABLED CHAIN_HTTP_PROXY CHAIN_INTERVAL_S CHAIN_MARKET_DB_URL CHAIN_RETENTION_DAYS CHAIN_RULES_DIR CHAIN_STATUS_PATH CHAIN_SYMBOL"
+readonly CHAIN_DEV_VARS="CHAIN_CEX_INTERVAL_S CHAIN_CEX_VENUES CHAIN_CONTEXT_MAX_AGE_S CHAIN_DB_URL CHAIN_HL_ENABLED CHAIN_HTTP_PROXY CHAIN_INTERVAL_S CHAIN_LIQ_CALIBRATE_INTERVAL_S CHAIN_MARKET_DB_URL CHAIN_RETENTION_DAYS CHAIN_RULES_DIR CHAIN_STATUS_PATH CHAIN_SYMBOL CHAIN_WATCHDOG_STALL_S"
 chain_names="$(grep -oE '^#? ?CHAIN_[A-Z0-9_]+=' "${OPS_DIR}/dev.env.example" | tr -d '# =' | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//' || true)"
 check "开发模板：列出本地会用到的 CHAIN_* 变量（实际：${chain_names:-无}）" test "${chain_names}" = "${CHAIN_DEV_VARS}"
 check "开发模板：只读市场库指向行情服务写的那个库" \

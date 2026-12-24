@@ -6,12 +6,13 @@
 # 用法：
 #   restore.sh                  列出可用的日期、命名备份与各自的内容，不改任何东西
 #   restore.sh <备份>           恢复四个库与块文件；<备份> 是日期 YYYY-MM-DD，或命名备份的名字
-#   restore.sh <备份> <库名…>   只恢复点名的：relay squeeze market chain blocks relay_archive
+#   restore.sh <备份> <库名…>   只恢复点名的：relay squeeze market chain blocks relay_archive market_raw
 #
 # 必填环境变量（含义同 backup.sh，缺失即报错退出）：
 #   RELAY_DB_PATH SQUEEZE_DB_PATH MARKET_DB_PATH CHAIN_DB_PATH RELAY_BLOCKS_DIR BACKUP_DIR BACKUP_SQLITE_TIMEOUT_MS
 # 可选：
 #   RELAY_ARCHIVE_DB_PATH     恢复 relay_archive 时必填
+#   MARKET_RAW_DB_PATH        恢复 market_raw 时必填
 #   RELAY_CODE_PEPPER         与备份里的指纹核对，不一致就拒绝恢复中继库
 #   RESTORE_FORCE             1 = 跳过「服务是否仍在运行」的检测；只在确认服务都已停下时用。要传进容器里：
 #                             docker compose -f ops/compose.yml --profile tools run --rm -e RESTORE_FORCE=1 backup restore.sh <备份>
@@ -52,7 +53,7 @@ target_path() {
     market) printf '%s' "${MARKET_DB_PATH}" ;;
     chain) printf '%s' "${CHAIN_DB_PATH}" ;;
     blocks) printf '%s' "${RELAY_BLOCKS_DIR%/}" ;;
-    "${ARCHIVE_NAME}") printf '%s' "${RELAY_ARCHIVE_DB_PATH}" ;;
+    *) optional_path "$1" ;;
   esac
 }
 
@@ -64,7 +65,7 @@ wants() {
 
 parse_args() {
   # parse_args <日期或名字> [库名...]：填好 NAMES，重复的只算一次。
-  local name
+  local name vars
   if ! matches "${LABEL}" "${DATE_PATTERN}" && ! matches "${LABEL}" "${NAME_PATTERN}"; then
     die_config "第一个参数必须是日期 YYYY-MM-DD 或命名备份的名字，当前为 ${LABEL}"
   fi
@@ -72,11 +73,11 @@ parse_args() {
   # shellcheck disable=SC2086 # 默认清单要按空格拆开
   if [ "$#" -eq 0 ]; then set -- ${DEFAULT_NAMES}; fi
   for name in "$@"; do
-    case " ${DEFAULT_NAMES} ${ARCHIVE_NAME} " in
+    case " ${DEFAULT_NAMES} ${OPTIONAL_DBS} " in
       *" ${name} "*) ;;
-      *) die_config "不认得的库名 ${name}，可用：${DEFAULT_NAMES} ${ARCHIVE_NAME}" ;;
+      *) die_config "不认得的库名 ${name}，可用：${DEFAULT_NAMES} ${OPTIONAL_DBS}" ;;
     esac
-    if [ "${name}" = "${ARCHIVE_NAME}" ]; then require_env RELAY_ARCHIVE_DB_PATH; fi
+    if vars="$(optional_vars "${name}")"; then require_env "${vars#* }"; fi
     if ! wants "${name}"; then NAMES+=("${name}"); fi
   done
 }

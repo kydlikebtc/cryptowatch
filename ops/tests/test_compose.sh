@@ -135,8 +135,8 @@ check "与 squeeze 用同一个写入口地址" \
 check "等中继 healthy 后再启动" expr_ok "s['market']['depends_on']['relay']['condition'] == 'service_healthy'"
 check "有自己的数据卷" \
   expr_ok "[v['source'] for v in s['market']['volumes'] if v['target'] == '/data'] == ['market_data']"
-check "数据卷不与 squeeze 共用" \
-  expr_ok "not {v['source'] for v in s['market']['volumes']} & {v['source'] for v in s['squeeze']['volumes']}"
+check "数据卷不与 squeeze 共用（规则目录是只读的宿主机目录，不算）" \
+  expr_ok "not {v['source'] for v in s['market']['volumes'] if v['type'] == 'volume'} & {v['source'] for v in s['squeeze']['volumes'] if v['type'] == 'volume'}"
 check "声明了 market_data 卷" expr_ok "'market_data' in c['volumes']"
 check "库落在数据卷里" expr_ok "s['market']['environment']['MARKET_DB_URL'] == 'sqlite:////data/market.db'"
 check "规格第 8 节的变量都传进容器" \
@@ -263,8 +263,8 @@ check "只读市场库的地址落在这个挂载里，文件名与 market 写�
   expr_ok "${cenv}['CHAIN_MARKET_DB_URL'] == s['market']['environment']['MARKET_DB_URL'].replace('/data/', '/market/')"
 check "chain 除数据卷外没有别的可写挂载" \
   expr_ok "[v['source'] for v in s['chain']['volumes'] if not v.get('read_only')] == ['chain_data']"
-check "没有别的常驻服务挂 chain 的数据卷" \
-  expr_ok "sorted(n for n, svc in s.items() if any(v['source'] == 'chain_data' for v in svc.get('volumes') or [])) == ['backup', 'chain']"
+check "chain 的数据卷另外只有备份与 market 挂着，market 是只读（P6）" \
+  expr_ok "{n: [v.get('read_only', False) for v in svc.get('volumes') or [] if v['source'] == 'chain_data'] for n, svc in s.items() if any(v['source'] == 'chain_data' for v in svc.get('volumes') or [])} == {'backup': [False], 'chain': [False], 'market': [True]}"
 check "沿用容器加固（chain）" \
   expr_ok "s['chain']['read_only'] is True and s['chain']['cap_drop'] == ['ALL'] and 'no-new-privileges:true' in s['chain']['security_opt']"
 check "chain 的健康检查启用且调用自己的探活脚本" \
@@ -282,8 +282,10 @@ readonly CHAIN_SPEC_VARS="CHAIN_DB_URL CHAIN_MARKET_DB_URL CHAIN_SYMBOL CHAIN_HT
   CHAIN_CEX_VENUES CHAIN_HL_ENABLED CHAIN_RULES_DIR CHAIN_STATUS_PATH CHAIN_RETENTION_DAYS CHAIN_HTTP_USER_AGENT
   CHAIN_HL_BASE_URL CHAIN_HL_WS_URL CHAIN_HL_LEADERBOARD_URL CHAIN_BINANCE_FAPI_BASE_URL CHAIN_BINANCE_FAPI_WS_URL
   CHAIN_BYBIT_BASE_URL CHAIN_BYBIT_WS_URL CHAIN_OKX_BASE_URL CHAIN_OKX_WS_URL"
-check "P3 规格第 12 节的变量恰好都传进 chain 容器（另加两个探活用的）" \
-  expr_ok "{k for k in ${cenv} if k.startswith('CHAIN_')} == set('''${CHAIN_SPEC_VARS}'''.split()) | {'CHAIN_HEALTH_STATUS_PATH', 'CHAIN_HEALTH_MAX_AGE_S'}"
+# P6 加的三个：配置里认不认得、默认值对不对，由 test_p6_compose.sh 核对。
+readonly CHAIN_P6_VARS="CHAIN_WATCHDOG_STALL_S CHAIN_LIQ_CALIBRATE_INTERVAL_S CHAIN_CONTEXT_MAX_AGE_S"
+check "P3 规格第 12 节与 P6 的变量恰好都传进 chain 容器（另加两个探活用的）" \
+  expr_ok "{k for k in ${cenv} if k.startswith('CHAIN_')} == set('''${CHAIN_SPEC_VARS} ${CHAIN_P6_VARS}'''.split()) | {'CHAIN_HEALTH_STATUS_PATH', 'CHAIN_HEALTH_MAX_AGE_S'}"
 check "推送变量与 market 完全相同" \
   expr_ok "{k: v for k, v in ${cenv}.items() if k.startswith('NOTIFY_')} == {k: v for k, v in ${menv}.items() if k.startswith('NOTIFY_')} != {}"
 

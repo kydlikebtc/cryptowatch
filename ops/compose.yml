@@ -6,11 +6,19 @@
 #   edge    caddy ↔ relay 的公开端口；中继的运维告警（P5）也从这里出网。
 #   ingest  internal 网络，只有 relay 与三个计算侧服务（squeeze、market、chain）；写入口只在这张网上被使用，且不映射到宿主。
 #   egress  三个计算侧服务与 research，用来访问交易所等外部数据源。
-# chain 另外以只读方式挂 market 的数据卷（只读 1 分钟 K 线与强平桶，从不写入）。
+# chain 与 market 互相以只读方式挂对方的数据卷：chain 读 1 分钟 K 线与强平桶；market 读整点持仓读数，默认不读。
 # relay 的公开口与写入口都不映射到宿主；它还用 RELAY_INGEST_ALLOW_IPS 只放行三个计算侧服务的固定地址，
 # 用 RELAY_TRUSTED_PROXIES 只信任 caddy 传来的 X-Forwarded-For。
 # 例外（P4）：管理后台的端口发布到宿主机，但只绑 127.0.0.1，经 SSH 隧道访问；反代里没有到它的转发。
 # P4 另加一个不随 up 启动的 research（长历史回补与离线统计），只接 egress，拿不到任何密钥。
+#
+# 部署后调参不用改本文件、也不用重建镜像（P6）：
+#   阈值     把改过的规则文件放进 ops/rules/（容器里是 /rules，只读），在 ops/.env 里写一行路径，up -d；
+#            之后只改文件内容的话 restart 那个服务就行。
+#   变量     本文件引用到的都写在 ops/.env 里。没有引用到的（超时、重试、限流……）写进该服务自己的
+#            ops/.env.market、ops/.env.chain 或 ops/.env.squeeze，文件不存在就跳过。
+#            两边都写时以 ops/.env（没写就是本文件里的缺省值）为准，所以数据库路径与密钥不会被那几个文件改掉。
+#   内存     *_MEM_LIMIT，默认不限。
 
 name: crypto-desk
 
@@ -58,7 +66,7 @@ services:
       RELAY_CODE_PEPPER: ${RELAY_CODE_PEPPER:?请在 ops/.env 里设置 RELAY_CODE_PEPPER}
       RELAY_CODE_PREFIX: ${RELAY_CODE_PREFIX:?请在 ops/.env 里设置 RELAY_CODE_PREFIX}
       RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
-      # 逗号分隔：只放行两个计算侧服务在 ingest 网络上的固定地址。
+      # 逗号分隔：只放行三个计算侧服务在 ingest 网络上的固定地址。
       RELAY_INGEST_ALLOW_IPS: ${SQUEEZE_INGEST_IP:-172.30.20.20},${MARKET_INGEST_IP:-172.30.20.21},${CHAIN_INGEST_IP:-172.30.20.22}
       RELAY_COOKIE_SECURE: ${RELAY_COOKIE_SECURE:-true}
       RELAY_EVICTION_POLICY: ${RELAY_EVICTION_POLICY:-least_recently_active}
@@ -106,6 +114,9 @@ services:
       RELAY_OPS_HEARTBEAT_URL: ${RELAY_OPS_HEARTBEAT_URL:-}
       # 备份任务每次结束时写的状态文件，与下面 backup 的 BACKUP_STATUS_PATH 是同一个。
       RELAY_OPS_BACKUP_STATUS_PATH: /data/backup.status.json
+      # 登录的全局名额用满后留给老来源的名额；写入口成功请求是否打访问日志（P6）。
+      RELAY_LOGIN_RESERVED_LIMIT: ${RELAY_LOGIN_RESERVED_LIMIT:-60}
+      RELAY_INGEST_ACCESS_LOG: ${RELAY_INGEST_ACCESS_LOG:-false}
     extra_hosts: *host-gateway
     # 只声明、不映射：两个端口都只在容器网络里可达。
     expose:
@@ -124,6 +135,7 @@ services:
     # 运维告警发完积压的消息（5 秒）。
     # 默认的 10 秒不够，会在归档收尾之前被强杀。
     stop_grace_period: 30s
+    mem_limit: ${RELAY_MEM_LIMIT:-0} # 0 = 不限；超过时内核杀掉进程，由 restart 拉起来
     healthcheck:
       test:
         - CMD
@@ -141,6 +153,9 @@ services:
     depends_on:
       relay:
         condition: service_healthy
+    env_file:
+      - path: .env.squeeze
+        required: false
     environment:
       SQUEEZE_DB_URL: sqlite:////data/squeeze.db
       SQUEEZE_INTERVAL_S: ${SQUEEZE_INTERVAL_S:-600}
@@ -149,6 +164,12 @@ services:
       SQUEEZE_STATUS_PATH: /data/squeeze.status.json
       SQUEEZE_HEALTH_STATUS_PATH: /data/squeeze.status.json
       SQUEEZE_HEALTH_MAX_AGE_S: ${SQUEEZE_HEALTH_MAX_AGE_S:-1800}
+      # 规则文件，容器里的路径；留空用镜像自带的。
+      SQUEEZE_RULES_PATH: ${SQUEEZE_RULES_PATH:-}
+      # 看门狗与打分输入留存（P6）。
+      SQUEEZE_WATCHDOG_STALL_S: ${SQUEEZE_WATCHDOG_STALL_S:-3600}
+      SQUEEZE_INPUTS_INTERVAL_S: ${SQUEEZE_INPUTS_INTERVAL_S:-3600}
+      SQUEEZE_INPUTS_DAYS: ${SQUEEZE_INPUTS_DAYS:-180}
       RELAY_INGEST_URL: http://relay:${RELAY_INGEST_PORT:-8081}
       RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -159,6 +180,8 @@ services:
       egress: {}
     volumes:
       - squeeze_data:/data
+      - ./rules:/rules:ro
+    mem_limit: ${SQUEEZE_MEM_LIMIT:-0}
     # 没有 HTTP 端口可探：看状态文件里上次成功采集（至少一所）与成功发布的时刻，任一超过
     # SQUEEZE_HEALTH_MAX_AGE_S 即判为不健康。首轮要跑几分钟，所以启动宽限给得长。
     healthcheck:
@@ -178,6 +201,9 @@ services:
     depends_on:
       relay:
         condition: service_healthy
+    env_file:
+      - path: .env.market
+        required: false
     environment:
       MARKET_DB_URL: sqlite:////data/market.db
       MARKET_SYMBOL: ${MARKET_SYMBOL:-BTC}
@@ -216,6 +242,21 @@ services:
       MARKET_MACRO_SOURCES: ${MARKET_MACRO_SOURCES-qqq,bitview,bea,fed}
       # 运维联系方式：只发给要求自报联系方式的官方数据源；由部署者填在 ops/.env 里。
       MARKET_HTTP_CONTACT: ${MARKET_HTTP_CONTACT:-}
+      # 四份单独的规则文件，容器里的路径；留空用镜像自带的。
+      MARKET_RULES_PATH: ${MARKET_RULES_PATH:-}
+      MARKET_STRUCTURE_RULES_PATH: ${MARKET_STRUCTURE_RULES_PATH:-}
+      MARKET_SENTINEL_RULES_PATH: ${MARKET_SENTINEL_RULES_PATH:-}
+      MARKET_MACRO_SENTINEL_RULES_PATH: ${MARKET_MACRO_SENTINEL_RULES_PATH:-}
+      # 采集补全与原始快照归档（P6）。归档库与行情库同一个卷：代码里的默认值是相对路径，落在只读的根文件系统上写不进去。
+      # 这里是单横线：留空表示不归档，不能被默认值顶掉。
+      MARKET_BACKFILL_DAYS: ${MARKET_BACKFILL_DAYS:-98}
+      MARKET_RAW_ARCHIVE_DB_URL: ${MARKET_RAW_ARCHIVE_DB_URL-sqlite:////data/market_raw.db}
+      MARKET_RAW_ARCHIVE_INTERVAL_S: ${MARKET_RAW_ARCHIVE_INTERVAL_S:-3600}
+      MARKET_RAW_ARCHIVE_DAYS: ${MARKET_RAW_ARCHIVE_DAYS:-400}
+      MARKET_COINBASE_BACKFILL_DAYS: ${MARKET_COINBASE_BACKFILL_DAYS:-30}
+      # 链上库经下面的只读挂载打开；留空即不读，链上因子显示未接入。
+      MARKET_CHAIN_DB_URL: ${MARKET_CHAIN_DB_URL:-}
+      MARKET_WATCHDOG_STALL_S: ${MARKET_WATCHDOG_STALL_S:-900}
     extra_hosts: *host-gateway
     networks:
       ingest:
@@ -223,6 +264,11 @@ services:
       egress: {}
     volumes:
       - market_data:/data
+      - ./rules:/rules:ro
+      # 只读：market 不写链上库。总是挂着，读不读由 MARKET_CHAIN_DB_URL 决定。首次部署时 market 先于 chain 启动，
+      # 这个卷由它建出来，所以镜像里 /chain 的属主要与 /data 一致，否则 chain 会写不进自己的卷。
+      # 容器里实测：chain 在运行时能读；chain 停着时库的 WAL 文件不在，只读挂载打不开，按「读不到」处理，起来后恢复。
+      - chain_data:/chain:ro
       # 与 research 交换 JSON Lines 文件的目录（长历史导出、长回放产物、面板），两边都能读写。
       - p4_exchange:/exchange
     # 没有 HTTP 端口可探：看服务写的状态文件里「上次成功采集」与「上次成功发布」的时刻。
@@ -235,6 +281,7 @@ services:
       retries: 3
     # 收到 SIGTERM 后留时间收尾（关 WS 连接、提交未落库的成交桶、关库），超时才强杀。
     stop_grace_period: ${MARKET_STOP_GRACE_PERIOD:-30s}
+    mem_limit: ${MARKET_MEM_LIMIT:-0}
 
   # 链上服务（P3）：Hyperliquid 逐户持仓（实测）、三所估算批次与清算估算带、全景图、自己的哨兵与它们的
   # 事后表现，发布七个块；哨兵事件推到与 market 相同的 NOTIFY_* 渠道。
@@ -248,6 +295,9 @@ services:
       # 只要求 market 先启动、不等它健康：行情库读不到时只有依赖它的模块输出 null，持仓层照常工作。
       market:
         condition: service_started
+    env_file:
+      - path: .env.chain
+        required: false
     environment:
       CHAIN_DB_URL: sqlite:////data/chain.db
       # 行情服务的库，经下面的只读挂载打开；库还没建好、行情服务没在跑时按「读不到」处理，恢复后自动接上。
@@ -262,6 +312,10 @@ services:
       CHAIN_RETENTION_DAYS: ${CHAIN_RETENTION_DAYS:-220}
       # 规则文件覆盖目录，是容器里的路径；留空用镜像自带的规则。
       CHAIN_RULES_DIR: ${CHAIN_RULES_DIR:-}
+      # 看门狗、清算估算自动校准、哨兵的行情侧上下文（P6）。
+      CHAIN_WATCHDOG_STALL_S: ${CHAIN_WATCHDOG_STALL_S:-900}
+      CHAIN_LIQ_CALIBRATE_INTERVAL_S: ${CHAIN_LIQ_CALIBRATE_INTERVAL_S:-86400}
+      CHAIN_CONTEXT_MAX_AGE_S: ${CHAIN_CONTEXT_MAX_AGE_S:-600}
       # 数据源主机覆盖项：留空用采集器自带的官方地址。
       CHAIN_HL_BASE_URL: ${CHAIN_HL_BASE_URL:-}
       CHAIN_HL_WS_URL: ${CHAIN_HL_WS_URL:-}
@@ -294,6 +348,7 @@ services:
       egress: {}
     volumes:
       - chain_data:/data
+      - ./rules:/rules:ro
       # 只读：chain 不写行情库。WAL 库的只读挂载只用文件权限在本机模拟验证过，容器里的行为见 README「P3 未核实项」。
       - market_data:/market:ro
     # 同 market：看状态文件里「上次成功采集」与「上次成功发布」的时刻。
@@ -305,6 +360,7 @@ services:
       retries: 3
     # 收尾依次是：等在途一轮发完、停采集、落库内存里的数据、发完推送队列、关连接，每一步都有自己的上限，合计约 40 秒。
     stop_grace_period: ${CHAIN_STOP_GRACE_PERIOD:-45s}
+    mem_limit: ${CHAIN_MEM_LIMIT:-0}
 
   caddy:
     image: crypto-desk/web:${IMAGE_TAG:-local}
@@ -352,7 +408,12 @@ services:
     # 默认只等 10 秒：正在改名换备份、或在往回放旧库时被强杀，会停在换到一半的状态。
     stop_grace_period: 120s
     command: ["backup.sh"]
-    network_mode: none
+    # 默认不联网。收尾命令要往别处同步时在 ops/.env 里写 BACKUP_NETWORK_MODE=bridge。
+    network_mode: ${BACKUP_NETWORK_MODE:-none}
+    # 收尾命令要用的凭据放这里（文件不存在就跳过）；写在 ops/.env 里的，本文件没有引用到就传不进来。
+    env_file:
+      - path: .env.backup
+        required: false
     environment:
       RELAY_DB_PATH: /data/relay/relay.db
       SQUEEZE_DB_PATH: /data/squeeze/squeeze.db
@@ -367,6 +428,12 @@ services:
       # 快照归档库（P4）：默认不备份；设成 1 时每七天备份一次。研究库可重建，从不备份。
       BACKUP_ARCHIVE: ${BACKUP_ARCHIVE:-0}
       RELAY_ARCHIVE_DB_PATH: /data/archive/relay_archive.db
+      # 原始快照归档库（P6）：同样默认不备份，设成 1 时每七天一次。它丢了补不回来，值得备份，但体量会一直涨。
+      BACKUP_MARKET_RAW: ${BACKUP_MARKET_RAW:-0}
+      MARKET_RAW_DB_PATH: /data/market/market_raw.db
+      # 备份结束后执行的命令（P6），例如同步到另一台机器；留空即没有。失败只告警，不影响备份的结果。
+      BACKUP_AFTER_COMMAND: ${BACKUP_AFTER_COMMAND:-}
+      BACKUP_AFTER_TIMEOUT_S: ${BACKUP_AFTER_TIMEOUT_S:-3600}
       # 定时备份的结果写进中继的数据卷，中继据此告警（P5）。
       BACKUP_STATUS_PATH: /data/relay/backup.status.json
     volumes:
@@ -377,6 +444,8 @@ services:
       # 默认写进命名卷；把 BACKUP_TARGET 设成宿主机绝对路径（属主需为 10001）可直接落到宿主目录。
       - ${BACKUP_TARGET:-backup_data}:/backup
       - relay_archive:/data/archive
+      # 收尾命令用到的脚本与程序放在 ops/hooks/。
+      - ./hooks:/hooks:ro
     healthcheck:
       disable: true
 

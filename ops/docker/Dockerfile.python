@@ -70,10 +70,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
-# 非 root 运行；/data、/backup、/archive、/exchange 预先建好并归属 app，命名卷首次挂载时会继承这个属主。
+# 非 root 运行；这几个目录预先建好并归属 app，命名卷首次挂载时会继承这个属主。
+# /chain 是 market 只读挂链上库的位置：首次部署时那个卷由先启动的 market 建出来，属主不对的话 chain 写不进去。
 RUN groupadd --gid "${APP_GID}" app \
     && useradd --uid "${APP_UID}" --gid app --no-create-home --shell /usr/sbin/nologin app \
-    && install -d -o app -g app /data /backup /archive /exchange
+    && install -d -o app -g app /data /backup /archive /exchange /chain
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --from=admin-web /repo/web/dist-admin /srv/admin

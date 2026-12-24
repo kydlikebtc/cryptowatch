@@ -219,7 +219,8 @@ async def test_quiet_markets_get_five_minutes_before_the_trade_stream_reconnects
 
 async def test_heartbeat_is_sent_and_idle_connections_are_dropped() -> None:
     server = ScriptedServer([ACK])
-    config = replace(FAST, heartbeat_s=0.02, idle_timeout_s=0.07)
+    # 两个时限拉开差距：机器忙时也先发出心跳再断开
+    config = replace(FAST, heartbeat_s=0.02, idle_timeout_s=0.5)
     pending = asyncio.ensure_future(anext(_stream(server, config=config).ctx("BTC")))
     await until(lambda: len(server.connections) >= 2)
     assert json.loads(server.connections[0].sent[1]) == {"method": "ping"}

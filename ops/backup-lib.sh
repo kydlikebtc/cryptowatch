@@ -6,14 +6,18 @@
 readonly DATE_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
 # 命名备份（手动留底）的名字。以字母开头，所以不会与日期混淆，也不会是点开头的临时目录。
 readonly NAME_PATTERN='^[a-z][A-Za-z0-9._-]{0,63}$'
-readonly ARCHIVE_NAME="relay_archive"
+# 可选备份的库：体量大，默认不备份，各有开关，打开后每七天一份。
+readonly ARCHIVE_NAME="relay_archive" # 中继的快照归档
+readonly RAW_NAME="market_raw"        # 行情服务的原始快照归档
+readonly OPTIONAL_DBS="${ARCHIVE_NAME} ${RAW_NAME}"
 # 一天的备份目录里可能出现的产物种类；轮转按种类判断「是不是最后一份」。
-readonly ARTIFACT_KINDS="relay squeeze market chain blocks ${ARCHIVE_NAME} pepper"
+readonly ARTIFACT_KINDS="relay squeeze market chain blocks ${OPTIONAL_DBS} pepper"
 readonly PEPPER_FILE="pepper.fingerprint"
 # 数据卷与备份通常同盘：除了自己要写的，再给在线服务留 256 MiB。
 readonly SPACE_RESERVE_BYTES=268435456
 readonly STALE_TMP_MINUTES=720
 readonly RUN_TOOL="docker compose -f ops/compose.yml --profile tools run --rm"
+# shellcheck disable=SC2034 # 引用方用
 readonly EXIT_FAILED=1
 readonly EXIT_CONFIG=2
 
@@ -60,6 +64,35 @@ matches() {
   [[ "$1" =~ $2 ]]
 }
 
+optional_vars() {
+  # optional_vars <可选库>：打印它的「开关变量名 路径变量名」。
+  case "$1" in
+    "${ARCHIVE_NAME}") printf 'BACKUP_ARCHIVE RELAY_ARCHIVE_DB_PATH' ;;
+    "${RAW_NAME}") printf 'BACKUP_MARKET_RAW MARKET_RAW_DB_PATH' ;;
+    *) return 1 ;;
+  esac
+}
+
+is_optional() {
+  optional_vars "$1" >/dev/null
+}
+
+optional_enabled() {
+  # optional_enabled <可选库>：备份它的开关是不是打开了。
+  local vars switch
+  vars="$(optional_vars "$1")"
+  switch="${vars% *}"
+  [ "${!switch:-0}" = 1 ]
+}
+
+optional_path() {
+  # optional_path <可选库>：打印它的库文件路径，没有配置则为空。
+  local vars name
+  vars="$(optional_vars "$1")"
+  name="${vars#* }"
+  printf '%s' "${!name:-}"
+}
+
 validate_common_config() {
   # 备份与恢复都要的变量与命令。
   local tool
@@ -69,7 +102,7 @@ validate_common_config() {
     die_config "BACKUP_SQLITE_TIMEOUT_MS 必须是非负整数，当前为 ${BACKUP_SQLITE_TIMEOUT_MS}"
   fi
   # 路径会被拼进 sqlite3 的点命令，单引号会破坏引用，直接拒绝。
-  case "${RELAY_DB_PATH}${SQUEEZE_DB_PATH}${MARKET_DB_PATH}${CHAIN_DB_PATH}${RELAY_ARCHIVE_DB_PATH:-}${BACKUP_DIR}" in
+  case "${RELAY_DB_PATH}${SQUEEZE_DB_PATH}${MARKET_DB_PATH}${CHAIN_DB_PATH}${RELAY_ARCHIVE_DB_PATH:-}${MARKET_RAW_DB_PATH:-}${BACKUP_DIR}" in
     *"'"*) die_config "路径中不允许出现单引号" ;;
   esac
   for tool in sqlite3 gzip tar; do
@@ -290,7 +323,7 @@ list_backups() {
   print_labels "定时备份（文件名=字节数）：" "（空）" ${days} || rc=1
   # shellcheck disable=SC2086
   print_labels "命名备份（文件名=字节数）：" "" ${names} || rc=1
-  printf '恢复：restore.sh <日期或名字> [relay|squeeze|market|chain|blocks|%s …]\n' "${ARCHIVE_NAME}"
+  printf '恢复：restore.sh <日期或名字> [relay|squeeze|market|chain|blocks|%s …]\n' "${OPTIONAL_DBS// /|}"
   return "${rc}"
 }
 

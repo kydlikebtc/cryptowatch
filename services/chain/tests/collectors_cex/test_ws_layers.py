@@ -67,7 +67,8 @@ async def test_open_message_close_reopen() -> None:
 async def test_idle_connection_is_dropped_and_heartbeat_sent() -> None:
     clock = ManualClock(1_000)
     connect = FakeConnect(clock)
-    config = replace(FAST, heartbeat_interval_s=0.01, idle_timeout_s=0.05)
+    # 两个时限拉开 50 倍：机器忙到卡顿几百毫秒时，断开之前也发得出两次心跳
+    config = replace(FAST, heartbeat_interval_s=0.01, idle_timeout_s=0.5)
     events = await _collect(_session(connect, config, heartbeat="ping"), 2)
     closed = events[1]
     assert isinstance(closed, WsClosed)

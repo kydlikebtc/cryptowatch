@@ -54,6 +54,7 @@ research = { workspace = true }
 line-length = 100
 target-version = "py312"
 src = [
+    "scripts",
     "packages/contract/src",
     "packages/common/src",
     "packages/netkit/src",
@@ -77,6 +78,8 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 # 测试里允许 assert 与示例密钥字面量。
 "**/tests/**" = ["S101", "S105", "S106"]
 "tests/**" = ["S101", "S105", "S106"]
+# 仓库自己的命令行脚本：结果就是打印出来给人看的；子进程只调 git，参数不经 shell。
+"scripts/**" = ["T201", "S603", "S607"]
 
 [tool.ruff.lint.isort]
 known-first-party = [
@@ -103,6 +106,7 @@ plugins = ["pydantic.mypy"]
 namespace_packages = true
 explicit_package_bases = true
 mypy_path = [
+    "scripts",
     "packages/contract/src",
     "packages/common/src",
     "packages/netkit/src",
@@ -117,7 +121,7 @@ mypy_path = [
     ".",
 ]
 # 根 tests/ 目前只有 JSON 夹具；将来放入 Python 文件时把 "tests" 加进来。
-files = ["packages", "services"]
+files = ["packages", "services", "scripts"]
 exclude = ['(^|/)\.venv/', '(^|/)node_modules/']
 
 [tool.pydantic-mypy]
@@ -128,16 +132,16 @@ warn_required_dynamic_aliases = true
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 minversion = "9.0"
-testpaths = ["packages", "services", "tests"]
-# 覆盖率门槛按全仓统计：只跑某个包的测试时加 --no-cov（或跑全量），否则会因其他包未被执行而不达标。
+testpaths = ["packages", "services", "tests", "scripts"]
+# scripts/ 里的模块不属于任何包，测试直接按文件名导入。
+pythonpath = ["scripts"]
+# 默认不算覆盖率：开着它同一份测试要慢 1.7–3.4 倍。80% 门槛由 `make coverage`（与 CI 的同名任务）按全仓检查。
 # importlib 模式：各包 tests/ 不需要 __init__.py，同名测试文件互不冲突。
 addopts = [
     "--import-mode=importlib",
     "--strict-markers",
     "--strict-config",
     "-ra",
-    "--cov",
-    "--cov-report=term-missing:skip-covered",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

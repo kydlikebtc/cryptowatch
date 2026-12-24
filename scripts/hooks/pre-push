@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# git 的 pre-push 钩子：推送前检查要推的每个提交，规则与本机词表见 scripts/leak_scan.py。
+# 由 scripts/install-hooks.sh 装的垫片调用，参数与标准输入原样来自 git。退出码非 0 时 git 不推送。
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+PYTHON="${ROOT}/.venv/bin/python"
+if [ ! -x "${PYTHON}" ]; then PYTHON=python3; fi
+
+if ! "${PYTHON}" "${ROOT}/scripts/leak_scan.py" push "${1:-origin}"; then
+  printf '[pre-push] 已拦下，没有推送任何内容。确认是误报再用 git push --no-verify\n' >&2
+  exit 1
+fi

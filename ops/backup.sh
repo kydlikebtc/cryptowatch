@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 在线备份：四个 SQLite 库（sqlite3 .backup，不停服）+ 中继的块文件，按天归档并轮转。
-# 每天的目录：{relay,squeeze,market,chain}.db.gz、blocks.tar.gz、pepper.fingerprint，可选 relay_archive.db.gz。
+# 每天的目录：{relay,squeeze,market,chain}.db.gz、blocks.tar.gz、pepper.fingerprint，
+# 可选 relay_archive.db.gz 与 market_raw.db.gz。
 # 恢复用同目录的 restore.sh。
 #
 # 用法：
@@ -22,8 +23,17 @@
 #   BACKUP_DATE               覆盖归档日期（YYYY-MM-DD），补跑与测试用
 #   BACKUP_ARCHIVE            1 = 把中继的快照归档库也备份上，每七天一份（命名备份每次都带）；0 或不设 = 不备份
 #   RELAY_ARCHIVE_DB_PATH     快照归档库文件路径，BACKUP_ARCHIVE=1 时必填
+#   BACKUP_MARKET_RAW         1 = 把行情服务的原始快照归档库也备份上，间隔同上；0 或不设 = 不备份
+#   MARKET_RAW_DB_PATH        原始快照归档库文件路径，BACKUP_MARKET_RAW=1 时必填
 #   RELAY_CODE_PEPPER         订阅码胡椒：只写它的指纹，供恢复时核对；胡椒本身不进备份也不进日志
 #   BACKUP_STATUS_PATH        定时备份结束时（成败都算）把结果写到这个文件，中继据此告警；写不进去不影响退出码
+#   BACKUP_AFTER_COMMAND      备份结束后（部分失败也算，配置错误不算）用 bash 执行的命令，例如同步到别处。
+#                             结果已经写好才执行，它失败只记 after.failed 告警，不改退出码。命令里可以用：
+#                               BACKUP_RESULT       ok 或 failed：这次备份成没成
+#                               BACKUP_RESULT_DIR   这次写到的目录；BACKUP_LABEL 是它的名字（日期或命名备份的名字）
+#                               BACKUP_DIR          备份根目录
+#                             拿不到胡椒。标准输出与标准错误都进日志，命令自己不要打印凭据
+#   BACKUP_AFTER_TIMEOUT_S    收尾命令最多跑多少秒，默认 3600；到时终止
 #
 # 退出码：0 全部成功；1 至少一项失败（其余项照常备份）；2 配置错误。
 set -euo pipefail
@@ -41,6 +51,7 @@ fi
 
 readonly ARCHIVE_EVERY_DAYS=7
 readonly BLOCK_COPY_ATTEMPTS=3
+readonly AFTER_KILL_GRACE_S=10
 FAILURES=0
 KEPT_EARLIER="" # 这次没有替换、仍是当天早些时候那份的库名
 SHRUNK=""       # 比之前小很多的库名，空格相连
@@ -77,11 +88,19 @@ validate_config() {
   if ! matches "${BACKUP_DAY}" "${DATE_PATTERN}"; then
     die_config "BACKUP_DATE 必须是 YYYY-MM-DD，当前为 ${BACKUP_DAY}"
   fi
-  case "${BACKUP_ARCHIVE:-0}" in
-    0) ;;
-    1) require_env RELAY_ARCHIVE_DB_PATH ;;
-    *) die_config "BACKUP_ARCHIVE 只能是 0 或 1，当前为 ${BACKUP_ARCHIVE}" ;;
-  esac
+  local kind vars switch
+  for kind in ${OPTIONAL_DBS}; do
+    vars="$(optional_vars "${kind}")"
+    switch="${vars% *}"
+    case "${!switch:-0}" in
+      0) ;;
+      1) require_env "${vars#* }" ;;
+      *) die_config "${switch} 只能是 0 或 1，当前为 ${!switch}" ;;
+    esac
+  done
+  if ! matches "${BACKUP_AFTER_TIMEOUT_S:-3600}" '^[1-9][0-9]*$'; then
+    die_config "BACKUP_AFTER_TIMEOUT_S 必须是正整数，当前为 ${BACKUP_AFTER_TIMEOUT_S}"
+  fi
 }
 
 db_bytes() {
@@ -247,29 +266,30 @@ backup_pepper() {
   log info "pepper.done" "dst=${dst}"
 }
 
-recent_archive_day() {
-  # 七天之内（不含当天）最近一份归档库备份的日期；没有则输出空。日期加减借 sqlite3，GNU 与 BSD 的 date 写法不同。
-  local cutoff day
+recent_optional_day() {
+  # recent_optional_day <可选库>：七天之内（不含当天）最近一份的日期；没有则输出空。
+  # 日期加减借 sqlite3，GNU 与 BSD 的 date 写法不同。
+  local kind="$1" cutoff day
   cutoff="$(sqlite3 :memory: "SELECT date('${BACKUP_DAY}', '-$((ARCHIVE_EVERY_DAYS - 1)) days');")"
   for day in $(backup_days); do
     if [[ "${day}" < "${cutoff}" ]]; then break; fi
-    if [[ "${day}" < "${BACKUP_DAY}" ]] && artifact_path "${BACKUP_DIR}/${day}" "${ARCHIVE_NAME}" >/dev/null; then
+    if [[ "${day}" < "${BACKUP_DAY}" ]] && artifact_path "${BACKUP_DIR}/${day}" "${kind}" >/dev/null; then
       printf '%s' "${day}"
       break
     fi
   done
 }
 
-backup_archive() {
-  # 归档库体量大、可丢失：默认不备份，打开后每七天一份；命名备份要自成一套，每次都带。
-  local last=""
-  if [ "${BACKUP_ARCHIVE:-0}" != "1" ]; then return 0; fi
-  if [ -z "${BACKUP_NAME}" ]; then last="$(recent_archive_day)"; fi
+backup_optional() {
+  # backup_optional <可选库>：体量大，默认不备份，打开后每七天一份；命名备份要自成一套，每次都带。
+  local kind="$1" last=""
+  if ! optional_enabled "${kind}"; then return 0; fi
+  if [ -z "${BACKUP_NAME}" ]; then last="$(recent_optional_day "${kind}")"; fi
   if [ -n "${last}" ]; then
-    log info "archive.skipped" "last=${last}" "every_days=${ARCHIVE_EVERY_DAYS}"
+    log info "archive.skipped" "name=${kind}" "last=${last}" "every_days=${ARCHIVE_EVERY_DAYS}"
     return 0
   fi
-  backup_db "${ARCHIVE_NAME}" "${RELAY_ARCHIVE_DB_PATH}"
+  backup_db "${kind}" "$(optional_path "${kind}")"
 }
 
 last_copy_of() {
@@ -278,8 +298,8 @@ last_copy_of() {
   local day="$1" kind other found out="" own_shrunk
   shift
   for kind in ${ARTIFACT_KINDS}; do
-    # 归档备份关着就不会再有更新的一份：还当它是要保的，那一整天会永远留着。
-    if [ "${kind}" = "${ARCHIVE_NAME}" ] && [ "${BACKUP_ARCHIVE:-0}" != 1 ]; then continue; fi
+    # 可选备份关着就不会再有更新的一份：还当它是要保的，那一整天会永远留着。
+    if is_optional "${kind}" && ! optional_enabled "${kind}"; then continue; fi
     if ! artifact_path "${BACKUP_DIR}/${day}" "${kind}" >/dev/null; then continue; fi
     found=0
     own_shrunk=0
@@ -330,9 +350,38 @@ rotate() {
   return "${rc}"
 }
 
+run_after_command() {
+  # run_after_command <备份的退出码>：执行收尾命令。备份的结果此时已经定下并写好，这里怎么结束都不改它。
+  # 不记命令本身：里面可能带着地址或凭据。
+  local result=ok code=0 started limit="${BACKUP_AFTER_TIMEOUT_S:-3600}" pid=""
+  local runner=()
+  if [ -z "${BACKUP_AFTER_COMMAND:-}" ]; then return 0; fi
+  if [ "$1" -ne 0 ]; then result=failed; fi
+  if command -v timeout >/dev/null 2>&1; then
+    runner=(timeout -k "${AFTER_KILL_GRACE_S}" "${limit}")
+  else
+    log warning "after.no_timeout" "reason=没有 timeout 命令（macOS 默认不带），收尾命令卡住时不会被终止"
+  fi
+  started="$(date +%s)"
+  log info "after.start" "label=${LABEL}" "result=${result}" "timeout_s=${limit}"
+  # 放到后台再等：前台跑的话，停容器的信号要等命令自己结束才轮得到处理。
+  env -u RELAY_CODE_PEPPER "BACKUP_LABEL=${LABEL}" "BACKUP_RESULT=${result}" "BACKUP_RESULT_DIR=${DAY_DIR}" \
+    ${runner[@]+"${runner[@]}"} bash -eo pipefail -c "${BACKUP_AFTER_COMMAND}" >&2 &
+  pid=$!
+  trap 'kill -TERM "${pid}" 2>/dev/null || true' HUP INT TERM
+  wait "${pid}" || code=$?
+  trap - HUP INT TERM
+  if [ "${code}" -eq 0 ]; then
+    log info "after.done" "label=${LABEL}" "seconds=$(($(date +%s) - started))"
+    return 0
+  fi
+  log warning "after.failed" "label=${LABEL}" "exit_code=${code}" "seconds=$(($(date +%s) - started))" \
+    "reason=收尾命令没有成功（124 是超时，143 是被终止）；备份本身不受影响"
+}
+
 cleanup() {
   # 清理期间再来的信号（连按 Ctrl-C、停容器）不能把清理打断。
-  local rc=$?
+  local rc="${1:-$?}"
   trap '' HUP INT TERM
   if [ -n "${TMP_DIR:-}" ] && [ -d "${TMP_DIR}" ]; then rm -rf "${TMP_DIR}"; fi
   # rmdir 只删得掉空目录：一个产物都没有时不留空壳。
@@ -356,7 +405,8 @@ run_items() {
   backup_db market "${MARKET_DB_PATH}" || count_failure
   backup_db chain "${CHAIN_DB_PATH}" || count_failure
   backup_blocks || count_failure
-  backup_archive || count_failure
+  local kind
+  for kind in ${OPTIONAL_DBS}; do backup_optional "${kind}" || count_failure; done
 }
 
 prepare_dirs() {
@@ -371,6 +421,7 @@ prepare_dirs() {
 }
 
 main() {
+  local rc=0
   parse_args "$@"
   # 从这里起怎么结束都要留下结果：配置写错、目录写不了同样是「今天没有备份」。
   trap cleanup EXIT
@@ -389,10 +440,17 @@ main() {
   if [ -z "${BACKUP_NAME}" ]; then rotate after || count_failure; fi
 
   if [ "${FAILURES}" -gt 0 ]; then
+    rc="${EXIT_FAILED}"
     log error "backup.failed" "label=${LABEL}" "failures=${FAILURES}"
-    exit "${EXIT_FAILED}"
+  else
+    log info "backup.done" "label=${LABEL}" "dir=${DAY_DIR}"
   fi
-  log info "backup.done" "label=${LABEL}" "dir=${DAY_DIR}"
+  # 先清理、写好状态再跑收尾命令：它可能很久，期间被终止也不能让中继以为今天没有备份。
+  trap - EXIT
+  cleanup "${rc}"
+  trap - HUP INT TERM
+  run_after_command "${rc}"
+  exit "${rc}"
 }
 
 main "$@"

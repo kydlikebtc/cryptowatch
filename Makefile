@@ -1,4 +1,5 @@
-# 加密交易台（P0 + P1 + P2）的常用命令入口。所有目标都在仓库根执行；`make help` 查看说明。
+# 加密交易台的常用命令入口。所有目标都在仓库根执行；`make help` 查看说明。
+# 改完代码跑 `make verify`：一条命令做完静态检查与全部测试，CI 跑的是同一份脚本。
 # 凡是需要密钥的目标都从 $(ENV_FILE) 读环境变量（由 `make setup` 生成，不进版本库）。
 
 SHELL := /bin/bash
@@ -41,7 +42,7 @@ WITH_ENV = set -a && . "$(abspath $(ENV_FILE))" && set +a &&
 
 help: ## 列出全部目标
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sort | \
-		awk 'BEGIN {FS = ":.*## "} {printf "  %-16s %s\n", $$1, $$2}'
+		awk 'BEGIN {FS = ":.*## "} {printf "  %-24s %s\n", $$1, $$2}'
 
 # ---------------------------------------------------------------- 安装
 setup: env ## 安装 Python 与前端依赖，并生成本地 .env.dev
@@ -56,7 +57,7 @@ $(ENV_FILE):
 # ---------------------------------------------------------------- 测试
 test: test-py test-web test-ops ## 跑全部测试（Python、前端、运维脚本）
 
-test-py: ## pytest（含全仓覆盖率门槛 80%）
+test-py: ## 后端测试，单进程跑全仓、不算覆盖率（分组并行用 verify，门槛 80% 用 coverage）
 	$(UV) run pytest
 
 test-web: ## vitest（含覆盖率门槛）
@@ -81,6 +82,9 @@ test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_seed_p4.sh
 	bash ops/tests/test_p5_backup_status.sh
 	bash ops/tests/test_p5_ops_env.sh
+	bash ops/tests/test_p6_backup.sh
+	bash ops/tests/test_p6_compose.sh
+	bash ops/tests/test_p6_makefile.sh
 
 # ---------------------------------------------------------------- 静态检查
 lint: lint-py lint-web lint-ops ## 跑全部静态检查
@@ -118,6 +122,15 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/tests/test_seed_p4.sh
 	bash -n ops/tests/test_p5_backup_status.sh
 	bash -n ops/tests/test_p5_ops_env.sh
+	bash -n ops/tests/test_p6_backup.sh
+	bash -n ops/tests/test_p6_compose.sh
+	bash -n ops/tests/test_p6_makefile.sh
+	bash -n scripts/job-lib.sh
+	bash -n scripts/verify.sh
+	bash -n scripts/e2e.sh
+	bash -n scripts/audit.sh
+	bash -n scripts/install-hooks.sh
+	bash -n scripts/hooks/pre-push
 	$(UV) run ruff check ops/seed-p4.py
 	$(UV) run ruff format --check ops/seed-p4.py
 	$(UV) run mypy --strict ops/seed-p4.py
@@ -131,7 +144,8 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	$(UV) run ruff format --check ops/squeeze-healthcheck.py
 	$(UV) run mypy --strict ops/squeeze-healthcheck.py
 	@if command -v shellcheck >/dev/null 2>&1; then \
-		shellcheck ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/tests/*.sh; \
+		shellcheck --severity=warning ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/tests/*.sh \
+			scripts/*.sh scripts/hooks/pre-push; \
 	else \
 		echo "未安装 shellcheck，已跳过（只做了 bash -n 语法检查）" >&2; \
 	fi
@@ -175,7 +189,7 @@ squeeze-run: $(ENV_FILE) ## 妖币雷达常驻：按周期扫描并发布（会�
 
 # ---------------------------------------------------------------- 行情服务（P1）
 # 三个目标都只访问公开只读行情接口，不需要任何交易所密钥；直连不了时在 $(ENV_FILE) 里填 MARKET_HTTP_PROXY。
-market-backfill: $(ENV_FILE) ## 回补 63 天 1m K 线到本地行情库（会访问外网，首次运行前先做）
+market-backfill: $(ENV_FILE) ## 回补 1m K 线到本地行情库（天数见 MARKET_BACKFILL_DAYS；会访问外网，首次运行前先做）
 	$(WITH_ENV) $(UV) run python -m market backfill
 
 market-once: $(ENV_FILE) ## 行情服务采集计算一轮并发布后退出（会访问外网，需先起中继）
@@ -295,6 +309,7 @@ need = @test -n "$(if $(strip $(foreach name,$(1),$(if $(strip $($(name))),,x)))
 ADMIN_CONFIG := admin/vite.config.ts
 
 .PHONY: research market-p4 research-backfill research-status research-panel research-study research-fit \
+	research-evidence research-scorer-diff \
 	long-replay p4-export p4-import-baseline seed-p4 \
 	dev-admin build-admin test-admin lint-admin e2e-admin
 
@@ -332,6 +347,14 @@ research-fit: $(ENV_FILE) ## 定权：由面板拟合出一份新的评分规则
 	$(call need,P4_PANEL P4_VERSION,make research-fit P4_PANEL=面板标识 P4_VERSION=scorer_v1_0)
 	$(RESEARCH) fit scorer --panel "$(P4_PANEL)" --version "$(P4_VERSION)"
 
+research-evidence: $(ENV_FILE) ## 把因子与评分的历史检验结论写成证据文件（P4_PANEL、P4_OUT 必填；只读开发区）
+	$(call need,P4_PANEL P4_OUT,make research-evidence P4_PANEL=面板标识 P4_OUT=输出文件.json)
+	$(RESEARCH).evidence --panel "$(P4_PANEL)" --out "$(P4_OUT)" --scorer-file packages/quant/src/quant/rules/scorer_v1_0.json
+
+research-scorer-diff: $(ENV_FILE) ## 两版评分在同一份面板上逐格对拍，有任何不同就失败（P4_PANEL 必填）
+	$(call need,P4_PANEL,make research-scorer-diff P4_PANEL=面板标识 [ARGS="--old scorer_v0_1 --new scorer_v0_2"])
+	$(RESEARCH).scorer_diff --panel "$(P4_PANEL)" $(ARGS)
+
 long-replay: $(ENV_FILE) ## 用研究库导出的长历史回放结构引擎与哨兵（P4_BARS、P4_OUT 必填；不发布、不推送）
 	$(call need,P4_BARS P4_OUT,make long-replay P4_BARS=导出目录 P4_OUT=产物目录)
 	$(MARKET_P4) long-replay --bars "$(P4_BARS)" --out "$(P4_OUT)"
@@ -368,3 +391,56 @@ e2e-admin: build-admin ## 管理后台的 Playwright 用例（自行拉起后台
 # 聚合目标在这里追加依赖，不改上面那两行。
 test: test-admin
 lint: lint-admin
+
+# ---------------------------------------------------------------- 校验、钩子与依赖漏洞（P6）
+# verify 不需要 $(ENV_FILE)、不读 data/，第一次用时自己装依赖。STAGES 从 static、py、web、ops、coverage 里选，空格隔开。
+STAGES ?=
+# verify-e2e 把主站用例分几组并行；每组一套自己的本地栈与端口。
+E2E_GROUPS ?= 3
+
+.PHONY: verify coverage verify-e2e hooks leak-scan audit
+
+verify: ## 一条命令跑完静态检查与全部测试（分组并行；只跑一部分：STAGES="static py"）
+	scripts/verify.sh$(if $(STAGES), $(STAGES))
+
+coverage: ## 前后端测试连同覆盖率再跑一遍，检查 80% 门槛（比 verify 慢几倍）
+	scripts/verify.sh coverage
+
+verify-e2e: ## 端到端用例分组并行，含管理后台（E2E_GROUPS=组数；用本机 Chrome 加 E2E_BROWSER_CHANNEL=chrome）
+	$(if $(E2E_BROWSER_CHANNEL),E2E_BROWSER_CHANNEL=$(E2E_BROWSER_CHANNEL) )scripts/e2e.sh $(E2E_GROUPS)
+
+hooks: ## 安装推送前钩子：推送前查密钥、数据库文件与只留在本机的文档
+	scripts/install-hooks.sh
+
+leak-scan: ## 对工作区里会进版本库的文件做同一项检查
+	$(UV) run python scripts/leak_scan.py tree
+
+audit: ## 查前后端依赖的已知漏洞（会访问外网；工具装在临时环境里，不进项目依赖）
+	scripts/audit.sh
+
+# ---------------------------------------------------------------- 压测、重算与核对（P6）
+# 参数都用 ARGS 原样转给命令（按空格拆开，路径里不要带空格）；不知道有哪些参数时用 ARGS=--help。
+# 压测与长稳跑的目标不读 $(ENV_FILE)：它们自己起一套临时的，不能碰到本机正在用的库与中继。
+.PHONY: relay-loadtest market-soak market-coinbase-backfill structure-compare macro-release-probe \
+	chain-sentinel-replay squeeze-rescore
+
+relay-loadtest: ## 中继压测：自己起一个临时中继，压实时通道与登录（ARGS=…）
+	$(UV) run python -m relay.loadtest $(ARGS)
+
+market-soak: ## 行情服务长时间稳定性测试，用假数据源，不连外网（ARGS=…）
+	$(UV) run python -m market.runtime.soak $(ARGS)
+
+market-coinbase-backfill: $(ENV_FILE) ## 补 Coinbase 成交缺失的分钟（会访问外网；可中断，重跑接着补；ARGS=…）
+	$(WITH_ENV) $(UV) run python -m market.runtime.coinbase_backfill $(ARGS)
+
+structure-compare: $(ENV_FILE) ## 用本地行情库对比两份结构规则的输出（ARGS=…）
+	$(WITH_ENV) $(UV) run python -m market.runtime.structure_compare $(ARGS)
+
+macro-release-probe: $(ENV_FILE) ## 实测各官方宏观来源在公布时刻之后多久能取到新值（会访问外网；ARGS=…）
+	$(WITH_ENV) $(UV) run python -m market.p4.macro.release_probe $(ARGS)
+
+chain-sentinel-replay: $(ENV_FILE) ## 用归档库与链上库的副本回放链上哨兵，不发布、不推送（ARGS=…）
+	$(WITH_ENV) $(UV) run python -m chain sentinel-replay $(ARGS)
+
+squeeze-rescore: $(ENV_FILE) ## 用留存的打分输入重算妖币雷达的评分，对照新旧规则（ARGS=…）
+	$(WITH_ENV) $(UV) run python -m squeeze.rescore $(ARGS)
