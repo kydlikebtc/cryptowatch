@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 
@@ -105,6 +106,46 @@ def test_seven_and_thirty_day_baselines_are_separate(cfg: EngineCfg) -> None:
     text = _text(cand)
     assert "3.54 倍" in text  # 354 ÷ 近 7 日同时段均量 100
     assert "2.00 倍" in text  # 354 ÷ 近 30 日同时段均量 (7×100 + 23×200) ÷ 30 = 176.67
+
+
+def _volume_words(cand: Candidate) -> list[str]:
+    """要点里关于量能强弱的那一句；没有就是空。"""
+    return [line for line in cand.lines if any(w in line for w in ("放量", "缩量", "相近"))]
+
+
+@pytest.mark.parametrize(
+    ("vol", "said"),
+    [(150.0, "放量"), (149.0, "量能与平时相近"), (100.0, "量能与平时相近"),
+     (99.0, "缩量，先观察"), (0.0, "缩量，先观察")],
+)  # fmt: skip
+def test_the_move_says_whether_volume_came_with_it(cfg: EngineCfg, vol: float, said: str) -> None:
+    snap = _spike_snap(_quarter(98_000.0, vol=vol))
+    (cand,) = price_spike(snap, None, cfg.rule("price_spike"))
+    assert _volume_words(cand) == [f"{said}（对比近 30 日同时段均量）"]
+
+
+def test_volume_wording_follows_the_thirty_day_baseline(cfg: EngineCfg) -> None:
+    """近 7 日刚好清淡时，对比 7 日会把普通的量说成放量；强弱只看更长的那条基线。"""
+    history = [
+        bar("15m", SPIKE_OPEN - d * DAY, vol=100.0 if d <= 7 else 400.0)
+        for d in reversed(range(1, 31))
+    ]
+    last = bar("15m", SPIKE_OPEN, open_px=97_000.0, close=98_000.0, vol=200.0)
+    (cand,) = price_spike(_spike_snap([*history, last]), None, cfg.rule("price_spike"))
+    assert _volume_words(cand) == ["缩量，先观察（对比近 30 日同时段均量）"]  # 200 ÷ 330
+
+
+def test_without_volume_data_nothing_is_said_about_volume(cfg: EngineCfg) -> None:
+    rule = cfg.rule("price_spike")
+    for quarter in (_quarter(98_000.0, days=4), _quarter(98_000.0, base_vol=0.0)):
+        (cand,) = price_spike(_spike_snap(quarter), None, rule)
+        assert _volume_words(cand) == []
+
+
+def test_volume_thresholds_come_from_the_rule_file(cfg: EngineCfg) -> None:
+    loose = with_rule(cfg, "price_spike", params={"vol_hot": 4.0, "vol_thin": 3.5})
+    (cand,) = price_spike(_spike_snap(_quarter(98_000.0)), None, loose.rule("price_spike"))
+    assert _volume_words(cand)[0].startswith("缩量，先观察")  # 3.1 倍 < 3.5
 
 
 def test_volume_baseline_only_uses_the_same_time_of_day(cfg: EngineCfg) -> None:
@@ -317,6 +358,99 @@ def test_no_liquidation_data(cfg: EngineCfg) -> None:
     rule = cfg.rule("liq_burst")
     assert liq_burst(snapshot(T0), None, rule) == []
     assert liq_burst(_liq_snap(_baseline("binance")), None, rule) == []
+
+
+# ---------------------------------------------------------------- liq_burst：30 日倍数与多空占比
+def _long_line(cand: Candidate) -> bool:
+    return "近 30 日" in _text(cand)
+
+
+def test_thirty_day_multiple_appears_once_the_history_is_long_enough(cfg: EngineCfg) -> None:
+    quiet = [  # 30 日窗口里、7 日之外的那 23 天：每分钟只有 2 千
+        liq(WIN_START - i * MIN, 1_000.0, 1_000.0)
+        for i in reversed(range(7 * 1440 + 1, 30 * 1440 + 1))
+    ]
+    buckets = [*quiet, *_baseline("binance", days=7.0), *_burst("binance", 2_000_000.0, 0.0)]
+    (cand,) = liq_burst(_liq_snap(buckets), None, cfg.rule("liq_burst"))
+    # 7 日：每分钟 2 万 × 5 = 10 万 → 20 倍；30 日：每分钟 (7×2 万 + 23×2 千) ÷ 30 = 6200 → 64.5 倍
+    assert "近 7 日同长度窗口均值的 20.0 倍、近 30 日的 64.5 倍" in cand.lines[0]
+    assert dict(cand.kv)["近 30 日倍数"] == "64.5 倍"
+
+
+@pytest.mark.parametrize(("days", "shown"), [(27.0, True), (26.9, False), (7.0, False)])
+def test_thirty_day_multiple_is_left_out_when_the_history_is_short(
+    cfg: EngineCfg, days: float, shown: bool
+) -> None:
+    buckets = [*_baseline("binance", days=days), *_burst("binance", 2_000_000.0, 0.0)]
+    (cand,) = liq_burst(_liq_snap(buckets), None, cfg.rule("liq_burst"))
+    assert _long_line(cand) is shown  # 不足时整项都不出现，也不写「积累中」
+    assert ("近 30 日倍数" in dict(cand.kv)) is shown
+
+
+def test_thirty_day_multiple_needs_every_counted_venue(cfg: EngineCfg) -> None:
+    """两个倍数必须是同一组场所：有一家不够 30 日，就不拿另一家的基线去除两家的合计。"""
+    burst = [*_burst("binance", 2_000_000.0, 0.0), *_burst("bybit", 1_000_000.0, 0.0)]
+    rule = cfg.rule("liq_burst")
+    mixed = [*_baseline("binance", days=30.0), *_baseline("bybit", days=3.0), *burst]
+    (cand,) = liq_burst(_liq_snap(mixed), None, rule)
+    assert dict(cand.kv)["场所"] == "币安 + Bybit"
+    assert not _long_line(cand)
+    alone = [*_baseline("binance", days=30.0), *burst]  # Bybit 连 7 日口径都不够：两边都不计它
+    (only,) = liq_burst(_liq_snap(alone), None, rule)
+    assert dict(only.kv)["近 30 日倍数"] == dict(only.kv)["倍数"] == "20.0 倍"
+
+
+@pytest.mark.parametrize(("days", "said"), [(30.0, "下限估计"), (20.0, "按强平流逐条累计")])
+def test_older_sampled_buckets_count_only_when_the_thirty_day_figure_is_shown(
+    cfg: EngineCfg, days: float, said: str
+) -> None:
+    """口径说明跟着实际用到的桶走：7 日之前的抽样桶，只有写出 30 日倍数时才算用到。"""
+    week_ago = WIN_START - 7 * DAY
+    history = [
+        b if b.open_ms >= week_ago else replace(b, lower_bound=True)
+        for b in _baseline("binance", days=days)
+    ]
+    snap = _liq_snap([*history, *_burst("binance", 2_000_000.0, 0.0)])
+    (cand,) = liq_burst(snap, None, cfg.rule("liq_burst"))
+    assert _long_line(cand) is (days >= 27)
+    assert dict(cand.kv)["口径"].startswith(said)
+
+
+def test_an_all_zero_long_baseline_is_not_divided_by(cfg: EngineCfg) -> None:
+    buckets = [
+        *_baseline("binance", days=30.0, per_side=0.0), *_burst("binance", 2_000_000.0, 0.0),
+    ]  # fmt: skip
+    (cand,) = liq_burst(_liq_snap(buckets), None, cfg.rule("liq_burst"))
+    assert "基线为零" in cand.lines[0]
+    assert not _long_line(cand)
+
+
+@pytest.mark.parametrize(
+    ("long_usd", "short_usd", "said"),
+    [
+        (2_000_000.0, 0.0, "以多头被动平仓为主"),
+        (1_300_000.0, 700_000.0, "以多头被动平仓为主"),  # 恰好 65%
+        (1_290_000.0, 710_000.0, "多空都有"),
+        (1_000_000.0, 1_000_000.0, "多空都有"),
+        (710_000.0, 1_290_000.0, "多空都有"),
+        (700_000.0, 1_300_000.0, "以空头被动平仓为主"),
+        (0.0, 2_000_000.0, "以空头被动平仓为主"),
+    ],
+)
+def test_the_side_that_was_closed_out_is_named_by_its_share(
+    cfg: EngineCfg, long_usd: float, short_usd: float, said: str
+) -> None:
+    buckets = [*_baseline("binance"), *_burst("binance", long_usd, short_usd)]
+    (cand,) = liq_burst(_liq_snap(buckets), None, cfg.rule("liq_burst"))
+    assert cand.lines[1].endswith(f"，{said}")
+    assert dict(cand.kv)["性质"] == said
+
+
+def test_nothing_liquidated_at_all_does_not_divide_by_zero(cfg: EngineCfg) -> None:
+    loose = with_rule(cfg, "liq_burst", params={"min_usd": 0})
+    buckets = [*_baseline("binance", per_side=0.0), *_burst("binance", 0.0, 0.0)]
+    for cand in liq_burst(_liq_snap(buckets), None, loose.rule("liq_burst")):
+        assert dict(cand.kv)["性质"] == "多空都有"
 
 
 def test_zero_volume_baseline_reads_accumulating(cfg: EngineCfg) -> None:

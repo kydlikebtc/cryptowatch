@@ -60,6 +60,32 @@ def test_unverified_or_tentative_schedule_is_spelled_out(
     assert "已与官方核对" not in text(cand)
 
 
+def test_a_date_checked_against_the_yearly_schedule_is_not_called_unverified() -> None:
+    """兜底表里对照过官方原文的日期：不写「未校验」，但也不冒充刚刚在线核对过。"""
+    (cand,) = fire(RELEASE - 10 * MIN, macro_event("nfp", verified=False, verified_ms=CHECKED))
+    assert "未校验" not in text(cand)
+    assert "已与官方核对" not in text(cand)
+    assert "官方年度日程" in cand.lines[1]
+    assert "临时改期" in cand.lines[1]
+    assert "08:30 UTC" in cand.lines[1]
+    assert dict(cand.kv)["日程"] == "已校验（年度日程）"
+
+
+def test_one_event_from_the_yearly_schedule_is_enough_to_say_so() -> None:
+    table = macro_event("cpi", verified=False, verified_ms=CHECKED - 3 * H)
+    (cand,) = fire(RELEASE - 10 * MIN, table, macro_event("pce"))
+    assert "官方年度日程" in cand.lines[1]
+    assert "05:30 UTC" in cand.lines[1]
+    assert dict(cand.kv)["日程"] == "已校验（年度日程）"
+
+
+def test_a_tentative_date_stays_doubtful_even_when_checked() -> None:
+    event = macro_event("fomc", verified=False, verified_ms=CHECKED, tentative=True)
+    (cand,) = fire(RELEASE - 10 * MIN, event)
+    assert "日程未校验：官方仍标为暂定，实际时刻可能不同" in cand.lines
+    assert dict(cand.kv)["日程"] == "未校验（暂定）"
+
+
 def test_a_restart_shortly_before_the_release_states_the_real_time_left() -> None:
     (cand,) = fire(RELEASE - 4 * MIN - 30_000, macro_event("nfp"))
     assert cand.title == "非农约 5 分钟后公布"

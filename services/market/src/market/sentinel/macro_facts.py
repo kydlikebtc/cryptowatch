@@ -1,4 +1,5 @@
-"""宏观哨兵的输入（P5 规格 2.5）：日历上的事件，和刚公布的那些时刻前后的 1 分钟条。
+"""宏观哨兵的输入：日历上的事件、刚公布的那些时刻前后的 1 分钟条，以及两种日度数据
+（链上已实现亏损、稳定币总市值）。
 
 由运行时组装后放进 `Snapshot.macro`；规则只读它，不自己查日历、不自己读库。
 """
@@ -10,7 +11,20 @@ from dataclasses import dataclass
 from contract.macro import MacroEvent
 from market.domain import Bar1m
 
-__all__ = ["MacroFacts", "ReleaseBars"]
+__all__ = ["DailyValue", "MacroFacts", "ReleaseBars"]
+
+
+@dataclass(frozen=True, slots=True)
+class DailyValue:
+    """日度数据的一个点。
+
+    Attributes:
+        day_ms: 该 UTC 日的起点（00:00）；这一天的值要到次日 00:00 之后才算完整。
+        value: 当日的值，美元。
+    """
+
+    day_ms: int
+    value: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,10 +49,14 @@ class MacroFacts:
     Attributes:
         events: 日历上的事件，升序；含刚过去不久的（块里只列未来的，过去的由运行时记着）。
         releases: 公布满 `settle_min`、还没过 `max_late_min` 的公布时刻的行情。
+        onchain_loss: 链上已实现亏损，逐日、升序、正数；缺的日子就是没有那一项。
+        stablecoin_caps: 稳定币总市值，逐日、升序；最后一项可能是当天、还在变，由规则自己剔除。
     """
 
     events: tuple[MacroEvent, ...]
     releases: tuple[ReleaseBars, ...] = ()
+    onchain_loss: tuple[DailyValue, ...] = ()
+    stablecoin_caps: tuple[DailyValue, ...] = ()
 
     def bars_of(self, ts_ms: int) -> ReleaseBars | None:
         """某个公布时刻的行情；运行时没给为 None。"""

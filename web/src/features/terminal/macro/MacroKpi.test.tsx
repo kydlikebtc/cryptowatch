@@ -71,6 +71,13 @@ describe("KPI 条 · 宏观倒计时", () => {
     expect(cell()).toHaveTextContent("24 小时内还有 1 个");
   });
 
+  it("取自年度日程表、但对照过官方原文的日期不算「未校验」", async () => {
+    const checkedMs = FIXTURE_NOW_MS - 24 * HOUR;
+    await renderTerminal(withEvents(event("非农就业", 3, { tentative: false, verified: false, verified_ms: checkedMs })));
+    expect(cell()).toHaveTextContent("非农就业");
+    expect(cell()).not.toHaveTextContent("未校验");
+  });
+
   it("时间走到公布时刻后，这一格自己消失", async () => {
     const { macro: reply } = withEvents(event("CPI", 1));
     const services = fakeServices({ macro: reply });

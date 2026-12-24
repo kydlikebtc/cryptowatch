@@ -35,7 +35,7 @@ _KIND_TEXT: Final[Mapping[DataKind, str]] = {
     "spot_flow": "现货 K 线不全",
     "options": "期权没有长历史",
     "health": "采集健康只有线上才有",
-    "macro": "经济日历没有长历史",
+    "macro": "经济日历与日度宏观数据没有长历史",
 }
 _NO_PROFILE: Final = (
     "没有 1 分钟条，箱内成交量分布为 null（poc / vah / val，以及上下文里的价值区位置）"

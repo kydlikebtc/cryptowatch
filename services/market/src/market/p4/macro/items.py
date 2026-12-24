@@ -206,7 +206,7 @@ def calendar_item(
     """经济日历条目：`value` = 距下一事件的小时数；倒计时由前端用 `events[0].ts_ms` 实时算。
 
     日历没有「过期」一说：在线日程太旧时 `build_calendar` 已经改用兜底表，这里把哪些种类
-    「日程未校验」、哪些「缺少日程」写进小字。
+    「日程未校验」、哪些只按内置的年度日程、哪些「缺少日程」写进小字。
     """
     if not view.events:
         reason = f"未来 {rules.horizon_days} 天内没有已知日程"
@@ -237,8 +237,17 @@ def _calendar_note(view: CalendarView, rules: CalendarRules) -> str | None:
 
     parts: list[str] = []
     if view.unverified:
-        everything = not any(event.verified for event in view.events)
+        everything = {event.kind for event in view.events} == set(view.unverified)
         parts.append("日程未校验" if everything else f"日程未校验：{labels(view.unverified)}")
+    if view.table_only:
+        checked = min(  # 各机构的表不是同一天对照的，报最早的那天
+            event.verified_ms
+            for event in view.events
+            if event.kind in view.table_only and event.verified_ms is not None
+        )
+        parts.append(
+            f"按内置年度日程（{_day_text(checked)} 起对照过官方原文）：{labels(view.table_only)}"
+        )
     if view.missing:
         parts.append(f"缺少日程：{labels(view.missing)}")
     return "；".join(parts) or None

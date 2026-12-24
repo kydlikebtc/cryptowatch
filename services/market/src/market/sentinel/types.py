@@ -69,7 +69,7 @@ DataKind = Literal[
 - spot_flow：现货与永续的 4H 主动净量；
 - options：`options` 块与 `expiry_stats_prev`；
 - health：数据源健康；
-- macro：经济日历（P4 出的 macro 块；没接 P4、还没出过块时没有，历史回放里也没有）。
+- macro：经济日历（P4 出的 macro 块）与日度宏观数据；一样都没有时才算没有，历史回放里一直没有。
 """
 DATA_KINDS: Final[frozenset[DataKind]] = frozenset(
     {"structure", "traps", "bars", "liq", "basis", "spot_flow", "options", "health", "macro"}
@@ -117,7 +117,7 @@ class Snapshot:
         ended_breakouts: **本轮刚结束**的破位跟踪及其最终视图（评审 L-03 后补的可选字段）。
             跟踪结束那一轮 `range_block` 里已经没有这次破位，结束那根 K 线上记下的 TP 命中 /
             破位失败只能从这里读到；只含本轮的，不沿用上一轮。
-        macro: 宏观哨兵的输入（P5 规格 2.5 补的可选字段）；没有日历为 None。
+        macro: 宏观哨兵的输入（P5 规格 2.5 补的可选字段）；日历与日度数据都没有为 None。
     """
 
     ts_ms: int

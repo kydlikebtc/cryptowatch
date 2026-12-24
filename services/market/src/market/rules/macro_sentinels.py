@@ -1,4 +1,4 @@
-"""宏观哨兵规则文件 `macro_sentinels_v1.json` 的加载与校验（P5 规格 2.5）。
+"""宏观哨兵规则文件 `macro_sentinels_v1.json` 的加载与校验（文件名不随规则版本变）。
 
 它有自己的规则版本：改它不会让其余哨兵规则的事后统计从头积累，反过来也一样。文件里只有规则本身与
 这一组自己的限额；事件表的保留期、事件流块、类别名、推送重试与渠道过滤都只有一份，沿用
@@ -35,6 +35,9 @@ MAX_LATE_MIN: Final = 1440
 """`max_late_min` 的上限：运行时只记住公布未满一天的事件（见 `market.p4.macro_watch`）。"""
 _MAX_ERRORS_SHOWN: Final = 5
 _S_PER_MIN: Final = 60
+_S_PER_DAY: Final = 86_400
+_H_PER_DAY: Final = 24
+_PCT_MAX: Final = 100
 
 
 class _Limits(RuleModel):
@@ -74,6 +77,41 @@ def _reaction_problems(rule: RuleCfg) -> list[str]:
     return problems
 
 
+def _whole_days(value: float) -> bool:
+    return value >= 1 and float(value).is_integer()
+
+
+def _loss_problems(rule: RuleCfg) -> list[str]:
+    base, least = rule.param("base_days"), rule.param("min_base_days")
+    problems: list[str] = []
+    if not (_whole_days(base) and _whole_days(least) and least <= base):
+        problems.append("onchain_loss 须满足 1 ≤ min_base_days ≤ base_days，且都是整数天")
+    if not 0 < rule.param("pctile") <= _PCT_MAX:
+        problems.append("onchain_loss.pctile 必须在 (0, 100] 内")
+    if rule.param("min_usd") <= 0:
+        problems.append("onchain_loss.min_usd 必须大于 0")
+    if (max_age := rule.param("max_age_days")) <= 0:
+        problems.append("onchain_loss.max_age_days 必须大于 0")
+    # 可报的那段时间两头都含，所以要严格更长
+    if rule.dedup_s <= max_age * _S_PER_DAY:
+        problems.append("onchain_loss.dedup_s 必须长于 max_age_days，否则一个数据日会报多次")
+    return problems
+
+
+def _shift_problems(rule: RuleCfg) -> list[str]:
+    change_days = rule.param("change_days")
+    problems: list[str] = []
+    if not _whole_days(change_days):
+        problems.append("stablecoin_shift.change_days 必须是正整数")
+    if rule.param("abs_pct") <= 0:
+        problems.append("stablecoin_shift.abs_pct 必须大于 0")
+    if not 0 <= rule.param("publish_delay_h") < rule.param("max_age_days") * _H_PER_DAY:
+        problems.append("stablecoin_shift 须满足 0 ≤ publish_delay_h < max_age_days 折成的小时数")
+    if rule.dedup_s < change_days * _S_PER_DAY:
+        problems.append("stablecoin_shift.dedup_s 不能短于 change_days，否则同一段变化会报多次")
+    return problems
+
+
 def _problems(cfg: EngineCfg, main: EngineCfg) -> list[str]:
     problems = engine_cfg_problems(cfg, macro_registry().required_params)
     if cfg.rule_version == main.rule_version:
@@ -83,6 +121,8 @@ def _problems(cfg: EngineCfg, main: EngineCfg) -> list[str]:
     return [
         *_upcoming_problems(cfg.rule("macro_upcoming")),
         *_reaction_problems(cfg.rule("macro_reaction")),
+        *_loss_problems(cfg.rule("onchain_loss")),
+        *_shift_problems(cfg.rule("stablecoin_shift")),
     ]
 
 

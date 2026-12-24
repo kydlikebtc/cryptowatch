@@ -1,4 +1,5 @@
-"""宏观哨兵的取数（P5 规格 2.5）：日历事件由主循环给，公布后那一段与往前各天同时段的行情从库里读。
+"""宏观哨兵的取数：日历事件由主循环给，公布后那一段与往前各天同时段的行情从库里读；
+日度数据（链上已实现亏损、稳定币总市值）由 `macro_daily` 读。
 
 只在计算线程里用。规则是纯函数、不记事，所以「没有数据」「还缺几根条」「错过了」这几句日志都在
 这里说，每种情况只说一次。
@@ -15,6 +16,7 @@ from market.domain import Bar1m
 from market.ports import Store
 from market.rules.structure_model import StructureRules
 from market.runtime.p2.frames import DAY_MS, MINUTE_MS
+from market.runtime.p2.macro_daily import DailyFeed
 from market.sentinel.macro_facts import MacroFacts, ReleaseBars
 from market.sentinel.rules._macro import Release, group_releases
 from market.sentinel.types import EngineCfg, RuleCfg
@@ -41,18 +43,24 @@ class MacroFeed:
         self._primary = rules.primary
         self._symbol = symbol
         self._cfg = cfg
+        self._daily = DailyFeed(store, symbol, cfg)
         self._has_calendar: bool | None = None
         self._phases: dict[int, _Phase] = {}
 
     def facts(self, events: Sequence[MacroEvent] | None, now_ms: int) -> MacroFacts | None:
-        """本轮的宏观输入；没有日历（P4 没启用、还没出过带日程的宏观块）为 None，规则因此跳过。"""
+        """本轮的宏观输入；日历与日度数据一样都没有时为 None，规则因此跳过。
+
+        没有日历（P4 没启用、还没出过带日程的宏观块）时，看日历的两条自然没有事件可报，
+        看日度数据的两条照常。
+        """
         if self._cfg is None:
             return None
-        if not events:
-            self._note_calendar(None, now_ms)
+        self._note_calendar(events or None, now_ms)
+        loss, caps = self._daily.loss(now_ms), self._daily.caps(now_ms)
+        if not events and not loss and not caps:
             return None
-        self._note_calendar(events, now_ms)
-        return MacroFacts(tuple(events), self._releases(events, now_ms))
+        found = tuple(events or ())
+        return MacroFacts(found, self._releases(found, now_ms), loss, caps)
 
     # ------------------------------------------------------------ 公布后的行情
     def _releases(self, events: Sequence[MacroEvent], now_ms: int) -> tuple[ReleaseBars, ...]:

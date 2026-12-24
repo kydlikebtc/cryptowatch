@@ -13,6 +13,7 @@ from market.sentinel.types import Candidate
 
 from .factories import DAY, MIN, H, snapshot
 from .macro_factories import (
+    CHECKED,
     RELEASE,
     hourly,
     macro_cfg,
@@ -83,6 +84,13 @@ def test_an_unverified_schedule_never_claims_that_something_was_published(
     assert cand.title == "非农预定时刻后 15 分钟下跌"
     assert any("日程未校验" in line and "不能确认" in line for line in cand.lines)
     assert dict(cand.kv)["日程"].startswith("未校验")
+
+
+def test_the_yearly_schedule_counts_as_known_and_says_where_it_came_from() -> None:
+    (cand,) = fire(events=(macro_event("nfp", verified=False, verified_ms=CHECKED),))
+    assert cand.title == "非农公布后 15 分钟下跌"
+    assert any("官方年度日程" in line and "不含公布的实际数值" in line for line in cand.lines)
+    assert not any("未校验" in line for line in cand.lines)
 
 
 def test_the_atr_ignores_the_hour_of_the_release_itself() -> None:

@@ -23,7 +23,7 @@ from quant.rules import read_rules
 from ..helpers import HOUR, MIN, SYMBOL, T0, bar
 
 PARAMS = ReaderParams(own_min_coverage=0.9, basis_step_ms=5 * MIN, stable_delay_ms=6 * HOUR)
-VERSION = "sentinel-rules-v1"
+VERSION = "sentinel-rules-v2"
 BLOCK = "sentinel_stats"
 SETTLE = 15 * MIN
 TRIGGER = T0 + 7 * MIN + 20_000

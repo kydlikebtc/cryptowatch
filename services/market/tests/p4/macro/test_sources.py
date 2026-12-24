@@ -127,10 +127,11 @@ async def test_no_contact_means_no_request_to_the_statistics_bureau(
     assert bureau.call_count == 0
     assert (len(fetched.feeds), fetched.errors) == (2, {})
     view = build_calendar(fetched.feeds, fallback, now_ms, rules.calendar)
-    # CPI、非农照样有日程，但必须标「未校验」。
-    assert view.unverified == ("cpi", "nfp")
+    # 劳工统计局的三类照样有日程，但不能说成本轮在线核对过。
+    assert (view.unverified, set(view.table_only)) == ((), {"cpi", "nfp", "ppi"})
     assert {e.kind: e.verified for e in view.events} == {
         "gdp": True, "pce": True, "fomc": True, "cpi": False, "nfp": False,
+        "ppi": False,
     }  # fmt: skip
     await sources.aclose()
 

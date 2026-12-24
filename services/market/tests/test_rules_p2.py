@@ -69,14 +69,19 @@ def test_structure_defaults_match_the_spec() -> None:
 
 def test_sentinel_defaults_match_the_spec() -> None:
     cfg = load_sentinel_rules()
-    assert cfg.rule_version == "sentinel-rules-v1"
+    assert cfg.rule_version == "sentinel-rules-v2"
     assert set(cfg.rules) == set(RULE_IDS)
     assert len(cfg.rules) == 15
     assert (cfg.engine.max_per_round, cfg.engine.max_per_hour, cfg.engine.retention_days) == (
         8, 30, 30,
     )  # fmt: skip
     assert cfg.rule("price_spike").param("atr_mult") == 1.5
+    assert cfg.rule("price_spike").param("vol_hot") == 1.5
+    assert cfg.rule("price_spike").param("vol_thin") == 1.0
     assert cfg.rule("liq_burst").param("mult") == 3.0
+    assert cfg.rule("liq_burst").param("base_long_days") == 30
+    assert cfg.rule("liq_burst").param("min_base_long_days") == 27
+    assert cfg.rule("liq_burst").param("lead_share") == 0.65
     assert cfg.rule("spot_cvd_extreme").param("abs_z") == 2.5
     assert cfg.rule("maxpain_shift").param("mp_change_pct") == 3.0
     assert cfg.rule("maxpain_shift").param("oi_change_pct") == 15.0

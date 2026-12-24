@@ -65,14 +65,14 @@ def test_items_that_cannot_be_licensed_say_why(full: World) -> None:
         assert item.reason != "未接入：占位"
 
 
-def test_calendar_events_are_schedule_only_and_mark_unverified(full: World) -> None:
+def test_calendar_events_are_schedule_only_and_mark_the_yearly_table(full: World) -> None:
     block = full.macro()
     assert block.events[0].kind == "pce"
     assert block.events[0].verified is True
     others = {event.kind: event.verified for event in block.events if event.kind != "pce"}
     assert others  # 其余种类来自兜底表
     assert not any(others.values())
-    assert "日程未校验" in (full.item("econ_calendar").note or "")
+    assert "按内置年度日程" in (full.item("econ_calendar").note or "")
 
 
 def test_empty_database_says_the_first_pull_is_pending(world: World) -> None:
@@ -123,9 +123,9 @@ def test_disabled_sources_say_so(repo: MarketRepo, store: P4Store, settings: Set
     world.add_qqq()
     for item_id in ("onchain_pnl", "onchain_cdd", "nasdaq"):
         assert world.item(item_id).reason == "未接入：部署配置没有启用该来源"
-    # 日历不靠在线来源也有兜底表，但必须整条标「未校验」
+    # 日历不靠在线来源也有兜底表，但必须写明是内置的年度日程
     calendar = world.item("econ_calendar")
-    assert (calendar.available, (calendar.note or "")[:5]) == (True, "日程未校验")
+    assert (calendar.available, (calendar.note or "")[:7]) == (True, "按内置年度日程")
 
 
 def test_a_bug_in_one_part_is_contained(

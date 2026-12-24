@@ -1,7 +1,7 @@
 """三类宏观来源各自的「请求一次并落库」（规格 8.1），由 `gate.GatedSource` 决定什么时候跑。
 
 - 纳指：1h / 1d K 线写 `bars_htf`（`symbol="QQQ"`），对齐到整点后几秒，赶在因子面板之前；
-- 链上：逐日值写 `onchain.nrpl_usd` / `onchain.cdd`；
+- 链上：逐日值写 `onchain.nrpl_usd` / `onchain.loss_usd` / `onchain.cdd`；
 - 日程：最近一次成功的结果写进 `p4_kv`，并与兜底表对账。
 """
 
@@ -27,6 +27,7 @@ from quant.series import DAY_MS, HOUR_MS, Point
 
 __all__ = [
     "CDD_METRIC",
+    "LOSS_METRIC",
     "NRPL_METRIC",
     "CalendarPull",
     "OnchainPull",
@@ -38,6 +39,8 @@ _log = get_logger(__name__)
 _MS_PER_S: Final = 1000
 NRPL_METRIC: Final = "onchain.nrpl_usd"
 CDD_METRIC: Final = "onchain.cdd"
+LOSS_METRIC: Final = "onchain.loss_usd"
+"""已实现亏损，正数；不进因子，只给宏观哨兵 `onchain_loss` 用。"""
 
 
 class QqqPull:
@@ -112,6 +115,7 @@ class OnchainPull:
         written = self._store.insert_points(
             {
                 NRPL_METRIC: self._points(days, seen_ms, lambda day: day.net_usd),
+                LOSS_METRIC: self._points(days, seen_ms, lambda day: day.loss_usd),
                 CDD_METRIC: self._points(days, seen_ms, lambda day: day.cdd),
             }
         )

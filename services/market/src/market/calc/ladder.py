@@ -16,6 +16,7 @@ from contract import (
     NakedPoc,
     OptionLevel,
     OptionsBlock,
+    SpotVenue,
     StructureBlock,
     VpLevels,
     VpPeriod,
@@ -24,6 +25,7 @@ from contract import (
 from market.calc.ladder_p2 import P2Items, p2_items
 from market.calc.types_p2 import LadderExtras
 from market.rules.model import LadderRules
+from market.sentinel.texts import VENUE_LABELS
 
 __all__ = ["build_ladder_block"]
 
@@ -142,16 +144,25 @@ def _option_item(
     return factory.make(level.price, _CAT_OPTIONS, level.label, "期权位", priority, kv)
 
 
-def _wall_item(factory: _ItemFactory, wall: Wall, rules: LadderRules) -> LadderItem:
+def _spot_name(venue: SpotVenue) -> str:
+    """现货场所的中文写法；英文名后面补一个空格。例：币安现货、Coinbase 现货。"""
+    name = VENUE_LABELS[venue]
+    return f"{name} 现货" if name.isascii() else f"{name}现货"
+
+
+def _wall_item(
+    factory: _ItemFactory, venue: SpotVenue, wall: Wall, rules: LadderRules
+) -> LadderItem:
+    spot = _spot_name(venue)
     kv: Kv = (
         ("挂单量", f"{wall.btc:,.1f} 币"),
         ("持续性", "稳" if wall.persistence == "stable" else "新"),
-        ("场所", "币安现货"),
+        ("场所", spot),
     )
     return factory.make(
         wall.price,
         _CAT_ORDERBOOK,
-        "现货卖墙" if wall.side == "ask" else "现货买墙",
+        f"{spot}{'卖墙' if wall.side == 'ask' else '买墙'}",
         "现货挂单墙",
         rules.wall[wall.persistence],
         kv,
@@ -174,8 +185,12 @@ def _all_items(
     if options is not None:
         shares = {row.expiry: row.oi_share for row in options.expiries}
         items += tuple(_option_item(factory, lv, shares, rules) for lv in options.levels)
-    if derivatives is not None and derivatives.spot:
-        items += tuple(_wall_item(factory, w, rules) for w in derivatives.spot[0].walls)
+    if derivatives is not None:
+        items += tuple(
+            _wall_item(factory, row.venue, wall, rules)
+            for row in derivatives.spot
+            for wall in row.walls
+        )
     return items
 
 
@@ -206,8 +221,9 @@ def build_ladder_block(
     - `naked_poc`：每个裸 POC 一条，优先级 `naked_base[period]`。
     - `options`：`options.levels` 每个一条；带交割日的优先级 =
       `option_base + round(option_share_weight × 该交割日 oi_share)`，全链口径的用 `chain_level`。
-    - `orderbook`：币安现货（`derivatives.spot` 第一行）的挂单墙，优先级 `wall[persistence]`，
-      `amount_m = usd_m`；其余类别 `amount_m` 为 null。
+    - `orderbook`：`derivatives.spot` 里每个现货场所的挂单墙，标签写明是哪一家，优先级
+      `wall[persistence]`，`amount_m = usd_m`；其余类别 `amount_m` 为 null。同一价位两家都有墙时
+      各留一条：两家的订单簿互不相通，合并金额会造出一堵并不存在的墙。
     - 优先级截断到 [0, 100]；`strength`：≥ `strength_high_min` 为 high，否则 med。
     - `side`：价位高于 `price` 为 resistance，低于为 support，相等或 `price` 为 None 时 neutral；
       挂单墙例外——卖墙恒为 resistance、买墙恒为 support（不按价位比较）。

@@ -110,7 +110,7 @@ async def test_from_requests_to_items(rig: Rig, load_json: Any, load_text: Any) 
     _mock_all(respx.mock, load_json, load_text)
     sources = rig.build(_binance())
     assert await rig.collect(sources) == {
-        "macro.qqq": 170, "macro.bitview": 200, "macro.bea": 1, "macro.fed": 1,
+        "macro.qqq": 170, "macro.bitview": 300, "macro.bea": 1, "macro.fed": 1,
     }  # fmt: skip
     items = {item.id: item for item in rig.world.macro(START).items}
     assert {i for i, item in items.items() if item.available} == {
@@ -165,7 +165,8 @@ async def test_no_contact_never_touches_the_statistics_bureau(
     assert "macro.bls" not in {s.name for s in sources}
     assert bureau.call_count == 0
     note = rig.world.item("econ_calendar", START).note or ""
-    assert "日程未校验：CPI、非农" in note
+    assert note.startswith("按内置年度日程")
+    assert note.endswith("：CPI、非农、PPI")
     await _close(sources)
 
 

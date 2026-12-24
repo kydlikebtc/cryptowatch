@@ -116,6 +116,8 @@ _SPECS: Final[tuple[MetricSpec, ...]] = (
                venues=("binance", "bybit")),
     MetricSpec("onchain.nrpl_usd", "净实现盈亏，美元 / 日", _CHAIN,
                "macro/bitview", "同源历史（深度未核实）"),
+    MetricSpec("onchain.loss_usd", "已实现亏损，美元 / 日，正数", _CHAIN,
+               "macro/bitview", None),
     MetricSpec("onchain.cdd", "币天销毁，币·天 / 日", _CHAIN,
                "macro/bitview", "同源历史（深度未核实）"),
     MetricSpec("cal.next_high_ms", "下一个高重要度宏观事件的时刻，UTC 毫秒",

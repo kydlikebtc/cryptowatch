@@ -2,7 +2,8 @@
 
 规则（规格 8.1）：
 - 按事件种类取数：在线日程够新、且列了未来的日期，就用在线的，`verified=true`；
-- 否则用兜底表，`verified=false`，条目注明「日程未校验」；
+- 否则用兜底表，`verified=false`（契约里这个字段只指「本轮在线核对过」）。表里的行带着自己对照官方
+  原文的时刻：有这个时刻的归入 `table_only`，从未对照过的才归入 `unverified`、注明「日程未校验」；
 - 在线结果与兜底表不一致时打一条告警级日志，以在线结果为准（`compare_with_fallback`）。
 
 本模块是纯函数：时刻由调用方传入，不发请求。
@@ -91,13 +92,15 @@ class CalendarView:
         events: 展示窗口内的事件，按时刻升序，条数有上限。
         next_high_ms: 下一个高重要度事件的时刻，不受展示窗口限制（`cal.next_high_ms` 序列用）；
             一个都不知道为 None。
-        unverified: `events` 里含未校验日程的种类。
+        unverified: `events` 里含「从未对照过官方原文」的日程的种类。
+        table_only: `events` 里只按兜底表给出、但表里的行都对照过官方原文的种类。
         missing: 在线与兜底表都没有任何未来日程的种类。
     """
 
     events: tuple[MacroEvent, ...]
     next_high_ms: int | None
     unverified: tuple[MacroEventKind, ...]
+    table_only: tuple[MacroEventKind, ...]
     missing: tuple[MacroEventKind, ...]
 
 
@@ -200,11 +203,13 @@ def build_calendar(
     )
     end_ms = now_ms + rules.horizon_days * _DAY_MS
     shown = tuple(event for event in upcoming if event.ts_ms <= end_ms)[: rules.max_events]
-    unverified = {event.kind for event in shown if not event.verified}
+    unverified = {event.kind for event in shown if event.verified_ms is None}
+    offline = {event.kind for event in shown if not event.verified}
     view = CalendarView(
         events=shown,
         next_high_ms=next((e.ts_ms for e in upcoming if e.importance == "high"), None),
         unverified=tuple(kind for kind in order if kind in unverified),
+        table_only=tuple(kind for kind in order if kind in offline - unverified),
         missing=tuple(kind for kind, events in per_kind.items() if not events),
     )
     _log.info(
@@ -213,6 +218,7 @@ def build_calendar(
         next_event=shown[0].id if shown else None,
         next_high_ms=view.next_high_ms,
         unverified=list(view.unverified),
+        table_only=list(view.table_only),
         missing=list(view.missing),
         feeds={feed.source: now_ms - feed.fetched_ms for feed in feeds},
     )

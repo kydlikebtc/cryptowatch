@@ -15,6 +15,7 @@ from contract import (
     VpPair,
     VpSet,
     Wall,
+    WallSide,
 )
 from contract.samples import (
     build_derivatives_block,
@@ -80,10 +81,15 @@ def test_matches_contract_sample_ladder(rules: LadderRules) -> None:
             item.amount_m,
         )
 
+    # 样例的挂单墙只列了币安、标签不带场所名（场所名与另一家由下面的测试单独核对）
+    def without_venue(item: LadderItem) -> LadderItem:
+        return item.model_copy(update={"label": item.label.removeprefix("币安")})
+
+    upcoming = [without_venue(i) for i in block.upcoming if ("场所", "Coinbase 现货") not in i.kv]
     # 样例是 1.1 的完整梯度图；不给 extras 时只出 1.0 的四类，所以先把 P2 的类别滤掉再比
     p1_cats = set(rules.categories)
     p1_sample = [i for i in sample.upcoming if i.cat in p1_cats]
-    assert [key(i) for i in block.upcoming] == [key(i) for i in p1_sample]
+    assert [key(i) for i in upcoming] == [key(i) for i in p1_sample]
     assert block.categories == tuple(c for c in sample.categories if c.id in p1_cats)
     assert block.price == sample.price
     assert block.bucket_usd == sample.bucket_usd
@@ -195,18 +201,63 @@ def test_priority_is_clamped_to_0_100(rules: LadderRules) -> None:
     assert items["上日 VAL"].priority == 0
 
 
-def test_orderbook_walls_from_binance_spot(rules: LadderRules) -> None:
+def _wall(side: WallSide, price: float, btc: float = 40.0) -> Wall:
+    return Wall(side=side, price=price, btc=btc, usd_m=btc / 10, persistence="new")
+
+
+def _with_walls(binance: tuple[Wall, ...], coinbase: tuple[Wall, ...]) -> DerivativesBlock:
+    """两家现货的挂单墙各为给定的几条，其余照样例。"""
+    sample = build_derivatives_block()
+    walls = {"binance": binance, "coinbase": coinbase}
+    spot = tuple(row.model_copy(update={"walls": walls[row.venue]}) for row in sample.spot)
+    assert [row.venue for row in spot] == ["binance", "coinbase"]
+    return sample.model_copy(update={"spot": spot})
+
+
+def test_orderbook_walls_carry_their_own_numbers(rules: LadderRules) -> None:
     derivatives: DerivativesBlock = build_derivatives_block()
-    walls = derivatives.spot[0].walls
-    assert walls, "样例里币安现货应有挂单墙"
+    walls = [(row.venue, wall) for row in derivatives.spot for wall in row.walls]
+    assert walls, "样例里现货应有挂单墙"
     block = build_ladder_block(td.PRICE, None, None, derivatives, rules, VERSION)
     assert len(block.upcoming) == len(walls)
     assert {i.cat for i in block.upcoming} == {"orderbook"}
-    for item in block.upcoming:
-        wall = next(w for w in walls if w.price == item.price)
+    names = {"binance": "币安", "coinbase": "Coinbase "}
+    got = {(i.label, i.price): i for i in block.upcoming}
+    for venue, wall in walls:
+        item = got[f"{names[venue]}现货{'卖墙' if wall.side == 'ask' else '买墙'}", wall.price]
         assert item.priority == rules.wall[wall.persistence]
         assert item.amount_m == wall.usd_m
-        assert item.label == ("现货卖墙" if wall.side == "ask" else "现货买墙")
+
+
+def test_walls_of_both_venues_are_listed_and_named(rules: LadderRules) -> None:
+    derivatives = _with_walls(
+        (_wall("ask", 101_000.0), _wall("bid", 99_000.0)),
+        (_wall("ask", 102_000.0), _wall("bid", 98_000.0)),
+    )
+    block = build_ladder_block(PRICE, None, None, derivatives, rules, VERSION)
+    assert [(i.price, i.label, dict(i.kv)["场所"], i.side) for i in block.upcoming] == [
+        (102_000.0, "Coinbase 现货卖墙", "Coinbase 现货", "resistance"),
+        (101_000.0, "币安现货卖墙", "币安现货", "resistance"),
+        (99_000.0, "币安现货买墙", "币安现货", "support"),
+        (98_000.0, "Coinbase 现货买墙", "Coinbase 现货", "support"),
+    ]
+
+
+def test_walls_at_the_same_price_are_kept_apart(rules: LadderRules) -> None:
+    """同一价位两家都有墙：各留各的一条，不合并金额，顺序固定。"""
+    derivatives = _with_walls((_wall("ask", 101_000.0, 40.0),), (_wall("ask", 101_000.0, 70.0),))
+    block = build_ladder_block(PRICE, None, None, derivatives, rules, VERSION)
+    assert [(i.label, i.amount_m) for i in block.upcoming] == [
+        ("Coinbase 现货卖墙", 7.0), ("币安现货卖墙", 4.0),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("missing", ["binance", "coinbase"])
+def test_one_venue_without_walls_does_not_hide_the_other(rules: LadderRules, missing: str) -> None:
+    wall = (_wall("bid", 99_000.0),)
+    derivatives = _with_walls(*((), wall) if missing == "binance" else (wall, ()))
+    (item,) = build_ladder_block(PRICE, None, None, derivatives, rules, VERSION).upcoming
+    assert item.label == ("Coinbase 现货买墙" if missing == "binance" else "币安现货买墙")
 
 
 def test_missing_blocks_give_empty_ladder_with_all_categories(rules: LadderRules) -> None:
@@ -256,4 +307,5 @@ def test_wall_side_follows_the_book_side_not_the_price_comparison(rules: LadderR
     # 永续现价 100020：卖墙标价在其下方、买墙标价在其上方（现货与永续的价差）
     block = build_ladder_block(100_020.0, None, None, derivatives, rules, VERSION)
     sides = {item.label: item.side for item in block.upcoming}
-    assert sides == {"现货卖墙": "resistance", "现货买墙": "support"}
+    assert sides["币安现货卖墙"] == "resistance"
+    assert sides["币安现货买墙"] == "support"

@@ -1,6 +1,6 @@
 import type { MacroEvent } from "../../../contract/index.ts";
 
-/** 事件日期有多可信：官方还没定、或没有在线核对过的都要标出来。 */
+/** 事件日期有多可信：官方还没定、或从未对照过官方原文的都要标出来（年度日程表里的行自带对照时刻）。 */
 export function EventTags({ event }: { readonly event: MacroEvent }) {
   return (
     <>
@@ -9,8 +9,8 @@ export function EventTags({ event }: { readonly event: MacroEvent }) {
           暂定
         </span>
       ) : null}
-      {event.verified ? null : (
-        <span className="ptag ptag--delayed" title="来自内置日程表，没有在线核对过官方日程">
+      {event.verified || event.verified_ms !== null ? null : (
+        <span className="ptag ptag--delayed" title="来自内置日程表，没有对照过官方日程">
           未校验
         </span>
       )}

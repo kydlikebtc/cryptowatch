@@ -38,7 +38,10 @@ def mutated(change: Callable[[dict[str, Any]], None]) -> str:
 
 def test_defaults_match_the_spec() -> None:
     cfg = load_macro_sentinel_rules(MAIN)
-    assert set(cfg.rules) == set(MACRO_RULE_IDS) == {"macro_upcoming", "macro_reaction"}
+    assert set(cfg.rules) == set(MACRO_RULE_IDS)
+    assert MACRO_RULE_IDS == (
+        "macro_upcoming", "macro_reaction", "onchain_loss", "stablecoin_shift",
+    )  # fmt: skip
     upcoming, reaction = cfg.rule("macro_upcoming"), cfg.rule("macro_reaction")
     assert (upcoming.severity, upcoming.notify, upcoming.param("lead_min")) == ("warn", True, 30)
     assert (reaction.severity, reaction.param("settle_min"), reaction.param("max_late_min")) == (
@@ -46,10 +49,16 @@ def test_defaults_match_the_spec() -> None:
     )  # fmt: skip
 
 
+def test_the_daily_rules_do_not_push_by_default() -> None:
+    cfg = load_macro_sentinel_rules(MAIN)
+    for rule_id in ("onchain_loss", "stablecoin_shift"):
+        assert (cfg.rule(rule_id).severity, cfg.rule(rule_id).notify) == ("info", False)
+
+
 def test_it_has_its_own_version_and_the_main_file_keeps_its_own() -> None:
     cfg = load_macro_sentinel_rules(MAIN)
-    assert MAIN.rule_version == "sentinel-rules-v1"
-    assert cfg.rule_version == "macro-sentinel-rules-v1"
+    assert MAIN.rule_version == "sentinel-rules-v2"
+    assert cfg.rule_version == "macro-sentinel-rules-v2"
     assert set(MAIN.rules) == set(RULE_IDS)
     assert not set(MAIN.rules) & set(cfg.rules)
 
@@ -72,12 +81,12 @@ def test_combined_cfg_only_adds_the_rules() -> None:
     assert combined_cfg(MAIN, None) is MAIN
 
 
-def test_registry_of_the_two_rules() -> None:
+def test_registry_of_the_macro_rules() -> None:
     registry = macro_registry()
     assert registry.rule_ids == MACRO_RULE_IDS
     assert {spec.cat for spec in registry.specs} == {"market"} < set(SENTINEL_CATS)
     assert all("macro" in spec.needs <= DATA_KINDS for spec in registry.specs)
-    without = DATA_KINDS - {"macro"}  # 历史回放里永远没有这个种类：两条都跳过
+    without = DATA_KINDS - {"macro"}  # 历史回放里永远没有这个种类：全部跳过
     assert registry.skipped(without) == MACRO_RULE_IDS
     assert full_registry().rule_ids == (*default_registry().rule_ids, *MACRO_RULE_IDS)
     for spec in registry.specs:
@@ -103,6 +112,21 @@ def test_registry_of_the_two_rules() -> None:
         (lambda r: r["rules"]["macro_reaction"]["params"].update(max_late_min=1441), "1440"),
         (lambda r: r["rules"]["macro_reaction"]["params"].update(min_base_days=31), "base_days"),
         (lambda r: r["rules"]["macro_reaction"]["params"].update(min_base_days=0), "base_days"),
+        (lambda r: r["rules"]["onchain_loss"]["params"].update(base_days=0), "base_days"),
+        (lambda r: r["rules"]["onchain_loss"]["params"].update(base_days=30.5), "base_days"),
+        (lambda r: r["rules"]["onchain_loss"]["params"].update(min_base_days=91), "base_days"),
+        (lambda r: r["rules"]["onchain_loss"]["params"].update(pctile=0), "pctile"),
+        (lambda r: r["rules"]["onchain_loss"]["params"].update(pctile=100.1), "pctile"),
+        (lambda r: r["rules"]["onchain_loss"]["params"].update(min_usd=0), "min_usd"),
+        (lambda r: r["rules"]["onchain_loss"]["params"].update(max_age_days=0), "max_age_days"),
+        # 恰好等于可报的 3 天也不行：可报期两头都含，首尾两轮会各报一条
+        (lambda r: r["rules"]["onchain_loss"].update(dedup_s=3 * 86_400), "dedup_s"),
+        (lambda r: r["rules"]["stablecoin_shift"]["params"].update(change_days=6.5), "change_days"),
+        (lambda r: r["rules"]["stablecoin_shift"]["params"].update(change_days=0), "change_days"),
+        (lambda r: r["rules"]["stablecoin_shift"]["params"].update(abs_pct=0), "abs_pct"),
+        (lambda r: r["rules"]["stablecoin_shift"]["params"].update(publish_delay_h=-1), "publish"),
+        (lambda r: r["rules"]["stablecoin_shift"]["params"].update(publish_delay_h=72), "publish"),
+        (lambda r: r["rules"]["stablecoin_shift"].update(dedup_s=6 * 86_400), "dedup_s"),
         (lambda r: r["engine"].update(max_per_round=9), "max_per_round"),
         (lambda r: r.update(notify={}), "notify"),
     ],

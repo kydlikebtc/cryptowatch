@@ -1,5 +1,5 @@
 {
-  "rule_version": "macro-sentinel-rules-v1",
+  "rule_version": "macro-sentinel-rules-v2",
   "engine": {
     "max_per_round": 4,
     "max_per_hour": 8
@@ -26,6 +26,33 @@
         "max_late_min": 60,
         "base_days": 30,
         "min_base_days": 5
+      }
+    },
+    "onchain_loss": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 604800,
+      "cooldown_s": 0,
+      "notify": false,
+      "params": {
+        "base_days": 90,
+        "min_base_days": 45,
+        "pctile": 95,
+        "min_usd": 500000000,
+        "max_age_days": 3
+      }
+    },
+    "stablecoin_shift": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 604800,
+      "cooldown_s": 0,
+      "notify": false,
+      "params": {
+        "change_days": 7,
+        "abs_pct": 1.5,
+        "publish_delay_h": 6,
+        "max_age_days": 3
       }
     }
   }

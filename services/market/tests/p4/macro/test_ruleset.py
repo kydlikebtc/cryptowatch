@@ -112,10 +112,8 @@ def test_fallback_rows_say_when_they_were_verified() -> None:
     assert rows
     for row in rows:
         assert row.source_url.startswith("https://")
-        # 劳工统计局的日期只来自调研记录，没有对照过官方原文：核对时刻必须留空。
-        assert (row.verified_at is None) == (row.kind in ("cpi", "nfp"))
-    # 生产者价格指数的日程没有核实到，不编造。
-    assert {row.kind for row in rows} == {"fomc", "cpi", "nfp", "gdp", "pce"}
+        assert row.verified_at is not None  # 逐行的日期另由 test_fallback_schedule 锁住
+    assert {row.kind for row in rows} == set(get_args(MacroEventKind))
     assert all(row.tentative for row in rows if row.kind == "fomc")
 
 

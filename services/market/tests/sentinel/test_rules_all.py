@@ -25,6 +25,8 @@ INSTRUCTION_WORDS = (
     "买入", "卖出", "做多", "做空", "开仓", "平仓", "加仓", "减仓", "抄底", "逃顶",
     "止损", "止盈", "建议", "应该", "务必", "满仓",
 )  # fmt: skip
+FORCED_CLOSE = "被动平仓"
+"""描述强平性质的固定说法（「以多头被动平仓为主」），说的是已经发生的事，不是指令。"""
 IMPURE_MODULES = frozenset({
     "time", "datetime", "asyncio", "random", "os", "socket", "threading", "subprocess",
     "sqlite3", "sqlalchemy", "httpx", "requests", "aiohttp", "websockets",
@@ -74,7 +76,8 @@ def test_candidates_are_well_formed(cfg: EngineCfg) -> None:
 def test_wording_describes_and_never_instructs(cfg: EngineCfg) -> None:
     for cand in _fired(cfg):
         for text in _texts(cand):
-            hits = [word for word in INSTRUCTION_WORDS if word in text]
+            described = text.replace(FORCED_CLOSE, "")
+            hits = [word for word in INSTRUCTION_WORDS if word in described]
             assert not hits, (cand.rule_id, text, hits)
 
 

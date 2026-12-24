@@ -10,6 +10,7 @@ from market.sentinel.rules._macro import (
     group_releases,
     labels,
     schedule_label,
+    table_checked_ms,
 )
 from market.sentinel.rules._shared import MINUTE_MS
 from market.sentinel.types import Candidate, RuleCfg, Snapshot
@@ -24,6 +25,8 @@ def _schedule_line(release: Release) -> str:
     doubt = doubt_reasons(release)
     if doubt is not None:
         return f"{doubt}，实际时刻可能不同"
+    if (table_ms := table_checked_ms(release)) is not None:
+        return f"日期取自官方年度日程（{fmt_utc(table_ms)} 对照），临时改期不会自动更新"
     checked_ms = min(event.verified_ms or 0 for event in release.high)
     return f"日程已与官方核对（{fmt_utc(checked_ms)}）"
 
@@ -67,7 +70,8 @@ def macro_upcoming(
     """高重要度事件公布前 `lead_min` 分钟内（含）、尚未到点时提醒，每次公布一条。
 
     不依赖上一轮快照：进程在公布前不久才启动也会补上，文案写实际还剩的分钟数。到点之后不再报。
-    同一分钟的几个事件并成一条（见 `_macro`）。日程来自兜底表或仍是暂定的，写明「日程未校验」。
+    同一分钟的几个事件并成一条（见 `_macro`）。从未对照过官方原文或仍是暂定的，写明「日程未校验」；
+    只按年度日程表、没有在线核对的，写明来源与对照时刻。
     dedup_key：`macro_upcoming:{公布时刻}:{事件种类}`。
     """
     if snapshot.macro is None:

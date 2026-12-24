@@ -51,7 +51,7 @@ def test_online_entries_are_verified(calendar_rules: CalendarRules) -> None:
     assert (first.verified, first.verified_ms) == (True, NOW_MS - HOUR_MS)
     assert (first.title, first.source) == ("个人消费支出价格指数", "美国经济分析局")
     assert first.id == "pce-2027-01-23"
-    assert view.unverified == ()
+    assert (view.unverified, view.table_only) == ((), ())
     assert set(view.missing) == {"fomc", "cpi", "nfp", "ppi"}
 
 
@@ -67,7 +67,8 @@ def test_fallback_is_used_per_kind_and_marked(calendar_rules: CalendarRules) -> 
         ("cpi", False, 123, "兜底标题"),
         ("nfp", False, None, "非农就业"),
     ]
-    assert view.unverified == ("cpi", "nfp")
+    # 兜底表里核对过的与从未核对过的分开：只有后者算「未校验」
+    assert (view.unverified, view.table_only) == (("nfp",), ("cpi",))
 
 
 def test_expired_feed_falls_back(calendar_rules: CalendarRules) -> None:
@@ -171,4 +172,6 @@ def test_packaged_fallback_covers_a_year(
         now = int((datetime(2026, 12, 24, tzinfo=UTC) + timedelta(days=28 * month)).timestamp())
         view = build_calendar([], fallback, now * 1000, calendar_rules)
         assert view.events, month
-        assert all(not e.verified for e in view.events)
+        assert all(not e.verified for e in view.events)  # verified 只指「本轮在线核对过」
+        assert view.unverified == ()  # 但每一行都对照过官方原文
+        assert set(view.table_only) == {e.kind for e in view.events}

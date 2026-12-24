@@ -176,15 +176,34 @@ def test_calendar_item_verified(now_ms: int, rules: MacroV2Rules) -> None:
     assert item.note == "缺少日程：议息会议、非农、PPI、GDP"
 
 
-def test_calendar_item_says_what_is_unverified(
+def test_calendar_item_says_what_comes_from_the_yearly_table(
     now_ms: int, rules: MacroV2Rules, fallback: Sequence[CalendarEntry]
 ) -> None:
     online = [CalendarEntry("pce", now_ms + 5 * HOUR_MS)]
     mixed = calendar_item(_view(rules, now_ms, online, fallback), now_ms, rules.calendar)
-    assert mixed.note == "日程未校验：议息会议、CPI、非农、GDP；缺少日程：PPI"
+    assert (
+        mixed.note == "按内置年度日程（2026-12-23 起对照过官方原文）：议息会议、CPI、非农、PPI、GDP"
+    )
     alone = calendar_item(_view(rules, now_ms, (), fallback), now_ms, rules.calendar)
-    assert alone.note == "日程未校验；缺少日程：PPI"
+    assert "议息会议、CPI、非农、PCE、PPI、GDP" in (alone.note or "")
+    assert "未校验" not in (mixed.note or "") + (alone.note or "")
     assert alone.available is True
+
+
+def test_calendar_item_names_only_the_kinds_nobody_ever_checked(
+    now_ms: int, rules: MacroV2Rules
+) -> None:
+    table = [
+        CalendarEntry("cpi", now_ms + HOUR_MS, verified_ms=_utc("2026-12-24T18:30:50")),
+        CalendarEntry("nfp", now_ms + 2 * HOUR_MS),
+    ]
+    item = calendar_item(_view(rules, now_ms, (), table), now_ms, rules.calendar)
+    assert item.note == (
+        "日程未校验：非农；按内置年度日程（2026-12-24 起对照过官方原文）：CPI；"
+        "缺少日程：议息会议、PCE、PPI、GDP"
+    )
+    never = calendar_item(_view(rules, now_ms, (), table[1:]), now_ms, rules.calendar)
+    assert (never.note or "").startswith("日程未校验；缺少日程：")
 
 
 def test_calendar_item_unavailable(now_ms: int, rules: MacroV2Rules) -> None:

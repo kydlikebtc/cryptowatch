@@ -8,9 +8,10 @@ from typing import Any
 
 import pytest
 
-from contract import StatsRow
+from contract import BaselineRow, SentinelStatsBlock, StatsRow
 from market.config import Settings
 from market.p4.api import NOTHING
+from market.p4.outcomes_replay import ReplayBaseline, WindowSums, save_replay_baseline
 from market.p4.storage import P4Store
 from market.storage import StorageError
 from market.storage.repo import MarketRepo
@@ -98,7 +99,7 @@ def test_only_the_current_rule_version_is_published_and_never_mixed(rig: Rig) ->
 
 def test_macro_rules_are_current_under_their_own_rule_version(rig: Rig) -> None:
     """宏观哨兵有自己的规则文件：两个现行版本都下发，各记各的；它的旧版本同样不下发。"""
-    macro, retired = "macro-sentinel-rules-v1", "macro-sentinel-rules-v0"
+    macro, retired = "macro-sentinel-rules-v2", "macro-sentinel-rules-v1"
     rig.repo.insert_sentinel_events([
         sentinel(T0, "spike"),
         sentinel(T0 + HOUR, "soon", rule_id="macro_upcoming", rule_version=macro),
@@ -141,6 +142,71 @@ def test_imported_long_replay_samples_stay_in_their_own_rows(rig: Rig) -> None:
     assert (replay.n, replay.by_window[2].filled, replay.by_window[2].win_rate_pct) == (40, 40, 100)
     assert replay.by_window[2].edge_pct is None  # 回放时段没有同期基准，不拿线上的凑数
     assert only(rows, source="live", period="all").n == 1
+
+
+def cells(block: SentinelStatsBlock, source: str) -> dict[tuple[str, int], BaselineRow]:
+    return {(b.period, b.window_h): b for b in block.baseline if b.source == source}
+
+
+def test_imported_samples_are_compared_with_their_own_stretch_of_history(rig: Rig) -> None:
+    """回放那段历史平均涨 0.4%，线上这段每格都不动：回放只减自己那段的。"""
+    first = T0 - 90 * DAY
+    pairs = [replay_pair(first + i * DAY, f"r{i}") for i in range(40)]
+    sums = {h: WindowSums(100, 60, 40.0, 90.0) for h in (1, 4, 24, 72)}
+    kept = ReplayBaseline("outcomes-v1", "h", first, first + 45 * DAY, sums)
+    save_replay_baseline(rig.store, [outcome for _, outcome in pairs], kept, T0)
+    rig.store.replace_replay_outcomes(pairs)
+    rig.repo.upsert_bars_1m(flat(T0, T0 + 3 * DAY))
+    rig.repo.insert_sentinel_events([sentinel(T0, "live")])
+    block = rig.fresh_block(T0 + 3 * DAY)
+    replay, live = cells(block, "replay"), cells(block, "live")
+    assert {key[0] for key in replay} == {"all"}  # 近 30 日没有回放样本，不给那几格
+    assert (replay["all", 24].n, replay["all", 24].up_share_pct) == (100, 60)
+    assert replay["all", 24].avg_ret_pct == pytest.approx(0.4)
+    assert live["all", 24].avg_ret_pct == 0
+    assert live["all", 24].n > 0
+    row = only(block.rows, source="replay", period="all")
+    assert row.by_window[2].edge_pct == pytest.approx(1.0 - 0.4)
+
+
+def test_rebuilt_events_are_compared_with_the_slots_between_them(rig: Rig) -> None:
+    rig.repo.upsert_bars_1m(bars(T0, 5 * 24 * 60, 100_000.0))  # 每分钟 +1
+    rebuilt = many(30, price=None)
+    rig.repo.insert_sentinel_events(rebuilt)
+    rig.repo.mark_events_backfilled([event.id for event in rebuilt])
+    block = rig.fresh_block(T0 + 5 * DAY)
+    assert all(b.n == 0 for b in cells(block, "live").values())  # 没有线上事件，线上就没有基准
+    slots = [ts for ts in range(T0, T0 + 5 * DAY, 4 * HOUR)
+             if rebuilt[0].ts_ms <= ts <= rebuilt[-1].ts_ms]  # fmt: skip
+    assert cells(block, "replay")["all", 1].n == len(slots)
+    window = only(block.rows, source="replay", period="all").by_window[0]
+    assert window.avg_ret_pct is not None
+    assert window.edge_pct == pytest.approx(
+        window.avg_ret_pct - (cells(block, "replay")["all", 1].avg_ret_pct or 0), abs=1e-3
+    )
+
+
+def test_no_replay_sample_publishes_no_replay_baseline(rig: Rig) -> None:
+    rig.repo.upsert_bars_1m(flat(T0, T0 + 3 * DAY))
+    rig.repo.insert_sentinel_events([sentinel(T0, "live")])
+    block = rig.fresh_block(T0 + 3 * DAY)
+    assert cells(block, "replay") == {}
+    assert len(cells(block, "live")) == 8
+
+
+def test_an_import_without_a_baseline_shows_no_edge_instead_of_a_partial_one(rig: Rig) -> None:
+    """早先导入的样本没有带基准：重建那部分的基准只盖得住一小段，也不能拿来充数。"""
+    now = T0 + 5 * DAY
+    rig.repo.upsert_bars_1m(flat(T0, now))
+    rebuilt = sentinel(T0 + DAY, "rebuilt")
+    rig.repo.insert_sentinel_events([rebuilt])
+    rig.repo.mark_events_backfilled([rebuilt.id])
+    rig.store.replace_replay_outcomes([replay_pair(T0 - 90 * DAY + i * DAY, f"r{i}")
+                                       for i in range(40)])  # fmt: skip
+    block = rig.fresh_block(now)
+    assert cells(block, "replay") == {}
+    row = only(block.rows, source="replay", period="all")
+    assert (row.n, row.by_window[2].edge_pct) == (41, None)
 
 
 def test_long_replay_replaces_rebuilt_events_of_the_same_period(rig: Rig) -> None:

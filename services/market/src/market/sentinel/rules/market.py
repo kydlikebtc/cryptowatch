@@ -13,14 +13,35 @@ RULES: tuple[RuleSpec, ...] = (
         "price_spike",
         "market",
         frozenset({"bars"}),
-        frozenset({"window_min", "atr_mult", "base_short_days", "base_long_days", "min_base_days"}),
+        frozenset(
+            {
+                "window_min",
+                "atr_mult",
+                "base_short_days",
+                "base_long_days",
+                "min_base_days",
+                "vol_hot",
+                "vol_thin",
+            }
+        ),
         price_spike,
     ),
     RuleSpec(
         "liq_burst",
         "market",
         frozenset({"liq"}),
-        frozenset({"window_min", "mult", "base_days", "min_base_days", "min_usd"}),
+        frozenset(
+            {
+                "window_min",
+                "mult",
+                "base_days",
+                "min_base_days",
+                "base_long_days",
+                "min_base_long_days",
+                "min_usd",
+                "lead_share",
+            }
+        ),
         liq_burst,
     ),
 )

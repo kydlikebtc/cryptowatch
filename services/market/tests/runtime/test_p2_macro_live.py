@@ -14,15 +14,17 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from contract import SentinelsBlock, samples
+from contract import SentinelEvent, SentinelsBlock, samples
 from contract.macro import MacroBlock, MacroEvent
 from market.config import Settings
+from market.domain import StablecoinCap
+from market.notify.dispatcher import should_send
 from market.p4.api import CycleCtx, JobResult
 from market.p4.macro_watch import MacroWatch
 from market.p4.storage import open_p4_store
 from market.p4.wiring import connect_p4
 from market.rules import MarketRules
-from market.rules.macro_sentinels import load_macro_sentinel_rules
+from market.rules.macro_sentinels import combined_cfg, load_macro_sentinel_rules
 from market.rules.structure_model import StructureRules
 from market.runtime.barcache import BarCache
 from market.runtime.p2.bootstrap import Bootstrap
@@ -32,8 +34,9 @@ from market.runtime.p2.pipeline import P2Inputs, P2Pipeline, P2Result
 from market.runtime.p2.runner import Runner
 from market.runtime.tuning import Tuning
 from market.runtime.wiring import P2Rules
-from market.sentinel.types import EngineCfg
+from market.sentinel.types import ChannelCfg, EngineCfg
 from market.storage.repo import MarketRepo
+from quant.series import Point
 
 from ..sentinel.macro_factories import macro_event
 from .conftest import NOW_MS, RELAY, SECRET, Relay
@@ -218,6 +221,38 @@ def test_a_gap_in_the_minutes_delays_the_summary_until_it_is_filled(
     assert terminal.fired(RELEASE + 18 * MIN) == ["macro_reaction"]
 
 
+# ---------------------------------------------------------------- 日度数据
+def test_daily_rules_report_each_day_once_across_restarts_and_never_push_by_default(
+    terminal: Terminal, sentinel_cfg: EngineCfg, macro: EngineCfg
+) -> None:
+    last = T0 - DAY  # 昨天：已经过完；四小时后链上与稳定币两边都过了发布延迟
+    now_ms = T0 + 20 * HOUR
+    terminal.restart(now_ms)
+    store = open_p4_store(terminal.repo, "BTC", now_ms)
+    loss = [Point(last - i * DAY, now_ms - HOUR, 2e9 if i == 0 else 4e8, None) for i in range(95)]
+    store.insert_points({"onchain.loss_usd": loss})
+    terminal.repo.upsert_stablecoin_caps(
+        [StablecoinCap(last - i * DAY, 3e11 * (1.02 if i == 0 else 1.0)) for i in range(12)]
+    )
+
+    def daily(at_ms: int) -> list[SentinelEvent]:
+        wanted = ("onchain_loss", "stablecoin_shift")
+        return [e for e in terminal.round(at_ms).new_events if e.rule_id in wanted]
+
+    first = daily(now_ms)  # 还没有日历：两条照样能算
+    assert [e.rule_id for e in first] == ["onchain_loss", "stablecoin_shift"]
+    assert {(e.severity, e.cat, e.rule_version) for e in first} == {
+        ("info", "market", macro.rule_version)
+    }
+    both = combined_cfg(sentinel_cfg, macro)
+    assert not any(
+        should_send(e, ChannelCfg(min_severity=None, cats=None), "info", both) for e in first
+    )
+    assert daily(now_ms + MIN) == []
+    terminal.restart(now_ms + 2 * MIN)  # 重启后记忆只剩库里的事件
+    assert daily(now_ms + 3 * MIN) == []
+
+
 # ---------------------------------------------------------------- 主循环里（P4 真的接上）
 @pytest.fixture
 async def stage(
@@ -263,7 +298,7 @@ async def test_the_calendar_of_one_cycle_reminds_in_the_next(
     payload = stage.relay.last("sentinels")["payload"]
     (event,) = [e for e in payload["events"] if e["rule_id"] == "macro_upcoming"]
     assert event["ts_ms"] == NOW_MS + MAIN_MS  # P2 在 P4 之前跑：第一轮的日历第二轮才用上
-    assert event["rule_version"] == "macro-sentinel-rules-v1"
+    assert event["rule_version"] == "macro-sentinel-rules-v2"
     assert outbox.rules.count("macro_upcoming") == 1  # 走原来的推送入口，只交一次
 
 

@@ -14,6 +14,7 @@ from market.sentinel.rules._macro import (
     group_releases,
     labels,
     schedule_label,
+    table_checked_ms,
 )
 from market.sentinel.rules._shared import DAY_MS, MINUTE_MS, sign
 from market.sentinel.texts import ACCUMULATING, fmt_mult, fmt_pct, fmt_usd
@@ -57,6 +58,8 @@ def _schedule_line(release: Release) -> str:
     doubt = doubt_reasons(release)
     if doubt is not None:
         return f"{doubt}，不能确认当时真的公布了数据"
+    if table_checked_ms(release) is not None:
+        return f"按官方年度日程 {fmt_utc(release.ts_ms)} 起算，不含公布的实际数值"
     return f"按官方日程 {fmt_utc(release.ts_ms)} 起算，不含公布的实际数值"
 
 

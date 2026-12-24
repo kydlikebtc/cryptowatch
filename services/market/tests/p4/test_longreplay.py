@@ -97,7 +97,7 @@ def test_products_are_complete_and_match_the_summary(full: Done) -> None:
         assert (len(lines), lines_checksum(lines)) == (product.rows, product.checksum)
     assert sum(full.summary.events.values()) == full.summary.files[EVENTS_FILE].rows
     assert full.summary.rule_versions == {
-        "structure": "structure-rules-v1", "sentinels": "sentinel-rules-v1",
+        "structure": "structure-rules-v1", "sentinels": "sentinel-rules-v2",
     }  # fmt: skip
 
 
@@ -233,9 +233,10 @@ def test_rules_without_history_are_listed_with_reasons(full: Done) -> None:
     gaps = {gap.rule_id: gap.reason for gap in full.summary.skipped_rules}
     assert set(gaps) == {
         "liq_burst", "basis_extreme", "new_trap", "trap_state", "maxpain_shift", "data_health",
-        "macro_upcoming", "macro_reaction",
+        "macro_upcoming", "macro_reaction", "onchain_loss", "stablecoin_shift",
     }  # fmt: skip
     assert "经济日历" in gaps["macro_upcoming"]
+    assert "日度宏观数据" in gaps["onchain_loss"]
     assert "强平" in gaps["liq_burst"]
     assert "binance 没有 OI 历史" in gaps["new_trap"]
     assert "bybit K 线不带主动买卖量" in gaps["new_trap"]

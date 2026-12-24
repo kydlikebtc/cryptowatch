@@ -190,7 +190,9 @@ def test_default_calcs_is_a_complete_assembly_of_the_real_entry_points() -> None
     assert all(callable(getattr(calcs, name)) for name in Calcs.__dataclass_fields__
                if not name.endswith("registry"))  # fmt: skip
     macro_ids = {spec.rule_id for spec in calcs.macro_registry.specs}
-    assert macro_ids == {"macro_upcoming", "macro_reaction"}
+    assert macro_ids == {
+        "macro_upcoming", "macro_reaction", "onchain_loss", "stablecoin_shift",
+    }  # fmt: skip
     assert not macro_ids & {spec.rule_id for spec in calcs.registry.specs}
 
 

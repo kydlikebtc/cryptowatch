@@ -1082,6 +1082,9 @@
     "onchain.nrpl_usd": [
       "number"
     ],
+    "onchain.loss_usd": [
+      "number"
+    ],
     "onchain.cdd": [
       "number"
     ],
