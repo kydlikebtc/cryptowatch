@@ -15,7 +15,9 @@ from market.collectors.cex.factory_rest import build_okx_rest
 from market.collectors.cex.okx_rest import OkxRestCollector
 from market.collectors.cex.options_rest import DEFAULT_REST_OPTIONS
 from market.config import Settings
+from market.domain_p6 import TakerHour
 from market.ports import BookSource, FundingSource, Klines1mSource, OiSource, PriceSource
+from market.ports_p6 import TakerHourSource
 from netkit import CollectorError, ExchangeApiError, HttpRequestError, ResponseFormatError
 
 OKX = "https://www.okx.com"
@@ -214,3 +216,50 @@ async def test_business_error_and_retryable_code(settings: Settings, load: Any) 
     respx.get(OI).respond(json=[1, 2])  # 外壳不是对象
     with pytest.raises(ResponseFormatError, match="期望对象"):
         await collector.fetch_oi("BTC")
+
+
+TAKER = f"{OKX}/api/v5/rubik/stat/taker-volume-contract"
+HOUR = 60 * MIN
+H0 = 1_798_120_800_000  # 录制里最早的一小时
+
+
+@respx.mock
+async def test_taker_hours_put_sells_first_and_drop_the_running_hour(
+    settings: Settings, load: Any
+) -> None:
+    route = respx.get(
+        TAKER,
+        params={
+            "instId": SWAP, "period": "1H", "unit": "0", "begin": str(H0 - 1),
+            "end": str(H0 + 5 * HOUR), "limit": "100",
+        },
+    ).respond(json=load("okx", "taker_volume_1h"))  # fmt: skip
+    now = H0 + 4 * HOUR + 2 * MIN  # 第 4 小时刚结束两分钟：交易所还没定稿
+    collector = build_okx_rest(settings, clock=FixedClock(now))
+    assert isinstance(collector, TakerHourSource)
+
+    hours = await collector.fetch_taker_hours("BTC", H0, H0 + 5 * HOUR)
+
+    assert route.call_count == 1
+    assert [hour.open_ms for hour in hours] == [H0 + i * HOUR for i in range(3)]
+    assert hours[0] == TakerHour(
+        "okx", "perp", "BTC", H0, buy_base=8795.744799999999973, sell_base=7943.838499999999777
+    )
+
+
+@respx.mock
+async def test_taker_hours_paginate_and_skip_empty_windows(settings: Settings, load: Any) -> None:
+    route = respx.get(TAKER).respond(json=load("okx", "taker_volume_1h"))
+    options = replace(DEFAULT_REST_OPTIONS, okx_taker_page=2)
+    collector = build_okx_rest(settings, clock=FixedClock(H0 + 9 * HOUR), options=options)
+    hours = await collector.fetch_taker_hours("BTC", H0, H0 + 4 * HOUR)
+    assert route.call_count == 2
+    assert [hour.open_ms for hour in hours] == [H0 + i * HOUR for i in range(4)]
+    assert await collector.fetch_taker_hours("BTC", H0, H0) == ()
+    assert route.call_count == 2
+
+
+def test_malformed_taker_rows_are_refused() -> None:
+    for bad in ([["1", "2"]], [["x", "1", "2"]], [["1", "-1", "2"]], ["nope"]):
+        with pytest.raises(ResponseFormatError):
+            op.parse_taker_hours(bad, "BTC", H0)

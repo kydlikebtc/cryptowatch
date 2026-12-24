@@ -15,6 +15,7 @@ from market.collectors.cex.trades_ws import WsTradeStream, parse_json_object, to
 from market.collectors.cex.transport_ws import WsConfig, WsTransportError
 from market.domain import SourceHealth, TradeBucket
 from market.ports import TradeStream
+from market.ports_p6 import UnsentBuckets
 from netkit import ResponseFormatError
 
 from .fakes import (
@@ -257,6 +258,112 @@ async def test_aclose_ends_the_iteration_and_releases_resources_once() -> None:
     assert conn.closed
     assert released == [1]
     assert [b async for b in stream.buckets("BTC")] == []  # 关闭后不再迭代
+
+
+@pytest.mark.parametrize("first_after_waking", ["tick", "message"])
+async def test_minutes_slept_through_are_never_reported_as_complete_zeros(
+    first_after_waking: str,
+) -> None:
+    """机器睡眠时单调钟不走，空闲超时不会按时触发：醒来补出的那些分钟不许当成「完整的 0」。"""
+    clock = ManualClock(T0 - 30_000)
+    woke = T0 + 10 * MINUTE_MS + 5_000
+    after = _trade_msg(("b", woke - 100, "Sell", "2"))
+    wake: list[Step] = [Jump(woke)] if first_after_waking == "tick" else []
+    steps: list[Step] = [
+        Msg(ACK, T0 - 30_000),
+        Msg(_trade_msg(("a", T0 + 1_000, "Buy", "1")), T0 + 1_100),
+        *wake,
+        Msg(after, woke),
+        Jump(woke + 50_000),
+        Msg(_trade_msg(("c", woke + 50_000, "Sell", "3")), woke + 50_000),
+        Msg(_trade_msg(("d", woke + 80_000, "Sell", "4")), woke + 80_000),
+        Msg(_trade_msg(("e", woke + 110_000, "Sell", "5")), woke + 110_000),
+        Msg(_trade_msg(("f", woke + 120_000, "Sell", "6")), woke + 120_000),
+    ]
+    stream = _stream(
+        FakeConnect(clock, [FakeConn(clock, steps)]), clock, replace(FAST, idle_timeout_s=60.0)
+    )
+
+    buckets, _ = await _collect(stream, 13)
+
+    by_open = {b.open_ms: b for b in buckets}
+    slept = [by_open[T0 + i * MINUTE_MS] for i in range(11)]
+    assert [b.complete for b in slept] == [False] * 11
+    assert slept[0].buy_base == 1.0
+    assert by_open[T0 + 11 * MINUTE_MS].complete is True  # 醒来之后的整分钟恢复正常
+
+
+async def test_cancelling_the_iteration_hands_over_the_revision_still_being_merged() -> None:
+    """停机时窗口还没到：取消之后仍能取到攒着的修订，且只给一次。"""
+    clock = ManualClock(T0 - 30_000)
+    late = _trade_msg(("late", T0 + 50_000, "Buy", "2"))
+    conn = FakeConn(
+        clock,
+        [
+            Msg(ACK, T0 - 30_000),
+            Msg(_trade_msg(("a", T0 + 1_000, "Buy", "1")), T0 + 1_100),
+            Jump(T0 + MINUTE_MS + 2_500),
+            Msg(late, T0 + MINUTE_MS + 2_600),
+        ],
+    )
+    stream = _stream(FakeConnect(clock, [conn]), clock)
+    assert isinstance(stream, UnsentBuckets)
+    seen: list[TradeBucket] = []
+
+    async def _consume() -> None:
+        async for bucket in stream.buckets("BTC"):
+            seen.append(bucket)
+
+    task = asyncio.create_task(_consume())
+    await asyncio.sleep(0.1)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert [(b.open_ms, b.buy_base) for b in seen] == [(T0 - MINUTE_MS, 0.0), (T0, 1.0)]
+    (unsent,) = stream.take_unsent()
+    assert (unsent.open_ms, unsent.buy_base, unsent.complete) == (T0, 3.0, True)
+    assert stream.take_unsent() == ()
+
+
+async def test_a_message_received_before_sleep_but_handled_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """报文刚收下机器就睡了，醒来才处理：它自己的时刻看不出静默，睡过去的分钟仍不许算完整。"""
+    clock = ManualClock(T0 - 30_000)
+    woke = T0 + 5 * MINUTE_MS + 5_000
+    last = _trade_msg(("a", T0 + 1_000, "Buy", "1"))
+    conn = FakeConn(clock, [Msg(ACK, T0 - 30_000), Msg(last, T0 + 1_100)])
+    stream = _stream(FakeConnect(clock, [conn]), clock, replace(FAST, idle_timeout_s=60.0))
+    decode = stream._codec.decode
+
+    def sleep_first(text: str, symbol: str) -> object:
+        if text == last:
+            clock.set(woke)
+        return decode(text, symbol)
+
+    monkeypatch.setattr(stream._codec, "decode", sleep_first)
+    buckets, _ = await _collect(stream, 6)
+
+    assert [(b.open_ms - T0) // MINUTE_MS for b in buckets] == list(range(-1, 5))
+    assert [b.complete for b in buckets] == [False] * 6
+
+
+async def test_stopping_during_a_stall_does_not_leave_a_half_filled_minute_as_complete() -> None:
+    """网络停了还没到空闲超时就停机：刚产出的那一分钟只收到一部分，不许留成完整的。"""
+    clock = ManualClock(T0 - 90_000)
+    steps: list[Step] = [
+        Msg(ACK, T0 - 90_000),
+        Msg(_trade_msg(("a", T0 + 1_000, "Buy", "1")), T0 + 1_100),
+        Msg(_trade_msg(("b", T0 + 45_000, "Buy", "1")), T0 + 45_100),
+        Jump(T0 + MINUTE_MS + 2_500),
+    ]
+    stream = _stream(
+        FakeConnect(clock, [FakeConn(clock, steps)]), clock, replace(FAST, idle_timeout_s=300.0)
+    )
+    buckets, _ = await _collect(stream, 3)
+    assert (buckets[-1].open_ms, buckets[-1].complete) == (T0, True)
+    (unsent,) = stream.take_unsent()
+    assert (unsent.open_ms, unsent.buy_base, unsent.complete) == (T0, 2.0, False)
 
 
 def test_parse_helpers_reject_malformed_fields() -> None:

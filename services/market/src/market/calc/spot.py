@@ -23,6 +23,7 @@ _DAY_H: Final = 24
 _ZONE_LONG_H: Final = 72
 _RATE_HOURS: Final = (1, 4, _DAY_H)
 _USD_PER_M: Final = 1_000_000.0
+_COVERED_DIGITS: Final = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +182,18 @@ def _walls(
     return tuple(walls)
 
 
+def _covered_pct(book: BookSnap | None, price: float | None, rules: SpotRules) -> float | None:
+    """挂单墙实际看到的范围：现价上下各百分之几，两侧取小，不超过要看的深度。
+
+    交易所一次只给有限的档数，挂单密的时候只够看到现价附近，更远处有没有墙并不知道。没有订单簿、
+    没有现价（墙也就没算）为 None；窄到舍入后是 0 同样为 None——契约要求大于 0。
+    """
+    if book is None or price is None or price <= 0:
+        return None
+    covered = round(min(book.covered_pct, rules.wall_depth_pct), _COVERED_DIGITS)
+    return covered if covered > 0 else None
+
+
 def _row(
     venue: SpotVenue, inputs: SpotInputs | None, now_ms: int, price: float | None, rules: SpotRules
 ) -> SpotRow:
@@ -205,6 +218,7 @@ def _row(
         walls=_walls(
             inputs.book if inputs else None, inputs.prev_book if inputs else None, price, rules
         ),
+        wall_covered_pct=_covered_pct(inputs.book if inputs else None, price, rules),
     )
 
 
@@ -225,6 +239,8 @@ def spot_rows(
       桶下沿、卖墙标在桶上沿），每侧取量最大的 `wall_top_n` 档，先 ask 后 bid、每侧按 btc
       降序；上一轮订单簿同侧同价位存在（量不少于本轮的 `wall_stable_min_ratio`，不要求也在
       Top N 里）为 stable，否则 new。`price` 或 `book` 缺失时为空。
+    - `wall_covered_pct`：这一份订单簿实际看到现价上下各百分之几（两侧取小，最多
+      `wall_depth_pct`）；没有订单簿、没有现价、或舍入后是 0 时为 null。
 
     Raises:
         ValueError: 同一场所给了两份输入。

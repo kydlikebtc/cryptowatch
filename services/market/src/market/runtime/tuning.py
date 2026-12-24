@@ -66,6 +66,10 @@ class Tuning:
         backfill_chunk_min: 回补分片长度，分钟（也是断点续传的粒度）。
         backfill_max_failures: 单个序列连续失败多少个分片就放弃该序列（其余序列继续）。
         backfill_gap_retry_h: 拉取成功但仍不齐（交易所自己就缺）的分片，隔多少小时才再试一次。
+        backfill_gate_days: 首遍先补最近多少天，补完就放行等着历史的计算；`MARKET_BACKFILL_DAYS`
+            更长的部分随后在后台补，不耽误出块。63 天盖住「上月」整月的成交量分布（最多 62 天）与
+            30 日基差统计；更早的只有 12 周裸 POC 要用，晚到只是那个因子晚一点有值。
+        backfill_flow_only_days: 1m 条只供持仓归因的场所（币安币本位）补多少天。
         oi_seed_recent_h / oi_seed_days: 未平仓量历史回补的范围：最近多少小时按 5 分钟粒度、
             更早直到多少天按 1 小时粒度。
         oi_seed_near_s: 某个网格时刻前后这么多秒内已有快照，就不算断档。
@@ -120,6 +124,8 @@ class Tuning:
     backfill_chunk_min: int = 1440
     backfill_max_failures: int = 3
     backfill_gap_retry_h: float = 24.0
+    backfill_gate_days: int = 63
+    backfill_flow_only_days: int = 2
     oi_seed_recent_h: float = 25.0
     oi_seed_days: int = 31
     oi_seed_near_s: float = 150.0
@@ -164,6 +170,8 @@ class Tuning:
             self.htf_atr_factor,
             self.backfill_chunk_min,
             self.backfill_max_failures,
+            self.backfill_gate_days,
+            self.backfill_flow_only_days,
             self.pending_buckets_max,
             self.error_chars,
         )

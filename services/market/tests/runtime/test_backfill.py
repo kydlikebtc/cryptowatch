@@ -511,3 +511,148 @@ async def test_an_interrupted_pass_skips_oi_history_and_keeps_the_last_verdict(
     await keeper.run_once()
     assert calls == 1, "正在停机：不再发起新的请求"
     assert keeper.health(), "被打断的一遍说明不了什么，保留上一遍的结论"
+
+
+# ---------------------------------------------------------------- 更早的历史分开补，不拖首遍
+async def test_older_history_is_a_separate_run_that_leaves_no_hole(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    """先补近 2 天、再补更早到 5 天：两次合起来正好是 5 天，边界上那一片不漏。"""
+    bybit = FakePerpVenue("bybit", clock)
+    recent = await run_backfill([bybit], repo, "BTC", days=2, clock=clock, tuning=TUNING)
+    end = floor_minute(clock.now_ms())
+    assert repo.count_bars_1m("bybit", "perp", "BTC", end - 5 * DAY_MS, end) == 2 * 1440
+    bybit.calls.clear()
+    older = await run_backfill(
+        [bybit], repo, "BTC", days=5, clock=clock, tuning=TUNING, older_than_days=2
+    )
+    assert recent.complete
+    assert older.complete
+    assert repo.count_bars_1m("bybit", "perp", "BTC", end - 5 * DAY_MS, end) == 5 * 1440
+    starts = [call[2] for call in bybit.called("fetch_klines_1m")]
+    assert max(starts) < end - 2 * DAY_MS  # type: ignore[type-var, operator]
+    again = await run_backfill(
+        [bybit], repo, "BTC", days=5, clock=clock, tuning=TUNING, older_than_days=2
+    )
+    assert again.skipped == again.chunks
+
+
+async def test_a_gap_in_the_older_run_is_remembered_like_any_other(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    """更早那段的第一片不含当前时刻：源头就缺的话照样记住，不每小时白拉。"""
+    end = floor_minute(clock.now_ms())
+    bybit = GappyVenue("bybit", clock)
+    bybit.gap = (end - 2 * DAY_MS - 30 * MINUTE_MS,)
+    gaps = GapMemory()
+    first = await run_backfill(
+        [bybit], repo, "BTC", days=4, clock=clock, tuning=TUNING, gaps=gaps, older_than_days=2
+    )
+    second = await run_backfill(
+        [bybit], repo, "BTC", days=4, clock=clock, tuning=TUNING, gaps=gaps, older_than_days=2
+    )
+    assert (first.incomplete, second.deferred, second.fetched) == (1, 1, 0)
+
+
+async def test_nothing_older_to_fill(repo: MarketRepo, clock: ManualClock) -> None:
+    bybit = FakePerpVenue("bybit", clock)
+    report = await run_backfill(
+        [bybit], repo, "BTC", days=2, clock=clock, tuning=TUNING, older_than_days=2
+    )
+    assert report.complete
+    assert bybit.calls == []
+
+
+async def test_the_older_run_gives_way_when_asked(repo: MarketRepo, clock: ManualClock) -> None:
+    bybit = FakePerpVenue("bybit", clock)
+    report = await run_backfill(
+        [bybit], repo, "BTC", days=5, clock=clock, tuning=TUNING, older_than_days=2,
+        give_way=lambda: len(bybit.calls) >= 2,
+    )  # fmt: skip
+    assert report.stopped
+    assert report.fetched == 2
+
+
+async def test_some_venues_only_need_a_short_history(repo: MarketRepo, clock: ManualClock) -> None:
+    """币本位的 1m 条只给近 24 小时的持仓归因用：不为它多补几十天，也不拖慢首遍。"""
+    coinm, okx = FakePerpVenue("binance_coinm", clock), FakePerpVenue("okx", clock)
+    tuning = Tuning(backfill_chunk_min=360, backfill_flow_only_days=1)
+    await run_backfill([coinm, okx], repo, "BTC", days=3, clock=clock, tuning=tuning)
+    end = floor_minute(clock.now_ms())
+    assert repo.count_bars_1m("binance_coinm", "perp", "BTC", end - 3 * DAY_MS, end) == 1440
+    assert repo.count_bars_1m("okx", "perp", "BTC", end - 3 * DAY_MS, end) == 3 * 1440
+    coinm.calls.clear()
+    older = await run_backfill(
+        [coinm], repo, "BTC", days=5, clock=clock, tuning=tuning, older_than_days=3
+    )
+    assert older.complete
+    assert coinm.calls == []
+
+
+async def test_keeper_is_caught_up_before_the_older_history_is_done(clock: ManualClock) -> None:
+    """多补的那段不挡后面的事：近段与持仓补完就算这一遍做完，更早的接着在后台补。"""
+    order: list[tuple[str, bool]] = []
+
+    async def bars() -> BackfillReport:
+        order.append(("bars", keeper.caught_up))
+        return BackfillReport()
+
+    async def oi() -> tuple[str, ...]:
+        order.append(("oi", keeper.caught_up))
+        return ()
+
+    async def older() -> BackfillReport:
+        order.append(("older", keeper.caught_up))
+        return BackfillReport(failed=2)
+
+    keeper = BackfillKeeper(bars, clock, interval_s=1, oi_history=oi, older=older)
+    await keeper.run_once()
+    assert order == [("bars", False), ("oi", False), ("older", True)]
+    (health,) = keeper.health()
+    assert health.error == "更早的历史回补未完成：2 个分片失败，稍后自动重试"
+
+
+async def test_keeper_reports_the_recent_verdict_while_the_older_part_is_running(
+    clock: ManualClock,
+) -> None:
+    gate, begun = asyncio.Event(), asyncio.Event()
+
+    async def bars() -> BackfillReport:
+        return BackfillReport(failed=1)
+
+    async def older() -> BackfillReport:
+        begun.set()
+        await gate.wait()
+        return BackfillReport()
+
+    keeper = BackfillKeeper(bars, clock, interval_s=1, older=older)
+    running = asyncio.ensure_future(keeper.run_once())
+    await asyncio.wait_for(begun.wait(), 2)
+    assert [h.error for h in keeper.health()] == ["回补未完成：1 个分片失败，稍后自动重试"]
+    gate.set()
+    await running
+
+
+async def test_an_older_run_that_gave_way_or_crashed(clock: ManualClock) -> None:
+    outcomes: list[BackfillReport | Exception] = [
+        BackfillReport(stopped=True),
+        RuntimeError("没料到"),
+        BackfillReport(),
+    ]
+
+    async def bars() -> BackfillReport:
+        return BackfillReport()
+
+    async def older() -> BackfillReport:
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    keeper = BackfillKeeper(bars, clock, interval_s=1, older=older)
+    seen: list[str | None] = []
+    for _ in range(3):
+        await keeper.run_once()
+        assert keeper.caught_up
+        seen.append(keeper.health()[0].error if keeper.health() else None)
+    assert seen == [None, "更早的历史回补异常中止：RuntimeError，稍后自动重试", None]

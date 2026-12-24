@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 
 import pytest
 
@@ -13,6 +14,7 @@ from market.collectors.cex.liq_agg import (
     LiqMeta,
     add,
     drain,
+    flush,
     init_state,
     mark_gap,
     set_offline,
@@ -22,7 +24,8 @@ from market.domain_p2 import LiqBucket
 
 T0 = 1_797_997_080_000  # 整分钟
 MIN = 60_000
-CFG = LiqAggConfig(grace_ms=3_000, revise_minutes=2)
+CFG = LiqAggConfig(grace_ms=3_000, revise_minutes=2, revise_window_ms=0)
+MERGE = dataclasses.replace(CFG, revise_window_ms=3_000)
 META = LiqMeta(venue="binance", symbol="BTC", lower_bound=True)
 
 
@@ -106,17 +109,55 @@ def test_undecodable_message_marks_its_minute_incomplete() -> None:
     assert [(b.open_ms, b.complete) for b in buckets] == [(T0 - MIN, False), (T0, False)]
 
 
-def test_late_event_revises_an_emitted_minute_as_incomplete() -> None:
+def test_a_merely_late_event_reissues_the_minute_and_keeps_it_complete() -> None:
+    """口径与成交聚合一致：连接没断过，迟到的那笔补上之后这一分钟就是全的。"""
     state, emitted = _drain(_online(), T0 + MIN + CFG.grace_ms)
     assert emitted[-1] == LiqBucket("binance", "BTC", T0, 0.0, 0.0, 0, True, True)
 
     state = add(state, _event("late", T0 + 59_000, 250.0, long_side=False), CFG)
     state, revised = _drain(state, T0 + MIN + CFG.grace_ms + 500)
 
-    assert revised == (LiqBucket("binance", "BTC", T0, 0.0, 250.0, 1, False, True),)
+    assert revised == (LiqBucket("binance", "BTC", T0, 0.0, 250.0, 1, True, True),)
     assert state.stats.revised == 1
     _, again = _drain(state, T0 + MIN + CFG.grace_ms + 900)
     assert again == ()  # 修订只重发一次
+
+
+def test_late_events_within_the_window_are_merged_into_one_reissue(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    state, _ = drain(_online(), T0 + MIN + 3_000, MERGE, META)
+    with caplog.at_level(logging.INFO):
+        early: list[LiqBucket] = []
+        for i in range(20):
+            state = add(state, _event(f"e{i}", T0 + 50_000 + i, 10.0, long_side=True), MERGE)
+            state, ready = drain(state, T0 + MIN + 3_100 + i, MERGE, META)
+            early.extend(ready)
+        state, revised = drain(state, T0 + MIN + 6_100, MERGE, META)
+    assert early == []
+    assert [(b.events, b.long_usd, b.complete) for b in revised] == [(20, 200.0, True)]
+    (line,) = [r for r in caplog.records if r.getMessage() == "liq_buckets_revised"]
+    ctx = line.ctx  # type: ignore[attr-defined]
+    assert (ctx["open_ms"], ctx["merged"], ctx["complete_changed"]) == (T0, 20, False)
+
+
+def test_an_event_seen_only_after_a_reconnect_proves_nothing() -> None:
+    state, _ = _drain(_online(), T0 + MIN + CFG.grace_ms)
+    state = set_offline(state, T0 + MIN + 10_000, CFG)
+    state = set_online(state, T0 + MIN + 20_000, CFG)
+    state = add(state, _event("late", T0 + 5_000, 250.0, long_side=True), CFG)
+    _, revised = _drain(state, T0 + MIN + 21_000)
+    assert [(b.open_ms, b.events, b.complete) for b in revised] == [(T0, 1, False)]
+
+
+def test_pending_revisions_are_released_when_the_stream_stops() -> None:
+    state, _ = drain(_online(), T0 + MIN + 3_000, MERGE, META)
+    state = add(state, _event("late", T0 + 5_000, 250.0, long_side=True), MERGE)
+    state, waiting = drain(state, T0 + MIN + 3_100, MERGE, META)
+    assert waiting == ()
+    state, released = flush(state, META)
+    assert [(b.open_ms, b.events, b.complete) for b in released] == [(T0, 1, True)]
+    assert flush(state, META)[1] == ()
 
 
 def test_gap_found_afterwards_reemits_the_affected_minute_once() -> None:
@@ -173,7 +214,9 @@ def test_old_minutes_are_pruned_so_state_stays_bounded() -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"grace_ms": -1}, {"revise_minutes": -1}], ids=["grace", "revise"]
+    "kwargs",
+    [{"grace_ms": -1}, {"revise_minutes": -1}, {"revise_window_ms": -1}],
+    ids=["grace", "revise", "window"],
 )
 def test_config_rejects_negative_values(kwargs: dict[str, int]) -> None:
     with pytest.raises(ValueError, match="不能为负"):

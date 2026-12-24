@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import pytest
 import respx
 
@@ -14,9 +15,11 @@ from market.collectors.cex import coinbase_parse_rest as cp
 from market.collectors.cex.coinbase_rest import CoinbaseRestCollector
 from market.collectors.cex.factory_rest import build_coinbase_rest
 from market.collectors.cex.options_rest import DEFAULT_REST_OPTIONS
-from market.config import Settings
+from market.config import Settings, VenueLimit
+from market.domain_p6 import TradePrint
 from market.ports import BookSource, FundingSource, Klines1mSource, OiSource, PriceSource
-from netkit import HttpStatusError, ResponseFormatError
+from market.ports_p6 import TradeHistorySource
+from netkit import HttpStatusError, RateLimitedError, ResponseFormatError
 
 PRODUCT = "https://api.exchange.coinbase.com/products/BTC-USD"
 MIN = 60_000
@@ -37,7 +40,7 @@ def _ms(hour: int, minute: int, second: int) -> int:
 
 def test_capabilities(settings: Settings) -> None:
     collector = _collector(settings)
-    for proto in (Klines1mSource, PriceSource, BookSource):
+    for proto in (Klines1mSource, PriceSource, BookSource, TradeHistorySource):
         assert isinstance(collector, proto)
     assert not isinstance(collector, OiSource)
     assert not isinstance(collector, FundingSource)
@@ -140,3 +143,67 @@ def test_parse_iso_ms_variants() -> None:
     assert cp.parse_iso_ms("2026-12-19T05:40:30", "t") == expected  # 不带时区按 UTC
     with pytest.raises(ResponseFormatError):
         cp.parse_iso_ms(None, "t")
+
+
+@respx.mock
+async def test_trades_page_is_ascending_and_uses_the_taker_side(
+    settings: Settings, load: Any
+) -> None:
+    route = respx.get(f"{PRODUCT}/trades", params={"limit": "1000", "after": "1200624842"}).respond(
+        json=load("coinbase", "trades_page")
+    )
+    page = await _collector(settings).fetch_trades_before("BTC", 1_200_624_842, 1000)
+    assert route.call_count == 1
+    assert [t.trade_id for t in page] == list(range(1_200_624_836, 1_200_624_842))
+    # 响应的 side 是挂单方：sell = 有人主动买走了卖单，与实时成交流同口径
+    assert [t.taker_buy for t in page] == [False, False, False, False, True, True]
+    assert page[-1] == TradePrint(1_200_624_841, 1_798_137_052_500, 0.00102977, True)
+
+
+@respx.mock
+async def test_newest_trades_need_no_cursor(settings: Settings, load: Any) -> None:
+    route = respx.get(f"{PRODUCT}/trades").respond(json=load("coinbase", "trades_page")[:1])
+    (latest,) = await _collector(settings).fetch_trades_before("BTC", None, 1)
+    assert latest.trade_id == 1_200_624_841
+    assert "after" not in route.calls[0].request.url.params
+    assert route.calls[0].request.url.params["limit"] == "1"
+
+
+@respx.mock
+async def test_trade_page_retries_429_then_reports_it(settings: Settings, load: Any) -> None:
+    limited = httpx.Response(429, headers={"Retry-After": "0"})
+    good = httpx.Response(200, json=load("coinbase", "trades_page"))
+    route = respx.get(f"{PRODUCT}/trades").mock(side_effect=[limited, good])
+    collector = _collector(settings)
+    assert len(await collector.fetch_trades_before("BTC", 5, 1000)) == 6
+    assert route.call_count == 2
+    route.mock(side_effect=[limited] * 3)
+    with pytest.raises(RateLimitedError):
+        await collector.fetch_trades_before("BTC", 5, 1000)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"side": "hold"},
+        {"size": "0"},
+        {"size": None},
+        {"trade_id": "x"},
+        {"time": "昨天"},
+    ],
+    ids=["side", "zero", "missing", "id", "time"],
+)
+def test_malformed_trades_are_refused(load: Any, bad: dict[str, Any]) -> None:
+    rows = load("coinbase", "trades_page")
+    with pytest.raises(ResponseFormatError):
+        cp.parse_trades([{**rows[0], **bad}, *rows[1:]])
+
+
+def test_trade_paging_has_its_own_slower_bucket(settings: Settings) -> None:
+    """逐页回补是后台活：单独限流，主流程的请求不必排在它后面。"""
+    narrow = settings.model_copy(
+        update={"venue_limits": {"coinbase": VenueLimit(rps=3.0, burst=6.0, max_concurrency=3)}}
+    )
+    limiters = build_coinbase_rest(narrow)._http._limiters
+    assert limiters["trades"]._rate == 1.5
+    assert limiters["trades"] is not limiters["default"]

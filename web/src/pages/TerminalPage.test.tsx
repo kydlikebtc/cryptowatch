@@ -255,7 +255,7 @@ describe("终端页 · 衍生品四卡", () => {
     expect(rows[0]).toHaveTextContent("+5,774");
     expect(rows[0]).toHaveTextContent("全所净增仓，开多占优");
     expect(within(rows[0]!).getByRole("img")).toHaveAccessibleName(/开多 6,930，平空 2,870，开空 3,670，平多 3,450，不明 1,770/);
-    expect(within(rows[4]!).getByText("无成交流")).toBeInTheDocument();
+    expect(within(rows[5]!).getByText("无成交流")).toBeInTheDocument();
     expect(within(card).getByRole("list", { name: "24h 归因图例" })).toHaveTextContent("开多平空开空平多不明");
   });
 
@@ -280,8 +280,9 @@ describe("终端页 · 衍生品四卡", () => {
     const oi = derivatives.payload.oi.map((row) => ({ ...row, flow_24h: null, verdict: null }));
     await renderTerminal({ derivatives: { ...derivatives, payload: { ...derivatives.payload, oi } } });
     const rows = within(panel("全所 OI")).getAllByRole("row").slice(1);
-    for (const index of [0, 1, 2, 3]) expect(within(rows[index]!).getByText("积累中")).toBeInTheDocument();
-    for (const index of [4, 5]) expect(within(rows[index]!).getByText("无成交流")).toBeInTheDocument();
+    const flowCell = (index: number) => within(rows[index]!).getAllByRole("cell")[5];
+    for (const index of [0, 1, 2, 3, 4]) expect(flowCell(index)).toHaveTextContent("积累中");
+    expect(flowCell(5)).toHaveTextContent("无成交流");
   });
 
   it("现货：两个场所；基线不足与空集中区显示「积累中」", async () => {

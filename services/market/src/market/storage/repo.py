@@ -1,7 +1,7 @@
 """`MarketRepo`：`market.ports.Store` 的 SQLAlchemy + SQLite 实现。
 
-同步、每个方法一个短事务。方法分三组放在 `bars.py`（K 线）、`snaps.py`（快照）、`p2.py`（P2 新增），
-这里只加上保留期清理与关闭。
+同步、每个方法一个短事务。方法分四组放在 `bars.py`（K 线）、`snaps.py`（快照）、`p2.py`（P2 新增）、
+`p6.py`（P6 新增），这里只加上保留期清理与关闭。
 """
 
 from __future__ import annotations
@@ -27,7 +27,9 @@ from market.storage.models import (
     table_of,
 )
 from market.storage.models_p2 import ExpiryStatRow, LiqBucketRow
+from market.storage.models_p6 import TakerHourRow, TradeFillRow
 from market.storage.p2 import P2Repo
+from market.storage.p6 import P6Repo
 from market.storage.snaps import SnapsRepo
 
 __all__ = [
@@ -64,10 +66,12 @@ _PRUNABLE: Final = (
     (table_of(StablecoinCapRow), "ts_ms", 0),
     (table_of(LiqBucketRow), "open_ms", 0),
     (table_of(ExpiryStatRow), "ts_ms", 0),
+    (table_of(TakerHourRow), "open_ms", 0),
+    (table_of(TradeFillRow), "end_ms", 0),
 )
 
 
-class MarketRepo(BarsRepo, SnapsRepo, P2Repo):
+class MarketRepo(BarsRepo, SnapsRepo, P2Repo, P6Repo):
     """行情仓储。"""
 
     def __init__(self, engine: Engine, *, book_keep: int = DEFAULT_BOOK_KEEP) -> None:

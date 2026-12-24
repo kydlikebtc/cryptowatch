@@ -1,4 +1,7 @@
-"""OKX V5 REST 响应的纯解析函数（history-candles、持仓量及其历史、funding-rate、价格类端点）。"""
+"""OKX V5 REST 响应的纯解析函数。
+
+覆盖 history-candles、持仓量及其历史、小时主动买卖量、funding-rate、价格类端点。
+"""
 
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ from market.collectors.cex.common_rest import (
     to_float,
 )
 from market.domain import Bar1m, FundingSnap, OiSnap
+from market.domain_p6 import TakerHour
 from netkit import ResponseFormatError
 
 __all__ = [
@@ -24,6 +28,7 @@ __all__ = [
     "parse_funding",
     "parse_oi_base",
     "parse_oi_history",
+    "parse_taker_hours",
 ]
 
 # K 线数组的列：开盘时刻、开、高、低、收、vol（张）、volCcy（合约为 base 币数量）、
@@ -40,6 +45,11 @@ _OI_START_MS: Final = 0
 _OI_CCY: Final = 2
 _OI_USD: Final = 3
 _OI_MIN_COLUMNS: Final = 4
+# 主动买卖量的列：周期起点、主动卖、主动买（卖在前）。
+_TV_START_MS: Final = 0
+_TV_SELL: Final = 1
+_TV_BUY: Final = 2
+_TV_MIN_COLUMNS: Final = 3
 
 
 def parse_candles_1m(rows: Sequence[object], symbol: str) -> list[Bar1m]:
@@ -98,6 +108,26 @@ def parse_oi_history(
         oi_base, oi_usd = (need_positive(columns[i], what) for i in (_OI_CCY, _OI_USD))
         snaps.append(OiSnap("okx", symbol, ts_ms, oi_base, oi_usd))
     return snaps
+
+
+def parse_taker_hours(rows: Sequence[object], symbol: str, final_before_ms: int) -> list[TakerHour]:
+    """`taker-volume-contract`（降序，`unit=0` 时单位为币）→ 小时主动买卖量。
+
+    结束时刻晚于 `final_before_ms` 的不要：进行中的一行主动买恒为 0，刚结束的还会变。
+    """
+    what = "okx taker-volume-contract"
+    hours: list[TakerHour] = []
+    for row in rows:
+        columns = as_list(row, what)
+        if len(columns) < _TV_MIN_COLUMNS:
+            raise ResponseFormatError(f"{what}: 每行至少 {_TV_MIN_COLUMNS} 列")
+        open_ms = need_int(columns[_TV_START_MS], what)
+        sell, buy = (need_float(columns[i], what) for i in (_TV_SELL, _TV_BUY))
+        if min(sell, buy) < 0:
+            raise ResponseFormatError(f"{what}: 数量为负 卖={sell} 买={buy}")
+        if open_ms + _HOUR_MS <= final_before_ms:
+            hours.append(TakerHour("okx", "perp", symbol, open_ms, buy_base=buy, sell_base=sell))
+    return hours
 
 
 def contract_face_base(item: Mapping[str, Any]) -> float:

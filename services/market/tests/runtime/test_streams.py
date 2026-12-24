@@ -100,3 +100,20 @@ async def test_stream_that_ends_is_restarted_too(repo: MarketRepo) -> None:
     ingest = TradeIngest(stream, repo, "BTC", TUNING)
     await run_until_drained(ingest, stream)
     assert stream.iterations == 3
+
+
+async def test_revision_still_pending_at_shutdown_is_stored(repo: MarketRepo) -> None:
+    """停机时流里还攒着修订：取消之后也要落库，否则那一分钟永远停在修订之前。"""
+    repo.upsert_bars_1m([make_bar("bybit", "perp", "BTC", T0)])
+
+    unsent = [TradeBucket("bybit", "perp", "BTC", T0, 7.0, 2.0, 9, True)]
+
+    class Revising(FakeTradeStream):
+        def take_unsent(self) -> tuple[TradeBucket, ...]:
+            return tuple(unsent.pop() for _ in range(len(unsent)))
+
+    stream = Revising("bybit", "perp", [bucket(0)])
+    await run_until_drained(TradeIngest(stream, repo, "BTC", TUNING), stream)
+
+    (bar,) = repo.bars_1m("bybit", "perp", "BTC", T0, T0 + MINUTE_MS)
+    assert (bar.buy_base, bar.sell_base) == (7.0, 2.0)

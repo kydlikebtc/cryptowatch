@@ -5,6 +5,9 @@
 
 有些分钟交易所自己就没有（撮合维护、K 线缺失）：拉取成功但仍不齐的分片记进 `GapMemory`，
 `backfill_gap_retry_h` 小时内不再重拉，否则每小时都白拉一遍。含当前时刻的那一片例外：它还在长。
+
+常驻时分两段：近 `backfill_gate_days` 天连同未平仓量历史先补完，等着历史的
+计算就可以开始；更早的部分留在后面慢慢补，不耽误出块，要紧的事来了随时让路。
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum, auto
+from typing import Final
 
 from common.clock import Clock
 from common.logging import get_logger
@@ -63,6 +67,9 @@ def chunk_windows(start_ms: int, end_ms: int, chunk_ms: int) -> tuple[tuple[int,
         hi, boundary = lo, boundary - chunk_ms
     return tuple(windows)
 
+
+_FLOW_ONLY_VENUES: Final[frozenset[Venue]] = frozenset({"binance_coinm"})
+"""1m 条只用来给近 24 小时的持仓变化归因的场所：不必补几十天，也不该拖慢首遍回补。"""
 
 _Series = tuple[Klines1mSource, Venue, MarketKind]
 _GapKey = tuple[Venue, MarketKind, int]
@@ -117,7 +124,7 @@ class _Chunk(Enum):
 class _Backfill:
     def __init__(
         self, store: Store, symbol: str, clock: Clock, tuning: Tuning, gaps: GapMemory,
-        stop: asyncio.Event | None,
+        stop: Callable[[], bool], end_ms: int,
     ) -> None:  # fmt: skip
         self._store = store
         self._symbol = symbol
@@ -125,10 +132,8 @@ class _Backfill:
         self._tuning = tuning
         self._gaps = gaps
         self._stop = stop
+        self._end_ms = end_ms
         self.report = BackfillReport()
-
-    def _stopped(self) -> bool:
-        return self._stop is not None and self._stop.is_set()
 
     def _missing(self, venue: Venue, market: MarketKind, lo: int, hi: int) -> int:
         have = self._store.count_bars_1m(venue, market, self._symbol, lo, hi)
@@ -192,15 +197,15 @@ class _Backfill:
         market: MarketKind,
         windows: Sequence[tuple[int, int]],
     ) -> None:
-        """逐片处理一条序列（`windows` 从新到旧，第一片含当前时刻）。"""
+        """逐片处理一条序列（`windows` 从新到旧；右端就是现在的那一片含当前时刻）。"""
         log = _log.bind(venue=venue, market=market)
         consecutive = 0
         for index, (lo, hi) in enumerate(windows, start=1):
-            if self._stopped():
+            if self._stop():
                 self.report = replace(self.report, stopped=True)
                 log.info("backfill_interrupted", done=index - 1, total=len(windows))
                 return
-            result = await self._chunk(source, venue, market, lo, hi, current=index == 1)
+            result = await self._chunk(source, venue, market, lo, hi, current=hi == self._end_ms)
             self.report = replace(self.report, chunks=self.report.chunks + 1)
             if result is _Chunk.READY:
                 # 不逐条记日志：每小时一遍，几乎全是这种；总数在 backfill_done
@@ -219,6 +224,22 @@ class _Backfill:
                 return
 
 
+def _windows(
+    venue: Venue, days: int, older_than_days: int, end_ms: int, tuning: Tuning
+) -> tuple[tuple[int, int], ...]:
+    """一条序列要处理的分片，从新到旧。
+
+    跨着 `older_than_days` 边界的那一片归更早的一段（近段只做了它的后半截）。
+    """
+    if venue in _FLOW_ONLY_VENUES:
+        days = min(days, tuning.backfill_flow_only_days)
+    windows = chunk_windows(end_ms - days * DAY_MS, end_ms, tuning.backfill_chunk_min * MINUTE_MS)
+    if older_than_days <= 0:
+        return windows
+    split_ms = end_ms - older_than_days * DAY_MS
+    return tuple((lo, hi) for lo, hi in windows if lo < split_ms)
+
+
 async def run_backfill(
     collectors: Sequence[Collector],
     store: Store,
@@ -229,21 +250,28 @@ async def run_backfill(
     tuning: Tuning,
     stop: asyncio.Event | None = None,
     gaps: GapMemory | None = None,
+    older_than_days: int = 0,
+    give_way: Callable[[], bool] = lambda: False,
 ) -> BackfillReport:
     """回补所有支持 1m K 线的序列。不抛异常（任务被取消除外），结果看 `BackfillReport`。
 
     Args:
         gaps: 已知源头就缺的分片；周期性重跑时传同一个，免得每次都白拉。不传就全部重试。
+        older_than_days: 只补比这更早的部分；0 为全部。
+        give_way: 每片之前问一次，True 就停下（已补的都在库里，下次接着来）。
     """
     end_ms = floor_minute(clock.now_ms())
-    windows = chunk_windows(end_ms - days * DAY_MS, end_ms, tuning.backfill_chunk_min * MINUTE_MS)
     series = _kline_series(collectors)
-    job = _Backfill(store, symbol, clock, tuning, gaps or GapMemory(), stop)
+    job = _Backfill(
+        store, symbol, clock, tuning, gaps or GapMemory(),
+        lambda: (stop is not None and stop.is_set()) or give_way(), end_ms,
+    )  # fmt: skip
     job.report = replace(job.report, series=len(series))
-    _log.info("backfill_started", days=days, series=len(series), chunks_per_series=len(windows))
+    _log.info("backfill_started", days=days, older_than_days=older_than_days, series=len(series))
     for source, venue, market in series:
         if job.report.stopped:
             break
+        windows = _windows(venue, days, older_than_days, end_ms, tuning)
         await job.series(source, venue, market, windows)
     report = job.report
     _log.info(
@@ -276,7 +304,8 @@ class BackfillKeeper:
     `catchup_max_min` 的缺口，都要等到下次重启才补——期间月线成交量分布、30 日基差统计一直
     是 null，而健康里看不到原因。已齐的分片只做一次条数检查，周期性重跑的开销很小。
 
-    每一遍先补 1m K 线，再补未平仓量历史（`oi_history`，见 `market.runtime.oi_seed`）。
+    每一遍先补 1m K 线，再补未平仓量历史（`oi_history`，见 `market.runtime.oi_seed`），到这里就算
+    跟上了（`caught_up`）；最后补更早的历史（`older`），它再久也没有谁在等。
     """
 
     def __init__(
@@ -286,14 +315,17 @@ class BackfillKeeper:
         *,
         interval_s: float,
         oi_history: Callable[[], Awaitable[Sequence[str]]] | None = None,
+        older: Callable[[], Awaitable[BackfillReport]] | None = None,
     ) -> None:
         """
         Args:
             run: 补一遍 1m K 线。
             oi_history: 补一遍未平仓量历史，返回没补上的场所；None 表示不补。
+            older: 补更早的 1m K 线；应当在 `caught_up` 变成 False 时让路。None 表示没有这一段。
         """
         self._run = run
         self._oi_history = oi_history
+        self._older = older
         self._clock = clock
         self._interval_s = interval_s
         self._error: str | None = None
@@ -353,6 +385,26 @@ class BackfillKeeper:
             return f"未平仓量历史回补异常中止：{type(exc).__name__}"
         return f"未平仓量历史没补上：{'、'.join(failed)}" if failed else None
 
+    async def _older_problem(self) -> str | None:
+        """补更早的历史；中途让路不算问题，下一遍接着补。"""
+        if self._older is None:
+            return None
+        try:
+            report = await self._older()
+        except Exception as exc:
+            _log.exception("backfill_older_crashed", error=type(exc).__name__)
+            return f"更早的历史回补异常中止：{type(exc).__name__}"
+        if report.stopped or report.complete:
+            return None
+        return f"更早的历史回补未完成：{report.failed} 个分片失败"
+
+    def _conclude(self, problems: Sequence[str | None]) -> None:
+        found = [problem for problem in problems if problem is not None]
+        if found:
+            self._error = f"{'；'.join(found)}，稍后自动重试"
+        else:
+            self._error, self._last_ok_ms = None, self._clock.now_ms()
+
     async def run_once(self) -> None:
         """跑一次回补并记下结果。不抛异常（任务被取消除外）。"""
         asked = self._asked
@@ -362,11 +414,10 @@ class BackfillKeeper:
             return
         finally:
             self._served = asked
-        found = [problem for problem in problems if problem is not None]
-        if found:
-            self._error = f"{'；'.join(found)}，稍后自动重试"
-        else:
-            self._error, self._last_ok_ms = None, self._clock.now_ms()
+        self._conclude(problems)
+        older = await self._older_problem()
+        if older is not None:
+            self._conclude((*problems, older))
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         """循环到 `stop` 置位：跑一次、等 `interval_s`（被 `rerun` 叫醒就不等了）、再跑。"""

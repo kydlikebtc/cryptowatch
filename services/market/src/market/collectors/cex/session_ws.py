@@ -25,7 +25,16 @@ from market.collectors.cex.transport_ws import (
 )
 from netkit import CollectorError
 
-__all__ = ["WsClosed", "WsEvent", "WsMessage", "WsOpened", "WsSession", "WsTick", "pump"]
+__all__ = [
+    "WsClosed",
+    "WsEvent",
+    "WsMessage",
+    "WsOpened",
+    "WsSession",
+    "WsTick",
+    "event_ms",
+    "pump",
+]
 
 _log = get_logger(__name__)
 _QUEUE_SIZE: Final = 10_000
@@ -63,6 +72,13 @@ class WsTick:
 
 
 WsEvent = WsOpened | WsMessage | WsClosed | WsTick
+
+
+def event_ms(event: WsEvent) -> int:
+    """事件发生的时刻（墙上时钟）。"""
+    return event.recv_ms if isinstance(event, WsMessage) else event.at_ms
+
+
 Prepare = Callable[[], Awaitable[None]]
 
 

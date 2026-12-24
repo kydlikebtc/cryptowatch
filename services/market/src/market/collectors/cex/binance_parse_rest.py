@@ -26,6 +26,7 @@ __all__ = [
     "depth_weight",
     "funding_interval_h",
     "parse_coinm_contract_size",
+    "parse_coinm_klines_1m",
     "parse_coinm_oi_history",
     "parse_coinm_premium",
     "parse_depth_side",
@@ -45,6 +46,12 @@ _K_VOLUME: Final = 5
 _K_TAKER_BUY_BASE: Final = 9
 _K_MIN_COLUMNS: Final = 10
 
+# 币本位 K 线的列序相同、含义不同：第 6 / 10 列是**张数**，币数量在第 8 / 11 列。
+_KC_VOLUME_BASE: Final = 7
+_KC_TAKER_BUY_BASE: Final = 10
+_KC_MIN_COLUMNS: Final = 11
+
+# 币本位 K 线的权重没核对到文档，按 U 本位的分档算。
 # U 本位 K 线权重：limit <100 → 1；<500 → 2；≤1000 → 5；>1000 → 10。
 _PERP_KLINE_WEIGHTS: Final = ((99, 1), (499, 2), (1000, 5))
 _PERP_KLINE_WEIGHT_MAX: Final = 10
@@ -66,7 +73,7 @@ class PremiumIndex:
 
 
 def perp_kline_weight(limit: int) -> int:
-    """`/fapi/v1/klines` 按 limit 计的权重。"""
+    """`/fapi/v1/klines` 按 limit 计的权重；`/dapi/v1/klines` 也按它算。"""
     for upper, weight in _PERP_KLINE_WEIGHTS:
         if limit <= upper:
             return weight
@@ -81,10 +88,10 @@ def depth_weight(limit: int) -> int:
     return _DEPTH_WEIGHT_MAX
 
 
-def _kline_row(row: object, what: str) -> list[Any]:
+def _kline_row(row: object, what: str, min_columns: int = _K_MIN_COLUMNS) -> list[Any]:
     columns = as_list(row, what)
-    if len(columns) < _K_MIN_COLUMNS:
-        raise ResponseFormatError(f"{what}: 每行至少 {_K_MIN_COLUMNS} 列，实际 {len(columns)} 列")
+    if len(columns) < min_columns:
+        raise ResponseFormatError(f"{what}: 每行至少 {min_columns} 列，实际 {len(columns)} 列")
     return columns
 
 
@@ -106,6 +113,24 @@ def parse_klines_1m(body: object, market: MarketKind, symbol: str) -> list[Bar1m
             buy_base=columns[_K_TAKER_BUY_BASE] if has_flow else None,
         )
         for columns in (_kline_row(row, what) for row in as_list(body, what))
+    ]
+
+
+def parse_coinm_klines_1m(body: object, symbol: str) -> list[Bar1m]:
+    """币本位 K 线数组 → `Bar1m`，成交量与主动买入量都取币数量那两列。"""
+    what = "binance coinm klines"
+    rows = (_kline_row(row, what, _KC_MIN_COLUMNS) for row in as_list(body, what))
+    return [
+        build_bar_1m(
+            "binance_coinm",
+            "perp",
+            symbol,
+            open_ms=columns[_K_OPEN_MS],
+            ohlc=columns[_K_OHLC],
+            vol_base=columns[_KC_VOLUME_BASE],
+            buy_base=columns[_KC_TAKER_BUY_BASE],
+        )
+        for columns in rows
     ]
 
 

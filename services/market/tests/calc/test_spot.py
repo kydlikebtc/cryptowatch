@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import pytest
 
@@ -395,3 +396,30 @@ def test_walls_from_a_book_narrower_than_the_wall_depth_are_still_listed(
         ("bid", 99_900.0),
         ("bid", 99_950.0),
     ]
+
+
+# ---------------------------------------------------------------- 挂单墙看到的范围
+@pytest.mark.parametrize(
+    ("covered", "expected"),
+    [(3.0, 3.0), (5.0, 3.0), (2.4149, 2.41), (0.005, 0.01), (0.004, None), (0.0, None)],
+)
+def test_wall_range_actually_seen(
+    rules: MarketRules, covered: float, expected: float | None
+) -> None:
+    """不超过要看的深度；窄到舍入后是 0 时给 null——契约要求大于 0，给 0 会让整块出不来。"""
+    book = replace(_book(ASKS, BIDS), covered_pct=covered)
+    assert _calc(_inputs(book=book), rules).wall_covered_pct == expected
+
+
+@pytest.mark.parametrize("price", [None, 0.0])
+def test_wall_range_is_unknown_when_no_walls_were_looked_for(
+    rules: MarketRules, price: float | None
+) -> None:
+    assert _calc(_inputs(book=None), rules).wall_covered_pct is None
+    assert _calc(_inputs(book=_book(ASKS, BIDS)), rules, price).wall_covered_pct is None
+
+
+def test_an_empty_range_is_still_reported(rules: MarketRules) -> None:
+    """看过了、范围里没有挂单：没有墙，但范围照给。"""
+    row = _calc(_inputs(book=_book([], [])), rules)
+    assert (row.walls, row.wall_covered_pct) == ((), 3.0)

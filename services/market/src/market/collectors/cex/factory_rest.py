@@ -14,14 +14,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
 
 from common.clock import Clock, SystemClock
-from market.collectors.cex import binance_coinm_rest, binance_rest
+from market.collectors.cex import binance_coinm_rest, binance_rest, coinbase_rest
 from market.collectors.cex.binance_coinm_rest import BinanceCoinmRestCollector
 from market.collectors.cex.binance_parse_rest import depth_weight
 from market.collectors.cex.binance_rest import BinanceRestCollector
@@ -81,8 +81,18 @@ class _Deps:
     client: httpx.AsyncClient | None
     sleep: Sleep
 
-    def http(self, venue: str, groups: Sequence[str], *, min_burst: float = 0.0) -> HttpClient:
-        """一个采集器一个 `HttpClient`；各分组各自一个令牌桶，速率取 `limit_for(venue)`。"""
+    def http(
+        self,
+        venue: str,
+        groups: Sequence[str],
+        *,
+        min_burst: float = 0.0,
+        slow_groups: Mapping[str, float] | None = None,
+    ) -> HttpClient:
+        """一个采集器一个 `HttpClient`；各分组各自一个令牌桶，速率取 `limit_for(venue)`。
+
+        `slow_groups`：后台慢活的分组 → 它的速率占场所限速的比例（突发量同比例缩小）。
+        """
         s, limit = self.settings, self.settings.limit_for(venue)
         source = f"{venue}.rest"
         client = self.client
@@ -94,11 +104,15 @@ class _Deps:
                 user_agent=s.http_user_agent,
             )
         burst = max(limit.burst, min_burst)
+        limiters = {group: TokenBucket(limit.rps, burst, sleep=self.sleep) for group in groups}
+        for group, share in (slow_groups or {}).items():
+            capacity = max(1.0, burst * share)
+            limiters[group] = TokenBucket(limit.rps * share, capacity, sleep=self.sleep)
         return HttpClient(
             client,
             source=source,
             policy=RetryPolicy.from_settings(s),
-            limiters={group: TokenBucket(limit.rps, burst, sleep=self.sleep) for group in groups},
+            limiters=limiters,
             max_concurrency=limit.max_concurrency,
             clock=self.clock,
             health=HealthTracker(
@@ -142,7 +156,7 @@ def build_binance_coinm_rest(
     sleep: Sleep = asyncio.sleep,
     options: CexRestOptions = DEFAULT_REST_OPTIONS,
 ) -> BinanceCoinmRestCollector:
-    """币安币本位（只采 OI）。"""
+    """币安币本位（OI 与 1m K 线）。"""
     deps = _deps(settings, clock, client, sleep)
     http = deps.http("binance_coinm", (binance_coinm_rest.GROUP_DAPI,))
     return BinanceCoinmRestCollector(http, deps.clock, options)
@@ -184,7 +198,9 @@ def build_coinbase_rest(
 ) -> CoinbaseRestCollector:
     """Coinbase 现货。"""
     deps = _deps(settings, clock, client, sleep)
-    return CoinbaseRestCollector(deps.http("coinbase", (DEFAULT_GROUP,)), deps.clock, options)
+    slow = {coinbase_rest.GROUP_TRADES: options.coinbase_trades_rate_share}
+    http = deps.http("coinbase", (DEFAULT_GROUP,), slow_groups=slow)
+    return CoinbaseRestCollector(http, deps.clock, options)
 
 
 def build_cex_rest_collectors(

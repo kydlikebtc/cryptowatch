@@ -9,7 +9,7 @@
 | 场所          | Klines1m    | KlinesHtf | Oi | Funding | Prices | Book | 成交流 | 实时价流 |
 |---------------|-------------|-----------|----|---------|--------|------|--------|----------|
 | binance       | spot + perp | perp      | Y  | Y       | Y      | spot | -      | perp     |
-| binance_coinm | -           | -         | Y  | -       | -      | -    | -      | -        |
+| binance_coinm | perp        | -         | Y  | -       | -      | -    | -      | -        |
 | bybit         | perp        | -         | Y  | Y       | Y      | -    | perp   | -        |
 | okx           | perp        | -         | Y  | Y       | Y      | -    | perp   | -        |
 | coinbase      | spot        | -         | -  | -       | Y      | spot | spot   | -        |
@@ -19,6 +19,9 @@
 deribit 实现 `OptionsCollector`，defillama 实现 `MacroCollector`。
 币安、币安币本位、Bybit、OKX 另实现 `OiHistorySource`（P5 新增，定义在 `market.ports_p5`；
 hyperliquid 没有历史接口，不实现）。
+
+P6 新增（定义在 `market.ports_p6`，由使用方直接引用）：coinbase 实现 `TradeHistorySource`，okx 实现
+`TakerHourSource`；币安币本位补上带主动买入量的 1m K 线（只供持仓归因）。
 
 P2 新增：币安、Bybit 的强平流实现 `LiqStream`；deribit 另实现 `DvolHistorySource`（核实不了历史
 接口就不实现，助推因子 `O_dvol_pct` 相应为 `available=false`）；币安的 `KlinesHtfSource` 扩到 "1w"。

@@ -1,7 +1,8 @@
 """命令行入口（P1 规格第 1、2 节）。
 
 - `run`：常驻。每 `MARKET_INTERVAL_S` 一轮采集 / 计算 / 发布；成交流与价格流常驻；
-  启动时在后台回补缺的 1m K 线与未平仓量历史，之后周期性重跑（没补齐时进 `data_health`）。
+  启动时在后台回补缺的 1m K 线与未平仓量历史，之后周期性重跑（没补齐时进 `data_health`）；
+  另有几个 P6 的后台任务（成交回补、小时主动买卖量、原始归档，见 `wiring_p6`）。
   SIGTERM / SIGINT 时停流、落库、退出码 0。
 - `once`：跑一轮即退。
 - `replay --fixtures <dir> [--age-s N] [--keep-times] [--prices N] [--price-interval-s S]`：
@@ -23,6 +24,7 @@ import logging
 import signal
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -56,6 +58,7 @@ from market.runtime.wiring import (
     build_sources,
     load_p2_rules,
 )
+from market.runtime.wiring_p6 import build_p6_jobs
 from market.storage import StorageError
 from market.storage.repo import MarketRepo, open_repo
 from publish import Publisher
@@ -222,17 +225,29 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
         sources.rest, rt.store, settings.symbol, rt.clock, tuning,
         filled=None if service.p2 is None else service.p2.note_oi,
     )  # fmt: skip
+    fill = partial(
+        run_backfill, sources.rest, rt.store, settings.symbol,
+        clock=rt.clock, tuning=tuning, stop=stop, gaps=gaps,
+    )  # fmt: skip
+    days, gate_days = settings.backfill_days, min(settings.backfill_days, tuning.backfill_gate_days)
     keeper = BackfillKeeper(
-        lambda: run_backfill(
-            sources.rest, rt.store, settings.symbol, days=settings.backfill_days,
-            clock=rt.clock, tuning=tuning, stop=stop, gaps=gaps,
-        ),
+        lambda: fill(days=gate_days),
         rt.clock,
         interval_s=tuning.backfill_interval_s,
         oi_history=seeder.run,
+        older=None if days <= gate_days else lambda: fill(
+            days=days, older_than_days=gate_days, give_way=lambda: not keeper.caught_up
+        ),
     )  # fmt: skip
+    p6 = build_p6_jobs(
+        settings, rt.rules, sources, rt.store, rt.clock, tuning,
+        retention_ms=service.retention_ms, ready=lambda: keeper.caught_up,
+    )  # fmt: skip
+    service.archive = p6.after_cycle
     notify_health = (lambda: ()) if rt.notify is None else rt.notify.health
-    service.extra_health = lambda: (*pump.health(), *keeper.health(), *notify_health())
+    service.extra_health = lambda: (
+        *pump.health(), *keeper.health(), *p6.health(), *notify_health()
+    )  # fmt: skip
     if service.p2 is not None:  # 缺口先由回补填上，再用完整的历史准备 P2 的状态
         service.p2.hold, service.p2.refill = lambda: not keeper.caught_up, keeper.rerun
     _install_stop_handlers(stop)
@@ -249,6 +264,7 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
         *(watch(asyncio.ensure_future(i.run()), "liq_ingest") for i in liqs),
         watch(asyncio.ensure_future(keeper.run_forever(stop)), "backfill"),
         watch(asyncio.ensure_future(scheduler), "scheduler"),
+        *(watch(asyncio.ensure_future(loop), name) for name, loop in p6.loops(stop)),
     ]
     pushers = _pushers(rt.notify)
     _log.info(
@@ -261,6 +277,7 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
         # 停流（取消时各流任务会把内存里的桶落库），正在跑的一轮被取消（写库幂等）
         await _cancel_all(background)
         await _stop_p2(service, rt.notify, pushers)
+        await p6.aclose()
     _log.info("service_stopped")
     return EXIT_OK
 

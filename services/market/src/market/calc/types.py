@@ -18,6 +18,7 @@ from market.domain import (
     SourceHealth,
     StablecoinCap,
 )
+from market.domain_p6 import TakerHour
 
 __all__ = [
     "BasisInputs",
@@ -83,11 +84,13 @@ class OiInputs:
         snaps: 近 25h 的 OI 快照，升序；最后一个是当前值。
         bars: 该所永续近 25h 的 1m 条，升序；逐小时归因用它的收盘价与主动净量（CVD）。
             没有成交流 / 买卖量的场所这里的条没有 `buy_base`，`flow_24h` 输出 null。
+        taker_hours: 交易所公布的小时主动买卖量，升序；只有个别场所有。某小时的分钟不够用时顶上。
     """
 
     venue: OiVenue
     snaps: Sequence[OiSnap]
     bars: Sequence[Bar1m]
+    taker_hours: Sequence[TakerHour] = ()
 
 
 @dataclass(frozen=True, slots=True)

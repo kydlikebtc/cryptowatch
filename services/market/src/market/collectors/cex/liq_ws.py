@@ -26,6 +26,8 @@ from market.collectors.cex.session_ws import (
     WsMessage,
     WsOpened,
     WsSession,
+    WsTick,
+    event_ms,
     pump,
 )
 from market.collectors.cex.trades_ws import Ignored, Rejected, Subscribed
@@ -107,11 +109,13 @@ class WsLiqStream:
         self._cfg = config
         self._clock = clock
         self._agg_cfg = agg or LiqAggConfig()
+        self._stale_ms = int(config.idle_timeout_s * _MS_PER_S)
         self._source = f"{codec.venue}.liq.ws"
         self._session: WsSession | None = None
         self._status = _Status()
         self._state: LiqAggState | None = None
         self._closed = False
+        self._unsent: tuple[LiqBucket, ...] = ()
         self._log = _log.bind(source=self._source)
 
     @property
@@ -122,7 +126,7 @@ class WsLiqStream:
         """在线且最近 `idle_timeout_s` 内收到过报文（含心跳应答）才算可用。"""
         status = self._status
         error = status.error
-        stale_ms = int(self._cfg.idle_timeout_s * _MS_PER_S)
+        stale_ms = self._stale_ms
         if status.online and status.last_rx_ms is not None:
             silent_ms = self._clock.now_ms() - status.last_rx_ms
             error = f"已超过 {stale_ms // _MS_PER_S} 秒未收到报文" if silent_ms > stale_ms else None
@@ -139,6 +143,11 @@ class WsLiqStream:
         self._closed = True
         if self._session is not None:
             await self._session.aclose()
+
+    def take_unsent(self) -> tuple[LiqBucket, ...]:
+        """见 `market.ports_p6.UnsentBuckets`。"""
+        unsent, self._unsent = self._unsent, ()
+        return unsent
 
     async def buckets(self, symbol: str) -> AsyncGenerator[LiqBucket]:
         """见 `market.ports.LiqStream.buckets`；修订桶的规则见 `liq_agg`。"""
@@ -161,20 +170,39 @@ class WsLiqStream:
         self._session = session
         self._state = liq_agg.init_state(self._clock.now_ms())
         self._log.info("liq_stream_started", symbol=symbol, url=url, lower_bound=meta.lower_bound)
+        newest_ms = -1
         try:
             async for event in pump(session, self._clock, tick_s=self._cfg.tick_s):
-                state = await self._handle(event, self._state, session, symbol)
-                self._state, ready = liq_agg.drain(state, self._clock.now_ms(), self._agg_cfg, meta)
+                state = self._check_silence(event, self._state)
+                state = await self._handle(event, state, session, symbol)
+                now_ms = self._clock.now_ms()
+                state = self._check_silence(WsTick(now_ms), state)  # 睡着之前收到、醒来才处理的
+                self._state, ready = liq_agg.drain(state, now_ms, self._agg_cfg, meta)
                 for bucket in ready:
-                    self._log_bucket(bucket)
+                    if bucket.open_ms > newest_ms:  # 修订桶由聚合函数记日志，一次合并只记一条
+                        newest_ms = bucket.open_ms
+                        self._log_bucket(bucket)
                     yield bucket
         finally:
+            self._state, self._unsent = liq_agg.flush(self._state, meta)
             await session.aclose()
             self._session = None
             self._status = replace(self._status, online=False, error=_NOT_CONNECTED)
             self._log.info("liq_stream_stopped", symbol=symbol, **_stats(self._state))
 
     # ------------------------------------------------------------ 事件处理
+    def _check_silence(self, event: WsEvent, state: LiqAggState) -> LiqAggState:
+        """在线却静默超过空闲超时：按断线处理，理由见 `WsTradeStream._check_silence`。"""
+        last_ms, now_ms = self._status.last_rx_ms, event_ms(event)
+        if not self._status.online or last_ms is None:
+            return state
+        if now_ms - last_ms > self._stale_ms and state.offline_from is None:
+            self._log.warning("liq_stream_silent", last_rx_ms=last_ms, silent_ms=now_ms - last_ms)
+            state = liq_agg.set_offline(state, last_ms, self._agg_cfg)
+        if state.offline_from is not None and isinstance(event, WsMessage):
+            state = liq_agg.set_online(state, now_ms, self._agg_cfg)
+        return state
+
     async def _handle(
         self, event: WsEvent, state: LiqAggState, session: WsSession, symbol: str
     ) -> LiqAggState:

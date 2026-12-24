@@ -422,7 +422,7 @@ audit: ## 查前后端依赖的已知漏洞（会访问外网；工具装在临�
 # 参数都用 ARGS 原样转给命令（按空格拆开，路径里不要带空格）；不知道有哪些参数时用 ARGS=--help。
 # 压测与长稳跑的目标不读 $(ENV_FILE)：它们自己起一套临时的，不能碰到本机正在用的库与中继。
 .PHONY: relay-loadtest market-soak market-coinbase-backfill structure-compare macro-release-probe \
-	chain-sentinel-replay squeeze-rescore squeeze-benchfill
+	chain-sentinel-replay squeeze-rescore squeeze-benchfill market-raw-replay
 
 relay-loadtest: ## 中继压测：自己起一个临时中继，压实时通道与登录（ARGS=…）
 	$(UV) run python -m relay.loadtest $(ARGS)
@@ -432,6 +432,9 @@ market-soak: ## 行情服务长时间稳定性测试，用假数据源，不连�
 
 market-coinbase-backfill: $(ENV_FILE) ## 补 Coinbase 成交缺失的分钟（会访问外网；可中断，重跑接着补；ARGS=…）
 	$(WITH_ENV) $(UV) run python -m market.runtime.coinbase_backfill $(ARGS)
+
+market-raw-replay: $(ENV_FILE) ## 从原始归档取回某一刻的期权链并重算期权块，只读（ARGS="--at 2026-12-25T03:00"，UTC）
+	$(WITH_ENV) $(UV) run python -m market.raw_replay $(ARGS)
 
 structure-compare: $(ENV_FILE) ## 用本地行情库对比两份结构规则的输出（ARGS=…）
 	$(WITH_ENV) $(UV) run python -m market.runtime.structure_compare $(ARGS)

@@ -1,6 +1,7 @@
 """Coinbase REST 采集器（Coinbase Exchange 公开行情，现货）。端点依据见 README_rest.md。
 
-能力：现货 1m K 线（不含主动买卖量）、现货价、现货订单簿。没有永续，不实现 OI / 费率。
+能力：现货 1m K 线（不含主动买卖量）、现货价、现货订单簿、按成交编号往回翻页的公开成交。
+没有永续，不实现 OI / 费率。
 """
 
 from __future__ import annotations
@@ -10,16 +11,20 @@ from typing import Any, Final
 from market.collectors.cex import coinbase_parse_rest as cp
 from market.collectors.cex.common_rest import MINUTE_MS, RestBase, as_mapping, build_book
 from market.domain import Bar1m, BookSnap, MarketKind, PriceSnap, Venue
+from market.domain_p6 import TradePrint
 from netkit import DEFAULT_GROUP, Params
 
-__all__ = ["CoinbaseRestCollector"]
+__all__ = ["GROUP_TRADES", "CoinbaseRestCollector"]
+
+GROUP_TRADES: Final = "trades"
+"""成交翻页的限流分组：回补是后台慢活，单独限速。"""
 
 _GRANULARITY_1M_S: Final = 60
 _MS_PER_S: Final = 1000
 
 
 class CoinbaseRestCollector(RestBase):
-    """`Klines1mSource`（spot）+ `PriceSource` + `BookSource`（spot）。"""
+    """`Klines1mSource`（spot）+ `PriceSource` + `BookSource`（spot）+ `TradeHistorySource`。"""
 
     venue: Venue = "coinbase"
     kline_markets: frozenset[MarketKind] = frozenset({"spot"})
@@ -71,7 +76,18 @@ class CoinbaseRestCollector(RestBase):
         )
         return snap
 
-    async def _get(self, symbol: str, resource: str, params: Params | None) -> Any:
+    async def fetch_trades_before(
+        self, symbol: str, before_id: int | None, limit: int
+    ) -> tuple[TradePrint, ...]:
+        """见 `market.ports_p6.TradeHistorySource`；`after` 是开区间，往更早的翻。"""
+        params: dict[str, str | int] = {"limit": limit}
+        if before_id is not None:
+            params["after"] = before_id
+        return cp.parse_trades(await self._get(symbol, "trades", params, group=GROUP_TRADES))
+
+    async def _get(
+        self, symbol: str, resource: str, params: Params | None, *, group: str = DEFAULT_GROUP
+    ) -> Any:
         product = f"{symbol}-{self._opt.coinbase_quote}"
         url = f"{self._opt.coinbase_url}/products/{product}/{resource}"
-        return await self._http.get_json(url, params, group=DEFAULT_GROUP)
+        return await self._http.get_json(url, params, group=group)

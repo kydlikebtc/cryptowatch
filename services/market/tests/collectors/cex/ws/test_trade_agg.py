@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import replace
+
 import pytest
 
 from market.collectors.cex.trade_agg import MINUTE_MS, AggConfig, Trade, TradeAggregator
 from market.domain import TradeBucket
 
 T0 = 1_797_658_920_000  # 整分钟
-CFG = AggConfig(grace_ms=2_000, revise_minutes=2, max_pending_seqs=50)
+CFG = AggConfig(grace_ms=2_000, revise_minutes=2, max_pending_seqs=50, revise_window_ms=0)
+MERGE = replace(CFG, revise_window_ms=3_000)
 
 
 def _agg(start_ms: int = T0, *, online: bool = True, config: AggConfig = CFG) -> TradeAggregator:
@@ -107,7 +111,8 @@ def test_out_of_order_trade_within_grace_lands_in_its_own_minute() -> None:
     assert buckets[T0 + 2 * MINUTE_MS].buy_base == 2.0
 
 
-def test_late_trade_after_emission_reissues_bucket_as_incomplete() -> None:
+def test_a_merely_late_trade_reissues_the_minute_and_keeps_it_complete() -> None:
+    """连接没断、序号没有缺口：迟到的那笔补上之后，这一分钟是全的。"""
     agg = _agg(T0)
     agg.drain(T0 + MINUTE_MS + 2_000)
     agg.add(_trade("a", T0 + MINUTE_MS + 5, 1.0))
@@ -120,9 +125,111 @@ def test_late_trade_after_emission_reissues_bucket_as_incomplete() -> None:
     assert revised.open_ms == T0 + MINUTE_MS
     assert revised.buy_base == 1.0
     assert revised.sell_base == 0.5
-    assert revised.complete is False
+    assert revised.complete is True
     assert agg.stats.revised == 1
     assert agg.drain(T0 + 2 * MINUTE_MS + 4_000) == ()  # 只重发一次
+
+
+def test_a_backlog_of_late_trades_is_reissued_once_with_one_log_line(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """停顿后积压一起到：窗口内只重发一次、只记一条，写明分钟、笔数与完整性有没有变。"""
+    agg = _agg(T0, config=MERGE)
+    agg.drain(T0 + MINUTE_MS + 2_000)
+    agg.add(_trade("s0", T0 + MINUTE_MS + 5, 1.0, seq=100))
+    agg.drain(T0 + 2 * MINUTE_MS + 2_000)
+
+    with caplog.at_level(logging.INFO):
+        early: list[TradeBucket] = []
+        for i in range(1, 201):
+            agg.add(_trade(f"s{i}", T0 + MINUTE_MS + 40_000 + i, 0.01, seq=100 + i))
+            early.extend(agg.drain(T0 + 2 * MINUTE_MS + 2_000 + i))  # 每条报文之后都会取一次
+        (revised,) = agg.drain(T0 + 2 * MINUTE_MS + 5_001)
+
+    assert early == []
+    assert revised.trades == 201
+    assert revised.buy_base == pytest.approx(3.0)
+    assert revised.complete is True
+    assert agg.stats.revised == 1
+    (line,) = [r for r in caplog.records if r.getMessage() == "trade_buckets_revised"]
+    ctx = line.ctx  # type: ignore[attr-defined]
+    assert (ctx["open_ms"], ctx["merged"]) == (T0 + MINUTE_MS, 200)
+    assert (ctx["complete"], ctx["complete_changed"]) == (True, False)
+    assert line.levelno == logging.INFO
+
+
+def test_late_trades_with_a_sequence_hole_stay_incomplete(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    agg = _agg(T0, config=MERGE)
+    agg.drain(T0 + MINUTE_MS + 2_000)
+    agg.add(_trade("1", T0 + MINUTE_MS + 5, 1.0, seq=1))
+    agg.drain(T0 + 2 * MINUTE_MS + 2_000)
+    agg.add(_trade("3", T0 + MINUTE_MS + 50_000, 1.0, seq=3))  # 2 始终没到
+    with caplog.at_level(logging.INFO):
+        assert agg.drain(T0 + 2 * MINUTE_MS + 2_100) == ()
+        (revised,) = agg.drain(T0 + 2 * MINUTE_MS + 5_100)
+    assert (revised.trades, revised.complete) == (2, False)
+    (line,) = [r for r in caplog.records if r.getMessage() == "trade_buckets_revised"]
+    assert (line.ctx["complete_changed"], line.levelno) == (True, logging.WARNING)  # type: ignore[attr-defined]
+
+
+def test_a_hole_filled_after_the_reissue_restores_completeness() -> None:
+    """缺的序号后来补齐了：再重发一次，把不完整改回来。"""
+    agg = _agg(T0)
+    agg.drain(T0 + MINUTE_MS + 2_000)
+    agg.add(_trade("1", T0 + MINUTE_MS + 5, 1.0, seq=1))
+    agg.drain(T0 + 2 * MINUTE_MS + 2_000)
+    agg.add(_trade("3", T0 + MINUTE_MS + 50_000, 1.0, seq=3))
+    (partial,) = agg.drain(T0 + 2 * MINUTE_MS + 2_100)
+    assert partial.complete is False
+    agg.add(_trade("2", T0 + MINUTE_MS + 49_000, 1.0, seq=2))
+    (restored,) = agg.drain(T0 + 2 * MINUTE_MS + 2_200)
+    assert (restored.trades, restored.complete) == (3, True)
+
+
+def test_a_hole_filled_within_the_window_never_shows_as_incomplete() -> None:
+    agg = _agg(T0, config=MERGE)
+    agg.drain(T0 + MINUTE_MS + 2_000)
+    agg.add(_trade("1", T0 + MINUTE_MS + 5, 1.0, seq=1))
+    agg.drain(T0 + 2 * MINUTE_MS + 2_000)
+    agg.add(_trade("3", T0 + 2 * MINUTE_MS + 10, 1.0, seq=3))  # 下一分钟的成交先到，露出缺口
+    assert agg.drain(T0 + 2 * MINUTE_MS + 2_100) == ()
+    agg.add(_trade("2", T0 + 2 * MINUTE_MS + 5, 1.0, seq=2))  # 缺的那笔也属于下一分钟
+    assert agg.drain(T0 + 2 * MINUTE_MS + 5_100) == ()  # 上一分钟没有任何变化，不必重发
+
+
+def test_a_late_trade_seen_only_after_a_reconnect_proves_nothing() -> None:
+    """断线前就结束的分钟，重连后才冒出一笔没见过的成交：说明当时漏了，不能再算完整。"""
+    agg = _agg(T0)
+    agg.drain(T0 + MINUTE_MS + 2_000)
+    agg.add(_trade("a", T0 + MINUTE_MS + 5, 1.0))
+    assert _by_open(agg.drain(T0 + 2 * MINUTE_MS + 2_000))[T0 + MINUTE_MS].complete is True
+    agg.set_offline(T0 + 2 * MINUTE_MS + 10_000)
+    agg.set_online(T0 + 2 * MINUTE_MS + 20_000)
+    agg.add(_trade("b", T0 + MINUTE_MS + 9, 1.0))
+    (revised,) = agg.drain(T0 + 2 * MINUTE_MS + 21_000)
+    assert (revised.open_ms, revised.trades, revised.complete) == (T0 + MINUTE_MS, 2, False)
+
+
+def test_pending_revisions_are_released_when_the_stream_stops() -> None:
+    agg = _agg(T0, config=MERGE)
+    agg.drain(T0 + 2 * MINUTE_MS + 2_000)
+    agg.add(_trade("late", T0 + MINUTE_MS + 50_000, 0.5))
+    assert agg.drain(T0 + 2 * MINUTE_MS + 2_100) == ()
+    (revised,) = agg.flush()
+    assert (revised.open_ms, revised.trades, revised.complete) == (T0 + MINUTE_MS, 1, True)
+    assert agg.flush() == ()  # 重复关闭不重复发
+
+
+def test_a_clock_jump_releases_the_revision_before_the_minute_is_forgotten() -> None:
+    """机器睡眠醒来一次走过好几分钟：还在等窗口的修订要先发出去，不能随累加器一起丢掉。"""
+    agg = _agg(T0, config=MERGE)
+    agg.drain(T0 + 2 * MINUTE_MS + 2_000)
+    agg.add(_trade("late", T0 + MINUTE_MS + 50_000, 0.5))
+    agg.drain(T0 + 2 * MINUTE_MS + 2_100)
+    buckets = agg.drain(T0 + 2 * MINUTE_MS + 2_101 + 10 * MINUTE_MS)
+    assert (buckets[0].open_ms, buckets[0].trades) == (T0 + MINUTE_MS, 1)
 
 
 def test_trade_older_than_retention_is_dropped_and_counted() -> None:
@@ -274,5 +381,6 @@ def test_explicit_gap_mark_and_config_validation() -> None:
     buckets = _by_open(agg.drain(T0 + 3 * MINUTE_MS + 2_000))
     assert buckets[T0 + MINUTE_MS].complete is False
     assert buckets[T0 + 2 * MINUTE_MS].complete is True
-    with pytest.raises(ValueError, match="不能为负"):
-        AggConfig(grace_ms=-1)
+    for bad in ({"grace_ms": -1}, {"revise_window_ms": -1}):
+        with pytest.raises(ValueError, match="不能为负"):
+            AggConfig(**bad)

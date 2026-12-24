@@ -1,7 +1,7 @@
 import { Num } from "../../components/Num.tsx";
 import { APP_CONFIG } from "../../config.ts";
 import type { SpotRow, Wall, Zone } from "../../contract/index.ts";
-import { fmtUsdM, toneOf } from "../../lib/format.ts";
+import { fmtPct, fmtUsdM, toneOf } from "../../lib/format.ts";
 import { ACCUMULATING, fmtBtc, fmtLevel } from "../../lib/formatMarket.ts";
 import { BlockPanel } from "./BlockPanel.tsx";
 import { SameWindowTable } from "./SameWindowTable.tsx";
@@ -47,10 +47,24 @@ function ZoneList({ title, zones }: { readonly title: string; readonly zones: re
   );
 }
 
-function WallList({ walls }: { readonly walls: readonly Wall[] }) {
+/** 这次订单簿实际覆盖到哪。没有范围又没有墙是没取到订单簿，不多说；旧快照有墙但没存范围。 */
+function WallRange({ walls, coveredPct }: { readonly walls: readonly Wall[]; readonly coveredPct: number | null }) {
+  if (coveredPct === null) return walls.length === 0 ? null : <span> 范围未知</span>;
+  return (
+    <span title="这次取到的订单簿从现价往上、往下各能看多远，取较近的一侧；更远处有没有大单不知道">
+      {" "}
+      本次只看到 ±{fmtPct(coveredPct, { signed: false })}
+    </span>
+  );
+}
+
+function WallList({ walls, coveredPct }: { readonly walls: readonly Wall[]; readonly coveredPct: number | null }) {
   return (
     <div className="spot__list">
-      <h4 className="spot__h">挂单墙</h4>
+      <h4 className="spot__h">
+        挂单墙
+        <WallRange walls={walls} coveredPct={coveredPct} />
+      </h4>
       {walls.length === 0 ? (
         <p className="tone-na">—</p>
       ) : (
@@ -100,7 +114,7 @@ function SpotVenue({ row }: { readonly row: SpotRow }) {
       <div className="spot__lists">
         <ZoneList title="24h 集中区" zones={row.zones_24h} />
         <ZoneList title="72h 集中区" zones={row.zones_72h} />
-        <WallList walls={row.walls} />
+        <WallList walls={row.walls} coveredPct={row.wall_covered_pct} />
       </div>
     </section>
   );
@@ -116,7 +130,7 @@ export function SpotCard() {
       card="spot"
       title="现货主动净买卖"
       note={(block) =>
-        `单位 BTC。净买入 = 主动买 − 主动卖；「同一时段」里净买入不到成交量的 ${EVEN_PCT}% 算买卖差不多（自定基线）。集中区 = 等宽价格桶内主动净量绝对值前三；挂单墙 = 现价附近按固定价位聚合的挂单量前三（桶宽与范围为自定基线，规则 ${block.rule_version}）；买墙标在桶的下沿、卖墙标在桶的上沿；「持续」= 上一轮订单簿同一价位已有相当规模的挂单，否则记「新」；订单簿过期时不显示挂单墙。Coinbase 溢价要求两所现货价时间对齐，否则留空。Coinbase 的买卖量来自实时成交流，历史不可回补，窗口不足时显示「积累中」。`
+        `单位 BTC。净买入 = 主动买 − 主动卖；「同一时段」里净买入不到成交量的 ${EVEN_PCT}% 算买卖差不多（自定基线）。集中区 = 等宽价格桶内主动净量绝对值前三；挂单墙 = 现价附近按固定价位聚合的挂单量前三（桶宽与范围为自定基线，规则 ${block.rule_version}）；买墙标在桶的下沿、卖墙标在桶的上沿；「持续」= 上一轮订单簿同一价位已有相当规模的挂单，否则记「新」；订单簿过期时不显示挂单墙。Coinbase 溢价要求两所现货价时间对齐，否则留空。Coinbase 的买卖量来自实时成交流，断线缺的分钟会用公开逐笔成交补回，补齐之前显示「积累中」。`
       }
     >
       {(block) => (

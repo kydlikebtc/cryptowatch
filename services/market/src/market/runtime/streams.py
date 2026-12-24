@@ -13,6 +13,7 @@ from common.logging import StructLogger, get_logger
 from market.domain import TradeBucket
 from market.domain_p2 import LiqBucket
 from market.ports import LiqStream, Store, TradeStream
+from market.ports_p6 import UnsentBuckets
 from market.runtime.tuning import Tuning
 from market.storage import StorageError
 
@@ -80,6 +81,13 @@ class _BucketIngest[BucketT]:
         self._pending = pending
         self.flush()
 
+    def _collect_unsent(self) -> None:
+        """流停下时还攒着的修订桶一并落库。"""
+        if not isinstance(self._stream, UnsentBuckets):
+            return
+        for bucket in self._stream.take_unsent():
+            self._accept(bucket)
+
     async def run(self) -> None:
         """常驻直到被取消；取消时把没落库的桶写完再退出。"""
         try:
@@ -90,8 +98,10 @@ class _BucketIngest[BucketT]:
                     self._log.warning(f"{self._kind}_stream_ended")
                 except Exception:  # 协议要求流不向外抛网络异常；真抛了就重启，不让任务静默死掉
                     self._log.exception(f"{self._kind}_stream_crashed")
+                self._collect_unsent()
                 await self._sleep(self._tuning.stream_restart_s)
         finally:
+            self._collect_unsent()
             flushed = self.flush()
             self._log.info(
                 f"{self._kind}_ingest_stopped", flushed=flushed, pending=len(self._pending)

@@ -68,6 +68,7 @@ CREATE TABLE sentinel_events ( dedup_key VARCHAR NOT NULL, ts_ms INTEGER NOT NUL
   payload VARCHAR NOT NULL, PRIMARY KEY (dedup_key, ts_ms) );
 """
 P2_TABLES = {"liq_buckets", "sentinel_events", "calc_states", "notify_deliveries", "expiry_stats"}
+P6_TABLES = {"taker_hours", "trade_fill_batches"}
 
 
 def _old_db(path: Path, extra_sql: str = "") -> str:
@@ -162,7 +163,7 @@ def test_fresh_database_starts_at_the_current_version(tmp_path: Path) -> None:
     repo = open_repo(f"sqlite:///{tmp_path / 'new.db'}")
     try:
         assert _version(repo) == SCHEMA_VERSION
-        assert _tables(repo) >= P2_TABLES | {"bars_1m", "oi_snaps"}
+        assert _tables(repo) >= P2_TABLES | P6_TABLES | {"bars_1m", "oi_snaps"}
     finally:
         repo.close()
     memory = open_repo("sqlite://")
@@ -399,3 +400,38 @@ def test_other_lock_failures_are_not_reported_as_a_running_process(
     with pytest.raises(StorageError, match="数据库初始化失败"):
         open_repo(url)
     assert _oi_and_version(path) == (OI_ROWS, 2)
+
+
+# ------------------------------------------------------------ 版本 4：只新建表
+def _dump(path: Path) -> dict[str, list[tuple[object, ...]]]:
+    """每张表的全部行。"""
+    raw = sqlite3.connect(path)
+    try:
+        names = raw.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        return {name: raw.execute(f"SELECT * FROM {name}").fetchall() for (name,) in names}  # noqa: S608
+    finally:
+        raw.close()
+
+
+def test_version_4_only_adds_tables(tmp_path: Path) -> None:
+    """上一版（`user_version = 3`）的库升级后，原有各表逐行不变，只多出两张空表。"""
+    path = tmp_path / "market.db"
+    url = f"sqlite:///{path}"
+    repo = open_repo(url)
+    repo.insert_oi([OiSnap("bybit", "BTC", T0, 33_000.0, 1.5e9)])
+    repo.upsert_bars_1m([Bar1m("okx", "perp", "BTC", T0, 1, 2, 0.5, 1.5, 10)])
+    repo.close()
+    raw = sqlite3.connect(path)
+    for name in P6_TABLES:
+        raw.execute(f"DROP TABLE {name}")
+    raw.execute("PRAGMA user_version = 3")
+    raw.commit()
+    raw.close()
+    before = _dump(path)
+
+    for _ in range(2):  # 重复启动不再改动
+        open_repo(url).close()
+        after = _dump(path)
+        assert {name: rows for name, rows in after.items() if name not in P6_TABLES} == before
+        assert {name: after[name] for name in P6_TABLES} == {name: [] for name in P6_TABLES}
+    assert SCHEMA_VERSION == 4

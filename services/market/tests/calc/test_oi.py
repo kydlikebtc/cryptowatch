@@ -11,6 +11,7 @@ from contract import OI_VENUES, OiFlow, OiRow, OiVenue
 from market.calc.oi import oi_rows
 from market.calc.types import OiInputs
 from market.domain import Bar1m, OiSnap
+from market.domain_p6 import TakerHour
 from market.rules import MarketRules
 
 NOW = 1_800_000_000_000  # 整点
@@ -437,3 +438,125 @@ def test_invalid_venues_are_rejected(rules: MarketRules) -> None:
         _calc([OiInputs("total", [], [])], rules)
     with pytest.raises(ValueError, match="tolerance_ms"):
         oi_rows([], NOW, rules.oi, tolerance_ms=-1)
+
+
+# ---------------------------------------------------------------- 官方小时值顶替不齐的分钟
+def _official(hours_from_end: Sequence[int], cvd_dir: int) -> tuple[TakerHour, ...]:
+    return tuple(
+        TakerHour("okx", "perp", "BTC", NOW - h * HOUR_MS, 200.0 + cvd_dir, 200.0)
+        for h in sorted(hours_from_end, reverse=True)
+    )
+
+
+def _okx(inputs: OiInputs, hours: Sequence[TakerHour]) -> OiInputs:
+    return OiInputs("okx", inputs.snaps, inputs.bars, hours)
+
+
+def test_official_hours_stand_in_for_hours_with_too_few_minutes(
+    rules: MarketRules, caplog: pytest.LogCaptureFixture
+) -> None:
+    short = _drop_flow(_build([OPEN_LONG] * 24, "okx"), range(1, 7), 10)
+    assert _row(_calc([short], rules), "okx").flow_24h is None  # 只剩 18 个小时，不够 20
+
+    with caplog.at_level(logging.INFO):
+        row = _row(_calc([_okx(short, _official(range(1, 7), 1))], rules), "okx")
+    assert row.flow_24h is not None
+    assert row.flow_24h.open_long == pytest.approx(240.0)
+    [log] = [r.ctx for r in caplog.records if r.getMessage() == "oi_flow_uses_official_hours"]  # type: ignore[attr-defined]
+    assert (log["venue"], log["minute_hours"], log["official_hours"]) == ("okx", 18, 6)
+
+
+def test_minutes_win_over_the_official_hour_when_there_are_enough_of_them(
+    rules: MarketRules, caplog: pytest.LogCaptureFixture
+) -> None:
+    """逐分钟的够 55 分钟就用逐分钟的：官方值方向相反也不看，两者不混加。"""
+    partial = _drop_flow(_build([OPEN_LONG] * 24, "okx"), [1], 5)
+    with caplog.at_level(logging.INFO):
+        row = _row(_calc([_okx(partial, _official([1], -1))], rules), "okx")
+    assert row.flow_24h is not None
+    assert (row.flow_24h.open_long, row.flow_24h.unknown) == (240.0, 0.0)
+    assert "oi_flow_uses_official_hours" not in caplog.text
+
+
+def test_the_official_hour_sets_the_direction(rules: MarketRules) -> None:
+    """官方值净卖出而价格上涨：记不明，和逐分钟的判法一样。"""
+    short = _drop_flow(_build([OPEN_LONG] * 24, "okx"), [1], 10)
+    row = _row(_calc([_okx(short, _official([1], -1))], rules), "okx")
+    assert row.flow_24h is not None
+    assert (row.flow_24h.open_long, row.flow_24h.unknown) == (230.0, 10.0)
+
+
+def test_an_official_hour_does_not_replace_missing_prices_or_oi(rules: MarketRules) -> None:
+    full = _build([OPEN_LONG] * 24, "okx")
+    bars = [b for b in full.bars if b.open_ms != NOW - 2 * HOUR_MS + 30 * MIN_MS]
+    inputs = OiInputs("okx", full.snaps, bars, _official([2], 1))
+    row = _row(_calc([inputs], rules), "okx")
+    assert row.flow_24h is not None
+    assert row.flow_24h.open_long == pytest.approx(230.0)
+
+
+def test_coin_margined_bars_with_taker_volume_are_attributed(rules: MarketRules) -> None:
+    row = _row(_calc([_build([CLOSE_LONG] * 24, "binance_coinm")], rules), "binance_coinm")
+    assert row.flow_24h is not None
+    assert row.flow_24h.close_long == pytest.approx(240.0)
+
+
+# ---------------------------------------------------------------- 币本位：ΔOI 按张数算
+def _coinm_snap(ts_ms: int, contracts: float, price: float) -> OiSnap:
+    """反向合约：张数 × 100 美元面值是定值，币数量随价格反着变。"""
+    return OiSnap("binance_coinm", "BTC", ts_ms, contracts * 100.0 / price, contracts * 100.0)
+
+
+def _coinm(contracts: Sequence[float], prices: Sequence[float], hour: Hour) -> OiInputs:
+    """`contracts` / `prices` 各 25 个整点值，每小时的价格与主动量方向都取 `hour`。"""
+    first = NOW - 24 * HOUR_MS
+    snaps = [
+        _coinm_snap(first + i * HOUR_MS, c, p)
+        for i, (c, p) in enumerate(zip(contracts, prices, strict=True))
+    ]
+    return OiInputs("binance_coinm", snaps, _build([hour] * 24, "binance_coinm").bars)
+
+
+def test_a_price_move_alone_is_not_a_coin_margined_position_change(rules: MarketRules) -> None:
+    """张数没动、只是涨价：币数量每小时都在降，但没有人平仓，不能记成平空。"""
+    prices = [PRICE * 1.01**i for i in range(25)]
+    inputs = _coinm([1_000_000.0] * 25, prices, OPEN_LONG)
+    assert inputs.snaps[-1].oi_base < inputs.snaps[0].oi_base * 0.8
+    row = _row(_calc([inputs], rules), "binance_coinm")
+    assert row.flow_24h == OiFlow(
+        open_long=0.0, close_long=0.0, open_short=0.0, close_short=0.0, unknown=0.0
+    )
+
+
+def test_coin_margined_flow_is_contracts_at_the_closing_price(rules: MarketRules) -> None:
+    """每小时多开 5000 张（50 万美元）同时涨 1%：是开多，按小时末价折成币。"""
+    prices = [PRICE * 1.01**i for i in range(25)]
+    contracts = [1_000_000.0 + 5_000.0 * i for i in range(25)]
+    row = _row(_calc([_coinm(contracts, prices, OPEN_LONG)], rules), "binance_coinm")
+    assert row.flow_24h is not None
+    assert row.flow_24h.open_long == pytest.approx(sum(500_000.0 / p for p in prices[1:]))
+    assert row.flow_24h.close_short == 0.0
+    # 现值与变化量仍是币数量，口径不变
+    assert row.d24_btc == pytest.approx(
+        contracts[-1] * 100 / prices[-1] - contracts[0] * 100 / PRICE
+    )
+
+
+def test_linear_venues_still_use_the_coin_amount(rules: MarketRules) -> None:
+    """U 本位的张数就是币数量：涨价让美元名义变大，不能当成开仓。"""
+    prices = [PRICE * 1.01**i for i in range(25)]
+    snaps = [
+        OiSnap("okx", "BTC", NOW - (24 - i) * HOUR_MS, 1000.0, 1000.0 * p)
+        for i, p in enumerate(prices)
+    ]
+    inputs = OiInputs("okx", snaps, _build([OPEN_LONG] * 24, "okx").bars)
+    row = _row(_calc([inputs], rules), "okx")
+    assert row.flow_24h is not None
+    assert row.flow_24h.open_long == 0.0
+
+
+def test_an_empty_coin_margined_book_has_no_price_to_convert_with(rules: MarketRules) -> None:
+    contracts = [1_000_000.0] * 24 + [0.0]
+    row = _row(_calc([_coinm(contracts, [PRICE] * 25, CLOSE_LONG)], rules), "binance_coinm")
+    assert row.flow_24h is not None
+    assert row.flow_24h.close_long == pytest.approx(1000.0)

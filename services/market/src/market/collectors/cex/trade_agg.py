@@ -6,9 +6,13 @@
 - 同一分钟内按成交 id 去重（重连后交易所可能重放）。
 - 桶只有在「整分钟连接在线 + 序号无缺口 + 没有解码失败」时才 `complete=True`；
   断线、缺口期间的分钟照常产出但 `complete=False`，量是「已知的下界」，不许当成完整的 0。
-- 已产出的分钟在 `revise_minutes` 内如果又来了迟到成交、或事后才发现缺口，会**重发**一个
-  `complete=False` 的修订桶（`Store.upsert_trade_buckets` 幂等，后写覆盖先写）。
-  再早的迟到成交只能丢弃并计数。
+- 已产出的分钟在 `revise_minutes` 内如果又来了迟到成交、或事后才发现缺口，会**重发**一个修订桶
+  （`Store.upsert_trade_buckets` 幂等，后写覆盖先写）。修订先攒 `revise_window_ms` 再发一次，
+  见 `revisions`；再早的迟到成交只能丢弃并计数。
+- **迟到不等于不完整**。同一条连接按序送达，网络停顿后积压的成交补上，这一分钟就是全的；
+  各场所能拿出的连续性依据不同：Coinbase 与 OKX 看成交编号有没有缺口，Bybit 没有可用的连续序号，
+  只能看连接有没有断过。拿不出依据的仍算不完整——重连之后才冒出来的旧成交就是如此：
+  它恰好说明断线之前漏过。
 
 聚合器内部的累加器是可变的（逐笔累加、id 集合），但不外泄；产出的 `TradeBucket` 不可变。
 """
@@ -19,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from typing import Final
 
 from common.logging import get_logger
+from market.collectors.cex.revisions import NO_REVISIONS, Revision, Revisions, note, take_due
 from market.domain import MarketKind, TradeBucket, Venue
 
 __all__ = ["MINUTE_MS", "AggConfig", "AggStats", "Trade", "TradeAggregator", "minute_floor"]
@@ -63,14 +68,18 @@ class AggConfig:
         grace_ms: 一分钟结束后再等多久才产出，容纳乱序与网络延迟。
         revise_minutes: 已产出的分钟保留多少个，用于迟到成交 / 事后缺口的修订重发。
         max_pending_seqs: 逐个跟踪的缺失序号上限；超过就直接把这段时间判为缺口，不再等补齐。
+        revise_window_ms: 修订攒多久再重发一次；0 表示不攒。
     """
 
     grace_ms: int = 2_000
     revise_minutes: int = 2
     max_pending_seqs: int = 2_000
+    revise_window_ms: int = 3_000
 
     def __post_init__(self) -> None:
-        if self.grace_ms < 0 or self.revise_minutes < 0 or self.max_pending_seqs < 0:
+        if min(self.grace_ms, self.revise_minutes, self.max_pending_seqs) < 0 or (
+            self.revise_window_ms < 0
+        ):
             raise ValueError(f"聚合参数不能为负: {self}")
 
 
@@ -109,8 +118,10 @@ class TradeAggregator:
         self._next_open = self._first_open
         self._accs: dict[int, _Acc] = {}
         self._flagged: set[int] = set()
-        self._dirty: set[int] = set()
+        self._revisions: Revisions = NO_REVISIONS
+        self._emitted: dict[int, bool] = {}  # 已产出的分钟最近一次发出去的 complete
         self._offline_from: int | None = start_ms
+        self._online_from = start_ms
         self._expected_seq: int | None = None
         self._last_seq_ts = start_ms
         self._pending: dict[int, tuple[int, int]] = {}
@@ -120,6 +131,11 @@ class TradeAggregator:
     @property
     def stats(self) -> AggStats:
         return self._stats
+
+    @property
+    def offline(self) -> bool:
+        """当前处在断线区间里（还没确认重新覆盖）。"""
+        return self._offline_from is not None
 
     # ------------------------------------------------------------ 连接状态
     def set_offline(self, from_ms: int) -> None:
@@ -133,6 +149,7 @@ class TradeAggregator:
         """订阅确认：把断线区间标成缺口，并重置序号基准（区间内的丢失已按时间标记）。"""
         if self._offline_from is not None:
             self._mark(self._offline_from, now_ms)
+            self._online_from = now_ms
         self._offline_from = None
         self._expected_seq = None
 
@@ -171,8 +188,9 @@ class TradeAggregator:
             acc.sell_base += trade.base
         self._stats = replace(self._stats, trades=self._stats.trades + trade.count)
         if open_ms < self._next_open:
-            self._flagged.add(open_ms)
-            self._dirty.add(open_ms)
+            if open_ms < self._online_from:  # 当前连接没有从头覆盖这一分钟，证明不了补齐
+                self._flagged.add(open_ms)
+            self._revisions = note(self._revisions, open_ms, merged=trade.count)
 
     def _track_seq(self, trade: Trade) -> None:
         if trade.seq_first is None or trade.seq_last is None:
@@ -182,7 +200,9 @@ class TradeAggregator:
             self._open_seq_gap(expected, trade.seq_first - 1, self._last_seq_ts, trade.ts_ms)
         elif expected is not None and trade.seq_first < expected:
             for seq in range(trade.seq_first, trade.seq_last + 1):
-                self._pending.pop(seq, None)
+                span = self._pending.pop(seq, None)
+                if span is not None:
+                    self._review(*span)
         self._expected_seq = max(expected or 0, trade.seq_last + 1)
         self._last_seq_ts = max(self._last_seq_ts, trade.ts_ms)
 
@@ -198,34 +218,71 @@ class TradeAggregator:
             return
         for seq in range(first, last + 1):
             self._pending[seq] = (from_ms, to_ms)
-        self._mark(from_ms, min(to_ms, self._next_open - 1))  # 已产出的分钟等不到补齐
+        self._review(from_ms, to_ms)
 
     # ------------------------------------------------------------ 产出
     def drain(self, now_ms: int) -> tuple[TradeBucket, ...]:
-        """产出所有已走完（含宽限）的分钟，外加需要修订重发的已产出分钟；按 open_ms 升序。"""
-        emitted: list[TradeBucket] = []
+        """产出所有已走完（含宽限）的分钟，外加攒够窗口的修订；修订在前，各按 open_ms 升序。"""
+        closing: list[int] = []
         while self._next_open + MINUTE_MS + self._cfg.grace_ms <= now_ms:
-            emitted.append(self._close_minute(self._next_open))
+            closing.append(self._next_open)
             self._next_open += MINUTE_MS
-        fresh = {bucket.open_ms for bucket in emitted}
-        revised = [self._bucket(m) for m in sorted(self._dirty - fresh)]
-        if revised:
-            self._stats = replace(self._stats, revised=self._stats.revised + len(revised))
-            self._log.warning("trade_buckets_revised", open_ms=[b.open_ms for b in revised])
-        self._dirty.clear()
+        self._revisions, due = take_due(
+            self._revisions,
+            now_ms,
+            window_ms=self._cfg.revise_window_ms,
+            keep_from=self._retained_from(),
+        )
+        revised = self._reissue(due)
+        emitted = [self._close_minute(open_ms) for open_ms in closing]
         self._prune()
         return (*revised, *emitted)
 
-    def _close_minute(self, open_ms: int) -> TradeBucket:
-        end_ms = open_ms + MINUTE_MS
-        offline = self._offline_from is not None and self._offline_from < end_ms
-        unfilled = any(
-            minute_floor(lo) <= open_ms <= minute_floor(hi) for lo, hi in self._pending.values()
+    def flush(self) -> tuple[TradeBucket, ...]:
+        """流要停了：把还在等窗口的修订立即放出来。没走完的分钟不产出。"""
+        due, self._revisions = self._revisions, NO_REVISIONS
+        return tuple(self._reissue(due))
+
+    def _reissue(self, due: Revisions) -> list[TradeBucket]:
+        """重发攒好的修订，每个分钟记一条日志；什么都没变的（缺口在窗口内补齐了）不重发。"""
+        revised = []
+        for open_ms, revision in due.items():
+            bucket = self._bucket(open_ms)
+            changed = bucket.complete is not self._emitted.get(open_ms)
+            if revision.merged == 0 and not changed:
+                continue
+            self._emitted[open_ms] = bucket.complete
+            self._stats = replace(self._stats, revised=self._stats.revised + 1)
+            self._log_revision(bucket, revision, changed=changed)
+            revised.append(bucket)
+        return revised
+
+    def _log_revision(self, bucket: TradeBucket, revision: Revision, *, changed: bool) -> None:
+        emit = self._log.warning if changed and not bucket.complete else self._log.info
+        emit(
+            "trade_buckets_revised",
+            open_ms=bucket.open_ms,
+            merged=revision.merged,
+            complete=bucket.complete,
+            complete_changed=changed,
+            buy_base=round(bucket.buy_base, 8),
+            sell_base=round(bucket.sell_base, 8),
+            trades=bucket.trades,
         )
-        if offline or unfilled:
+
+    def _close_minute(self, open_ms: int) -> TradeBucket:
+        if self._offline_from is not None and self._offline_from < open_ms + MINUTE_MS:
             self._flagged.add(open_ms)
         self._accs.setdefault(open_ms, _Acc())
-        return self._bucket(open_ms)
+        bucket = self._bucket(open_ms)
+        self._emitted[open_ms] = bucket.complete
+        return bucket
+
+    def _unfilled(self, open_ms: int) -> bool:
+        """这一分钟里还有没补齐的序号。"""
+        return any(
+            minute_floor(lo) <= open_ms <= minute_floor(hi) for lo, hi in self._pending.values()
+        )
 
     def _bucket(self, open_ms: int) -> TradeBucket:
         acc = self._accs.get(open_ms, _Acc())
@@ -237,7 +294,7 @@ class TradeAggregator:
             buy_base=acc.buy_base,
             sell_base=acc.sell_base,
             trades=acc.trades,
-            complete=open_ms not in self._flagged,
+            complete=open_ms not in self._flagged and not self._unfilled(open_ms),
         )
 
     # ------------------------------------------------------------ 内部
@@ -253,16 +310,24 @@ class TradeAggregator:
             if open_ms not in self._flagged:
                 self._flagged.add(open_ms)
                 if open_ms < self._next_open:
-                    self._dirty.add(open_ms)
+                    self._revisions = note(self._revisions, open_ms, merged=0)
+            open_ms += MINUTE_MS
+
+    def _review(self, from_ms: int, to_ms: int) -> None:
+        """`[from_ms, to_ms]` 的序号缺口有变化（新露出或补上）：已产出的分钟排队重新判定。"""
+        open_ms = max(minute_floor(from_ms), self._retained_from())
+        while open_ms <= to_ms and open_ms < self._next_open:
+            self._revisions = note(self._revisions, open_ms, merged=0)
             open_ms += MINUTE_MS
 
     def _prune(self) -> None:
         keep_from = self._retained_from()
         for open_ms in [m for m in self._accs if m < keep_from]:
             del self._accs[open_ms]
+        self._emitted = {m: done for m, done in self._emitted.items() if m >= keep_from}
         self._flagged = {m for m in self._flagged if m >= keep_from}
         self._pending = {
             seq: span
             for seq, span in self._pending.items()
-            if minute_floor(span[1]) >= self._next_open
+            if minute_floor(span[1]) >= keep_from  # 还能修订的分钟：补齐了就改回完整
         }

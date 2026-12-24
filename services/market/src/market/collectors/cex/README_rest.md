@@ -26,7 +26,7 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 | 场所（`venue`） | 1m K 线 | 高周期 K 线 | OI | 费率 | 价格 | 订单簿 |
 |---|---|---|---|---|---|---|
 | `binance` | 现货 + 永续（含主动买入量） | 现货 + 永续 | Y | Y | 标记 / 指数 / 最新 / 现货 | 现货 |
-| `binance_coinm` | - | - | Y | - | - | - |
+| `binance_coinm` | 永续（含主动买入量） | - | Y | - | - | - |
 | `bybit` | 永续 | - | Y | Y | 标记 / 指数 / 最新 / 现货 | - |
 | `okx` | 永续 | - | Y | Y | 标记 / 指数 / 最新 / 现货 | - |
 | `coinbase` | 现货（BTC-USD） | - | - | - | 现货 | 现货 |
@@ -36,7 +36,13 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
   OKX 另外要求 `confirm == "1"`。区间内交易所没有的分钟（停机、Coinbase 无成交）直接缺失。
 - **分页**：把 `[start, end)` 切成每段恰好一页的小窗口顺序请求，与各所返回的排序无关。
   35 天 = 50,400 根：币安 51 页（1000 / 页）、Bybit 51 页、OKX 504 页（100 / 页）、Coinbase 168 页（300 / 页）。
-- **主动买卖量**：只有币安有（K 线第 10 列 taker buy base；卖 = 成交量 − 买）。其余三所为 None。
+- **主动买卖量**：K 线里只有币安有。现货与 U 本位取第 10 列 taker buy base，卖 = 成交量 − 买；币本位的成交量列是**张数**，
+  取第 8、11 列的币数量，不自己折算。其余三所 K 线里为 None，另有两个来源：
+  - OKX `fetch_taker_hours`（小时值，`TakerHour`）：接口的列序是 `[周期起点, 主动卖, 主动买]`。进行中的那一小时主动买恒为 0，
+    刚结束时还会变，结束不到 3 分钟的不要。它只用来给逐分钟不全的小时定买卖方向，两者不相加；用了几个小时记在
+    `oi_flow_uses_official_hours` 日志里。
+  - Coinbase `fetch_trades_before`（逐笔成交，`TradePrint`）：接口的 `side` 是**挂单方**，所以 `sell` 是主动买。编号连续，
+    可以一直翻到第 1 笔；回补见 `market.runtime.trade_fill`。
 - **OI**（`OiSnap` 一律**单边**：一张合约只算一次，不是多空两侧之和）：
   - 币安 U 本位：`openInterest`（BTC）× `premiumIndex.markPrice`。
   - 币安币本位：`openInterest`（张）× `exchangeInfo.contractSize`（美元 / 张，BTCUSD 为 100）= 美元；÷ 标记价 = BTC。面值每个合约只查一次。
@@ -63,7 +69,8 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 - **错误**：全部抛 `netkit.CollectorError` 子类。HTTP 4xx → `HttpStatusError`；Bybit `retCode != 0` / OKX `code != "0"` →
   `ExchangeApiError`；结构不符 → `ResponseFormatError`。Bybit `10006`、OKX `50011`（限流）会按退避重试。
 - **限流**：`Settings.limit_for(venue)` 的 rps / burst / 并发。币安按权重计：一次请求消耗 `权重 ÷ weight_per_token` 个令牌
-  （现货 5、U 本位 2、币本位 2），默认 rps 下每分钟最多用掉官方权重上限的一半。OKX 的 OI 历史限额比其它接口严一倍，一次算 2 个令牌。
+  （现货 5、U 本位 2、币本位 2），默认 rps 下每分钟最多用掉官方权重上限的一半。OKX 的 OI 历史限额比其它接口严一倍，一次算 2 个令牌；
+  小时主动买卖量更严，一次算 4 个。Coinbase 的逐笔回补用单独的令牌桶（场所限速的一半），主流程的请求不排在它后面。
 
 ## 端点核实表（2026-12-19 对照官方文档，并各录制了一份真实响应）
 
@@ -99,6 +106,9 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 | OKX `GET /api/v5/market/ticker` | `instId` | 20 次 / 2 秒（IP） | `last` |
 | OKX `GET /api/v5/public/instruments` | `instType=SWAP` `instId` | 20 次 / 2 秒（IP + instType） | `ctVal` `ctMult` `ctType`（只在 OI 缺 `oiCcy` 时调用） |
 | Coinbase `GET api.exchange.coinbase.com/products/{id}/candles` | `granularity=60` `start` `end` | 公开端点 10 次 / 秒 / IP（突发 15） | 一次最多 300 根，超出整个请求被拒；列 `[时刻(秒), 低, 高, 开, 收, 量]`；无成交的分钟没有记录 |
+| 币安 `GET dapi.binance.com/dapi/v1/klines` | 同现货，`limit` ≤1500 | 按 U 本位的分档计（未核实） | 成交量列单位张；第 8 列成交量、第 11 列主动买入量单位 base 币（2026-12-24 实测，见未核实项） |
+| OKX `GET /api/v5/rubik/stat/taker-volume-contract` | `instId` `period=1H` `unit=0` `begin` `end` `limit`（≤100） | 5 次 / 2 秒（IP + instId） | 降序；`[ts, 主动卖, 主动买]`；`begin` / `end` 都是开区间；1 小时档只留 1,440 条（2026-12-24 核对） |
+| Coinbase `GET /products/{id}/trades` | `limit`（≤1000）`after` | 公开端点 10 次 / 秒 / IP | 按编号降序；`after` 开区间，返回更早的；`side` 为挂单方；响应里没有限速头（2026-12-24 核对） |
 | Coinbase `GET /products/{id}/ticker` | 无 | 同上 | `price` `time`（ISO 8601） |
 | Coinbase `GET /products/{id}/book` | `level=2` | 同上 | 完整聚合订单簿，`[价, 量, 订单数]`；BTC-USD 响应约 1 MB |
 
@@ -122,5 +132,10 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 - OKX `history-candles` 同时带 `after` 与 `before`（都是开区间）：文档只分别说明了两个参数，组合用法按实测。
 - Bybit 超过 IP 限流返回 HTTP 403 并要求停 10 分钟：`netkit.HttpClient` 把 403 当作「被拒」（不重试、计入健康），
   但不会像 429 / 418 那样登记主机封禁期；默认 5 rps 离 600 次 / 5 秒很远，实际未触发过。
+- 币安币本位 K 线的列单位：官方文档页当天没能打开，权重也没核对到；单位按真实返回核对：1000 根 K 线的「张数 × 100 ÷ 第 8 列」全部落在该分钟的
+  高低价之间，主动买入量同样（988 根有主动买入的全部吻合）。
+- Coinbase 逐笔接口偶尔返回 500（实测约二十次一次，重试即好），原因未知；单页延迟 0.4–5.6 秒。
+- Coinbase 的 1 分钟 K 线在交易所故障期间会先给一份没写全的（2026-12-24 02:21、18:47 UTC 各一根，成交量差几倍到上百倍），
+  事后再取才对。回补时成交量对不上会先重取这一段 K 线再判断。
 - 默认限流（`market.config.DEFAULT_VENUE_LIMITS`：bybit / okx 5 rps、coinbase 3 rps）都低于上表的官方上限，未做压测。
 - Coinbase 完整订单簿每轮约 1 MB，60 秒一次的带宽与解析开销未在长时间运行下评估；官方建议实时数据用 WebSocket。

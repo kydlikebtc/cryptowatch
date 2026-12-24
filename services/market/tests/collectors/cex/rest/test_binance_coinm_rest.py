@@ -8,6 +8,7 @@ import pytest
 import respx
 
 from common.clock import FixedClock
+from market.collectors.cex import binance_parse_rest as bp
 from market.collectors.cex.binance_coinm_rest import BinanceCoinmRestCollector
 from market.collectors.cex.factory_rest import build_binance_coinm_rest
 from market.config import Settings
@@ -37,11 +38,12 @@ def _mock(load: Any) -> dict[str, respx.Route]:
     }
 
 
-def test_only_implements_oi(settings: Settings) -> None:
+def test_capabilities(settings: Settings) -> None:
     collector = _collector(settings)
     assert isinstance(collector, Collector)
     assert isinstance(collector, OiSource)
-    assert not isinstance(collector, Klines1mSource)
+    assert isinstance(collector, Klines1mSource)
+    assert collector.kline_markets == frozenset({"perp"})
     assert not isinstance(collector, FundingSource)
     assert collector.venue == "binance_coinm"
     assert collector.health().source == "binance_coinm.rest"
@@ -83,3 +85,35 @@ async def test_premium_missing_contract_and_server_error(settings: Settings, loa
     routes["premium"].respond(status_code=502)
     with pytest.raises(HttpRequestError):
         await _collector(settings).fetch_oi("BTC")
+
+
+@respx.mock
+async def test_klines_use_the_coin_columns_not_the_contract_columns(
+    settings: Settings, load: Any
+) -> None:
+    """第 6 / 10 列是张数，第 8 / 11 列才是币：取错了量会大几百倍。"""
+    start = 1_798_137_900_000
+    route = respx.get(
+        f"{DAPI}/dapi/v1/klines",
+        params={
+            "symbol": "BTCUSD_PERP", "interval": "1m", "startTime": str(start),
+            "endTime": str(start + 3 * 60_000 - 1), "limit": "1000",
+        },
+    ).respond(json=load("binance", "coinm_klines_1m"))  # fmt: skip
+    collector = build_binance_coinm_rest(settings, clock=FixedClock(start + 10 * 60_000))
+    bars = await collector.fetch_klines_1m("perp", "BTC", start, start + 3 * 60_000)
+    assert route.call_count == 1
+    assert [bar.open_ms for bar in bars] == [start + i * 60_000 for i in range(3)]
+    first = bars[0]
+    assert (first.venue, first.market, first.symbol) == ("binance_coinm", "perp", "BTC")
+    assert (first.vol_base, first.buy_base) == (10.67643892, 1.99365904)
+    assert first.sell_base == pytest.approx(10.67643892 - 1.99365904)
+    # 张数 × 100 美元 ÷ 币数量 = 该分钟的成交均价，必须落在高低价之间
+    assert first.low <= 5188 * 100 / first.vol_base <= first.high
+    with pytest.raises(ValueError, match="不支持"):
+        await collector.fetch_klines_1m("spot", "BTC", start, start + 60_000)
+
+
+def test_short_kline_rows_are_refused() -> None:
+    with pytest.raises(ResponseFormatError, match="至少"):
+        bp.parse_coinm_klines_1m([[0, "1", "1", "1", "1", "5", 1, "0.1", 1, "2"]], "BTC")

@@ -18,6 +18,7 @@ from market.domain import (
     StablecoinCap,
     Venue,
 )
+from market.domain_p6 import TakerHour
 from market.rules import MarketRules
 from market.runtime.barcache import BarCache
 from market.runtime.inputs import Reader, flow_inputs, structure_start_ms
@@ -107,6 +108,8 @@ def test_derivatives_inputs_cover_every_contract_venue(
     assert len(oi[0].snaps) == 1
     assert len(oi[3].snaps) == 1
 
+    assert [o.taker_hours for o in oi] == [()] * 5
+
     spot = r.spot()
     assert [s.venue for s in spot] == ["binance", "coinbase"]
     assert len(spot[1].bars) == 1
@@ -117,6 +120,15 @@ def test_derivatives_inputs_cover_every_contract_venue(
     assert basis.prices == {}
     assert basis.perp_closes == ()
     assert r.tolerance_ms == int(rules.funding.lookback_tolerance_min * MINUTE_MS)
+
+
+def test_official_hours_reach_the_oi_inputs(repo: MarketRepo, rules: MarketRules) -> None:
+    hour = NOW_MS - NOW_MS % HOUR_MS
+    old, recent = (TakerHour("okx", "perp", "BTC", hour - h * HOUR_MS, 5.0, 4.0) for h in (30, 2))
+    repo.upsert_taker_hours([old, recent])
+    by_venue = {o.venue: o.taker_hours for o in reader(repo, rules).oi()}
+    assert by_venue["okx"] == (recent,)
+    assert by_venue["bybit"] == ()
 
 
 def test_flow_inputs_reuse_the_binance_bars_already_read(

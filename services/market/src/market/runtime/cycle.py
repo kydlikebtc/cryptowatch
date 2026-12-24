@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -114,6 +114,7 @@ class Service:
         p2: P2 的管家（结构引擎、哨兵、推送）；None 表示不接 P2，行为与 P1 完全一致。
         p2_wait: True 时每轮都等状态重建做完再计算（`once` 模式：只跑一轮，等不到下一轮）。
         p4: P4 的唯一接入点；缺省不接 P4，行为与 P2 完全一致。
+        archive: 每轮末尾调用一次，传本轮计算用的「现在」与算出的块名；不许阻塞、不许抛异常。
     """
 
     sources: Sources
@@ -135,6 +136,7 @@ class Service:
     p2: P2Service | None = None
     p2_wait: bool = False
     p4: P4Link = field(default_factory=P4Link)
+    archive: Callable[[int, Collection[str]], None] = lambda _now_ms, _computed: None
     _bars: BarCache | None = None
     _htf_primed: bool = False
 
@@ -335,6 +337,7 @@ class Service:
         if collected.any_ok:
             self.state = replace(self.state, collected_ms=now_ms)
         self._after_publish(sent, published, now_ms)
+        self.archive(now_ms, tuple(result.blocks))
         self._prune()
         self._write_status(now_ms, tuple(sent))
         report = CycleReport(

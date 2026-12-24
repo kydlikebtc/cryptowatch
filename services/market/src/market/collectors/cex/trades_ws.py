@@ -19,6 +19,8 @@ from market.collectors.cex.session_ws import (
     WsMessage,
     WsOpened,
     WsSession,
+    WsTick,
+    event_ms,
     pump,
 )
 from market.collectors.cex.trade_agg import AggConfig, Trade, TradeAggregator
@@ -179,10 +181,12 @@ class WsTradeStream:
         self._cfg = config
         self._clock = clock
         self._agg_cfg = agg or AggConfig()
+        self._stale_ms = int(config.idle_timeout_s * _MS_PER_S)
         self._source = f"{codec.venue}.ws"
         self._session: WsSession | None = None
         self._status = _Status()
         self._closed = False
+        self._unsent: tuple[TradeBucket, ...] = ()
         self._log = _log.bind(source=self._source)
 
     @property
@@ -197,7 +201,7 @@ class WsTradeStream:
         """在线且最近 `idle_timeout_s` 内收到过报文才算可用。"""
         status = self._status
         error = status.error
-        stale_ms = int(self._cfg.idle_timeout_s * _MS_PER_S)
+        stale_ms = self._stale_ms
         if status.online and status.last_rx_ms is not None:
             silent_ms = self._clock.now_ms() - status.last_rx_ms
             error = f"已超过 {stale_ms // _MS_PER_S} 秒未收到报文" if silent_ms > stale_ms else None
@@ -217,10 +221,15 @@ class WsTradeStream:
         if self._on_close is not None and not already_closed:
             await self._on_close()
 
+    def take_unsent(self) -> tuple[TradeBucket, ...]:
+        """见 `market.ports_p6.UnsentBuckets`。"""
+        unsent, self._unsent = self._unsent, ()
+        return unsent
+
     async def buckets(self, symbol: str) -> AsyncGenerator[TradeBucket]:
         """见 `market.ports.TradeStream.buckets`。
 
-        修订桶（同一分钟重发、`complete=False`）的规则见 `trade_agg`。
+        修订桶（同一分钟攒一小会儿再重发一次）的规则见 `trade_agg`。
         """
         if self._session is not None:
             raise RuntimeError(f"{self._source} 已有进行中的成交流迭代")
@@ -246,19 +255,51 @@ class WsTradeStream:
         )
         self._session = session
         self._log.info("trade_stream_started", symbol=symbol, url=codec.url)
+        newest_ms = -1
         try:
             async for event in pump(session, self._clock, tick_s=self._cfg.tick_s):
+                self._check_silence(event, agg)
                 await self._handle(event, agg, session, symbol)
-                for bucket in agg.drain(self._clock.now_ms()):
-                    self._log_bucket(bucket)
+                now_ms = self._clock.now_ms()
+                self._check_silence(WsTick(now_ms), agg)  # 睡着之前收到的报文，醒来才轮到处理
+                for bucket in agg.drain(now_ms):
+                    if bucket.open_ms > newest_ms:  # 修订桶由聚合器记日志，一次合并只记一条
+                        newest_ms = bucket.open_ms
+                        self._log_bucket(bucket)
                     yield bucket
         finally:
+            self._close_books(agg)
             await session.aclose()
             self._session = None
             self._status = replace(self._status, online=False, error=_NOT_CONNECTED)
             self._log.info("trade_stream_stopped", symbol=symbol, **_stats(agg))
 
     # ------------------------------------------------------------ 事件处理
+    def _close_books(self, agg: TradeAggregator) -> None:
+        """停流：交出攒着的修订。
+
+        网络停顿还没到空闲超时就停机的话，最后一条报文之后走完的分钟只收到了一部分，而重启后
+        没有谁会再回来改它，所以在这里改成不完整。
+        """
+        if self._status.online and self._status.last_rx_ms is not None:
+            agg.set_offline(self._status.last_rx_ms)
+        self._unsent = agg.flush()
+
+    def _check_silence(self, event: WsEvent, agg: TradeAggregator) -> None:
+        """在线却静默超过空闲超时：按断线处理，直到这条连接再有动静。
+
+        机器睡眠时会话层的单调钟不走，空闲超时不会按时触发；醒来后若不先标断线，睡过去的分钟
+        会被当成「完整的 0」一口气产出，而修订只能回改最近几分钟。
+        """
+        last_ms, now_ms = self._status.last_rx_ms, event_ms(event)
+        if not self._status.online or last_ms is None:
+            return
+        if now_ms - last_ms > self._stale_ms and not agg.offline:
+            self._log.warning("trade_stream_silent", last_rx_ms=last_ms, silent_ms=now_ms - last_ms)
+            agg.set_offline(last_ms)
+        if agg.offline and isinstance(event, WsMessage):
+            agg.set_online(now_ms)
+
     async def _handle(
         self, event: WsEvent, agg: TradeAggregator, session: WsSession, symbol: str
     ) -> None:

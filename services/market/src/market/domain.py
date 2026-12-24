@@ -55,7 +55,7 @@ __all__ = [
 Venue = Literal[
     "binance", "binance_coinm", "bybit", "okx", "coinbase", "hyperliquid", "deribit"
 ]  # fmt: skip
-"""场所。"binance" 的永续指 U 本位；币本位单列为 "binance_coinm"（只采 OI）。"""
+"""场所。"binance" 的永续指 U 本位；币本位单列为 "binance_coinm"。"""
 
 MarketKind = Literal["spot", "perp", "mark"]
 """市场种类。"mark" 是永续**标记价**的 K 线序列（只有 OHLC，成交量恒为 0、没有买卖量），

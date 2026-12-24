@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Final
 
-from sqlalchemy import ColumnElement, Connection, and_, case, func, select
+from sqlalchemy import ColumnElement, Connection, and_, case, func, or_, select
 
 from market.domain import (
     Bar1m,
@@ -28,7 +28,8 @@ _B: Final = table_of(Bar1mRow)
 _T: Final = table_of(TradeBucketRow)
 _H: Final = table_of(BarHtfRow)
 
-# 同分钟、complete 的成交流桶
+# 同分钟、complete 的成交流桶。一笔成交都没有、而交易所自己的 K 线有量的除外：那是主机休眠之类的
+# 空档被误报成了「完整的 0」，当成没有数据，不当成买卖各 0。
 _BUCKET_JOIN: Final = _B.outerjoin(
     _T,
     and_(
@@ -37,6 +38,7 @@ _BUCKET_JOIN: Final = _B.outerjoin(
         _T.c.symbol == _B.c.symbol,
         _T.c.open_ms == _B.c.open_ms,
         _T.c.complete.is_(True),
+        or_(_T.c.trades > 0, _B.c.vol_base == 0),
     ),
 )
 # 条自带买卖量就用自带的，否则用桶的（两列同取一个来源）
@@ -105,6 +107,20 @@ class BarsRepo:
             _series(venue, market, symbol, start_ms, end_ms)
         )  # fmt: skip
         return int(self._db.read("count_bars_1m", lambda conn: conn.execute(stmt).scalar_one()))
+
+    def flow_gap_minutes(
+        self, venue: Venue, market: MarketKind, symbol: str, start_ms: int, end_ms: int
+    ) -> tuple[int, ...]:
+        """见 `market.ports_p6.TradeFillStore`。"""
+        stmt = (
+            select(_B.c.open_ms)
+            .select_from(_BUCKET_JOIN)
+            .where(_series(venue, market, symbol, start_ms, end_ms), _BUY.is_(None))
+            .order_by(_B.c.open_ms)
+        )
+        return self._db.read(
+            "flow_gap_minutes", lambda conn: tuple(int(ms) for ms in conn.execute(stmt).scalars())
+        )
 
     def closes_sampled(
         self,

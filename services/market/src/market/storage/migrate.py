@@ -23,6 +23,8 @@
 - 3：`oi_snaps` 统一成单边口径：Bybit 与 Hyperliquid 的历史行原来存的是多空两侧之和，`oi_base` 与
   `oi_usd` 都 ÷ 2；币安、OKX 本来就是单边，不动。由旧口径算出的套单状态靠
   `runtime.p2.states.CALC_REVISION` 重建。
+- 4：新增 `taker_hours`（官方小时主动买卖量）与 `trade_fill_batches`（成交回补的批次记录）两张表，
+  已有各表不动。
 
 库的版本比代码新（降级运行）时拒绝启动，避免旧代码按旧结构读写新库。
 """
@@ -40,12 +42,14 @@ from sqlalchemy.exc import OperationalError
 from common.logging import get_logger
 from market.storage import StorageError
 from market.storage import models_p2 as _models_p2  # 仅为把 P2 的表登记进 Base.metadata
+from market.storage import models_p6 as _models_p6  # 同上，P6 的表
 from market.storage.models import Base
 
 __all__ = ["SCHEMA_VERSION", "Migration", "migrate", "schema_version"]
 
 _log = get_logger(__name__)
 _P2_TABLES: Final = _models_p2.__all__
+_P6_TABLES: Final = _models_p6.__all__
 _SQLITE: Final = "sqlite"
 _PRIMARY_CODE_MASK: Final = 0xFF
 """SQLite 扩展错误码的低 8 位是主错误码（`SQLITE_BUSY_SNAPSHOT` 等都归到 `SQLITE_BUSY`）。"""
@@ -99,6 +103,7 @@ MIGRATIONS: Final[tuple[Migration, ...]] = (
     Migration(1, "p2_tables", _create_missing_tables),
     Migration(2, "sentinel_events_backfilled", _add_backfilled_column),
     Migration(3, "oi_single_sided", _halve_two_sided_oi),
+    Migration(4, "p6_tables", _create_missing_tables),
 )
 SCHEMA_VERSION: Final = MIGRATIONS[-1].version
 """当前代码对应的表结构版本。"""

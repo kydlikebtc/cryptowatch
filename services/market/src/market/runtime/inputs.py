@@ -37,7 +37,9 @@ from market.domain import (
     SourceHealth,
     Venue,
 )
+from market.domain_p6 import TakerHour
 from market.ports import Store
+from market.ports_p6 import TakerHourStore
 from market.rules import MarketRules
 from market.runtime.barcache import BarCache
 from market.runtime.tuning import (
@@ -258,9 +260,16 @@ class Reader:
                     bars=self.store.bars_1m(
                         domain_venue, "perp", self.symbol, start_ms, self._end_ms
                     ),
+                    taker_hours=self._taker_hours(domain_venue, start_ms),
                 )
             )
         return tuple(out)
+
+    def _taker_hours(self, venue: Venue, start_ms: int) -> tuple[TakerHour, ...]:
+        """交易所公布的小时主动买卖量；没有公布的场所为空。"""
+        if not isinstance(self.store, TakerHourStore):
+            return ()
+        return self.store.taker_hours(venue, "perp", self.symbol, start_ms, self._end_ms)
 
     def spot(self) -> tuple[SpotInputs, ...]:
         flow_start = self.now_ms - (self.rules.spot.base_long_days + 1) * DAY_MS

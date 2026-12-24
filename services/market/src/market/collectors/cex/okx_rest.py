@@ -1,6 +1,6 @@
 """OKX REST 采集器（V5，USDT 本位永续）。端点依据见 README_rest.md。
 
-能力：永续 1m K 线（不含主动买卖量）、OI（张数按面值折成币数量，含历史）、资金费率、
+能力：永续 1m K 线（不含主动买卖量）、OI（张数按面值折成币数量，含历史）、小时主动买卖量、资金费率、
 标记价 / 指数价 / 最新价 / 现货价。
 """
 
@@ -24,6 +24,7 @@ from market.collectors.cex.common_rest import (
 from market.collectors.cex.oi_history_rest import OiQuery
 from market.collectors.cex.options_rest import CexRestOptions
 from market.domain import Bar1m, FundingSnap, MarketKind, OiSnap, PriceSnap, Venue
+from market.domain_p6 import TakerHour
 from market.ports_p5 import OI_PERIOD_MS, OiPeriod
 from netkit import (
     DEFAULT_GROUP,
@@ -43,6 +44,10 @@ _P_CANDLES: Final = "/api/v5/market/history-candles"
 _P_OI: Final = "/api/v5/public/open-interest"
 _P_OI_HISTORY: Final = "/api/v5/rubik/stat/contracts/open-interest-history"
 _OI_PERIOD: Final[Mapping[OiPeriod, str]] = MappingProxyType({"5m": "5m", "1h": "1H"})
+_P_TAKER: Final = "/api/v5/rubik/stat/taker-volume-contract"
+_UNIT_BASE: Final = "0"
+"""主动买卖量的单位：0 = 币，1 = 张，2 = 美元。"""
+_HOUR_MS: Final = 3_600_000
 _P_FUNDING: Final = "/api/v5/public/funding-rate"
 _P_MARK: Final = "/api/v5/public/mark-price"
 _P_INDEX: Final = "/api/v5/market/index-tickers"
@@ -51,7 +56,7 @@ _P_INSTRUMENTS: Final = "/api/v5/public/instruments"
 
 
 class OkxRestCollector(RestBase):
-    """1m K 线（perp）、OI 及其历史、资金费率、价格五种能力协议。"""
+    """1m K 线（perp）、OI 及其历史、小时主动买卖量、资金费率、价格六种能力协议。"""
 
     venue: Venue = "okx"
     kline_markets: frozenset[MarketKind] = frozenset({"perp"})
@@ -127,6 +132,33 @@ class OkxRestCollector(RestBase):
 
         query = OiQuery(start_ms, end_ms, period, page)
         return await self._oi_history(symbol, query, fetch_window)
+
+    async def fetch_taker_hours(
+        self, symbol: str, start_ms: int, end_ms: int
+    ) -> tuple[TakerHour, ...]:
+        """见 `market.ports_p6.TakerHourSource`。交易所的 1 小时档只留最近 1,440 条（60 天）。"""
+        final_before_ms = self._clock.now_ms() - self._opt.okx_taker_settle_ms
+        first_ms = -(-start_ms // _HOUR_MS) * _HOUR_MS
+        span_ms = self._opt.okx_taker_page * _HOUR_MS
+        found: dict[int, TakerHour] = {}
+        for lower in range(first_ms, end_ms, span_ms):
+            upper = min(lower + span_ms, end_ms)
+            # begin / end 按周期起点、都是开区间
+            params: Params = {
+                "instId": self._swap(symbol),
+                "period": _OI_PERIOD["1h"],
+                "unit": _UNIT_BASE,
+                "begin": lower - 1,
+                "end": upper,
+                "limit": self._opt.okx_taker_page,
+            }
+            rows = await self._get(_P_TAKER, params, cost=self._opt.okx_taker_cost)
+            hours = op.parse_taker_hours(rows, symbol, final_before_ms)
+            found.update({h.open_ms: h for h in hours if lower <= h.open_ms < upper})
+        self._log.info(
+            "taker_hours_fetched", symbol=symbol, start_ms=start_ms, end_ms=end_ms, hours=len(found)
+        )
+        return tuple(found[open_ms] for open_ms in sorted(found))
 
     async def fetch_funding(self, symbol: str) -> FundingSnap:
         rows = await self._get(_P_FUNDING, {"instId": self._swap(symbol)})

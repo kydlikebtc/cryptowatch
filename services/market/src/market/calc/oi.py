@@ -14,6 +14,7 @@ from contract import OI_VENUES, OiFlow, OiRow, OiVenue
 from market.calc._lookup import HOUR_MS, MINUTE_MS, PCT, nearest
 from market.calc.types import OiInputs
 from market.domain import Bar1m, OiSnap
+from market.domain_p6 import TakerHour
 from market.rules.model import OiRules
 
 __all__ = ["oi_rows"]
@@ -33,6 +34,8 @@ _MIXED: Final = "mixed"
 _FLOW_HOURS: Final = 24
 _MINUTES_PER_HOUR: Final = HOUR_MS // MINUTE_MS
 _USD_PER_M: Final = 1_000_000.0
+_INVERSE_VENUES: Final = frozenset({"binance_coinm"})
+"""反向合约场所：一张是固定美元面值，同样的张数折成的币数量随价格反着变。"""
 # (价格方向, OI 方向) → 归因；方向取 +1 / −1。
 _QUADRANTS: Final[Mapping[tuple[int, int], FlowKind]] = {
     (1, 1): "open_long",
@@ -62,27 +65,59 @@ def _sign(value: float) -> int:
     return (value > 0) - (value < 0)
 
 
+@dataclass(frozen=True, slots=True)
+class _Cvd:
+    """一个小时的主动净量，以及它是不是交易所公布的小时值（否则为逐分钟累加）。"""
+
+    net: float
+    official: bool
+
+
+def _hour_cvd(bars: Sequence[Bar1m], official: TakerHour | None, rules: OiRules) -> _Cvd | None:
+    """逐分钟的够 `rules.min_hour_minutes` 根就用它，不够才用官方小时值；两者不混加。"""
+    nets = [net for bar in bars if (net := bar.net_base) is not None]
+    if len(nets) >= rules.min_hour_minutes:
+        return _Cvd(sum(nets), official=False)
+    return None if official is None else _Cvd(official.net_base, official=True)
+
+
+def _oi_delta(venue: OiVenue, first: OiSnap, last: OiSnap) -> float:
+    """两张快照之间的 ΔOI，币数量。
+
+    反向合约按张数（即美元面值）的变化算，再用末端价折成币：直接减币数量的话，张数没动、
+    只是涨价也会得到负数，归因就成了价格方向的复述。末端已无持仓、没有价可用时退回起点的价。
+    """
+    if venue not in _INVERSE_VENUES:
+        return last.oi_base - first.oi_base
+    quote = last if last.oi_usd > 0 else first
+    if quote.oi_usd <= 0:
+        return 0.0
+    return (last.oi_usd - first.oi_usd) * quote.oi_base / quote.oi_usd
+
+
 def _hour_flow(
-    start_ms: int, snaps: Sequence[OiSnap], bars: Sequence[Bar1m], rules: OiRules, tolerance_ms: int
+    start_ms: int,
+    inputs: OiInputs,
+    bars: Sequence[Bar1m],
+    cvd: _Cvd | None,
+    rules: OiRules,
+    tolerance_ms: int,
 ) -> tuple[FlowKind, float] | None:
     """一个整点小时的归因 `(类别, |ΔOI|)`；缺 OI、缺 1m 条或买卖量太少时为 None（该小时跳过）。
 
     `bars` 是开盘时刻落在这个小时内的 1m 条：必须 60 根齐全（价格方向要用首尾两根），其中有
     买卖量的至少 `rules.min_hour_minutes` 根——不完整的成交桶不会被并入 `Bar1m`，断线几秒就会
-    少一分钟。CVD 方向按现有分钟的净量之和定，不为缺的分钟放大。
+    少一分钟。CVD 方向按现有分钟的净量之和定，不为缺的分钟放大；分钟太少而有官方小时值时用它。
     """
-    first = nearest(snaps, start_ms, tolerance_ms, _snap_ts)
-    last = nearest(snaps, start_ms + HOUR_MS, tolerance_ms, _snap_ts)
-    if first is None or last is None or len(bars) != _MINUTES_PER_HOUR:
+    first = nearest(inputs.snaps, start_ms, tolerance_ms, _snap_ts)
+    last = nearest(inputs.snaps, start_ms + HOUR_MS, tolerance_ms, _snap_ts)
+    if first is None or last is None or cvd is None or len(bars) != _MINUTES_PER_HOUR:
         return None
-    nets = [net for bar in bars if (net := bar.net_base) is not None]
-    if len(nets) < rules.min_hour_minutes:
-        return None
-    delta = last.oi_base - first.oi_base
+    delta = _oi_delta(inputs.venue, first, last)
     if abs(delta) < rules.flat_oi_base:
         return "unknown", 0.0
     price_dir = _sign(bars[-1].close - bars[0].open)
-    cvd_dir = _sign(sum(nets))
+    cvd_dir = _sign(cvd.net)
     if price_dir == 0 or cvd_dir == -price_dir:
         return "unknown", abs(delta)
     oi_dir = 1 if delta >= 0 else -1
@@ -108,15 +143,22 @@ def _flow_24h(
     end_ms = now_ms - now_ms % HOUR_MS
     first_ms = end_ms - _FLOW_HOURS * HOUR_MS
     grouped = _bars_by_hour(inputs.bars, first_ms, end_ms)
+    published = {hour.open_ms: hour for hour in inputs.taker_hours}
     totals: dict[FlowKind, float] = dict.fromkeys(_FLOW_KINDS, 0.0)
-    hours = 0
+    hours = official_hours = 0
     for index in range(_FLOW_HOURS):
         start_ms = first_ms + index * HOUR_MS
-        result = _hour_flow(start_ms, inputs.snaps, grouped.get(start_ms, []), rules, tolerance_ms)
+        in_hour = grouped.get(start_ms, [])
+        cvd = _hour_cvd(in_hour, published.get(start_ms), rules)
+        result = _hour_flow(start_ms, inputs, in_hour, cvd, rules, tolerance_ms)
         if result is None:
             continue
         hours += 1
+        official_hours += cvd is not None and cvd.official
         totals = {**totals, result[0]: totals[result[0]] + result[1]}
+    if official_hours:
+        _log.info("oi_flow_uses_official_hours", venue=inputs.venue, official_hours=official_hours,
+                  minute_hours=hours - official_hours)  # fmt: skip
     if hours < rules.min_hours:
         if grouped:
             _log.debug("oi_flow_insufficient", venue=inputs.venue, hours=hours,
@@ -230,8 +272,11 @@ def oi_rows(
     - `flow_24h`：把近 24h 切成 24 个整点小时，每小时取 ΔOI（小时末 − 小时初）、价格方向
       （该小时最后一根 1m 收盘价 − 第一根 1m **开盘价**）与 CVD 方向（该小时 `net_base` 之和）：
       价↑OI↑=开多，价↓OI↓=平多，价↓OI↑=开空，价↑OI↓=平空；CVD 方向与价格方向相反记 unknown；
-      各类累加 |ΔOI|。该小时缺 OI、缺价、或有买卖量的分钟少于 `rules.min_hour_minutes` 则跳过；
+      各类累加 |ΔOI|。有买卖量的分钟少于 `rules.min_hour_minutes` 时改用交易所公布的小时值
+      （`OiInputs.taker_hours`），也没有就跳过；缺 OI、缺价的小时同样跳过；
       可归因小时数 < `rules.min_hours` 时 `flow_24h` 与 `verdict` 为 null。
+      币本位的 ΔOI 按张数算、用小时末价折成币（见 `_oi_delta`），所以各类之和与 `d24_btc`
+      对不上是正常的：后者是币数量之差，含价格变动的影响。
     - `verdict`：占比最大的一类达到 `rules.dominant_share` 用它的标签，否则用 "mixed"。
     - total 行：`oi_btc` / `oi_usd_m` 是当前有值的场所之和，没算进去的写在 `missing_venues`；
       五家全缺时为 null 且不点名。`d4_btc` / `d24_btc` / `d24_pct` 只在计入合计的每个场所过去

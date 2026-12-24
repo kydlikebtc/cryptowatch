@@ -1,7 +1,10 @@
-"""币安币本位 REST 采集器（场所 "binance_coinm"，只采 OI 与它的历史）。端点依据见 README_rest.md。
+"""币安币本位 REST 采集器（场所 "binance_coinm"）：OI 与它的历史、1m K 线。
+
+端点依据见 README_rest.md。
 
 币本位合约按「张」计，一张是固定美元面值（`exchangeInfo.contractSize`，BTCUSD 为 100 美元）：
-美元持仓 = 张数 × 面值；币数量 = 美元持仓 ÷ 标记价。
+美元持仓 = 张数 × 面值；币数量 = 美元持仓 ÷ 标记价。K 线的成交量与主动买入量交易所同时给了张数和
+币数量两种，直接取币数量（见 `binance_parse_rest.parse_coinm_klines_1m`），不自己折算。
 
 历史接口（`openInterestHist`）给的张数比 `openInterest` 系统性偏高：2026-12-24 与最近五天的实时值
 逐点比对，高 2.6%–4.7%，且比例一直在漂，不是单位问题，文档也没有解释。这里照原样换算，用不用由
@@ -18,7 +21,7 @@ from market.collectors.cex import binance_parse_rest as bp
 from market.collectors.cex.common_rest import RestBase
 from market.collectors.cex.oi_history_rest import OiQuery
 from market.collectors.cex.options_rest import CexRestOptions
-from market.domain import OiSnap, Venue
+from market.domain import Bar1m, MarketKind, OiSnap, Venue
 from market.ports_p5 import OiPeriod
 from netkit import HttpClient, Params
 
@@ -34,14 +37,34 @@ _CONTRACT_TYPE: Final = "PERPETUAL"
 
 
 class BinanceCoinmRestCollector(RestBase):
-    """`OiSource` + `OiHistorySource`：币本位永续的未平仓量。"""
+    """`OiSource` + `OiHistorySource` + `Klines1mSource`（perp）：币本位永续。"""
 
     venue: Venue = "binance_coinm"
+    kline_markets: frozenset[MarketKind] = frozenset({"perp"})
 
     def __init__(self, http: HttpClient, clock: Clock, options: CexRestOptions) -> None:
         super().__init__(http, clock, options)
         # 合约面值是合约规格，不随行情变化：每个合约只查一次 exchangeInfo。
         self._contract_sizes: dict[str, float] = {}
+
+    async def fetch_klines_1m(
+        self, market: MarketKind, symbol: str, start_ms: int, end_ms: int
+    ) -> list[Bar1m]:
+        self._require_market(market, self.kline_markets)
+        page = self._opt.binance_perp_kline_page
+
+        async def fetch_window(lower: int, upper: int) -> list[Bar1m]:
+            params: Params = {
+                "symbol": f"{symbol}USD_PERP",
+                "interval": "1m",
+                "startTime": lower,
+                "endTime": upper - 1,
+                "limit": page,
+            }
+            body = await self._dapi("/dapi/v1/klines", params, bp.perp_kline_weight(page))
+            return bp.parse_coinm_klines_1m(body, symbol)
+
+        return await self._paged_klines(market, symbol, (start_ms, end_ms), page, fetch_window)
 
     async def fetch_oi(self, symbol: str) -> OiSnap:
         contract = f"{symbol}USD_PERP"

@@ -13,7 +13,7 @@ import pytest
 
 from contract import samples
 from market.config import Settings
-from market.domain import OiSnap, Venue
+from market.domain import Bar1m, MarketKind, OiSnap, Venue
 from market.domain_p2 import LiqBucket
 from market.rules.structure_model import StructureRules
 from market.runtime import backfill, cli, compute, wiring
@@ -26,7 +26,7 @@ from market.runtime.testing import (
     FakeTradeStream,
     ManualClock,
 )
-from market.runtime.tuning import Tuning, floor_minute
+from market.runtime.tuning import DAY_MS, Tuning, floor_minute
 from market.storage.repo import open_repo
 
 from .conftest import NOW_MS, RELAY, SECRET, CalcSpy, Relay, Venues
@@ -176,6 +176,41 @@ async def test_run_holds_the_rebuild_until_the_first_backfill_pass_is_over(
 
     release.set()
     await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    stop.set()
+    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+
+
+async def test_older_history_does_not_hold_up_the_p2_blocks(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """回补天数加长之后，多出来的那段怎么也拉不完：近段补齐就照常准备 P2 的状态、照常出块。"""
+    monkeypatch.setattr(cli, "build_dispatcher", lambda *args: None)
+    asked = asyncio.Event()
+
+    class SlowOlder(FakePerpVenue):
+        async def fetch_klines_1m(
+            self, market: MarketKind, symbol: str, start_ms: int, end_ms: int
+        ) -> list[Bar1m]:
+            if start_ms < NOW_MS - 2 * DAY_MS:
+                asked.set()
+                await asyncio.Event().wait()
+            return await super().fetch_klines_1m(market, symbol, start_ms, end_ms)
+
+    bybit = SlowOlder("bybit", clock)
+    rest = tuple(bybit if item.venue == "bybit" else item for item in venues.sources().rest)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(
+        cli.serve(
+            settings.model_copy(update={"backfill_days": 4}), forever=True, clock=clock, stop=stop,
+            sources=replace(venues.sources(), rest=rest),
+            tuning=replace(TUNING, backfill_gate_days=1),
+        )
+    )  # fmt: skip
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    await asyncio.wait_for(asked.wait(), 20)
+    seen = relay.names().count("range")
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("range") > seen), 20)
     stop.set()
     assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
 
