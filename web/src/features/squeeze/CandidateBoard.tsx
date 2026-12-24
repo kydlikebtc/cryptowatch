@@ -80,6 +80,7 @@ export function CandidateBoard({ block }: { readonly block: SqueezeBlock }) {
       ) : (
         <CandidateTable
           rows={rows}
+          unpaired={block.unpaired}
           rules={block.rules}
           sort={sort}
           onSort={(key) => {

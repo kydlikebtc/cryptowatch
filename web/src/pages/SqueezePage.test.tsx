@@ -56,7 +56,7 @@ describe("妖币页 · 状态", () => {
   it("本轮没有任何入围标的", async () => {
     const empty = {
       ...fixture,
-      payload: { ...fixture.payload, candidates: [], dual: [], signals: [], stage_stats: [], stage_perf: [] },
+      payload: { ...fixture.payload, candidates: [], dual: [], unpaired: [], signals: [], stage_stats: [], stage_perf: [] },
     };
     await renderReady({ squeeze: empty });
     expect(screen.getByText("本轮没有入围标的")).toBeInTheDocument();

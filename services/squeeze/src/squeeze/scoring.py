@@ -1,14 +1,16 @@
 """6 因子评分（规格 4.2）：纯函数，阈值全部来自 `SqueezeRules`。
 
 约定：缺失输入（None）的条件不得分、不产生命中项；分档取第一个命中的档位；总分封顶。
+少算了分的因子由 `missing_factors` 列出来，页面据此写明分数偏低。
 每个命中项（`Hit`）带代码、得分与触发值，文案由 `squeeze.texts` 生成；`HitCode` 只在契约里定义。
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from types import MappingProxyType
+from typing import Final
 
 from contract import (
     F1Rule,
@@ -17,13 +19,12 @@ from contract import (
     F4Rule,
     F5Rule,
     F6Rule,
+    FactorId,
     FactorScores,
     HitCode,
     ScoreTier,
     SqueezeRules,
 )
-
-FactorKey = Literal["f1", "f2", "f3", "f4", "f5", "f6"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +45,19 @@ class ScoreInput:
     dd_7d_pct: float | None = None
 
 
+FACTOR_INPUTS: Final[Mapping[FactorId, tuple[str, ...]]] = MappingProxyType(
+    {
+        "f1": ("fr_int_h",),
+        "f2": ("oi_m", "oi_vol_ratio"),
+        "f3": ("doi_24h_pct", "doi_48h_pct"),
+        "f4": ("funding_pct", "basis_pct"),
+        "f5": ("ls_div", "glb_ls"),
+        "f6": ("max_3d_30d_pct", "dd_7d_pct"),
+    }
+)
+"""每个因子用到的可缺输入，值是 `ScoreInput` 的字段名。F1 另外还要看现货清单取没取到。"""
+
+
 @dataclass(frozen=True, slots=True)
 class Hit:
     """一个命中的加分条件。"""
@@ -53,7 +67,7 @@ class Hit:
     value: float | None = None
 
     @property
-    def factor(self) -> FactorKey:
+    def factor(self) -> FactorId:
         return self.code.split(".")[0]  # type: ignore[return-value]
 
 
@@ -168,4 +182,17 @@ def score_all(inp: ScoreInput, rules: SqueezeRules) -> ScoreResult:
             score_f6(inp.max_3d_30d_pct, inp.dd_7d_pct, f.f6),
         ),
         score_cap=rules.score_cap,
+    )
+
+
+def missing_factors(inp: ScoreInput, *, spot_known: bool) -> tuple[FactorId, ...]:
+    """有输入缺失的因子，升序。
+
+    缺一项就列出，不必全缺：每个因子的几项各自计分，缺的那一项按 0 分算，这个因子就可能偏低。
+    与「掉档不采信」（`squeeze.spells.understated`）是同一个判断，页面看到的与信号用的说法一致。
+    """
+    return tuple(
+        factor
+        for factor, names in FACTOR_INPUTS.items()
+        if any(getattr(inp, name) is None for name in names) or (factor == "f1" and not spot_known)
     )

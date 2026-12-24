@@ -26,6 +26,18 @@ OUTAGE_RETRY_S: Final = 60.0
 
 
 @dataclass(frozen=True, slots=True)
+class ArchiveConfig:
+    """打分输入与每轮价格的留存（见 `squeeze.inputs`）。"""
+
+    inputs_interval_s: int = 0
+    """打分输入最多多久留存一份；0 为不留存。"""
+    inputs_keep_ms: int | None = None
+    """打分输入保留多久；None 表示不清理留存。"""
+    prices_keep_ms: int = 0
+    """每一轮的价格都保留这么久，之后只留与打分输入同一时刻的那些。"""
+
+
+@dataclass(frozen=True, slots=True)
 class App:
     """一轮扫描需要的全部依赖。"""
 
@@ -39,6 +51,8 @@ class App:
     scan_budget: ScanBudget = field(default_factory=ScanBudget)
     retention_ms: int | None = None
     """runs / signals / 归因结果保留多久（毫秒）；None 表示不清理。"""
+    archive: ArchiveConfig = field(default_factory=ArchiveConfig)
+    """原始数据的留存；默认只留每轮价格、不清理。"""
     status: StatusFile = field(default_factory=lambda: StatusFile(None))
     """给容器探活看的状态文件；默认不写。"""
 
@@ -69,7 +83,13 @@ async def run_cycle(app: App) -> CycleReport:
     """
     try:
         result = await run_scan(
-            app.collectors, app.repo, app.rules, app.clock, app.backfill, budget=app.scan_budget
+            app.collectors,
+            app.repo,
+            app.rules,
+            app.clock,
+            app.backfill,
+            budget=app.scan_budget,
+            inputs_interval_s=app.archive.inputs_interval_s,
         )
     except SourcesDownError as down:
         return await _report_outage(app, down.core)
@@ -114,10 +134,19 @@ async def _report_outage(app: App, core: CoreBlock) -> CycleReport:
 
 def _prune(app: App) -> None:
     """按保留期清理旧数据；失败只记日志，下一轮再试（数据已发布，不能因此判这一轮失败）。"""
-    if app.retention_ms is None:
-        return
-    cutoff_ms = app.clock.now_ms() - app.retention_ms
-    try:
-        app.repo.prune_before(cutoff_ms)
-    except StorageError:
-        _log.exception("prune_skipped", cutoff_ms=cutoff_ms)
+    now_ms = app.clock.now_ms()
+    if app.retention_ms is not None:
+        cutoff_ms = now_ms - app.retention_ms
+        try:
+            app.repo.prune_before(cutoff_ms)
+        except StorageError:
+            _log.exception("prune_skipped", cutoff_ms=cutoff_ms)
+    if app.archive.inputs_keep_ms is not None:
+        inputs_before_ms = now_ms - app.archive.inputs_keep_ms
+        try:
+            app.repo.archive.prune(
+                inputs_before_ms=inputs_before_ms,
+                prices_before_ms=now_ms - app.archive.prices_keep_ms,
+            )
+        except StorageError:
+            _log.exception("archive_prune_skipped", inputs_before_ms=inputs_before_ms)

@@ -167,6 +167,12 @@ export function describeHits(factors: FactorRules): readonly HitGroup[] {
   ];
 }
 
+/** 两所怎么配对；旧规则没有价差门槛，只按代号配对。 */
+export function describePairing(rule: SqueezeRules["dual"]): string {
+  if (rule.max_price_diff_pct === null) return "两所代号相同就配对，不比较价格";
+  return `两所代号相同、按合约倍数换算后价差不超过 ${n(rule.max_price_diff_pct)}% 才配对`;
+}
+
 /** 什么时候记一条信号：现行规则只在进入阶段时记，旧规则停留时过了冷却期会再记。 */
 function recordingLines(rule: SqueezeRules["signals"]): readonly string[] {
   const cooldown = n(rule.cooldown_h);

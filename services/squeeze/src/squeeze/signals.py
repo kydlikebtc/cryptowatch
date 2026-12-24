@@ -131,6 +131,8 @@ def _outcome(values: OutcomeValues | None) -> Outcome | None:
         mfe_pct=values.mfe_pct,
         mae_pct=values.mae_pct,
         filled_ms=values.filled_ms,
+        btc_ret_pct=values.benchmark.btc_ret_pct,
+        peers_ret_pct=values.benchmark.peers_ret_pct,
     )
 
 

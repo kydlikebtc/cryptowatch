@@ -313,7 +313,7 @@ ADMIN_CONFIG := admin/vite.config.ts
 	long-replay p4-export p4-import-baseline seed-p4 \
 	dev-admin build-admin test-admin lint-admin e2e-admin
 
-research: $(ENV_FILE) ## 研究命令的通用入口：make research ARGS="export bars --to 2026-12-01 --out data/exchange/bars"
+research: $(ENV_FILE) ## 研究命令的通用入口：make research ARGS="export bars --to 2025-07-31T12:00 --out data/exchange/bars"
 	$(call need,ARGS,make research ARGS="<python -m research 的参数>"，如 ARGS="import p2 data/exchange/p2")
 	$(RESEARCH) $(ARGS)
 
@@ -422,7 +422,7 @@ audit: ## 查前后端依赖的已知漏洞（会访问外网；工具装在临�
 # 参数都用 ARGS 原样转给命令（按空格拆开，路径里不要带空格）；不知道有哪些参数时用 ARGS=--help。
 # 压测与长稳跑的目标不读 $(ENV_FILE)：它们自己起一套临时的，不能碰到本机正在用的库与中继。
 .PHONY: relay-loadtest market-soak market-coinbase-backfill structure-compare macro-release-probe \
-	chain-sentinel-replay squeeze-rescore
+	chain-sentinel-replay squeeze-rescore squeeze-benchfill
 
 relay-loadtest: ## 中继压测：自己起一个临时中继，压实时通道与登录（ARGS=…）
 	$(UV) run python -m relay.loadtest $(ARGS)
@@ -436,11 +436,14 @@ market-coinbase-backfill: $(ENV_FILE) ## 补 Coinbase 成交缺失的分钟（�
 structure-compare: $(ENV_FILE) ## 用本地行情库对比两份结构规则的输出（ARGS=…）
 	$(WITH_ENV) $(UV) run python -m market.runtime.structure_compare $(ARGS)
 
-macro-release-probe: $(ENV_FILE) ## 实测各官方宏观来源在公布时刻之后多久能取到新值（会访问外网；ARGS=…）
-	$(WITH_ENV) $(UV) run python -m market.p4.macro.release_probe $(ARGS)
+macro-release-probe: ## 实测官方宏观来源在公布后多久能取到新值（会访问外网；ARGS="--kind nfp --once"）
+	$(UV) run python -m market.p4.macro.probe $(ARGS)
 
 chain-sentinel-replay: $(ENV_FILE) ## 用归档库与链上库的副本回放链上哨兵，不发布、不推送（ARGS=…）
 	$(WITH_ENV) $(UV) run python -m chain sentinel-replay $(ARGS)
 
 squeeze-rescore: $(ENV_FILE) ## 用留存的打分输入重算妖币雷达的评分，对照新旧规则（ARGS=…）
 	$(WITH_ENV) $(UV) run python -m squeeze.rescore $(ARGS)
+
+squeeze-benchfill: $(ENV_FILE) ## 给缺同期基准的旧信号补算，只填空值（会访问外网；先用 ARGS=--dry-run 看缺多少）
+	$(WITH_ENV) $(UV) run python -m squeeze.benchfill $(ARGS)

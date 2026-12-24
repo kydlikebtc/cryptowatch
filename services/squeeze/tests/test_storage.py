@@ -66,6 +66,8 @@ def test_engine_creates_tables_and_parent_dir(tmp_path: Path) -> None:
         "signal_outcomes",
         "signal_give_ups",
         "stage_spells",
+        "score_inputs",
+        "round_prices",
     }
     assert (tmp_path / "a" / "b" / "x.db").exists()
 

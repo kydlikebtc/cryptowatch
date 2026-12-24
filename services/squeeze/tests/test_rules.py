@@ -1,4 +1,4 @@
-"""规则文件：内置 v0.2 的数值与规格 4.2 一致；旧文件仍可加载；写错的规则启动即报错。"""
+"""规则文件：内置 v0.3 的数值与规格 4.2 一致；旧文件仍可加载；写错的规则启动即报错。"""
 
 import json
 from importlib import resources
@@ -17,7 +17,7 @@ def _tiers(tiers: Any) -> list[tuple[float, int]]:
 
 def test_builtin_rules_match_spec(rules: SqueezeRules) -> None:
     f = rules.factors
-    assert rules.rule_version == "v0.2"
+    assert rules.rule_version == "v0.3"
     assert rules.score_cap == 100
     assert f.f1.no_spot_score == 20
     assert [(s.interval_h, s.score) for s in f.f1.interval_scores] == [(1, 14), (4, 12)]
@@ -40,6 +40,7 @@ def test_builtin_baselines(rules: SqueezeRules) -> None:
     assert (p.top_vol_rank, p.deep_scan_limit, p.include_no_spot) == (150, 150, True)
     assert set(d.strong_stages) == {"STEALTH", "IGNITE", "PUMPING"}
     assert (d.neg_funding_lte_pct, d.funding_diff_gte_pct) == (-0.01, 0.02)
+    assert d.max_price_diff_pct == 5.0
     assert (s.cooldown_h, s.windows_h, s.settle_delay_min) == (6.0, (4, 24, 48, 72), 15)
     assert (s.min_kline_coverage_pct, s.stats_days, s.max_rows) == (90.0, 7, 200)
     assert (s.repeat_in_stage, s.stage_gap_min, s.perf_periods_d) == (False, 30, (7, 90))
@@ -59,6 +60,25 @@ def test_v0_2_only_changes_when_signals_are_recorded() -> None:
     assert added == {"repeat_in_stage": False, "stage_gap_min": 30, "perf_periods_d": [7, 90]}
     kept = {k: v for k, v in new["signals"].items() if k in old["signals"]}
     assert {**new, "signals": kept} == old
+
+
+def test_v0_3_only_adds_the_price_check() -> None:
+    old, new = _builtin("v0_2.json"), _builtin("v0_3.json")
+    assert (old.pop("rule_version"), new.pop("rule_version")) == ("v0.2", "v0.3")
+    assert new["dual"].pop("max_price_diff_pct") == 5.0
+    assert new == old
+
+
+def test_rules_without_the_price_check_are_pointed_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "v0_2.json"
+    path.write_text(json.dumps(_builtin("v0_2.json")), encoding="utf-8")
+    assert load_rules(path).dual.max_price_diff_pct is None
+    assert "dual_price_check_off" in {r.getMessage() for r in caplog.records}
+    caplog.clear()
+    load_rules()
+    assert "dual_price_check_off" not in {r.getMessage() for r in caplog.records}
 
 
 def test_previous_rule_file_still_loads_with_its_old_behaviour(tmp_path: Path) -> None:

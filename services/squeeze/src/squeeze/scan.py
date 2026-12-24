@@ -34,6 +34,7 @@ from squeeze.collecting import (
     exchange_of,
 )
 from squeeze.domain import ExchangeCollector
+from squeeze.inputs import keep_round
 from squeeze.merge import MergeResult, merge_dual
 from squeeze.perf import stage_perf
 from squeeze.signals import record_signals, to_signal_row
@@ -154,6 +155,7 @@ def _build_block(
         stage_perf=stage_perf(
             repo.signals_since(perf_since, rule_version=rules.rule_version), rules, now_ms=now_ms
         ),
+        unpaired=merged.unpaired,
     )
 
 
@@ -253,8 +255,11 @@ async def run_scan(
     backfill_cfg: BackfillConfig,
     *,
     budget: ScanBudget | None = None,
+    inputs_interval_s: int = 0,
 ) -> ScanResult:
     """跑一轮完整扫描并落库，返回 squeeze 与 core 两个块的 payload。
+
+    `inputs_interval_s` 是打分输入最多多久留存一份，0 为不留存；全市场价格每轮都留（算同期基准用）。
 
     Raises:
         ValueError: 采集器的 name 不是已知交易所，或同一交易所给了多个采集器。
@@ -269,6 +274,8 @@ async def run_scan(
     collector_errors = tuple(e for c in collectors for e in drain_errors(c))
     errors = (*(e for s in got.scans for e in s.errors), *got.backfilled.errors, *collector_errors)
     record = _run_record(got.scans, rules, got.started_ms, clock.now_ms(), errors)
+    # 先于信号落库：信号算同期基准要用触发这一轮的价格，两步之间崩溃时宁可多一份用不上的。
+    keep_round(repo.archive, got.scans, rules, now_ms=got.started_ms, interval_s=inputs_interval_s)
     run_id, new_signals = _persist(repo, record, got.merged, got.tracking, rules)
     block = _build_block(repo, run_id, record, got.merged, rules, backfill_cfg.give_up_h)
     health = tuple(source_health(c, s.failure) for c, s in zip(collectors, got.scans, strict=True))
@@ -278,6 +285,7 @@ async def run_scan(
         duration_ms=block.run.duration_ms,
         candidates=len(got.merged.candidates),
         dual=len(got.merged.dual),
+        unpaired=len(got.merged.unpaired),
         stage_entries=len(got.tracking.entries),
         stage_drops_held=len(got.tracking.held),
         new_signals=len(new_signals),

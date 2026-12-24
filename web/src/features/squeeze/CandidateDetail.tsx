@@ -1,16 +1,35 @@
 import { CrossTag, StageBadge } from "../../components/badges.tsx";
-import type { SqueezeCandidate, SqueezeRules } from "../../contract/index.ts";
+import type { SqueezeCandidate, SqueezeRules, UnpairedRow } from "../../contract/index.ts";
 import { FACTOR_KEYS } from "../../contract/index.ts";
-import { fmtDateTime, fmtRatio } from "../../lib/format.ts";
+import { fmtDateTime, fmtPct, fmtRatio } from "../../lib/format.ts";
+import { missingLabels } from "./missingLabels.ts";
 import { stageLabel } from "./stageLabel.ts";
 
 export interface CandidateDetailProps {
   readonly candidate: SqueezeCandidate;
   readonly rules: SqueezeRules;
+  /** 代号相同、但价差过大没有配对的标的。 */
+  readonly unpaired: readonly UnpairedRow[];
   readonly colSpan: number;
 }
 
-function Peer({ candidate, rules }: Omit<CandidateDetailProps, "colSpan">) {
+/** 哪些因子没取到数据；旧快照没有这项记录，直说不知道。 */
+function Missing({ candidate, rules }: Pick<CandidateDetailProps, "candidate" | "rules">) {
+  const missing = missingLabels(candidate, rules);
+  if (missing === null) return <p className="detail__muted">这份快照没有记录因子缺不缺数据。</p>;
+  if (missing.length === 0) return null;
+  return <p className="detail__muted">{`没取到数据：${missing.join("、")}。缺的部分按 0 分算，总分偏低。`}</p>;
+}
+
+function Peer({ candidate, rules, unpaired }: Omit<CandidateDetailProps, "colSpan">) {
+  const apart = unpaired.find((row) => row[candidate.exchange].inst_id === candidate.inst_id);
+  if (apart !== undefined) {
+    return (
+      <p className="detail__muted">
+        {`两所都入围，但 OKX 的价格比币安${apart.price_diff_pct > 0 ? "高" : "低"} ${fmtPct(Math.abs(apart.price_diff_pct), { digits: 1, signed: false })}，没有配对。`}
+      </p>
+    );
+  }
   if (!candidate.is_dual || candidate.cross_tag === null || candidate.cross_prio === null) {
     return <p className="detail__muted">只在一所入围。</p>;
   }
@@ -29,7 +48,7 @@ function Peer({ candidate, rules }: Omit<CandidateDetailProps, "colSpan">) {
 }
 
 /** 展开行：触发条件、操作提示、因子得分与双所信息。 */
-export function CandidateDetail({ candidate, rules, colSpan }: CandidateDetailProps) {
+export function CandidateDetail({ candidate, rules, unpaired, colSpan }: CandidateDetailProps) {
   return (
     <tr className="detail" data-testid="candidate-detail">
       <td colSpan={colSpan}>
@@ -57,10 +76,11 @@ export function CandidateDetail({ candidate, rules, colSpan }: CandidateDetailPr
                 </span>
               ))}
             </p>
+            <Missing candidate={candidate} rules={rules} />
           </div>
           <div>
             <h3 className="detail__h">双所</h3>
-            <Peer candidate={candidate} rules={rules} />
+            <Peer candidate={candidate} rules={rules} unpaired={unpaired} />
             <h3 className="detail__h">其它</h3>
             <p className="detail__muted num">
               大户多空 {fmtRatio(candidate.top_ls)} · 全体多空 {fmtRatio(candidate.glb_ls)} ·{" "}

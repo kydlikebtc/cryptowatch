@@ -3,6 +3,7 @@ import { Num } from "../../components/Num.tsx";
 import type { SqueezeCandidate, SqueezeRules } from "../../contract/index.ts";
 import { fmtDateTime, fmtFunding, toneOf } from "../../lib/format.ts";
 import { FactorBar } from "./FactorBar.tsx";
+import { missingLabels } from "./missingLabels.ts";
 import { stageStay } from "./stageStay.ts";
 
 /** 阶段徽标，后面写停留了多久；旧快照或没有记录时只有徽标。 */
@@ -27,12 +28,21 @@ function scoreTier(score: number, rules: SqueezeRules): "hi" | "mid" | "lo" {
   return "lo";
 }
 
+/** 总分与因子条；有因子缺数据时写明分数偏低：缺的项按 0 分算。 */
 export function ScoreCell({ c, rules }: { readonly c: SqueezeCandidate; readonly rules: SqueezeRules }) {
+  const missing = missingLabels(c, rules) ?? [];
   return (
-    <div className="scorecell">
-      <span className={`score score--${scoreTier(c.squeeze_score, rules)} num`}>{c.squeeze_score}</span>
-      <FactorBar scores={c.factor_scores} factors={rules.factors} cap={rules.score_cap} />
-    </div>
+    <>
+      <div className="scorecell">
+        <span className={`score score--${scoreTier(c.squeeze_score, rules)} num`}>{c.squeeze_score}</span>
+        <FactorBar scores={c.factor_scores} factors={rules.factors} cap={rules.score_cap} />
+      </div>
+      {missing.length === 0 ? null : (
+        <span className="outcome__range" title={`没取到数据：${missing.join("、")}`}>
+          缺 {missing.length} 项，分数偏低
+        </span>
+      )}
+    </>
   );
 }
 

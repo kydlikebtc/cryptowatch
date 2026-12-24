@@ -21,8 +21,12 @@ __all__ = ["DEFAULT_RULES_FILE", "SUPPORTED_WINDOWS_H", "RulesError", "load_rule
 
 _log = get_logger(__name__)
 
-DEFAULT_RULES_FILE: Final = "v0_2.json"
-"""内置的现行规则。v0.2 与 v0.1 的评分、阶段、文案相同，只把信号改成「进入阶段时才记」。
+DEFAULT_RULES_FILE: Final = "v0_3.json"
+"""内置的现行规则。各版的评分、阶段、文案都相同，分数可以直接比：
+
+- v0.2 起信号只在「进入阶段」时记；
+- v0.3 起两所价格差得太多就不配对（`dual.max_price_diff_pct`）。
+
 旧文件保留在包里，要回到旧行为时用 `SQUEEZE_RULES_PATH` 指过去。"""
 SUPPORTED_WINDOWS_H: Final = (4, 24, 48, 72)
 """契约 `SignalOutcomes` 固定的四个窗口；规则里的 windows_h 只能从中取。"""
@@ -114,5 +118,14 @@ def load_rules(path: Path | None = None) -> SqueezeRules:
         _log.error("rules_unreadable", source=source, error=str(exc))
         raise RulesError(f"读不到规则文件 {source}: {exc}") from exc
     rules = parse_rules(raw, source=source)
-    _log.info("rules_loaded", source=source, rule_version=rules.rule_version)
+    max_diff = rules.dual.max_price_diff_pct
+    _log.info(
+        "rules_loaded",
+        source=source,
+        rule_version=rules.rule_version,
+        max_price_diff_pct=max_diff,
+    )
+    if max_diff is None:
+        # 旧规则文件的行为，允许；但同名不同币、一侧脱节都会被当成同一个标的，要看得见。
+        _log.warning("dual_price_check_off", source=source, rule_version=rules.rule_version)
     return rules

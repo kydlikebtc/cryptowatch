@@ -1,6 +1,6 @@
 import { CrossTag, StageBadge } from "../../components/badges.tsx";
 import type { SqueezeRules } from "../../contract/index.ts";
-import { describeFactors, describePrefilter, describeSignals } from "./ruleText.ts";
+import { describeFactors, describePairing, describePrefilter, describeSignals } from "./ruleText.ts";
 import type { FactorText } from "./ruleText.ts";
 
 function FactorCard({ factor }: { readonly factor: FactorText }) {
@@ -55,6 +55,7 @@ function DualRules({ rules }: { readonly rules: SqueezeRules }) {
   return (
     <section className="rulesec">
       <h3 className="rulesec__title">双所标签（取命中的最高优先级）</h3>
+      <p className="rule__note">{describePairing(rules.dual)}</p>
       <ul className="duallist">
         {rules.dual.tags.map((tag) => (
           <li key={tag.prio} className="duallist__item">

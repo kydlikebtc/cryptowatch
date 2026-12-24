@@ -16,6 +16,7 @@ from contract import (
     verify_content_hash,
 )
 from squeeze.attribution import BackfillConfig
+from squeeze.inputs import decode_inputs
 from squeeze.publisher import build_envelopes
 from squeeze.scan import SourcesDownError, run_scan
 from squeeze.storage import SqueezeRepo, create_db_engine
@@ -46,14 +47,14 @@ async def test_full_round_produces_valid_envelopes(repo: SqueezeRepo, rules: Squ
         ("okx", "HOT", 100, "STEALTH"),
         ("binance", "PUMP", 0, "PUMPING"),
     ]
-    assert all(c.updated_ms == NOW and c.rule_version == "v0.2" for c in block.candidates)
+    assert all(c.updated_ms == NOW and c.rule_version == "v0.3" for c in block.candidates)
     assert [c.has_spot for c in block.candidates] == [False, False, True]
     assert [(d.sym, d.cross_prio) for d in block.dual] == [("HOT", 4)]
     assert block.dual[0].funding_diff_pct == pytest.approx(-0.03)
     assert block.rules == rules
 
     run = block.run
-    assert (run.id, run.rule_version, run.started_ms, run.finished_ms) == ("1", "v0.2", NOW, NOW)
+    assert (run.id, run.rule_version, run.started_ms, run.finished_ms) == ("1", "v0.3", NOW, NOW)
     assert (run.universe.binance, run.universe.okx) == (5, 1)
     assert (run.deep_scanned.binance, run.deep_scanned.okx) == (3, 1)
     assert len(run.errors) == 1
@@ -89,6 +90,51 @@ async def test_full_round_produces_valid_envelopes(repo: SqueezeRepo, rules: Squ
     assert parse_squeeze_envelope(dump_envelope(squeeze_env)) == squeeze_env
     assert parse_core_envelope(dump_envelope(core_env)) == core_env
     assert (squeeze_env.cadence_s, squeeze_env.generated_ms) == (600, NOW + 1)
+
+
+async def test_price_mismatch_is_published_not_paired(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    """从采集到信封走一遍：价格对不上的不带双所标签，点名发出去，重新读回也一样。"""
+    binance, okx = make_scenario(NOW)
+    okx.universe = tuple(dataclasses.replace(m, price=1.31) for m in okx.universe)
+    block = (await run_scan([binance, okx], repo, rules, FixedClock(NOW), CFG)).squeeze
+    assert block.dual == ()
+    assert [(u.sym, u.binance.price, u.okx.price, u.price_diff_pct) for u in block.unpaired] == [
+        ("HOT", 1.0, 1.31, 31.0)
+    ]
+    assert not any(c.is_dual or c.cross_tag for c in block.candidates)
+
+
+async def test_unknown_spot_list_marks_the_first_factor_missing(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    """现货清单没取到时按有现货算、少给分：页面要写明，留存的输入重算时也要知道。"""
+    binance, okx = make_scenario(NOW)
+    binance.fail = frozenset({"fetch_spot_bases"})
+    block = (
+        await run_scan([binance, okx], repo, rules, FixedClock(NOW), CFG, inputs_interval_s=3600)
+    ).squeeze
+    hot = {c.exchange: c.missing_factors for c in block.candidates if c.sym == "HOT"}
+    assert hot == {"binance": ("f1",), "okx": ()}
+    kept = {s.exchange: decode_inputs(s) for s in repo.archive.inputs_since(0)}
+    assert {e: {r.facts.spot_known for r in rows} for e, rows in kept.items()} == {
+        "binance": {False},
+        "okx": {True},
+    }
+
+
+async def test_prices_are_kept_when_the_deep_scan_fails(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    """深扫断了，全市场价格还是真的：别的信号正好在这一刻到期时要用它。"""
+    binance, okx = make_scenario(NOW)
+    binance.fail = frozenset({"fetch_deep"})
+    await run_scan([binance, okx], repo, rules, FixedClock(NOW), CFG, inputs_interval_s=3600)
+    kept = repo.archive.prices_near("binance", NOW, 0)
+    assert kept is not None
+    assert (kept.prices["DULLUSDT"], kept.scanned) == (1.0, ())
+    assert [s.exchange for s in repo.archive.inputs_since(0)] == ["okx"]
 
 
 async def test_backfill_across_rounds(repo: SqueezeRepo, rules: SqueezeRules) -> None:

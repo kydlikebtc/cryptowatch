@@ -82,6 +82,29 @@ describe("信号列表 · 归因窗口的三态", () => {
   });
 });
 
+describe("信号列表 · 与同期基准比", () => {
+  const result = { ret_pct: 4, mfe_pct: 6, mae_pct: -1, filled_ms: FIXTURE_NOW_MS };
+  const none = { "24h": null, "48h": null, "72h": null };
+
+  it("写比 BTC、比同所多还是少，悬停给出两者各自的涨跌", () => {
+    show(withSignal({ outcomes: { "4h": { ...result, btc_ret_pct: 1.5, peers_ret_pct: 6 }, ...none } }));
+    const row = screen.getByTestId("signal-row");
+    expect(row).toHaveTextContent("比 BTC 多 2.50%");
+    expect(row).toHaveTextContent("比同所少 2.00%");
+    expect(within(row).getAllByTitle("同一窗口：BTC +1.50%，同所等权 +6.00%")).toHaveLength(2);
+  });
+
+  it("只取到一种时，另一种留空；都没有时明说没有，不当成 0", () => {
+    const first = show(withSignal({ outcomes: { "4h": { ...result, btc_ret_pct: 4, peers_ret_pct: null }, ...none } }));
+    expect(screen.getByTestId("signal-row")).toHaveTextContent("比 BTC 持平");
+    expect(screen.getByTestId("signal-row")).toHaveTextContent("比同所 —");
+    first.unmount();
+    show(withSignal({ outcomes: { "4h": { ...result, btc_ret_pct: null, peers_ret_pct: null }, ...none } }));
+    expect(screen.getByTestId("signal-row")).toHaveTextContent("同期基准 —");
+    expect(screen.getByTestId("signal-row")).not.toHaveTextContent(/比 BTC|比同所/);
+  });
+});
+
 describe("阶段事后表现", () => {
   const table = (days: number) => screen.getByRole("table", { name: `近 ${days} 日阶段表现` });
   const cells = (row: HTMLElement) => within(row).getAllByRole("cell").map((cell) => cell.textContent);
@@ -113,13 +136,38 @@ describe("阶段事后表现", () => {
     expect(screen.queryByRole("table", { name: "近 90 日阶段表现" })).not.toBeInTheDocument();
   });
 
-  it("口径写明：做多视角、区间的算法、门槛、没有同期基准、规则版本", () => {
+  it("口径写明：做多视角、区间的算法、门槛、同期基准怎么算、规则版本", () => {
     show();
     const note = screen.getByText(/做多视角/, { selector: ".panel__note" });
     expect(note).toHaveTextContent("95% 区间");
     expect(note).toHaveTextContent("不满 30 次只写次数");
-    expect(note).toHaveTextContent("没有同期基准");
+    expect(note).toHaveTextContent("减去同一批信号各自窗口里 BTC 永续、同所扫描范围等权的平均收益");
     expect(note).toHaveTextContent("v0.2");
+  });
+
+  it("每格写比同期多还是少；基准样本不满 30 次的说明不足，不写差值", () => {
+    show();
+    const stealth = cells(within(table(90)).getByRole("row", { name: /潜伏蓄势/ }));
+    expect(stealth[2]).toContain("比 BTC 多 1.08%");
+    expect(stealth[2]).toContain("比同所多 2.03%");
+    const ignite = cells(within(table(90)).getByRole("row", { name: /点火/ }));
+    expect(ignite[2]).toContain("比 BTC 少 0.72%");
+    expect(ignite[2]).toContain("比同所多 0.23%");
+
+    const row = block.stage_perf.find((item) => item.stage_code === "STEALTH" && item.period_d === 90)!;
+    const thin = { ...row, edges: [{ window_h: 4, n: 29, vs_btc_pct: null, vs_peers_pct: null }] };
+    show({ ...block, stage_perf: [thin] });
+    const [, h4, h24] = cells(within(screen.getAllByRole("table", { name: "近 90 日阶段表现" }).at(-1)!).getByRole("row", { name: /潜伏蓄势/ }));
+    expect(h4).toContain("同期基准 样本不足");
+    expect(h24).toContain("同期基准 —");
+  });
+
+  it("上一版快照没有同期基准：如实说明，不写 0", () => {
+    show(parseEnvelope("squeeze", rawLegacyFixture("squeeze-1.1")).payload);
+    for (const row of screen.getAllByTestId("signal-row")) expect(row).not.toHaveTextContent(/比 BTC|比同所/);
+    expect(within(table(90)).getByRole("row", { name: /潜伏蓄势/ })).toHaveTextContent("同期基准 —");
+    expect(table(90)).not.toHaveTextContent(/比 BTC|比同所/);
+    expect(screen.getByText(/做多视角/, { selector: ".panel__note" })).toHaveTextContent("没有同期基准可比");
   });
 
   it("不是现行规则版本的行标出版本，现行的不标", () => {

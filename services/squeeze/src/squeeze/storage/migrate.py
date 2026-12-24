@@ -12,6 +12,8 @@
 - 1：扫描记录、候选、信号、归因、放弃标记五张表，作为基线。
 - 2：新表 `stage_spells`（每个合约当前所处阶段与进入时刻，时刻不明为空）；`signals` 加
   `prev_stage_code`（由哪个阶段进入）。
+- 3：新表 `score_inputs`（打分输入留存）与 `round_prices`（每轮的全市场价格）；`signal_outcomes`
+  加同期基准三列，旧行为空，由 `python -m squeeze.benchfill` 补算。
 
 以后改表结构：在 `MIGRATIONS` 末尾加一步，并同步改 `squeeze.storage.models`，新列放在类的最后（新库
 与升级上来的库列顺序才一致）。库的版本比代码新时拒绝启动。
@@ -62,9 +64,19 @@ def _add_stage_spells(conn: Connection) -> None:
     add_columns(conn, "signals", {"prev_stage_code": "VARCHAR"})
 
 
+def _add_archive(conn: Connection) -> None:
+    _create_missing_tables(conn)
+    add_columns(
+        conn,
+        "signal_outcomes",
+        {"btc_ret_pct": "DOUBLE", "peers_ret_pct": "DOUBLE", "peers_n": "INTEGER"},
+    )
+
+
 MIGRATIONS: Final[tuple[Migration, ...]] = (
     Migration(1, "base_tables", _create_missing_tables),
     Migration(2, "stage_spells", _add_stage_spells),
+    Migration(3, "archive_and_benchmarks", _add_archive),
 )
 SCHEMA_VERSION: Final = MIGRATIONS[-1].version
 """当前代码对应的表结构版本。"""

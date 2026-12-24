@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 
 from common.logging import get_logger
 from contract import Exchange, SqueezeCandidate, StageCode
+from squeeze.storage.archive import ArchiveRepo, benchmark_of
 from squeeze.storage.errors import StorageError
 from squeeze.storage.models import (
     CandidateRow,
@@ -50,7 +51,10 @@ def _to_stored(row: SignalRow, outcomes: Sequence[OutcomeRow]) -> StoredSignal:
         price=row.price,
         triggered_ms=row.triggered_ms,
         outcomes=tuple(
-            (o.window_h, OutcomeValues(o.ret_pct, o.mfe_pct, o.mae_pct, o.filled_ms))
+            (
+                o.window_h,
+                OutcomeValues(o.ret_pct, o.mfe_pct, o.mae_pct, o.filled_ms, benchmark_of(o)),
+            )
             for o in sorted(outcomes, key=lambda o: o.window_h)
         ),
         prev_stage_code=cast("StageCode | None", row.prev_stage_code),
@@ -63,6 +67,8 @@ class SqueezeRepo:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
         self._session = sessionmaker(engine, expire_on_commit=False)
+        self.archive = ArchiveRepo(self._session)
+        """留存的打分输入、每轮价格与同期基准。"""
 
     def close(self) -> None:
         """释放连接池（进程退出或测试结束时调用）。"""
@@ -273,6 +279,9 @@ class SqueezeRepo:
             mfe_pct=values.mfe_pct,
             mae_pct=values.mae_pct,
             filled_ms=values.filled_ms,
+            btc_ret_pct=values.benchmark.btc_ret_pct,
+            peers_ret_pct=values.benchmark.peers_ret_pct,
+            peers_n=values.benchmark.peers_n,
         )
         try:
             with self._session.begin() as session:

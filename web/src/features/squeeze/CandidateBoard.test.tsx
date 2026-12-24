@@ -43,6 +43,47 @@ describe("总榜 · 在当前阶段停留多久", () => {
   });
 });
 
+describe("总榜 · 因子缺数据", () => {
+  const quill = () => rowOf("QUILL", "币安");
+
+  it("分数旁写缺几项、分数偏低，悬停与详情写明是哪几项；不缺的不写", async () => {
+    const user = userEvent.setup();
+    show();
+    expect(within(quill()).getByText("缺 1 项，分数偏低")).toHaveAttribute("title", "没取到数据：筹码背离");
+    expect(within(board()).getAllByText(/分数偏低/)).toHaveLength(1);
+    await user.click(within(quill()).getByRole("button", { name: "展开 QUILL 详情" }));
+    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("没取到数据：筹码背离。缺的部分按 0 分算，总分偏低。");
+  });
+
+  it("旧快照不知道缺没缺：表里不写，详情里说没有记录", async () => {
+    const user = userEvent.setup();
+    show(legacy);
+    expect(board()).not.toHaveTextContent("分数偏低");
+    await user.click(within(rows()[0]!).getByRole("button", { name: /展开/ }));
+    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("没有记录因子缺不缺数据");
+  });
+});
+
+describe("总榜 · 价差过大没有配对的标的", () => {
+  it("详情里说明两所都入围、差多少，而不是「只在一所入围」", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(within(rowOf("PYRE", "OKX")).getByRole("button", { name: /展开/ }));
+    const detail = screen.getByTestId("candidate-detail");
+    expect(detail).toHaveTextContent("两所都入围，但 OKX 的价格比币安高 137.0%，没有配对。");
+    expect(detail).not.toHaveTextContent("只在一所入围");
+    await user.click(within(rowOf("NIMB", "OKX")).getByRole("button", { name: /展开/ }));
+    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("只在一所入围");
+  });
+
+  it("OKX 更便宜时写「低」，不带负号", async () => {
+    const user = userEvent.setup();
+    show({ ...block, unpaired: block.unpaired.map((row) => ({ ...row, price_diff_pct: -42 })) });
+    await user.click(within(rowOf("PYRE", "币安")).getByRole("button", { name: /展开/ }));
+    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("OKX 的价格比币安低 42.0%，没有配对。");
+  });
+});
+
 describe("总榜 · 按命中条件筛选", () => {
   it("选项按因子分组、门槛来自规则；选中后只留命中的标的", async () => {
     const user = userEvent.setup();

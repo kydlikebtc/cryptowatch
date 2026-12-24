@@ -8,6 +8,8 @@ import { APP_CONFIG } from "../../config.ts";
 import { OUTCOME_WINDOWS } from "../../contract/index.ts";
 import type { SignalRow, SqueezeBlock, SqueezeRules } from "../../contract/index.ts";
 import { fmtDateTime, fmtPct, fmtPrice } from "../../lib/format.ts";
+import { outcomeBenchmark } from "./benchmark.ts";
+import { BenchmarkLines } from "./BenchmarkLines.tsx";
 import { LegacyStageStats } from "./LegacyStageStats.tsx";
 import { outcomeState } from "./outcomeState.ts";
 import type { OutcomeState } from "./outcomeState.ts";
@@ -52,6 +54,7 @@ function OutcomeCell({ state, giveUpsKnown }: { readonly state: OutcomeState; re
       <span className="outcome__range num">
         {fmtPct(outcome.mfe_pct, { digits: 1 })} / {fmtPct(outcome.mae_pct, { digits: 1 })}
       </span>
+      <BenchmarkLines text={outcomeBenchmark(outcome)} />
     </td>
   );
 }
@@ -95,7 +98,7 @@ function SignalsTable({ signals, rules, giveUpsKnown }: SignalsTableProps) {
             <th scope="col" className="tbl__th tbl__th--right">分</th>
             <th scope="col" className="tbl__th tbl__th--right">触发价</th>
             {OUTCOME_WINDOWS.map((window) => (
-              <th key={window} scope="col" className="tbl__th tbl__th--right" title="收益（最大有利 / 最大不利），做多视角">
+              <th key={window} scope="col" className="tbl__th tbl__th--right" title="收益（最大有利 / 最大不利），做多视角；下面是与同一窗口里 BTC、同所等权收益的差">
                 +{window}
               </th>
             ))}

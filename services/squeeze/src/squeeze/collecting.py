@@ -7,14 +7,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Final, cast, get_args
 
 from common.clock import Clock
 from common.logging import get_logger
 from contract import Exchange, SqueezeCandidate, SqueezeRules
-from squeeze.candidate import build_candidate
+from squeeze.candidate import Facts, measure, score_facts
 from squeeze.domain import DeepRow, ExchangeCollector, MarketRow
 from squeeze.prescreen import select_for_deep
 from squeeze.source_state import describe_error, drain_errors
@@ -46,6 +46,10 @@ class ExchangeScan:
     """评分输入不全、分数可能偏低的合约（见 `squeeze.spells`）。"""
     prescreened: int = 0
     """粗筛入围、要去深扫的合约数。"""
+    facts: tuple[Facts, ...] = ()
+    """评出分数的合约的测量值，与 `candidates` 一一对应；留存供离线重打分。"""
+    prices: Mapping[str, float] = field(default_factory=dict)
+    """全市场的最新价（合约标识 → 价格），含没入围深扫的；深扫失败时照样有。"""
 
     @property
     def collected(self) -> bool:
@@ -81,16 +85,26 @@ async def _spot_bases(collector: ExchangeCollector) -> tuple[frozenset[str] | No
         return None, f"{collector.name}: 现货清单获取失败，本轮按有现货处理（{reason}）"
 
 
+@dataclass(frozen=True, slots=True)
+class _Scored:
+    """深扫回来的合约评分之后的结果；`facts` 与 `candidates` 一一对应。"""
+
+    facts: tuple[Facts, ...]
+    candidates: tuple[SqueezeCandidate, ...]
+    failed: tuple[str, ...]
+    """缺行或评分失败的合约。"""
+
+
 def _score_rows(
     picked: Sequence[MarketRow],
     deep_rows: Sequence[DeepRow],
     spot: frozenset[str] | None,
     rules: SqueezeRules,
     now_ms: int,
-) -> tuple[tuple[SqueezeCandidate, ...], tuple[str, ...]]:
-    """给深扫回来的合约评分；缺行或评分失败的合约记入错误。"""
+) -> _Scored:
+    """给深扫回来的合约评分；缺行或评分失败的合约另外列出。"""
     deep_by_id = {d.inst_id: d for d in deep_rows}
-    candidates: list[SqueezeCandidate] = []
+    scored: list[tuple[Facts, SqueezeCandidate]] = []
     failed: list[str] = []
     for market in picked:
         deep = deep_by_id.get(market.inst_id)
@@ -99,19 +113,23 @@ def _score_rows(
             continue
         has_spot = True if spot is None else market.sym in spot
         try:
-            candidates.append(build_candidate(market, deep, has_spot, rules, updated_ms=now_ms))
+            facts = measure(market, deep, has_spot, spot_known=spot is not None, now_ms=now_ms)
+            scored.append((facts, score_facts(facts, rules, updated_ms=now_ms)))
         except ValueError:  # 含 pydantic.ValidationError：脏数据只丢这一个合约
             _log.exception(
                 "candidate_build_failed", exchange=market.exchange, inst_id=market.inst_id
             )
             failed.append(market.inst_id)
+    return _Scored(tuple(f for f, _ in scored), tuple(c for _, c in scored), tuple(failed))
+
+
+def _score_errors(exchange: Exchange, failed: Sequence[str]) -> tuple[str, ...]:
     if not failed:
-        return tuple(candidates), ()
-    exchange = picked[0].exchange
+        return ()
     shown = ", ".join(failed[:_MAX_IDS_IN_ERROR])
     more = "" if len(failed) <= _MAX_IDS_IN_ERROR else f" 等 {len(failed)} 个"
     _log.warning("deep_rows_missing", exchange=exchange, count=len(failed), inst_ids=failed)
-    return tuple(candidates), (f"{exchange}: 深扫缺失或数据异常，已跳过 {shown}{more}",)
+    return (f"{exchange}: 深扫缺失或数据异常，已跳过 {shown}{more}",)
 
 
 async def scan_exchange(
@@ -137,31 +155,40 @@ async def scan_exchange(
     if spot is None:
         prefilter = prefilter.model_copy(update={"include_no_spot": False})
     picked = select_for_deep(universe, spot or frozenset(), prefilter)
+    prices = {m.inst_id: m.price for m in universe if m.price > 0}
     try:
         deep_rows = await collector.fetch_deep([m.inst_id for m in picked]) if picked else []
     except Exception as exc:
         _log.exception("deep_failed", exchange=exchange, requested=len(picked))
         failure = f"{exchange}: 深扫失败（{describe_error(exc)}）"
         return ExchangeScan(
-            exchange, universe=len(universe), errors=(*errors, failure), failure=failure
+            exchange,
+            universe=len(universe),
+            errors=(*errors, failure),
+            failure=failure,
+            prices=prices,
         )
-    candidates, score_errors = _score_rows(picked, deep_rows, spot, rules, now_ms)
+    scored = _score_rows(picked, deep_rows, spot, rules, now_ms)
+    score_errors = _score_errors(exchange, scored.failed)
     _log.info(
         "exchange_scanned",
         exchange=exchange,
         universe=len(universe),
         prescreened=len(picked),
         deep_returned=len(deep_rows),
-        scored=len(candidates),
+        scored=len(scored.candidates),
+        missing_inputs=sum(bool(c.missing_factors) for c in scored.candidates),
         errors=len(errors) + len(score_errors),
     )
     return ExchangeScan(
         exchange,
         universe=len(universe),
-        candidates=candidates,
+        candidates=scored.candidates,
         errors=(*errors, *score_errors),
-        understated=understated(candidates, spot_known=spot is not None),
+        understated=understated(scored.candidates, spot_known=spot is not None),
         prescreened=len(picked),
+        facts=scored.facts,
+        prices=prices,
     )
 
 

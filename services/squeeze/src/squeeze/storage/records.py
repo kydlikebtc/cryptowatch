@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from contract import Exchange, StageCode
@@ -64,6 +65,19 @@ class StageSpell:
 
 
 @dataclass(frozen=True, slots=True)
+class Benchmark:
+    """一个归因窗口的同期基准（百分数）；取不到的那一项为 None，不写 0。"""
+
+    btc_ret_pct: float | None = None
+    peers_ret_pct: float | None = None
+    peers_n: int | None = None
+    """等权收益由多少个合约平均而来。"""
+
+
+NO_BENCHMARK = Benchmark()
+
+
+@dataclass(frozen=True, slots=True)
 class OutcomeValues:
     """一个窗口的归因结果（做多视角，百分数）。"""
 
@@ -71,6 +85,7 @@ class OutcomeValues:
     mfe_pct: float
     mae_pct: float
     filled_ms: int
+    benchmark: Benchmark = NO_BENCHMARK
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,3 +121,46 @@ class PruneReport:
     @property
     def total(self) -> int:
         return self.runs + self.signals + self.outcomes + self.give_ups + self.spells
+
+
+@dataclass(frozen=True, slots=True)
+class RoundPrices:
+    """某所一轮里全市场的最新价。"""
+
+    exchange: Exchange
+    at_ms: int
+    prices: Mapping[str, float]
+    """合约标识 → 最新价。"""
+    scanned: tuple[str, ...]
+    """这一轮评过分的合约；深扫失败的那轮为空。"""
+
+
+@dataclass(frozen=True, slots=True)
+class ScoreInputs:
+    """某所一轮的打分输入；`payload` 的格式见 `squeeze.inputs`。"""
+
+    exchange: Exchange
+    at_ms: int
+    rule_version: str
+    contracts: int
+    payload: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkGap:
+    """一条已回填、但还缺同期基准的归因。"""
+
+    signal_id: int
+    exchange: Exchange
+    triggered_ms: int
+    window_h: int
+    known: Benchmark
+    """已有的部分；补算只填空着的。"""
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveReport:
+    """一次留存清理删掉的行数。"""
+
+    inputs: int = 0
+    prices: int = 0

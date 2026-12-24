@@ -1,10 +1,14 @@
 """MarketRow + DeepRow → SqueezeCandidate（纯函数）。"""
 
+import dataclasses
+from typing import Any
+
 import pytest
 
 from contract import SqueezeCandidate, SqueezeRules
-from squeeze.candidate import build_candidate, trade_url
+from squeeze.candidate import Facts, build_candidate, measure, score_facts, trade_url
 from squeeze.domain import DeepRow
+from squeeze.spells import understated
 from squeeze.testing import DAY_MS, make_daily, make_market, make_oi_hist
 
 NOW = 1_800_000_000_000
@@ -55,7 +59,7 @@ def test_hot_candidate_is_fully_scored(rules: SqueezeRules) -> None:
         None,
         None,
     )
-    assert (c.updated_ms, c.rule_version, c.taker_bs) == (NOW, "v0.2", 1.1)
+    assert (c.updated_ms, c.rule_version, c.taker_bs) == (NOW, "v0.3", 1.1)
     assert len(c.triggers) == 6
     assert c.stage_entered_ms is None  # 纯评分不知道何时进入，由扫描编排填
     assert c.action_hint.startswith(rules.stages[2].action_hint)
@@ -130,3 +134,61 @@ def test_display_values_are_rounded_and_consistent_with_scoring(rules: SqueezeRu
     assert c.stage_code == "PUMPING"  # 阶段按展示值判定：榜单上看到 40.0 就是暴拉
     assert c.ls_div == 1.6026  # 由原始值相除后再舍入
     assert c.factor_scores.f5 == 8  # glb_ls 展示为 0.95，不满足 < 0.95，不给加分
+
+
+# ---------------------------------------------------------------- 缺输入的因子
+
+
+def test_complete_inputs_miss_nothing(rules: SqueezeRules) -> None:
+    market = make_market(sym="HOT", funding_pct=-0.06, mark_price=0.995, index_price=1.0)
+    c = build_candidate(market, _hot_deep(market.inst_id), False, rules, updated_ms=NOW)
+    assert c.missing_factors == ()  # 空元组是「都有」，不是 None 的「不知道」
+
+
+def test_no_deep_data_misses_every_factor(rules: SqueezeRules) -> None:
+    market = make_market(sym="BARE")
+    deep = DeepRow(exchange="binance", inst_id=market.inst_id)
+    c = build_candidate(market, deep, True, rules, updated_ms=NOW)
+    assert c.missing_factors == ("f1", "f2", "f3", "f4", "f5", "f6")
+
+
+def _without(facts: Facts, name: str) -> Facts:
+    changes: dict[str, Any] = {name: None}
+    return dataclasses.replace(facts, **changes)
+
+
+def test_missing_factors_match_what_the_signals_distrust(rules: SqueezeRules) -> None:
+    """缺任何一项输入都列出对应因子，并且与「掉档不采信」是同一个判断。"""
+    market = make_market(sym="HOT", funding_pct=-0.06, mark_price=0.995, index_price=1.0)
+    whole = measure(market, _hot_deep(market.inst_id), False, spot_known=True, now_ms=NOW)
+    owner = {
+        "fr_int_h": "f1",
+        "oi_m": "f2",
+        "oi_vol_ratio": "f2",
+        "doi_24h_pct": "f3",
+        "doi_48h_pct": "f3",
+        "funding_pct": "f4",
+        "basis_pct": "f4",
+        "ls_div": "f5",
+        "glb_ls": "f5",
+        "max_3d_30d_pct": "f6",
+        "dd_7d_pct": "f6",
+    }
+    inputs = {f.name for f in dataclasses.fields(whole.score_input)} - {"has_spot"}
+    assert set(owner) == inputs
+    for name, factor in owner.items():
+        c = score_facts(_without(whole, name), rules, updated_ms=NOW)
+        assert c.missing_factors == (factor,)
+        assert understated([c], spot_known=True)
+    # 现货清单没取到：一律按有现货算，F1 少了「无现货」那一项。
+    blind = dataclasses.replace(whole, spot_known=False, has_spot=True)
+    c = score_facts(blind, rules, updated_ms=NOW)
+    assert c.missing_factors == ("f1",)
+    assert understated([c], spot_known=False)
+
+
+def test_unused_inputs_do_not_count_as_missing(rules: SqueezeRules) -> None:
+    market = make_market(sym="HOT", funding_pct=-0.06, mark_price=0.995, index_price=1.0)
+    deep = dataclasses.replace(_hot_deep(market.inst_id), taker_bs=None)
+    c = build_candidate(market, deep, False, rules, updated_ms=NOW)
+    assert (c.taker_bs, c.chg_4h_pct, c.missing_factors) == (None, None, ())

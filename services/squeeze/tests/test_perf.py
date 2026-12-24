@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from contract import Exchange, SqueezeRules, StageCode
+from contract import Exchange, SqueezeRules, StageCode, StageEdge
 from quant.stats.wilson import wilson_interval
 from squeeze.perf import stage_perf
-from squeeze.storage import OutcomeValues, StoredSignal
+from squeeze.storage import NO_BENCHMARK, Benchmark, OutcomeValues, StoredSignal
 
 NOW = 1_800_000_000_000
 HOUR_MS = 3_600_000
@@ -22,6 +22,7 @@ def _sig(
     stage: StageCode = "STEALTH",
     exchange: Exchange = "binance",
     windows: tuple[int, ...] = (4,),
+    bench: Benchmark = NO_BENCHMARK,
 ) -> StoredSignal:
     filled = () if ret is None else windows
     return StoredSignal(
@@ -33,7 +34,7 @@ def _sig(
         score=60,
         price=1.0,
         triggered_ms=NOW - int(age_h * HOUR_MS),
-        outcomes=tuple((w, OutcomeValues(ret or 0.0, 5.0, -3.0, NOW)) for w in filled),
+        outcomes=tuple((w, OutcomeValues(ret or 0.0, 5.0, -3.0, NOW, bench)) for w in filled),
     )
 
 
@@ -51,7 +52,7 @@ def test_rows_cover_each_stage_with_signals_per_period(rules: SqueezeRules) -> N
         (90, "PUMPING", 1),
         (90, "STEALTH", 3),
     ]
-    assert {r.rule_version for r in rows} == {"v0.2"}
+    assert {r.rule_version for r in rows} == {"v0.3"}
     assert all([w.window_h for w in r.by_window] == [4, 24, 48, 72] for r in rows)
 
 
@@ -108,3 +109,45 @@ def test_input_order_does_not_matter(rules: SqueezeRules) -> None:
     signals = [_sig(f"S{i % 7}", i, float(i % 5) - 2.0) for i in range(40)]
     expected = stage_perf(signals, rules, now_ms=NOW)
     assert stage_perf(list(reversed(signals)), rules, now_ms=NOW) == expected
+
+
+# ---------------------------------------------------------------- 相对同期基准
+
+
+def _benched(count: int, ret: float, bench: Benchmark, *, prefix: str = "S") -> list[StoredSignal]:
+    return [_sig(f"{prefix}{i}", 10, ret, bench=bench) for i in range(count)]
+
+
+def test_edges_are_the_average_gap_to_each_benchmark(rules: SqueezeRules) -> None:
+    """大盘涨 3%、同所涨 5% 时，涨 4% 的信号比 BTC 多 1、比同所少 1。"""
+    signals = [
+        *_benched(20, 4.0, Benchmark(3.0, 5.0, 100)),
+        *_benched(10, 1.0, Benchmark(-3.0, 0.0, 100), prefix="T"),
+    ]
+    row = stage_perf(signals, rules, now_ms=NOW)[0]
+    assert row.edges[0] == StageEdge(window_h=4, n=30, vs_btc_pct=2.0, vs_peers_pct=-0.3333)
+    assert [e.window_h for e in row.edges] == [w.window_h for w in row.by_window]
+    assert (row.edges[1].n, row.edges[1].vs_btc_pct) == (0, None)
+
+
+def test_edges_only_use_samples_with_both_benchmarks(rules: SqueezeRules) -> None:
+    """缺一种就不进差值，免得两个差值来自不同的样本；缺的绝不当成 0。"""
+    both = _benched(30, 2.0, Benchmark(1.0, 1.5, 100))
+    lame = [
+        *_benched(5, 50.0, Benchmark(btc_ret_pct=1.0), prefix="B"),
+        *_benched(5, 50.0, Benchmark(peers_ret_pct=1.0, peers_n=100), prefix="P"),
+        *_benched(5, 50.0, NO_BENCHMARK, prefix="N"),
+    ]
+    row = stage_perf([*both, *lame], rules, now_ms=NOW)[0]
+    assert (row.by_window[0].filled, row.edges[0].n) == (45, 30)
+    assert (row.edges[0].vs_btc_pct, row.edges[0].vs_peers_pct) == (1.0, 0.5)
+
+
+def test_edges_need_thirty_samples(rules: SqueezeRules) -> None:
+    signals = [
+        *_benched(29, 2.0, Benchmark(1.0, 1.0, 100)),
+        *_benched(1, 2.0, NO_BENCHMARK, prefix="N"),
+    ]
+    row = stage_perf(signals, rules, now_ms=NOW)[0]
+    assert row.by_window[0].win_rate_pct == 100.0  # 胜率照给
+    assert row.edges[0] == StageEdge(window_h=4, n=29, vs_btc_pct=None, vs_peers_pct=None)

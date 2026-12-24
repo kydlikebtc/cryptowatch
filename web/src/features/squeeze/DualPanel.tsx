@@ -3,8 +3,8 @@ import { ExtLink } from "../../components/ExtLink.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import { Panel } from "../../components/Panel.tsx";
 import { StateView } from "../../components/StateView.tsx";
-import type { CandidateBrief, DualRow, SqueezeBlock } from "../../contract/index.ts";
-import { fmtFunding, fmtPct, fmtUsdM, toneOf } from "../../lib/format.ts";
+import type { CandidateBrief, DualRow, SqueezeBlock, UnpairedRow } from "../../contract/index.ts";
+import { fmtFunding, fmtPct, fmtPrice, fmtUsdM, toneOf } from "../../lib/format.ts";
 
 function BriefCells({ brief }: { readonly brief: CandidateBrief }) {
   return (
@@ -35,6 +35,9 @@ function BriefCells({ brief }: { readonly brief: CandidateBrief }) {
 
 const BRIEF_HEADERS = ["合约", "阶段", "分", "24h", "费率", "OI"] as const;
 
+/** 比价口径。 */
+const PRICE_GAP_HINT = "按合约倍数换算后，OKX 价 ÷ 币安价 − 1";
+
 function DualHead() {
   return (
         <thead>
@@ -53,6 +56,9 @@ function DualHead() {
             </th>
             <th scope="col" rowSpan={2} className="tbl__th tbl__th--right" title="币安费率 − OKX 费率（百分点）">
               费率差
+            </th>
+            <th scope="col" rowSpan={2} className="tbl__th tbl__th--right" title={PRICE_GAP_HINT}>
+              价差
             </th>
           </tr>
           <tr>
@@ -91,6 +97,9 @@ function DualTable({ rows }: { readonly rows: readonly DualRow[] }) {
               <td className="tbl__td tbl__td--right">
                 <Num tone={toneOf(row.funding_diff_pct)}>{fmtPct(row.funding_diff_pct, { digits: 3 })}</Num>
               </td>
+              <td className="tbl__td tbl__td--right">
+                <Num tone={row.price_diff_pct === null ? "na" : "flat"}>{fmtPct(row.price_diff_pct)}</Num>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -99,8 +108,75 @@ function DualTable({ rows }: { readonly rows: readonly DualRow[] }) {
   );
 }
 
-/** 双所比对：两所都入围的标的，按标签优先级排列。 */
+const UNPAIRED_HEADERS = ["币安合约", "币安价", "OKX 合约", "OKX 价"] as const;
+
+function QuoteCells({ brief }: { readonly brief: CandidateBrief }) {
+  return (
+    <>
+      <td className="tbl__td tbl__td--left dual__first">
+        <ExtLink href={brief.trade_url} className="dual__inst">
+          {brief.inst_id}
+        </ExtLink>
+      </td>
+      <td className="tbl__td tbl__td--right">
+        <Num>{fmtPrice(brief.price)}</Num>
+      </td>
+    </>
+  );
+}
+
+/** 代号相同但价格对不上的标的：点名、给出两边的价格与价差，并说明可能的原因。 */
+function Unpaired({ rows, limitPct }: { readonly rows: readonly UnpairedRow[]; readonly limitPct: number | null }) {
+  const gate = limitPct === null ? "过大" : `超过 ${limitPct}%`;
+  return (
+    <>
+      <div className="tblwrap">
+        <table className="tbl" aria-label="价差过大、没有配对">
+          <thead>
+            <tr>
+              <th scope="col" className="tbl__th tbl__th--left tbl__sticky">
+                未配对
+              </th>
+              {UNPAIRED_HEADERS.map((header, index) => (
+                <th
+                  key={header}
+                  scope="col"
+                  className={`tbl__th ${index % 2 === 0 ? "tbl__th--left dual__first" : "tbl__th--right"}`}
+                >
+                  {header}
+                </th>
+              ))}
+              <th scope="col" className="tbl__th tbl__th--right" title={PRICE_GAP_HINT}>
+                价差
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.sym} className="tbl__row" data-testid="unpaired-row">
+                <th scope="row" className="tbl__sticky symcell">
+                  <span className="symcell__sym">{row.sym}</span>
+                </th>
+                <QuoteCells brief={row.binance} />
+                <QuoteCells brief={row.okx} />
+                <td className="tbl__td tbl__td--right">
+                  <Num>{fmtPct(row.price_diff_pct)}</Num>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="panel__note">
+        {`代号相同，但两所价差${gate}，不当作同一个标的：不配对，也不给共振标签。可能不是同一个币，也可能是充提暂停等原因让两所价格脱节，先核对再看。`}
+      </p>
+    </>
+  );
+}
+
+/** 双所比对：两所都入围的标的，按标签优先级排列；价格对不上的另列。 */
 export function DualPanel({ block }: { readonly block: SqueezeBlock }) {
+  const { unpaired } = block;
   const sorted = block.dual
     .map((row, index) => ({ row, index }))
     .sort((a, b) => b.row.cross_prio - a.row.cross_prio || a.index - b.index)
@@ -109,14 +185,22 @@ export function DualPanel({ block }: { readonly block: SqueezeBlock }) {
     <Panel
       title="双所比对"
       className="panel--flush"
-      meta={<span className="num">{sorted.length} 个标的</span>}
+      meta={
+        <span className="num">
+          {`${sorted.length} 个标的${unpaired.length > 0 ? `，另有 ${unpaired.length} 个未配对` : ""}`}
+        </span>
+      }
       resetKey={block}
     >
       {sorted.length === 0 ? (
-        <StateView kind="empty" title="本轮没有两所同时入围的标的" />
+        <StateView
+          kind="empty"
+          title={unpaired.length === 0 ? "本轮没有两所同时入围的标的" : "本轮没有能配对的标的"}
+        />
       ) : (
         <DualTable rows={sorted} />
       )}
+      {unpaired.length === 0 ? null : <Unpaired rows={unpaired} limitPct={block.rules.dual.max_price_diff_pct} />}
     </Panel>
   );
 }

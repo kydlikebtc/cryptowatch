@@ -9,7 +9,7 @@ import httpx
 from common.clock import Clock
 from common.logging import get_logger
 from contract import SignalRules
-from squeeze.app import App
+from squeeze.app import App, ArchiveConfig
 from squeeze.attribution import BackfillConfig
 from squeeze.budget import check_scan_budget, check_stage_gap
 from squeeze.collecting import ScanBudget
@@ -85,15 +85,29 @@ def build_app(
         ),
         scan_budget=ScanBudget(exchange_s=settings.interval_s * settings.scan_budget_ratio),
         retention_ms=retention_ms(settings, rules.signals),
+        archive=archive_config(settings, rules.signals),
         status=StatusFile(settings.status_path),
+    )
+
+
+def _backfill_span_ms(settings: Settings, signals: SignalRules) -> int:
+    """归因回填最远还会用到多久以前的信号（毫秒），另加一天余量。"""
+    longest_h = max(signals.windows_h)
+    return int((longest_h + 2 * max(settings.backfill_give_up_h, longest_h)) * _HOUR_MS) + _DAY_MS
+
+
+def archive_config(settings: Settings, signals: SignalRules) -> ArchiveConfig:
+    """留存配置：每一轮的价格留到不会再有信号要用它算同期基准为止。"""
+    return ArchiveConfig(
+        inputs_interval_s=settings.inputs_interval_s,
+        inputs_keep_ms=settings.inputs_days * _DAY_MS,
+        prices_keep_ms=_backfill_span_ms(settings, signals),
     )
 
 
 def retention_ms(settings: Settings, signals: SignalRules) -> int:
     """保留期（毫秒）：取配置值，但不低于阶段统计、阶段表现与归因回填还要用到的最长回看期。"""
-    longest_h = max(signals.windows_h)
-    backfill_h = longest_h + 2 * max(settings.backfill_give_up_h, longest_h)
-    recent_ms = int(max(signals.stats_days * _DAY_MS, backfill_h * _HOUR_MS)) + _DAY_MS
+    recent_ms = max(signals.stats_days * _DAY_MS + _DAY_MS, _backfill_span_ms(settings, signals))
     floor_ms = max(recent_ms, max(signals.perf_periods_d, default=0) * _DAY_MS)
     wanted_ms = int(settings.retention_days * _DAY_MS)
     if wanted_ms < floor_ms:

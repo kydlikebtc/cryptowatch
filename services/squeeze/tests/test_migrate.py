@@ -32,6 +32,22 @@ def _events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, Any]]
     return [vars(r)["ctx"] for r in caplog.records if r.getMessage() == name]
 
 
+def make_version_two(path: Path) -> sqlite3.Connection:
+    """把第一版的库就地变成第 2 版的样子（语句取自当时的库，不随代码改）。"""
+    raw = sqlite3.connect(path)
+    raw.executescript(
+        """
+        CREATE TABLE stage_spells (
+          exchange VARCHAR NOT NULL, inst_id VARCHAR NOT NULL, stage_code VARCHAR NOT NULL,
+          entered_ms INTEGER, last_seen_ms INTEGER NOT NULL, PRIMARY KEY (exchange, inst_id)
+        );
+        ALTER TABLE signals ADD COLUMN prev_stage_code VARCHAR;
+        PRAGMA user_version = 2;
+        """
+    )
+    return raw
+
+
 @pytest.fixture
 def old(tmp_path: Path) -> Iterator[Path]:
     path = tmp_path / "squeeze.db"
@@ -46,7 +62,7 @@ def old(tmp_path: Path) -> Iterator[Path]:
 def test_new_database_gets_the_current_version(tmp_path: Path) -> None:
     path = tmp_path / "nested" / "squeeze.db"
     create_db_engine(url_of(path)).dispose()
-    assert pragma(path, "user_version") == SCHEMA_VERSION == 2
+    assert pragma(path, "user_version") == SCHEMA_VERSION == 3
     assert [step.version for step in MIGRATIONS] == list(range(1, SCHEMA_VERSION + 1))
 
 
@@ -67,12 +83,34 @@ def test_old_database_is_upgraded_and_keeps_every_row(
     (done,) = _events(caplog, "squeeze_db_migrated")
     assert (done["from_version"], done["to_version"]) == (0, SCHEMA_VERSION)
     assert done["applied"] == [step.name for step in MIGRATIONS]
-    assert done["tables_created"] == ["stage_spells"]
+    assert done["tables_created"] == ["round_prices", "score_inputs", "stage_spells"]
 
 
 def test_upgraded_and_new_databases_are_identical(old: Path, tmp_path: Path) -> None:
     fresh = tmp_path / "fresh.db"
     create_db_engine(url_of(old)).dispose()
+    create_db_engine(url_of(fresh)).dispose()
+    assert schema_of(old) == schema_of(fresh)
+
+
+def test_version_two_database_only_gains_the_archive(
+    old: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """上一版（第 2 版）的库：已有的行不动，旧归因的基准留空而不是 0，结构与新库相同。"""
+    make_version_two(old).close()
+    before = rows_of(old)
+    caplog.set_level(logging.INFO)
+    create_db_engine(url_of(old)).dispose()
+    (done,) = _events(caplog, "squeeze_db_migrated")
+    assert (done["from_version"], done["applied"]) == (2, ["archive_and_benchmarks"])
+    assert done["tables_created"] == ["round_prices", "score_inputs"]
+    assert rows_of(old) == before == OLD_ROWS
+    with closing(sqlite3.connect(old)) as raw:
+        columns = "btc_ret_pct, peers_ret_pct, peers_n"
+        assert raw.execute(f"SELECT {columns} FROM signal_outcomes").fetchall() == [  # noqa: S608
+            (None, None, None)
+        ]
+    fresh = tmp_path / "fresh.db"
     create_db_engine(url_of(fresh)).dispose()
     assert schema_of(old) == schema_of(fresh)
 

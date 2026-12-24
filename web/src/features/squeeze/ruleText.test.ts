@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { HIT_CODES, parseEnvelope } from "../../contract/index.ts";
 import { rawLegacyFixture, squeezeFixture } from "../../test/fixtures.ts";
-import { describeFactors, describeHits, describePrefilter, describeSignals } from "./ruleText.ts";
+import { describeFactors, describeHits, describePairing, describePrefilter, describeSignals } from "./ruleText.ts";
 
 const rules = squeezeFixture().payload.rules;
 const legacyRules = parseEnvelope("squeeze", rawLegacyFixture("squeeze-1.0")).payload.rules;
@@ -82,6 +82,13 @@ describe("describePrefilter / describeSignals", () => {
       "K 线覆盖率低于 90% 不回填",
       "阶段统计取近 7 日；最多展示最近 200 条信号",
     ]);
+  });
+});
+
+describe("describePairing", () => {
+  it("写出价差门槛；旧规则没有门槛，照实说只看代号", () => {
+    expect(describePairing(rules.dual)).toBe("两所代号相同、按合约倍数换算后价差不超过 5% 才配对");
+    expect(describePairing(legacyRules.dual)).toBe("两所代号相同就配对，不比较价格");
   });
 });
 

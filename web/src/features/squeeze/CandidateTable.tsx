@@ -3,13 +3,14 @@ import { Fragment, useState } from "react";
 import { Chip, ExchangeTag } from "../../components/badges.tsx";
 import { exchangeName } from "../../components/exchange.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
-import type { SqueezeCandidate, SqueezeRules } from "../../contract/index.ts";
+import type { SqueezeCandidate, SqueezeRules, UnpairedRow } from "../../contract/index.ts";
 import { CANDIDATE_COLUMNS } from "./candidateColumns.tsx";
 import { CandidateDetail } from "./CandidateDetail.tsx";
 import type { SortKey, SortState } from "./sorting.ts";
 
 export interface CandidateTableProps {
   readonly rows: readonly SqueezeCandidate[];
+  readonly unpaired: readonly UnpairedRow[];
   readonly rules: SqueezeRules;
   readonly sort: SortState;
   readonly onSort: (key: SortKey) => void;
@@ -103,7 +104,7 @@ function CandidateRow({ c, rules, open, onToggle }: RowProps) {
 }
 
 /** 筛选总榜表格：列头排序、首列固定、行可展开。 */
-export function CandidateTable({ rows, rules, sort, onSort }: CandidateTableProps) {
+export function CandidateTable({ rows, unpaired, rules, sort, onSort }: CandidateTableProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <div className="tblwrap">
@@ -140,7 +141,9 @@ export function CandidateTable({ rows, rules, sort, onSort }: CandidateTableProp
                     setOpenId((current) => (current === id ? null : id));
                   }}
                 />
-                {openId === id ? <CandidateDetail candidate={c} rules={rules} colSpan={COL_COUNT} /> : null}
+                {openId === id ? (
+                  <CandidateDetail candidate={c} rules={rules} unpaired={unpaired} colSpan={COL_COUNT} />
+                ) : null}
               </Fragment>
             );
           })}

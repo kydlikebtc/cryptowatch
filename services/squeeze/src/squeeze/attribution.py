@@ -5,7 +5,7 @@
 - 取数：只用 15 分钟 K 线里 `open ≥ 触发后第一根完整 K 线的开盘` 且 `收盘时刻 ≤ T + W`、
   并且在 `now` 之前已收盘的那些；含触发时刻的那根（高低点混有触发前的价格）不用。
 - 结果（做多视角，百分数）：`ret = 末根收盘 / P − 1`，`mfe = 最高价 / P − 1`，
-  `mae = 最低价 / P − 1`。
+  `mae = 最低价 / P − 1`。算出结果时一并记下同期基准（见 `squeeze.benchmarks`），取不到的留空。
 - 缺口：可用 K 线少于预期的 `min_kline_coverage_pct`，或缺窗口末那一根 → 不回填，下一轮再试；
   超过放弃期限后，取到了仍算不出来（或交易所答复没有这个合约）才放弃，记一条 warning 并落库
   （只记一次）。请求没成、没轮到的不算试过，下一轮再试，直到信号离开回看期。
@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 from common.logging import get_logger
 from contract import SignalRules
 from netkit import DEFAULT_SYMBOL_ERROR_STATUSES, ExchangeApiError, HttpStatusError
+from squeeze.benchmarks import SnapshotBenchmarks
 from squeeze.domain import ExchangeCollector, Kline
 from squeeze.storage import OutcomeValues, SqueezeRepo, StoredSignal
 from squeeze.windows import (
@@ -154,6 +155,7 @@ class _Filler:
     rules: SignalRules
     now_ms: int
     cfg: BackfillConfig
+    benchmarks: SnapshotBenchmarks
 
     def give_up(self, signal: StoredSignal, window_h: int, **why: object) -> int:
         """落库并记一条 warning；已记过的不重复。返回新放弃的个数。"""
@@ -188,9 +190,16 @@ class _Filler:
             bars = {"used": calc.used, "expected": calc.expected}
             log = _log.bind(signal_id=signal.id, inst_id=signal.inst_id, window_h=window_h)
             if calc.values is not None:
-                self.repo.save_outcome(signal.id, window_h, calc.values)
+                bench = self.benchmarks.of(signal.exchange, signal.triggered_ms, window_h)
+                self.repo.save_outcome(signal.id, window_h, replace(calc.values, benchmark=bench))
                 tally.filled += 1
-                log.info("backfill_filled", ret_pct=calc.values.ret_pct, **bars)
+                log.info(
+                    "backfill_filled",
+                    ret_pct=calc.values.ret_pct,
+                    btc_ret_pct=bench.btc_ret_pct,
+                    peers_ret_pct=bench.peers_ret_pct,
+                    **bars,
+                )
             elif window_h in todo.overdue:
                 tally.given_up += self.give_up(
                     signal, window_h, reason=_GAVE_UP_NO_RESULT, cause=calc.reason, **bars
@@ -337,7 +346,7 @@ async def backfill(
     recent = _within_lookback(repo, rules, now_ms, cfg.give_up_h)
     known = repo.given_up_windows(recent[0].triggered_ms) if recent else frozenset()
     todos = plan_backfill(recent, known, rules, now_ms=now_ms, give_up_h=cfg.give_up_h)
-    filler = _Filler(repo, rules, now_ms, cfg)
+    filler = _Filler(repo, rules, now_ms, cfg, SnapshotBenchmarks(repo.archive))
     tallies: dict[str, _Tally] = {}
     jobs: dict[str, asyncio.Task[None]] = {}
     orphan_errors: list[str] = []

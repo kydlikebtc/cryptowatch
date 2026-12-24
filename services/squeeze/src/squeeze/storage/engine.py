@@ -1,4 +1,4 @@
-"""打开 `squeeze.db`：外键约束、切 WAL、建表或升级表结构、确认写得进。"""
+"""打开 `squeeze.db`：外键约束、切 WAL、建表或升级表结构、确认写得进；离线工具另有只读方式。"""
 
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.dbaccess import access_context, access_note, probe_write
 from common.logging import get_logger
 from squeeze.storage.errors import StorageError
-from squeeze.storage.migrate import migrate
+from squeeze.storage.migrate import SCHEMA_VERSION, migrate
 
-__all__ = ["create_db_engine"]
+__all__ = ["create_db_engine", "open_read_only"]
 
 _log = get_logger(__name__)
 _SQLITE: Final = "sqlite"
@@ -89,4 +89,37 @@ def create_db_engine(url: str) -> Engine:
         _log.exception("db_engine_failed", error=kind, **access_context(exc, url))
         raise StorageError(f"数据库初始化失败{access_note(exc)}: {kind}: {exc}") from exc
     _log.info("db_ready", backend=parsed.get_backend_name(), database=parsed.database)
+    return engine
+
+
+def open_read_only(url: str) -> Engine:
+    """只读打开一个已有的 SQLite 库：不建库、不升级、写不进，可以与常驻服务同时用。
+
+    Raises:
+        StorageError: 不是 SQLite 文件、文件不存在或打不开、表结构版本与代码不一致。
+    """
+    try:
+        parsed = make_url(url)
+    except SQLAlchemyError as exc:
+        raise StorageError(f"数据库地址无效: {type(exc).__name__}") from exc
+    if parsed.get_backend_name() != _SQLITE or not parsed.database:
+        raise StorageError("只读打开只支持 SQLite 文件")
+    path = Path(parsed.database)
+    if not path.is_file():
+        raise StorageError(f"数据库文件不存在: {path.name}")
+    uri = f"{path.resolve().as_uri()}?mode=ro"
+    engine = create_engine("sqlite://", creator=lambda: sqlite3.connect(uri, uri=True))
+    try:
+        with engine.connect() as conn:
+            found = int(conn.exec_driver_sql("PRAGMA user_version").scalar_one())
+    except SQLAlchemyError as exc:
+        engine.dispose()
+        _log.exception("db_read_only_failed", database=path.name)
+        raise StorageError(f"数据库打不开: {type(exc).__name__}") from exc
+    if found != SCHEMA_VERSION:
+        engine.dispose()
+        raise StorageError(
+            f"表结构版本是 {found}，需要 {SCHEMA_VERSION}：先用同一版代码的服务打开一次完成升级"
+        )
+    _log.info("db_opened_read_only", database=path.name)
     return engine

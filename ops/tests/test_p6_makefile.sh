@@ -85,13 +85,14 @@ expect relay-loadtest noenv "-m relay.loadtest"
 expect market-soak noenv "-m market.runtime.soak"
 expect market-coinbase-backfill env "-m market.runtime.coinbase_backfill"
 expect structure-compare env "-m market.runtime.structure_compare"
-expect macro-release-probe env "-m market.p4.macro.release_probe"
+expect macro-release-probe noenv "-m market.p4.macro.probe"
 expect chain-sentinel-replay env "-m chain sentinel-replay"
 expect squeeze-rescore env "-m squeeze.rescore"
+expect squeeze-benchfill env "-m squeeze.benchfill"
 
 # ---------------------------------------------------------------- 帮助与聚合目标
 readonly TARGETS="verify coverage verify-e2e hooks leak-scan audit relay-loadtest market-soak market-coinbase-backfill
-  structure-compare macro-release-probe chain-sentinel-replay squeeze-rescore
+  structure-compare macro-release-probe chain-sentinel-replay squeeze-rescore squeeze-benchfill
   research-evidence research-scorer-diff"
 check "make help 能执行" run_make help
 for target in ${TARGETS}; do check "help 列出 ${target}" out_has "^  ${target}  *[^ ]"; done
