@@ -109,7 +109,7 @@ def history_replay(
     window = ReplayWindow(from_ms, to_ms, tuning.p2_step_min)
     rules = load_p2_rules(settings)
     calcs = default_calcs()
-    store = open_repo(settings.db_url)
+    store = open_repo(settings.db_url, require_write=False)
     try:
         with _output(out) as handle:
             summary = run_history_replay(

@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import cast
 
@@ -16,6 +18,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from common.dbaccess import access_context, access_note, probe_write
 from common.logging import get_logger
 from contract import Exchange, SqueezeCandidate, StageCode
 from squeeze.storage.models import (
@@ -48,11 +51,34 @@ def _enable_sqlite_foreign_keys(dbapi_connection: object, _record: object) -> No
     cursor.close()
 
 
+def _enable_wal(engine: Engine) -> None:
+    """切到 WAL（写进文件头，长期有效）；这条语句不能在事务里执行，所以走驱动的原始连接。
+
+    WAL 库的每条连接空闲时也占着共享锁，恢复脚本才看得出服务还开着库。
+    """
+    with closing(engine.raw_connection()) as raw, closing(raw.cursor()) as cursor:
+        cursor.execute("PRAGMA journal_mode=WAL")
+
+
+def _prepare_or_dispose(engine: Engine) -> None:
+    """切 WAL、建表并确认写得进；失败时不留打开着的连接。"""
+    try:
+        if engine.dialect.name == "sqlite":
+            _enable_wal(engine)
+        Base.metadata.create_all(engine)
+        probe_write(engine)
+    except BaseException:
+        engine.dispose()
+        raise
+
+
 def create_db_engine(url: str) -> Engine:
     """建引擎并建表；SQLite 文件库会先建好父目录并打开外键约束。
 
+    本服务没有只读的用法：库写不进就什么都发布不了，所以一律当场失败。
+
     Raises:
-        StorageError: URL 非法或数据库打不开。
+        StorageError: URL 非法、数据库打不开或写不进。
     """
     try:
         parsed = make_url(url)
@@ -62,10 +88,11 @@ def create_db_engine(url: str) -> Engine:
         engine = create_engine(parsed)
         if is_sqlite:
             event.listen(engine, "connect", _enable_sqlite_foreign_keys)
-        Base.metadata.create_all(engine)
-    except (SQLAlchemyError, OSError) as exc:
-        _log.exception("db_engine_failed", error=type(exc).__name__)
-        raise StorageError(f"数据库初始化失败: {type(exc).__name__}: {exc}") from exc
+        _prepare_or_dispose(engine)
+    except (SQLAlchemyError, sqlite3.Error, OSError) as exc:  # 切 WAL 走原始连接，报的是驱动异常
+        kind = type(exc).__name__
+        _log.exception("db_engine_failed", error=kind, **access_context(exc, url))
+        raise StorageError(f"数据库初始化失败{access_note(exc)}: {kind}: {exc}") from exc
     _log.info("db_ready", backend=parsed.get_backend_name(), database=parsed.database)
     return engine
 

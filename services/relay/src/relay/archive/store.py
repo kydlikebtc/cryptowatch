@@ -40,6 +40,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from common.dbaccess import access_context, access_note, is_access_denied, probe_write
 from common.logging import get_logger
 from relay.blocks import StoredBlock
 
@@ -174,6 +175,7 @@ class ArchiveStore:
         if self._is_sqlite:
             event.listen(self._engine, "connect", _pragmas)
         self._schema_ready = False
+        self._reported_unwritable = False
         self._schema_lock = threading.Lock()
 
     def close(self) -> None:
@@ -367,7 +369,24 @@ class ArchiveStore:
             with self._engine.begin() as conn:
                 yield conn
         except (SQLAlchemyError, OSError) as exc:
-            raise ArchiveError(f"归档库操作失败（{operation}）: {exc}") from exc
+            denied = is_access_denied(exc)
+            if denied or _table_missing(exc):
+                self._forget_file(exc)
+            if not denied:
+                raise ArchiveError(f"归档库操作失败（{operation}）: {exc}") from exc
+            note = access_note(exc)
+            raise ArchiveError(f"归档库打不开或不可写（{operation}）{note}: {exc}") from exc
+
+    def _forget_file(self, exc: Exception) -> None:
+        """丢掉连接、下次重新建表：这样属主改对之后，或者干脆删掉文件之后，都不用重启。
+
+        两步在同一把锁里：中间要是有别的线程用旧连接「建过表」，换了文件之后就再也不会建表了。
+        """
+        with self._schema_lock:
+            self._schema_ready = False
+            self._engine.dispose()
+            if is_access_denied(exc):
+                self._note_unwritable(exc)
 
     def _ensure_schema(self) -> None:
         with self._schema_lock:
@@ -377,4 +396,30 @@ class ArchiveStore:
                 Path(self._url.database).parent.mkdir(parents=True, exist_ok=True)
             ArchiveBase.metadata.create_all(self._engine)
             self._schema_ready = True
+            self._check_writable()
+
+    def _check_writable(self) -> None:
+        """建表成功不等于写得进：写不进要明说，但不抛——已有的快照还能回看，也不影响接收。"""
+        try:
+            probe_write(self._engine)
+        except SQLAlchemyError as exc:
+            self._note_unwritable(exc)
+            return
+        self._reported_unwritable = False
         _log.info("archive_ready", url=self._url.render_as_string(hide_password=True))
+
+    def _note_unwritable(self, exc: Exception) -> None:
+        """每次写失败都会走到这里，只在变化时记一条。要在 `_schema_lock` 里调用。"""
+        if self._reported_unwritable:
+            return
+        self._reported_unwritable = True
+        url, context = (
+            self._url.render_as_string(hide_password=True),
+            access_context(exc, self._url),
+        )
+        _log.error("archive_not_writable", url=url, error=str(exc), **context)
+
+
+def _table_missing(exc: Exception) -> bool:
+    """文件在建表之后被删掉，新连接会建出一个空库，于是报「没有这张表」。"""
+    return "no such table" in str(getattr(exc, "orig", ""))

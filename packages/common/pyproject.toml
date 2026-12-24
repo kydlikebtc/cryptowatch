@@ -1,9 +1,11 @@
 [project]
 name = "common"
 version = "0.1.0"
-description = "公共包：结构化日志、HMAC 签名、可注入时钟"
+description = "公共包：结构化日志、HMAC 签名、可注入时钟、库文件写探测"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "sqlalchemy>=2.1",
+]
 
 [build-system]
 requires = ["hatchling"]

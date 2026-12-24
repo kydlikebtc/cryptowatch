@@ -69,7 +69,7 @@ def run_replay_diff_command(settings: Settings, _clock: Clock, args: argparse.Na
     """`replay-diff --bars <导出目录> --out <报告文件>`：有意料之外的差异也算成功，只记 warning。"""
     rules = _rules(settings)
     series = _series(settings, rules, args.bars)
-    repo = open_repo(settings.db_url)
+    repo = open_repo(settings.db_url, require_write=False)
     try:
         with _muted(_PER_STEP_LOGGERS):
             found = replay_overlap(repo, series, default_calcs(), rules)
@@ -90,7 +90,7 @@ def run_export_panel_command(settings: Settings, clock: Clock, args: argparse.Na
     """`export-panel --from <时刻> --to <时刻> --out <文件>`。"""
     factors = load_factors(settings.p4_rules_dir)
     now_ms = clock.now_ms()
-    repo = open_repo(settings.db_url)
+    repo = open_repo(settings.db_url, require_write=False)
     try:
         store = open_p4_store(repo, settings.symbol, now_ms)
         export_panel(store, factors, (args.from_ms, args.to_ms), args.out, now_ms)

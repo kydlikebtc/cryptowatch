@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
@@ -10,6 +12,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.pool import StaticPool
 
+from common.dbaccess import access_context, access_note, probe_write
 from common.logging import get_logger
 from market.storage import StorageError
 from market.storage.migrate import migrate
@@ -19,41 +22,57 @@ __all__ = ["create_db_engine"]
 _log = get_logger(__name__)
 _MEMORY: Final = ":memory:"
 _BUSY_TIMEOUT_MS: Final = 5000
+_ENABLE_WAL: Final = "PRAGMA journal_mode=WAL"
 _FILE_PRAGMAS: Final = (
-    "PRAGMA journal_mode=WAL",
+    _ENABLE_WAL,
     "PRAGMA synchronous=NORMAL",
     f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}",
 )
 
 
-def _apply_file_pragmas(dbapi_connection: object, _record: object) -> None:
+def _run_pragmas(dbapi_connection: object, pragmas: Sequence[str]) -> None:
     cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
     try:
-        for pragma in _FILE_PRAGMAS:
+        for pragma in pragmas:
             cursor.execute(pragma)
     finally:
         cursor.close()
 
 
-def _migrate_or_dispose(engine: Engine) -> None:
-    """升级表结构；失败（含被拒绝、被中断）时先把连接池关掉再上抛，不留打开着的连接。
+def _apply_file_pragmas(dbapi_connection: object, _record: object) -> None:
+    _run_pragmas(dbapi_connection, _FILE_PRAGMAS)
+
+
+def _apply_reader_pragmas(dbapi_connection: object, _record: object) -> None:
+    """切到 WAL 要改文件头，只读的用途不做；库本来是 WAL 的话照样按 WAL 读。"""
+    _run_pragmas(dbapi_connection, [item for item in _FILE_PRAGMAS if item != _ENABLE_WAL])
+
+
+def _prepare_or_dispose(engine: Engine, *, require_write: bool) -> None:
+    """按需确认写得进，再升级表结构；失败（含被拒绝、被中断）时先关掉连接池再上抛。
 
     留着的连接会一直持有共享锁，挡住下一次升级（升级要求独占，见 `migrate`）。
     """
     try:
+        if require_write:
+            probe_write(engine)
         migrate(engine)
     except BaseException:
         engine.dispose()
         raise
 
 
-def create_db_engine(url: str) -> Engine:
+def create_db_engine(url: str, *, require_write: bool = True) -> Engine:
     """建引擎并把表结构升到当前版本（`migrate`：旧库只增不删）。
 
     SQLite 文件库先建好父目录并打开 WAL。
 
+    Args:
+        require_write: 写不进就当场失败，免得服务空转。只读不写的命令可以关掉。
+
     Raises:
-        StorageError: URL 非法或数据库打不开；库的版本比代码新；或版本落后、但还有别的进程开着它。
+        StorageError: URL 非法或数据库打不开；要求可写而库文件写不进；库的版本比代码新；
+            或版本落后、但还有别的进程开着它。
     """
     try:
         parsed = make_url(url)
@@ -69,10 +88,13 @@ def create_db_engine(url: str) -> Engine:
                 Path(database).parent.mkdir(parents=True, exist_ok=True)
             engine = create_engine(parsed)
             if backend == "sqlite":
-                event.listen(engine, "connect", _apply_file_pragmas)
-        _migrate_or_dispose(engine)
-    except (SQLAlchemyError, ArgumentError, OSError) as exc:
-        _log.exception("db_engine_failed", error=type(exc).__name__)
-        raise StorageError(f"数据库初始化失败: {type(exc).__name__}: {exc}") from exc
-    _log.info("db_ready", backend=backend, database=database, wal=not in_memory)
+                pragmas = _apply_file_pragmas if require_write else _apply_reader_pragmas
+                event.listen(engine, "connect", pragmas)
+        _prepare_or_dispose(engine, require_write=require_write)
+    except (SQLAlchemyError, ArgumentError, sqlite3.Error, OSError) as exc:
+        kind = type(exc).__name__
+        _log.exception("db_engine_failed", error=kind, **access_context(exc, url))
+        raise StorageError(f"数据库初始化失败{access_note(exc)}: {kind}: {exc}") from exc
+    _log.info("db_ready", backend=backend, database=database, wal=not in_memory,
+              require_write=require_write)  # fmt: skip
     return engine

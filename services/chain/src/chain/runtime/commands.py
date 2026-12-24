@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Final
 
 from chain.collectors import cex as cex_sources
 from chain.config import Settings
@@ -26,11 +27,14 @@ from chain.runtime.wiring import (
     build_publisher,
     close_sources,
 )
-from chain.storage import open_store
+from chain.storage import open_store, open_store_for_reading
 from chain.universe import AccountObservation
 from common.clock import Clock
 
 __all__ = ["replay", "run_tool", "serve"]
+
+# 只查不写的命令：库文件写不进时照样可用。`liq-calibrate` 要把结果存进库，不在其中。
+_READ_ONLY_COMMANDS: Final = frozenset({"budget-report", "cex-replay"})
 
 
 class _IdleSink:
@@ -55,8 +59,9 @@ async def replay(
 
 
 @asynccontextmanager
-async def _store(settings: Settings) -> AsyncIterator[ChainStore]:
-    store = await asyncio.to_thread(open_store, settings.db_url)
+async def _store(settings: Settings, command: str) -> AsyncIterator[ChainStore]:
+    opener = open_store_for_reading if command in _READ_ONLY_COMMANDS else open_store
+    store = await asyncio.to_thread(opener, settings.db_url)
     try:
         yield store
     finally:
@@ -73,7 +78,7 @@ async def run_tool(args: argparse.Namespace, settings: Settings, clock: Clock) -
     rules = load_chain_rules(settings.rules_dir)
     if args.command == "smoke":
         return await tools.smoke(settings, rules, clock)
-    async with _store(settings) as store:
+    async with _store(settings, args.command) as store:
         if args.command == "backfill":
             return await _backfill(settings, rules, store, clock)
         if args.command == "seed-import":

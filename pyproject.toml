@@ -30,6 +30,8 @@ dev = [
 
 [tool.uv]
 package = false
+# 构建后端在打包时现装，不在锁文件里、也不受 --locked 约束；不固定的话，上游一发新版就可能让镜像构建失败。
+build-constraint-dependencies = ["hatchling==1.33.0"]
 
 [tool.uv.workspace]
 members = ["packages/*", "services/*"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -250,6 +251,31 @@ def test_database_error_exits_1(
     monkeypatch.setenv("RELAY_CODE_PEPPER", PEPPER)
     code, _ = run(clock, "codes", "list")
     assert code == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受文件权限限制，测不出来")
+def test_read_only_database_still_lists_but_refuses_changes(
+    db_path: Path, clock: MutableClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """只看不改的命令在库写不进时照样可用（排查时正需要它）；要改的命令一开始就说清楚。"""
+    run(clock, "codes", "create", "--label", "甲", "--days", "1", "--devices", "2")
+    _add_session(db_path, 1, "secret-token-a", clock.now_ms())
+    db_path.chmod(0o444)
+
+    code, out = run(clock, "codes", "list", "--json")
+    assert (code, len(out.splitlines())) == (0, 1)
+    code, out = run(clock, "sessions", "list", "--json")
+    assert (code, len(out.splitlines())) == (0, 1)
+    for argv in (
+        ("codes", "create", "--label", "乙", "--days", "1", "--devices", "2"),
+        ("codes", "revoke", "1"),
+        ("codes", "extend", "1", "--days", "1"),
+        ("sessions", "kick", "1"),
+    ):
+        caplog.clear()
+        assert run(clock, *argv) == (1, "")
+        (failed,) = [r for r in caplog.records if r.getMessage() == "database_error"]
+        assert "检查文件属主/权限（容器以 uid 10001 运行）" in vars(failed)["ctx"]["error"]
 
 
 def test_admin_settings_type() -> None:

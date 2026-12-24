@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import sqlite3
 import zlib
 from collections.abc import Iterator
@@ -12,7 +14,7 @@ import pytest
 from relay.archive.store import ArchiveError, ArchiveStore, Merge, RecordOutcome
 from relay.testing import START_MS
 
-from .archive_sample import MINUTE_MS, db_path, fill, make_block, record, rows
+from .archive_sample import MINUTE_MS, db_path, fill, make_block, record, rows, write_locked
 
 STEP = 300_000
 
@@ -237,3 +239,130 @@ def test_corrupt_body_raises_archive_error(store: ArchiveStore, tmp_path: Path) 
 def test_malformed_url_is_reported_at_once() -> None:
     with pytest.raises(ArchiveError):
         ArchiveStore("这不是数据库地址")
+
+
+# ---------------------------------------------------------------- 文件只读
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受文件权限限制，测不出来")
+def test_read_only_file_is_reported_and_recovers_without_a_restart(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """归档库写不进：明说原因、照样能回看；属主改对之后不用重启就恢复归档。"""
+    caplog.set_level(logging.INFO)
+    path = db_path(tmp_path)
+    first = ArchiveStore(f"sqlite:///{path}")
+    record(first, make_block())
+    first.close()
+    path.chmod(0o444)
+    caplog.clear()
+
+    store = ArchiveStore(f"sqlite:///{path}")
+    later = make_block(at_ms=START_MS + MINUTE_MS, content="b")
+    try:
+        assert store.snapshot_at("market", START_MS) is not None
+        for _ in range(3):
+            with pytest.raises(ArchiveError, match="属主/权限"):
+                record(store, later)
+        events = [r.getMessage() for r in caplog.records]
+        assert events.count("archive_not_writable") == 1
+        assert "archive_ready" not in events
+
+        for item in tmp_path.glob("archive.db*"):
+            item.chmod(0o644)
+        assert record(store, later) is RecordOutcome.STORED
+        assert "archive_ready" in [r.getMessage() for r in caplog.records]
+    finally:
+        store.close()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受文件权限限制，测不出来")
+def test_unwritable_archive_can_simply_be_deleted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """归档可丢失：写不进时直接删掉文件，下一次写入就该重新建表、接着归档，不用重启。"""
+    path = db_path(tmp_path)
+    first = ArchiveStore(f"sqlite:///{path}")
+    record(first, make_block())
+    first.close()
+    path.chmod(0o444)
+    caplog.set_level(logging.INFO)
+
+    store = ArchiveStore(f"sqlite:///{path}")
+    later = make_block(at_ms=START_MS + MINUTE_MS, content="b")
+    try:
+        with pytest.raises(ArchiveError, match="属主/权限"):
+            record(store, later)
+        for item in tmp_path.glob("archive.db*"):
+            item.unlink()
+        assert record(store, later) is RecordOutcome.STORED
+        assert store.block_names() == ("market",)
+    finally:
+        store.close()
+
+
+def test_archive_deleted_behind_an_idle_store_recovers_by_itself(tmp_path: Path) -> None:
+    """建表过后连接都已放掉、文件又被删：新连接会建出一个空库，报「没有这张表」，不能就此卡死。"""
+    store = ArchiveStore(f"sqlite:///{db_path(tmp_path)}")
+    later = make_block(at_ms=START_MS + MINUTE_MS, content="b")
+    try:
+        record(store, make_block())
+        store.close()  # 只是放掉连接，之后还能接着用
+        for item in tmp_path.glob("archive.db*"):
+            item.unlink()
+        with pytest.raises(ArchiveError, match="no such table"):
+            record(store, later)
+        assert record(store, later) is RecordOutcome.STORED
+    finally:
+        store.close()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受文件权限限制，测不出来")
+def test_unreadable_archive_is_reported_once_with_the_owner(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """连读都读不了（属主是 root 的 0600）时建表就失败：同样要留下带属主信息的那一条日志。"""
+    caplog.set_level(logging.INFO)
+    path = db_path(tmp_path)
+    first = ArchiveStore(f"sqlite:///{path}")
+    record(first, make_block())
+    first.close()
+    path.chmod(0)
+    caplog.clear()
+
+    store = ArchiveStore(f"sqlite:///{path}")
+    later = make_block(at_ms=START_MS + MINUTE_MS, content="b")
+    try:
+        for _ in range(3):
+            with pytest.raises(ArchiveError, match="属主/权限"):
+                record(store, later)
+        (event,) = [r for r in caplog.records if r.getMessage() == "archive_not_writable"]
+        assert vars(event)["ctx"]["files"]["archive.db"] == f"uid={os.geteuid()} mode=0o0"
+        path.chmod(0o644)
+        assert record(store, later) is RecordOutcome.STORED
+        assert caplog.records[-1].getMessage() == "archive_ready"
+    finally:
+        store.close()
+
+
+def test_locked_archive_is_not_reported_as_unwritable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("relay.archive.store._BUSY_TIMEOUT_MS", 50)
+    caplog.set_level(logging.INFO)
+    path = db_path(tmp_path)
+    first = ArchiveStore(f"sqlite:///{path}")
+    record(first, make_block())
+    first.close()
+    caplog.clear()
+
+    store = ArchiveStore(f"sqlite:///{path}")
+    try:
+        with write_locked(path):
+            assert store.snapshot_at("market", START_MS) is not None
+            with pytest.raises(ArchiveError) as info:
+                record(store, make_block(at_ms=START_MS + MINUTE_MS, content="b"))
+        assert "权限" not in str(info.value)
+        assert "archive_not_writable" not in [r.getMessage() for r in caplog.records]
+    finally:
+        store.close()

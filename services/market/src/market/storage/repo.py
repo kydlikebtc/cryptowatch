@@ -106,10 +106,16 @@ class MarketRepo(BarsRepo, SnapsRepo, P2Repo):
         self._db.dispose()
 
 
-def open_repo(url: str, *, book_keep: int = DEFAULT_BOOK_KEEP) -> MarketRepo:
+def open_repo(
+    url: str, *, book_keep: int = DEFAULT_BOOK_KEEP, require_write: bool = True
+) -> MarketRepo:
     """按 `MARKET_DB_URL` 打开仓储（建表、开 WAL、把旧库升到当前版本）。
 
+    Args:
+        require_write: 库文件写不进就当场失败；只读不写的命令传 False。
+
     Raises:
-        StorageError: URL 非法、数据库打不开，或拒绝升级 / 降级（见 `market.storage.migrate`）。
+        StorageError: URL 非法、数据库打不开或写不进，或拒绝升级 / 降级
+            （见 `market.storage.migrate`）。
     """
-    return MarketRepo(create_db_engine(url), book_keep=book_keep)
+    return MarketRepo(create_db_engine(url, require_write=require_write), book_keep=book_keep)

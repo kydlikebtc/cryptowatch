@@ -212,11 +212,16 @@ _ADMIN_COMMANDS: Final[
 }
 
 
+# 库写不进时这些命令照样可用：排查故障正需要它们。
+_READ_ONLY_COMMANDS: Final = frozenset({("codes", "list"), ("sessions", "list")})
+
+
 def _run_admin(args: argparse.Namespace, out: TextIO, clock: Clock) -> int:
     settings = load_admin_settings()
-    db = Database(settings.db_url)
+    command = (args.group, args.action)
+    db = Database(settings.db_url, require_write=command not in _READ_ONLY_COMMANDS)
     try:
-        handler = _ADMIN_COMMANDS[(args.group, args.action)]
+        handler = _ADMIN_COMMANDS[command]
         return handler(AdminContext(db, settings, clock, out), args)
     finally:
         db.close()

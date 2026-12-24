@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 from typing import Any, Final
 
@@ -16,6 +17,7 @@ from sqlalchemy.pool import StaticPool
 
 from chain.errors import StorageError
 from chain.storage.db import BEGIN_OPTION, Db
+from common.dbaccess import access_context, access_note, probe_write
 from common.logging import get_logger
 
 __all__ = ["open_db"]
@@ -60,23 +62,28 @@ def _refuse_market_db(engine: Engine) -> None:
             raise StorageError("CHAIN_DB_URL 指向了行情库：本服务只许只读它，请换一个文件")
 
 
-def _prepare(engine: Engine, *, in_memory: bool) -> None:
+def _prepare(engine: Engine, *, in_memory: bool, require_write: bool) -> None:
     event.listen(engine, "connect", _on_connect)
     event.listen(engine, "begin", _on_begin)
     try:
         _refuse_market_db(engine)
-        if not in_memory:
-            _enable_wal(engine)
+        if require_write:  # 切到 WAL 也要写文件，只读的用途两步都不做
+            if not in_memory:
+                _enable_wal(engine)
+            probe_write(engine)
     except Exception:
         engine.dispose()  # 失败时不留打开着的连接
         raise
 
 
-def open_db(db_url: str) -> Db:
+def open_db(db_url: str, *, require_write: bool = True) -> Db:
     """建引擎并验证库能用；**不建表**（见 `chain.storage.migrate`）。文件库先建好父目录。
 
+    Args:
+        require_write: 写不进就当场失败，免得服务空转、探活却报正常。只查不写的命令可以关掉。
+
     Raises:
-        StorageError: URL 非法、不是 SQLite、路径不可写、文件损坏、或误指行情库。
+        StorageError: URL 非法、不是 SQLite、路径或文件不可写、文件损坏、或误指行情库。
     """
     try:
         url = make_url(db_url)
@@ -90,9 +97,11 @@ def open_db(db_url: str) -> Db:
         else:
             Path(str(url.database)).parent.mkdir(parents=True, exist_ok=True)
             engine = create_engine(url)
-        _prepare(engine, in_memory=in_memory)
-    except (SQLAlchemyError, OSError) as exc:
-        _log.exception("chain_db_open_failed", error=type(exc).__name__)
-        raise StorageError(f"chain.db 打不开: {type(exc).__name__}: {exc}") from exc
-    _log.info("chain_db_opened", database=url.database, wal=not in_memory)
+        _prepare(engine, in_memory=in_memory, require_write=require_write)
+    except (SQLAlchemyError, sqlite3.Error, OSError) as exc:
+        kind = type(exc).__name__
+        _log.exception("chain_db_open_failed", error=kind, **access_context(exc, db_url))
+        raise StorageError(f"chain.db 打不开或不可写{access_note(exc)}: {kind}: {exc}") from exc
+    _log.info("chain_db_opened", database=url.database, wal=not in_memory,
+              require_write=require_write)  # fmt: skip
     return Db(engine, single_connection=in_memory)
