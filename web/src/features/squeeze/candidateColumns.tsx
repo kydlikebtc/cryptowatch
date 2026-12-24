@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 
-import { StageBadge } from "../../components/badges.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { SqueezeCandidate, SqueezeRules } from "../../contract/index.ts";
 import { fmtPrice, fmtRatio, fmtUsdM } from "../../lib/format.ts";
-import { FundingCell, ScoreCell } from "./candidateCells.tsx";
+import { FundingCell, ScoreCell, StageCell } from "./candidateCells.tsx";
 import type { SortKey } from "./sorting.ts";
 
 export interface CandidateColumn {
@@ -25,9 +24,9 @@ export const CANDIDATE_COLUMNS: readonly CandidateColumn[] = [
   {
     key: "stage_code",
     label: "阶段",
-    hint: "按规则判定的阶段",
+    hint: "按规则判定的阶段，以及在这个阶段停留了多久；没写时长的，是没有进入时刻的记录",
     align: "left",
-    render: (c) => <StageBadge code={c.stage_code} label={c.stage_label} />,
+    render: (c) => <StageCell c={c} />,
   },
   {
     key: "squeeze_score",

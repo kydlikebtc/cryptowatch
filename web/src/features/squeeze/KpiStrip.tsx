@@ -8,6 +8,7 @@ import { APP_CONFIG } from "../../config.ts";
 import type { SqueezeBlock, SqueezeCandidate, StageCode } from "../../contract/index.ts";
 import { fmtDuration, fmtInt } from "../../lib/format.ts";
 import { computeKpis } from "./kpis.ts";
+import { stageLabel } from "./stageLabel.ts";
 
 interface KpiCellProps {
   readonly label: string;
@@ -55,8 +56,6 @@ function TopPick({ top }: { readonly top: SqueezeCandidate | null }) {
 export function KpiStrip({ block }: { readonly block: SqueezeBlock }) {
   const { gradeS, gradeA } = APP_CONFIG.squeeze;
   const kpis = computeKpis(block, { gradeS, gradeA });
-  const stageLabel = (code: StageCode): string =>
-    block.rules.stages.find((stage) => stage.code === code)?.label ?? code;
   return (
     <section className="kpis" aria-label="关键指标">
       <KpiCell
@@ -76,8 +75,8 @@ export function KpiStrip({ block }: { readonly block: SqueezeBlock }) {
         value={kpis.dualCount}
         sub={<span>强共振 {kpis.strongDualCount}</span>}
       />
-      <KpiCell label="S 级" value={kpis.sCount} sub={<span>{stageLabel(gradeS)}</span>} accent={gradeS} />
-      <KpiCell label="A 级" value={kpis.aCount} sub={<span>{stageLabel(gradeA)}</span>} accent={gradeA} />
+      <KpiCell label="S 级" value={kpis.sCount} sub={<span>{stageLabel(block.rules, gradeS)}</span>} accent={gradeS} />
+      <KpiCell label="A 级" value={kpis.aCount} sub={<span>{stageLabel(block.rules, gradeA)}</span>} accent={gradeA} />
       <KpiCell
         label="暴拉 / 负费率"
         value={

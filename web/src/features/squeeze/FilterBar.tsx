@@ -2,17 +2,21 @@ import { StageBadge } from "../../components/badges.tsx";
 import { exchangeName } from "../../components/exchange.ts";
 import { APP_CONFIG } from "../../config.ts";
 import { EXCHANGES } from "../../contract/index.ts";
-import type { StageMeta } from "../../contract/index.ts";
+import type { SqueezeBlock, StageMeta } from "../../contract/index.ts";
 import { toggleStage } from "./filters.ts";
 import type { CandidateFilter } from "./filters.ts";
+import { HitFilter } from "./HitFilter.tsx";
 
 export interface FilterBarProps {
   readonly filter: CandidateFilter;
   readonly onChange: (filter: CandidateFilter) => void;
-  /** 阶段元数据（来自 rules.stages），决定可选阶段与标签。 */
-  readonly stages: readonly StageMeta[];
-  readonly scoreCap: number;
+  /** 可选的阶段、分数上限与命中条件都取自块里带的规则。 */
+  readonly block: Pick<SqueezeBlock, "rules" | "candidates">;
+  /** 旧快照没有命中条件：那一项停用。 */
+  readonly hitsKnown: boolean;
 }
+
+type Change = Pick<FilterBarProps, "filter" | "onChange">;
 
 const EXCHANGE_OPTIONS = [
   { value: "all", label: "全部" },
@@ -25,7 +29,7 @@ function clampScore(raw: string, cap: number): number {
   return Math.min(cap, Math.max(0, value));
 }
 
-function ExchangeFilter({ filter, onChange }: Pick<FilterBarProps, "filter" | "onChange">) {
+function ExchangeFilter({ filter, onChange }: Change) {
   return (
     <fieldset className="seg">
       <legend className="sr-only">交易所</legend>
@@ -47,7 +51,7 @@ function ExchangeFilter({ filter, onChange }: Pick<FilterBarProps, "filter" | "o
   );
 }
 
-function StageFilter({ filter, onChange, stages }: Omit<FilterBarProps, "scoreCap">) {
+function StageFilter({ filter, onChange, stages }: Change & { readonly stages: readonly StageMeta[] }) {
   return (
     <fieldset className="stagepick">
       <legend className="sr-only">阶段</legend>
@@ -68,8 +72,45 @@ function StageFilter({ filter, onChange, stages }: Omit<FilterBarProps, "scoreCa
   );
 }
 
-/** 筛选总榜的筛选条：交易所、阶段、无现货、最低分、代码搜索。 */
-export function FilterBar({ filter, onChange, stages, scoreCap }: FilterBarProps) {
+function MinScoreFilter({ filter, onChange, scoreCap }: Change & { readonly scoreCap: number }) {
+  return (
+    <label className="field">
+      <span className="field__label">最低分</span>
+      <input
+        type="number"
+        className="field__input field__input--num num"
+        min={0}
+        max={scoreCap}
+        step={APP_CONFIG.squeeze.minScoreStep}
+        value={filter.minScore}
+        onChange={(event) => {
+          onChange({ ...filter, minScore: clampScore(event.target.value, scoreCap) });
+        }}
+      />
+    </label>
+  );
+}
+
+function SearchBox({ filter, onChange }: Change) {
+  return (
+    <label className="field field--grow">
+      <span className="sr-only">搜索代码</span>
+      <input
+        type="search"
+        className="field__input"
+        placeholder="搜索代码，如 BTC"
+        value={filter.query}
+        onChange={(event) => {
+          onChange({ ...filter, query: event.target.value });
+        }}
+      />
+    </label>
+  );
+}
+
+/** 筛选总榜的筛选条：交易所、阶段、无现货、命中条件、最低分、代码搜索。 */
+export function FilterBar({ filter, onChange, block, hitsKnown }: FilterBarProps) {
+  const { rules, candidates } = block;
   return (
     <form
       className="filters"
@@ -78,7 +119,7 @@ export function FilterBar({ filter, onChange, stages, scoreCap }: FilterBarProps
       }}
     >
       <ExchangeFilter filter={filter} onChange={onChange} />
-      <StageFilter filter={filter} onChange={onChange} stages={stages} />
+      <StageFilter filter={filter} onChange={onChange} stages={rules.stages} />
       <label className="check">
         <input
           type="checkbox"
@@ -89,32 +130,17 @@ export function FilterBar({ filter, onChange, stages, scoreCap }: FilterBarProps
         />
         仅无现货
       </label>
-      <label className="field">
-        <span className="field__label">最低分</span>
-        <input
-          type="number"
-          className="field__input field__input--num num"
-          min={0}
-          max={scoreCap}
-          step={APP_CONFIG.squeeze.minScoreStep}
-          value={filter.minScore}
-          onChange={(event) => {
-            onChange({ ...filter, minScore: clampScore(event.target.value, scoreCap) });
-          }}
-        />
-      </label>
-      <label className="field field--grow">
-        <span className="sr-only">搜索代码</span>
-        <input
-          type="search"
-          className="field__input"
-          placeholder="搜索代码，如 BTC"
-          value={filter.query}
-          onChange={(event) => {
-            onChange({ ...filter, query: event.target.value });
-          }}
-        />
-      </label>
+      <HitFilter
+        value={filter.hit}
+        onChange={(hit) => {
+          onChange({ ...filter, hit });
+        }}
+        factors={rules.factors}
+        candidates={candidates}
+        known={hitsKnown}
+      />
+      <MinScoreFilter filter={filter} onChange={onChange} scoreCap={rules.score_cap} />
+      <SearchBox filter={filter} onChange={onChange} />
     </form>
   );
 }

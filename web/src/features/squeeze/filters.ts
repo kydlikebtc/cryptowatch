@@ -6,6 +6,8 @@ export interface CandidateFilter {
   readonly stages: readonly StageCode[];
   readonly noSpotOnly: boolean;
   readonly minScore: number;
+  /** 只看命中了这一项的标的（触发代码）；null 表示不限。不限于页面认识的代码。 */
+  readonly hit: string | null;
   readonly query: string;
 }
 
@@ -14,8 +16,22 @@ export const DEFAULT_FILTER: CandidateFilter = {
   stages: [],
   noSpotOnly: false,
   minScore: 0,
+  hit: null,
   query: "",
 };
+
+/**
+ * 这批候选带没带结构化的命中条件。总分是各项命中之和，有分却没有命中项的是旧快照：
+ * 按命中条件筛会把全部标的都筛掉，看上去像「一个都没命中」。
+ */
+export function knowsHits(candidates: readonly SqueezeCandidate[]): boolean {
+  return candidates.every((c) => c.squeeze_score === 0 || c.trigger_hits.length > 0);
+}
+
+/** 去掉命中条件这一项（旧快照用不上），其余照旧。 */
+export function withoutHit(filter: CandidateFilter): CandidateFilter {
+  return { ...filter, hit: null };
+}
 
 export function isFilterActive(filter: CandidateFilter): boolean {
   return (
@@ -23,6 +39,7 @@ export function isFilterActive(filter: CandidateFilter): boolean {
     filter.stages.length > 0 ||
     filter.noSpotOnly ||
     filter.minScore > 0 ||
+    filter.hit !== null ||
     filter.query.trim() !== ""
   );
 }
@@ -32,6 +49,7 @@ function matches(candidate: SqueezeCandidate, filter: CandidateFilter, query: st
   if (filter.stages.length > 0 && !filter.stages.includes(candidate.stage_code)) return false;
   if (filter.noSpotOnly && candidate.has_spot) return false;
   if (candidate.squeeze_score < filter.minScore) return false;
+  if (filter.hit !== null && !candidate.trigger_hits.some((hit) => hit.code === filter.hit)) return false;
   if (query !== "" && !candidate.sym.toUpperCase().includes(query)) return false;
   return true;
 }

@@ -1,10 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../data/http.ts";
-import { squeezeFixture } from "../test/fixtures.ts";
+import { parseEnvelope } from "../contract/index.ts";
+import { rawLegacyFixture, squeezeFixture } from "../test/fixtures.ts";
 import { fakeServices, renderWithApp } from "../test/render.tsx";
+import { AT, MIN, banner, go, renderReplay, snapshotOf } from "../test/replay.tsx";
 import { SqueezePage } from "./SqueezePage.tsx";
 
 const fixture = squeezeFixture();
@@ -53,10 +55,11 @@ describe("妖币页 · 状态", () => {
   it("本轮没有任何入围标的", async () => {
     const empty = {
       ...fixture,
-      payload: { ...fixture.payload, candidates: [], dual: [], signals: [], stage_stats: [] },
+      payload: { ...fixture.payload, candidates: [], dual: [], signals: [], stage_stats: [], stage_perf: [] },
     };
     await renderReady({ squeeze: empty });
     expect(screen.getByText("本轮没有入围标的")).toBeInTheDocument();
+    expect(screen.getByText("下一轮扫描完成后会自动更新。")).toBeInTheDocument();
     expect(screen.getByText("本轮没有两所同时入围的标的")).toBeInTheDocument();
     expect(screen.getByText("暂无 OI 正增长的标的")).toBeInTheDocument();
     expect(screen.getByText("暂无负费率的高分标的")).toBeInTheDocument();
@@ -235,16 +238,16 @@ describe("妖币页 · 双所比对与排行", () => {
 });
 
 describe("妖币页 · 标签页", () => {
-  it("默认显示信号归因：阶段统计与信号列表，未到期显示待回填", async () => {
+  it("默认显示信号归因：多窗口的阶段表现与信号列表", async () => {
     await renderReady();
     expect(screen.getByRole("tab", { name: "信号归因" })).toHaveAttribute("aria-selected", "true");
     const panel = screen.getByRole("tabpanel");
-    const stats = within(panel).getByRole("table", { name: "近 7 日阶段统计" });
-    expect(within(stats).getAllByRole("row")).toHaveLength(6);
-    expect(stats).toHaveTextContent("75.0%");
+    const perf = within(panel).getByRole("table", { name: "近 90 日阶段表现" });
+    expect(within(perf).getAllByRole("row")).toHaveLength(5);
     const signals = within(panel).getByRole("table", { name: "信号列表" });
     expect(within(signals).getAllByTestId("signal-row")).toHaveLength(16);
-    expect(within(signals).getAllByText("待回填").length).toBeGreaterThan(4);
+    expect(within(signals).getAllByText("未到期").length).toBeGreaterThan(4);
+    expect(within(signals).getAllByText("无法回填")).toHaveLength(1);
     expect(signals).toHaveTextContent("−18.27%");
   });
 
@@ -261,6 +264,9 @@ describe("妖币页 · 标签页", () => {
     expect(panel).toHaveTextContent("24h 涨幅 ≥ 40%");
     expect(panel).toHaveTextContent("双所负费共振");
     expect(panel).toHaveTextContent("总分封顶 100");
+    expect(panel).toHaveTextContent("规则版本 v0.2");
+    expect(panel).toHaveTextContent("只在标的进入非观察阶段时记一条，停留期间不重复记");
+    expect(panel).toHaveTextContent("中断不超过 30 分钟仍算连续停留");
   });
 
   it("支持键盘方向键切换标签", async () => {
@@ -273,5 +279,81 @@ describe("妖币页 · 标签页", () => {
     });
     await user.keyboard("{ArrowLeft}");
     expect(screen.getByRole("tab", { name: "信号归因" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("妖币页 · 历史回放", () => {
+  const legacy = parseEnvelope("squeeze", rawLegacyFixture("squeeze-1.0"));
+  const replayButton = () => screen.findByRole("button", { name: "回放" });
+
+  it("页头有回放入口：进去看当时的榜单，后退回到实时", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderReplay({ route: "/squeeze" });
+    await screen.findByRole("region", { name: "筛选总榜" });
+    await user.click(await replayButton());
+    expect(await banner()).toHaveTextContent("回放中");
+    expect(await screen.findByRole("region", { name: "筛选总榜" })).toBeInTheDocument();
+    expect(calls("squeeze")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "回放" })).not.toBeInTheDocument();
+    await act(() => go(-1));
+    expect(await replayButton()).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "历史回放" })).not.toBeInTheDocument();
+  });
+
+  it("还没有实时数据时也能进：归档里可能有以前的榜单", async () => {
+    renderReplay({ route: "/squeeze", services: fakeServices({ squeeze: null }) });
+    await screen.findByText("暂无数据");
+    expect(await replayButton()).toBeInTheDocument();
+  });
+
+  it("那个时刻还没有妖币雷达的归档：明说没有快照", async () => {
+    renderReplay({ route: `/squeeze?at=${AT}`, snapshot: () => Promise.resolve({ status: "no_snapshot" }) });
+    expect(await screen.findByText("该时刻没有快照")).toBeInTheDocument();
+    expect(await banner()).toHaveTextContent("该时刻没有快照：妖币雷达");
+  });
+
+  it("当时一个入围的都没有：不说「会自动更新」，那个时刻不会再变", async () => {
+    const empty = { ...fixture, payload: { ...fixture.payload, candidates: [], dual: [] } };
+    renderReplay({
+      route: `/squeeze?at=${AT}`,
+      snapshot: (name, atMs) =>
+        name === "squeeze"
+          ? Promise.resolve({
+              status: "ok",
+              envelope: { ...empty, generated_ms: atMs - MIN },
+              snapshot: { generatedMs: atMs - MIN, lastSeenMs: atMs },
+            })
+          : snapshotOf(name, atMs),
+    });
+    expect(await screen.findByText("本轮没有入围标的")).toBeInTheDocument();
+    expect(screen.queryByText(/自动更新/)).not.toBeInTheDocument();
+  });
+
+  it("升级之前的快照照样能打开：规则按当时的口径说，窗口按当时的时刻判断", async () => {
+    const user = userEvent.setup();
+    const at = legacy.generated_ms + MIN;
+    renderReplay({
+      route: `/squeeze?at=${at}`,
+      // 现在比那个时刻晚一个月：拿错时钟的话，当时没到期的窗口会全部写成「待回填」。
+      services: fakeServices({ nowMs: at + 30 * 24 * 60 * MIN }),
+      snapshot: (name, atMs) =>
+        name === "squeeze"
+          ? Promise.resolve({
+              status: "ok",
+              envelope: legacy,
+              snapshot: { generatedMs: legacy.generated_ms, lastSeenMs: atMs },
+            })
+          : snapshotOf(name, atMs),
+    });
+    await screen.findByRole("region", { name: "筛选总榜" });
+    expect(screen.getAllByTestId("candidate-row")).toHaveLength(16);
+    expect(screen.getByRole("table", { name: "近 7 日阶段统计" })).toBeInTheDocument();
+    expect(screen.getAllByText("未到期").length).toBeGreaterThan(4);
+    expect(screen.queryByText("待回填")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "6 因子逻辑" }));
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveTextContent("规则版本 v0.1");
+    expect(panel).toHaveTextContent("停留更久会再记一条");
+    expect(panel).not.toHaveTextContent("只在标的进入");
   });
 });

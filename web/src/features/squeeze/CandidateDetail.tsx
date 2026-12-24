@@ -2,15 +2,12 @@ import { CrossTag, StageBadge } from "../../components/badges.tsx";
 import type { SqueezeCandidate, SqueezeRules } from "../../contract/index.ts";
 import { FACTOR_KEYS } from "../../contract/index.ts";
 import { fmtDateTime, fmtRatio } from "../../lib/format.ts";
+import { stageLabel } from "./stageLabel.ts";
 
 export interface CandidateDetailProps {
   readonly candidate: SqueezeCandidate;
   readonly rules: SqueezeRules;
   readonly colSpan: number;
-}
-
-function stageLabel(rules: SqueezeRules, code: string): string {
-  return rules.stages.find((stage) => stage.code === code)?.label ?? code;
 }
 
 function Peer({ candidate, rules }: Omit<CandidateDetailProps, "colSpan">) {

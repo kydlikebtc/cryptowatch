@@ -99,6 +99,13 @@
   box-shadow: var(--focus);
 }
 
+/* 在当前阶段停留多久：跟在阶段徽标后面的小字 */
+.stay {
+  margin-left: 0.4rem;
+  color: var(--text-3);
+  font-size: 0.82em;
+}
+
 /* ---------- 总分与因子条 ---------- */
 .scorecell {
   display: inline-grid;
@@ -229,6 +236,26 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.3rem 0.9rem;
+}
+
+/* ---------- 阶段事后表现 ---------- */
+.stageperf {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.stack > .stageperf {
+  justify-self: stretch;
+}
+.stageperf > .tblwrap {
+  justify-self: stretch;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.stageperf > .panel__note {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 /* ---------- 排行榜 ---------- */

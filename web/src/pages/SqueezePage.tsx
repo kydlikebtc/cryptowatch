@@ -2,9 +2,11 @@ import { useBlock } from "../app/hooks.ts";
 import { useServices } from "../app/servicesContext.ts";
 import { StateView } from "../components/StateView.tsx";
 import { APP_CONFIG } from "../config.ts";
+import { ReplayEntry } from "../features/replay/ReplayEntry.tsx";
 import { useReplaying } from "../features/replay/replayContext.ts";
 import { SqueezeView } from "../features/squeeze/SqueezeView.tsx";
 
+/** 还没有榜单可看时的页面骨架。回放入口照样在：归档里可能有以前的榜单。 */
 function Shell({ children }: { readonly children: React.ReactNode }) {
   return (
     <div className="page">
@@ -13,6 +15,7 @@ function Shell({ children }: { readonly children: React.ReactNode }) {
           <h1 className="pagehead__title">妖币雷达</h1>
           <p className="pagehead__sub">{APP_CONFIG.productTagline}</p>
         </div>
+        <ReplayEntry />
       </div>
       {children}
     </div>

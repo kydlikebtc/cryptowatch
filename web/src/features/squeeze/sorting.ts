@@ -1,26 +1,29 @@
 import { STAGE_CODES } from "../../contract/index.ts";
 import type { SqueezeCandidate } from "../../contract/index.ts";
 
-export type SortKey =
-  | "sym"
-  | "stage_code"
-  | "squeeze_score"
-  | "price"
-  | "chg_4h_pct"
-  | "chg_24h_pct"
-  | "vol_24h_m"
-  | "oi_m"
-  | "oi_vol_ratio"
-  | "doi_24h_pct"
-  | "doi_48h_pct"
-  | "funding_pct"
-  | "basis_pct"
-  | "ls_div"
-  | "taker_bs"
-  | "dd_7d_pct"
-  | "max_3d_30d_pct";
+export const SORT_KEYS = [
+  "sym",
+  "stage_code",
+  "squeeze_score",
+  "price",
+  "chg_4h_pct",
+  "chg_24h_pct",
+  "vol_24h_m",
+  "oi_m",
+  "oi_vol_ratio",
+  "doi_24h_pct",
+  "doi_48h_pct",
+  "funding_pct",
+  "basis_pct",
+  "ls_div",
+  "taker_bs",
+  "dd_7d_pct",
+  "max_3d_30d_pct",
+] as const satisfies readonly (keyof SqueezeCandidate)[];
+export type SortKey = (typeof SORT_KEYS)[number];
 
-export type SortDir = "asc" | "desc";
+export const SORT_DIRS = ["asc", "desc"] as const;
+export type SortDir = (typeof SORT_DIRS)[number];
 
 export interface SortState {
   readonly key: SortKey;

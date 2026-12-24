@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { SqueezeCandidate } from "../../contract/index.ts";
-import { squeezeFixture } from "../../test/fixtures.ts";
-import { DEFAULT_FILTER, filterCandidates, isFilterActive } from "./filters.ts";
+import { parseEnvelope } from "../../contract/index.ts";
+import { rawLegacyFixture, squeezeFixture } from "../../test/fixtures.ts";
+import { DEFAULT_FILTER, filterCandidates, isFilterActive, knowsHits, withoutHit } from "./filters.ts";
 import { computeKpis } from "./kpis.ts";
 import { topOiSurge, topPowderKegs } from "./rankings.ts";
 import { DEFAULT_SORT, nextSort, sortCandidates } from "./sorting.ts";
@@ -77,6 +78,26 @@ describe("filterCandidates", () => {
       "binance:ZEPH",
       "okx:ZEPH",
     ]);
+  });
+
+  it("按命中条件：只留命中这一项的标的", () => {
+    const filter = { ...DEFAULT_FILTER, hit: "f4.basis" };
+    const rows = filterCandidates(all, filter);
+    expect(ids(rows)).toEqual(["binance:ZEPH", "okx:ZEPH", "binance:LUMO", "okx:LUMO", "binance:EMBER"]);
+    expect(isFilterActive(filter)).toBe(true);
+    expect(filterCandidates(all, { ...filter, exchange: "okx" })).toHaveLength(2);
+  });
+
+  it("旧快照没有结构化的命中条件：能认出来，并只去掉这一项筛选", () => {
+    const legacy = parseEnvelope("squeeze", rawLegacyFixture("squeeze-1.0")).payload.candidates;
+    expect(knowsHits(all)).toBe(true);
+    expect(knowsHits([])).toBe(true);
+    expect(knowsHits(legacy)).toBe(false);
+    // 总分为 0 的标的本来就没有命中项，不能据此当成旧快照。
+    expect(knowsHits([{ ...all[0]!, squeeze_score: 0, trigger_hits: [] }])).toBe(true);
+    const filter = { ...DEFAULT_FILTER, exchange: "okx", hit: "f4.basis" } as const;
+    expect(withoutHit(filter)).toEqual({ ...DEFAULT_FILTER, exchange: "okx" });
+    expect(filterCandidates(legacy, withoutHit(filter))).toHaveLength(8);
   });
 
   it("条件叠加，并能识别筛选是否生效", () => {

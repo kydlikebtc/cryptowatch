@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
+import { expectNoSideScroll } from "./p4Page.ts";
 import { FIXTURES_DIR, listSessionIds, relayAdmin, replayFixtures, stackFromEnv } from "./stack.ts";
 
 /** 夹具节奏 600s：延迟阈值 1.5× = 900s，过期阈值 3× = 1800s；取两个阈值之间与之上的年龄。 */
@@ -21,6 +22,11 @@ const ALERT_TIMEOUT_MS = 30_000;
 /** 大于中继的活跃刷新节流（e2e 栈里是 1s），保证「最久未活跃」可区分。 */
 const IDLE_GAP_MS = 2_500;
 const DEVICES_TITLE = "当前在线设备数 / 设备上限";
+/** 命中条件筛选里的一项，写法由规则阈值生成（f4.basis）。 */
+const BASIS_HIT = "基差 ≤ −0.35%";
+/** 回放用的旧快照的年龄，秒。 */
+const REPLAY_AGE_S = 300;
+const NARROW_VIEWPORT = { width: 390, height: 844 } as const;
 
 const { code, env } = stackFromEnv();
 
@@ -181,6 +187,76 @@ test("停止推送后出现「数据延迟」「数据过期」告警，恢复�
   await replayFixtures(env);
   await expect(banner).not.toContainText("数据过期", { timeout: ALERT_TIMEOUT_MS });
   await expect(banner).not.toContainText("数据延迟");
+
+  await logout(page);
+});
+
+test("筛选跨刷新仍在：总榜写明隐藏了几个，一键清掉；搜索框不记", async ({ page }) => {
+  await loginWithForm(page);
+  const total = FIXTURE.payload.candidates.length;
+  const board = page.getByRole("region", { name: "筛选总榜" });
+  const hit = board.getByRole("combobox", { name: "命中条件" });
+  await board.getByRole("searchbox").fill(firstSym());
+  await hit.selectOption({ label: BASIS_HIT });
+  await board.getByRole("searchbox").fill("");
+  await expect(board).toContainText(/筛选隐藏了 \d+ 个/);
+
+  await page.reload();
+  await expect(hit.locator("option:checked")).toHaveText(BASIS_HIT);
+  await expect(board.getByRole("searchbox")).toHaveValue("");
+  await expect(board).toContainText(/筛选隐藏了 \d+ 个/);
+
+  await board.getByRole("button", { name: "清除筛选" }).click();
+  await expect(board).toContainText(`${total} / ${total}`);
+  await expect(board).not.toContainText("筛选隐藏了");
+  await page.reload();
+  await expect(board).toContainText(`${total} / ${total}`);
+
+  await logout(page);
+});
+
+test("妖币页写明停留多久、由哪个阶段进入、窗口为什么没有收益，阶段表现可切统计期", async ({ page }) => {
+  await replayFixtures(env);
+  await loginWithForm(page);
+  const board = page.getByRole("region", { name: "筛选总榜" });
+  await expect(board.getByText(/^已 \d+ (分钟|小时|天)$/).first()).toBeVisible();
+
+  const review = page.getByRole("region", { name: "复盘与规则" });
+  await expect(review.getByText(/^由.+进入$/).first()).toBeVisible();
+  await expect(review.getByText("未到期").first()).toBeVisible();
+  await expect(review.getByText("无法回填").first()).toBeVisible();
+  await expect(review.getByText("样本不足").first()).toBeVisible();
+  await review.getByText("近 7 日", { exact: true }).click();
+  await expect(review.getByRole("radio", { name: "近 7 日", exact: true })).toBeChecked();
+  await expect(review.getByRole("table", { name: "近 7 日阶段表现" })).toBeVisible();
+
+  await logout(page);
+});
+
+test("从妖币页页头进入回放：地址带时刻、横幅说明，回到实时后重新接上推送", async ({ page }, testInfo) => {
+  // 进入回放时时刻向下取整到分钟，先归档一份几分钟前的，保证那一刻有快照可看。
+  await replayFixtures(env, REPLAY_AGE_S);
+  await replayFixtures(env);
+  await loginWithForm(page);
+
+  await page.getByRole("button", { name: "回放", exact: true }).click();
+  await expect(page).toHaveURL(/\/squeeze\?at=\d+$/);
+  const bar = page.getByRole("region", { name: "历史回放" });
+  await expect(bar).toContainText("回放中");
+  await expect(page.getByRole("link", { name: firstSym(), exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "回放", exact: true })).toHaveCount(0);
+
+  await page.screenshot({ path: testInfo.outputPath("squeeze-replay-wide.png") });
+  await page.setViewportSize(NARROW_VIEWPORT);
+  await expectNoSideScroll(page);
+  await page.screenshot({ path: testInfo.outputPath("squeeze-replay-390.png") });
+
+  const requested: string[] = [];
+  page.on("request", (request) => requested.push(new URL(request.url()).pathname));
+  await bar.getByRole("button", { name: "回到实时" }).click();
+  await expect(bar).toHaveCount(0);
+  await expectSqueezeData(page);
+  await expect.poll(() => requested.some((name) => name.startsWith("/api/stream"))).toBe(true);
 
   await logout(page);
 });

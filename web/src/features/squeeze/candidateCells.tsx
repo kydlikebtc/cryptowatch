@@ -1,7 +1,24 @@
+import { StageBadge } from "../../components/badges.tsx";
 import { Num } from "../../components/Num.tsx";
 import type { SqueezeCandidate, SqueezeRules } from "../../contract/index.ts";
-import { fmtFunding, toneOf } from "../../lib/format.ts";
+import { fmtDateTime, fmtFunding, toneOf } from "../../lib/format.ts";
 import { FactorBar } from "./FactorBar.tsx";
+import { stageStay } from "./stageStay.ts";
+
+/** 阶段徽标，后面写停留了多久；旧快照或没有记录时只有徽标。 */
+export function StageCell({ c }: { readonly c: SqueezeCandidate }) {
+  const stay = stageStay(c);
+  return (
+    <>
+      <StageBadge code={c.stage_code} label={c.stage_label} />
+      {stay === null ? null : (
+        <span className="stay" title={`${fmtDateTime(c.stage_entered_ms)} 起处于「${c.stage_label}」`}>
+          {stay}
+        </span>
+      )}
+    </>
+  );
+}
 
 /** 分数档位只用于着色：达到潜伏线为高，达到入榜线为中。阈值来自规则。 */
 function scoreTier(score: number, rules: SqueezeRules): "hi" | "mid" | "lo" {

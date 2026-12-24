@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { squeezeFixture } from "../../test/fixtures.ts";
-import { describeFactors, describePrefilter, describeSignals } from "./ruleText.ts";
+import { HIT_CODES, parseEnvelope } from "../../contract/index.ts";
+import { rawLegacyFixture, squeezeFixture } from "../../test/fixtures.ts";
+import { describeFactors, describeHits, describePrefilter, describeSignals } from "./ruleText.ts";
 
 const rules = squeezeFixture().payload.rules;
+const legacyRules = parseEnvelope("squeeze", rawLegacyFixture("squeeze-1.0")).payload.rules;
 
 describe("describeFactors", () => {
   const factors = describeFactors(rules.factors);
@@ -54,13 +56,51 @@ describe("describePrefilter / describeSignals", () => {
     expect(lines).not.toContain("无现货");
   });
 
-  it("信号与归因参数", () => {
+  it("现行规则：只在进入阶段时记，写明中断容忍期与冷却期；统计周期取自规则", () => {
     expect(describeSignals(rules.signals)).toEqual([
-      "同一标的同一阶段 6 小时内不重复记录",
+      "只在标的进入非观察阶段时记一条，停留期间不重复记",
+      "中断不超过 30 分钟仍算连续停留，不算重新进入",
+      "距同一标的同一阶段的上一条不满 6 小时，再次进入也不记（压住来回抖动）",
+      "归因窗口：+4h / +24h / +48h / +72h",
+      "窗口结束 15 分钟后才回填，只用已收盘的 15 分钟 K 线",
+      "K 线覆盖率低于 90% 不回填",
+      "阶段表现统计近 7 日 / 近 90 日，只算当前规则版本；最多展示最近 200 条信号",
+    ]);
+  });
+
+  it("没有容忍期或冷却期时不写那一句", () => {
+    const lines = describeSignals({ ...rules.signals, stage_gap_min: 0, cooldown_h: 0 });
+    expect(lines[0]).toBe("只在标的进入非观察阶段时记一条，停留期间不重复记");
+    expect(lines[1]).toBe("归因窗口：+4h / +24h / +48h / +72h");
+  });
+
+  it("旧快照的规则：停留时过了冷却期会再记一条，统计只有一个周期", () => {
+    expect(describeSignals(legacyRules.signals)).toEqual([
+      "同一标的同一阶段 6 小时内不重复记录，停留更久会再记一条",
       "归因窗口：+4h / +24h / +48h / +72h",
       "窗口结束 15 分钟后才回填，只用已收盘的 15 分钟 K 线",
       "K 线覆盖率低于 90% 不回填",
       "阶段统计取近 7 日；最多展示最近 200 条信号",
+    ]);
+  });
+});
+
+describe("describeHits", () => {
+  it("按因子分组列出全部命中条件，门槛取最宽的一档", () => {
+    const groups = describeHits(rules.factors);
+    expect(groups.map((group) => group.label)).toEqual(describeFactors(rules.factors).map((factor) => factor.label));
+    expect(groups.flatMap((group) => group.hits.map((hit) => hit.code))).toEqual([...HIT_CODES]);
+    expect(groups.flatMap((group) => group.hits.map((hit) => hit.text))).toEqual([
+      "无现货",
+      "费率 1h / 4h 一结",
+      "OI ÷ 成交额 < 0.4",
+      "OI 增幅 ≥ 10%",
+      "费率 ≤ −0.005%",
+      "基差 ≤ −0.35%",
+      "大户 ÷ 全体 ≥ 1.3",
+      "全体多空比 < 0.95",
+      "3 日涨幅 ≥ 45%",
+      "7 日回撤 −45% ~ −10%",
     ]);
   });
 });

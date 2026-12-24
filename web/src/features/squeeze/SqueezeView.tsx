@@ -6,6 +6,7 @@ import { Tabs } from "../../components/Tabs.tsx";
 import { APP_CONFIG } from "../../config.ts";
 import type { SqueezeEnvelope } from "../../contract/index.ts";
 import { fmtAge, fmtTime } from "../../lib/format.ts";
+import { ReplayEntry } from "../replay/ReplayEntry.tsx";
 import { CandidateBoard } from "./CandidateBoard.tsx";
 import { DualPanel } from "./DualPanel.tsx";
 import { KpiStrip } from "./KpiStrip.tsx";
@@ -58,6 +59,7 @@ function PageHeader({ envelope }: { readonly envelope: SqueezeEnvelope }) {
           <dd className="num">{run.id}</dd>
         </div>
       </dl>
+      <ReplayEntry />
       <RunErrors errors={run.errors} />
     </div>
   );

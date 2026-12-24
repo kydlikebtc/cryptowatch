@@ -1,4 +1,4 @@
-import type { FactorKey, FactorRules, ScoreTier, SqueezeRules } from "../../contract/index.ts";
+import type { FactorKey, FactorRules, HitCode, ScoreTier, SqueezeRules } from "../../contract/index.ts";
 import { fmtUsdM } from "../../lib/format.ts";
 
 /** 把服务端下发的规则翻译成可读的中文条目。全部由数据生成，不写死任何阈值。 */
@@ -121,12 +121,78 @@ export function describePrefilter(rule: SqueezeRules["prefilter"]): readonly str
   ];
 }
 
+export interface HitText {
+  readonly code: HitCode;
+  readonly text: string;
+}
+export interface HitGroup {
+  /** 所属因子的名称。 */
+  readonly label: string;
+  readonly hits: readonly HitText[];
+}
+
+/** 最宽的一档：命中任何一档都算命中这一项。分档按从严到宽排列。 */
+function loosest(tiers: readonly ScoreTier[]): string {
+  return n(tiers.at(-1)?.threshold ?? 0);
+}
+
+/** 全部命中条件，按因子分组；门槛取自规则。 */
+export function describeHits(factors: FactorRules): readonly HitGroup[] {
+  const { f1: structure, f2: turnover, f3: oi, f4: funding, f5: chips, f6: gene } = factors;
+  const intervals = structure.interval_scores.map((s) => `${s.interval_h}h`).join(" / ");
+  const drawdown = `${n(gene.dd_7d_min_pct)}% ~ ${n(gene.dd_7d_max_pct)}%`;
+  const group = (label: string, ...hits: readonly (readonly [HitCode, string])[]): HitGroup => ({
+    label,
+    hits: hits.map(([code, text]) => ({ code, text })),
+  });
+  return [
+    group(structure.label, ["f1.no_spot", "无现货"], ["f1.interval", `费率 ${intervals} 一结`]),
+    group(turnover.label, ["f2.ratio", `OI ÷ 成交额 < ${loosest(turnover.ratio_lt)}`]),
+    group(oi.label, ["f3.doi", `OI 增幅 ≥ ${loosest(oi.doi_gte)}%`]),
+    group(
+      funding.label,
+      ["f4.funding", `费率 ≤ ${loosest(funding.funding_lte)}%`],
+      ["f4.basis", `基差 ≤ ${n(funding.basis_lte_pct)}%`],
+    ),
+    group(
+      chips.label,
+      ["f5.ls_div", `大户 ÷ 全体 ≥ ${loosest(chips.ls_div_gte)}`],
+      ["f5.glb_ls", `全体多空比 < ${n(chips.glb_ls_lt)}`],
+    ),
+    group(
+      gene.label,
+      ["f6.max_3d", `3 日涨幅 ≥ ${loosest(gene.max_3d_gte)}%`],
+      ["f6.dd_7d", `7 日回撤 ${drawdown}`],
+    ),
+  ];
+}
+
+/** 什么时候记一条信号：现行规则只在进入阶段时记，旧规则停留时过了冷却期会再记。 */
+function recordingLines(rule: SqueezeRules["signals"]): readonly string[] {
+  const cooldown = n(rule.cooldown_h);
+  if (rule.repeat_in_stage) return [`同一标的同一阶段 ${cooldown} 小时内不重复记录，停留更久会再记一条`];
+  return [
+    "只在标的进入非观察阶段时记一条，停留期间不重复记",
+    ...(rule.stage_gap_min > 0 ? [`中断不超过 ${rule.stage_gap_min} 分钟仍算连续停留，不算重新进入`] : []),
+    ...(rule.cooldown_h > 0
+      ? [`距同一标的同一阶段的上一条不满 ${cooldown} 小时，再次进入也不记（压住来回抖动）`]
+      : []),
+  ];
+}
+
+function statsLine(rule: SqueezeRules["signals"]): string {
+  const rows = `最多展示最近 ${rule.max_rows} 条信号`;
+  if (rule.perf_periods_d.length === 0) return `阶段统计取近 ${rule.stats_days} 日；${rows}`;
+  const periods = rule.perf_periods_d.map((days) => `近 ${days} 日`).join(" / ");
+  return `阶段表现统计${periods}，只算当前规则版本；${rows}`;
+}
+
 export function describeSignals(rule: SqueezeRules["signals"]): readonly string[] {
   return [
-    `同一标的同一阶段 ${n(rule.cooldown_h)} 小时内不重复记录`,
+    ...recordingLines(rule),
     `归因窗口：${rule.windows_h.map((h) => `+${h}h`).join(" / ")}`,
     `窗口结束 ${rule.settle_delay_min} 分钟后才回填，只用已收盘的 15 分钟 K 线`,
     `K 线覆盖率低于 ${n(rule.min_kline_coverage_pct)}% 不回填`,
-    `阶段统计取近 ${rule.stats_days} 日；最多展示最近 ${rule.max_rows} 条信号`,
+    statsLine(rule),
   ];
 }
