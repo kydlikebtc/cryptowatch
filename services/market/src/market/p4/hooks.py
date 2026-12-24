@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from common.logging import get_logger
 from contract import BLOCK_SPECS
+from contract.macro import MacroEvent
 from market.p4.api import (
     EXTRA_BLOCKS,
     PATCHED_BLOCKS,
@@ -28,6 +29,7 @@ from market.p4.api import (
     P4Job,
     P4Outputs,
 )
+from market.p4.macro_watch import MacroWatch
 from market.p4.scheduler import SourceScheduler
 from netkit import SourceHealth
 from quant.series import SeriesReader
@@ -91,18 +93,21 @@ class P4Runtime:
         jobs: Sequence[P4Job],
         make_deps: Callable[[int], P4Deps],
         monotonic: Callable[[], float] = time.monotonic,
+        macro_watch: MacroWatch | None = None,
     ) -> None:
         """
         Args:
             feeds: （名字, 记录器），按顺序在任务之前跑。
             jobs: 按固定顺序登记的任务。
             make_deps: 本轮时刻 → 任务依赖；每轮调用一次，读取器因此每轮是新的一份快照。
+            macro_watch: 记住日历事件的地方（宏观哨兵用）；None 表示不记。
         """
         self._scheduler = scheduler
         self._feeds = tuple(feeds)
         self._jobs = tuple(jobs)
         self._make_deps = make_deps
         self._monotonic = monotonic
+        self._macro_watch = macro_watch
         self._unsent: dict[str, _Extra] = {}
 
     async def collect(self, now_ms: int) -> None:
@@ -128,6 +133,10 @@ class P4Runtime:
     def health(self) -> tuple[SourceHealth, ...]:
         """P4 各采集源的健康。"""
         return self._scheduler.health()
+
+    def macro_events(self) -> tuple[MacroEvent, ...] | None:
+        """日历上的事件（含刚过去不到一天的）；还没出过带日程的宏观块为 None。"""
+        return None if self._macro_watch is None else self._macro_watch.events
 
     async def aclose(self) -> None:
         """停掉后台采集、释放连接；可重复调用。"""
@@ -163,6 +172,7 @@ class P4Runtime:
             ran.append(job.name)
             patched = {**patched, **accepted[0]}
             self._unsent = {**self._unsent, **accepted[1]}
+        self._note_macro(patched.get("macro", ctx.blocks.get("macro")), ctx.now_ms, failed)
         _log.info(
             "p4_cycle_done", now_ms=ctx.now_ms, written=written, ran=ran, failed=failed,
             patched=sorted(patched), extra=sorted(self._unsent),
@@ -174,6 +184,12 @@ class P4Runtime:
             cadences=MappingProxyType({n: e.cadence_s for n, e in self._unsent.items()}),
             failed=tuple(failed),
         )
+
+    def _note_macro(self, block: BaseModel | None, now_ms: int, failed: list[str]) -> None:
+        """把本轮要发布的宏观块记进日历记忆；P2 在 P4 之前跑，下一轮才用得上。"""
+        watch = self._macro_watch
+        if watch is not None:
+            self._guard("macro_watch", lambda: watch.note(block, now_ms), failed)
 
     @staticmethod
     def _job(

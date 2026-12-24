@@ -42,7 +42,7 @@ from market.runtime.p2.runner import RoundResult, Runner, step_times, walk
 from market.runtime.p2.states import P2States, init_states
 from market.runtime.tuning import HOUR_MS, MINUTE_MS, Tuning
 from market.sentinel.registry import Registry
-from market.sentinel.types import EngineCfg
+from market.sentinel.types import DataKind, EngineCfg
 
 __all__ = ["HistoryReplayError", "ReplayWindow", "run_history_replay", "starved_rules"]
 
@@ -236,6 +236,11 @@ class _Totals:
         }
 
 
+def _skipped(calcs: Calcs, available: frozenset[DataKind]) -> tuple[str, ...]:
+    """这一步因缺数据而没求值的规则；宏观哨兵那一组恒在其中（经济日历没有历史）。"""
+    return (*calcs.registry.skipped(available), *calcs.macro_registry.skipped(available))
+
+
 def run_history_replay(
     store: Store, calcs: Calcs, rules: StructureRules, cfg: EngineCfg, symbol: str,
     window: ReplayWindow, tuning: Tuning, out: TextIO,
@@ -265,7 +270,7 @@ def run_history_replay(
         if not emit:
             continue
         totals.steps += 1
-        totals.skipped.update(calcs.registry.skipped(result.snapshot.available))
+        totals.skipped.update(_skipped(calcs, result.snapshot.available))
         for event in result.events:
             totals.by_rule[event.rule_id] += 1
             totals.by_cat[event.cat] += 1

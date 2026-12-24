@@ -38,6 +38,7 @@ def test_all_channels_configured_and_secrets_hidden(env: pytest.MonkeyPatch) -> 
     env.setenv("NOTIFY_MIN_SEVERITY", "alert")
     env.setenv("MARKET_STRUCTURE_RULES_PATH", "rules/structure.json")
     env.setenv("MARKET_SENTINEL_RULES_PATH", "rules/sentinels.json")
+    env.setenv("MARKET_MACRO_SENTINEL_RULES_PATH", "rules/macro.json")
     env.setenv("MARKET_PIVOTS_INTERVAL_S", "600")
     s = load_settings()
     assert s.notify_channels() == ("telegram", "feishu", "wecom")
@@ -50,6 +51,7 @@ def test_all_channels_configured_and_secrets_hidden(env: pytest.MonkeyPatch) -> 
         assert secret not in text
     assert s.structure_rules_path == Path("rules/structure.json")
     assert s.sentinel_rules_path == Path("rules/sentinels.json")
+    assert s.macro_sentinel_rules_path == Path("rules/macro.json")
     assert s.pivots_interval_s == 600
 
 
@@ -57,12 +59,14 @@ def test_blank_values_disable_the_channel(env: pytest.MonkeyPatch) -> None:
     for name in (
         "NOTIFY_TELEGRAM_BOT_TOKEN", "NOTIFY_TELEGRAM_CHAT_ID", "NOTIFY_FEISHU_WEBHOOK",
         "NOTIFY_FEISHU_SECRET", "NOTIFY_WECOM_WEBHOOK", "MARKET_STRUCTURE_RULES_PATH",
+        "MARKET_MACRO_SENTINEL_RULES_PATH",
     ):  # fmt: skip
         env.setenv(name, "  ")
     env.setenv("NOTIFY_WECOM_WEBHOOK", FAKE_HOOK)
     s = load_settings()
     assert s.notify_channels() == ("wecom",)
     assert s.structure_rules_path is None
+    assert s.macro_sentinel_rules_path is None
 
 
 @pytest.mark.parametrize(

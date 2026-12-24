@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Final
 
 from contract import BasisAlert, DevState, PivotKind, PivotLevelName, VolTag
+from contract.macro import MacroEventKind
 from market.domain import Venue
 from market.domain_p2 import (
     DivergenceKind,
@@ -37,6 +38,7 @@ __all__ = [
     "BASIS_ALERT_LABELS",
     "DEV_STATE_PHRASES",
     "DIVERGENCE_LABELS",
+    "MACRO_KIND_LABELS",
     "PIVOT_KIND_LABELS",
     "PIVOT_LEVEL_LABELS",
     "TF_LABELS",
@@ -113,3 +115,14 @@ VENUE_LABELS: Final[Mapping[Venue, str]] = MappingProxyType(
 BASIS_ALERT_LABELS: Final[Mapping[BasisAlert, str]] = MappingProxyType(
     {"none": "正常", "regular": "常规档", "super": "极端档"}
 )
+MACRO_KIND_LABELS: Final[Mapping[MacroEventKind, str]] = MappingProxyType(
+    {
+        "fomc": "议息会议声明",
+        "cpi": "CPI",
+        "nfp": "非农",
+        "pce": "PCE",
+        "ppi": "PPI",
+        "gdp": "GDP",
+    }
+)
+"""宏观事件的短名（标题里用；要点里写日历给的全名）。"""

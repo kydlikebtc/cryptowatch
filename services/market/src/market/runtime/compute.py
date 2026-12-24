@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from common.logging import get_logger
 from contract import DerivativesBlock, LadderBlock, MarketBlock, OptionsBlock, StructureBlock
+from contract.macro import MacroEvent
 from market.calc.basis import basis_info
 from market.calc.flow import flow_windows
 from market.calc.funding import funding_rows
@@ -61,6 +62,7 @@ class ComputeRequest:
         macro_error: 本轮宏观采集失败的原因；成功或未采集为 None。
         over_budget: 返回 True 表示本轮时间预算已用完。
         p2: 一轮 P2（`P2Pipeline.run`）；没接 P2 为 None。
+        macro_events: 经济日历上的事件（P4 记着的，宏观哨兵用）；没有为 None。
     """
 
     live_price: LastPrice | None
@@ -72,6 +74,7 @@ class ComputeRequest:
     macro_error: str | None
     over_budget: Callable[[], bool]
     p2: Callable[[P2Inputs], P2Result] | None = None
+    macro_events: tuple[MacroEvent, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +192,7 @@ class _Run:
             options=options,
             options_fresh=request.with_options and "options" in self._blocks,
             health=tuple(request.health),
+            macro_events=request.macro_events,
         )
         try:
             result = request.p2(inputs)

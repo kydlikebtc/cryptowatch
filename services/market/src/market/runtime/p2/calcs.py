@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from contract import (
@@ -60,6 +60,7 @@ class Calcs:
         evaluate_rules / run_engine / build_sentinels_block: `sentinel.engine`。
         context_line: `sentinel.context.context_line`。
         registry: 规则注册表（回放用它列出因缺数据而跳过的规则）。
+        macro_registry: 宏观哨兵那一组的注册表（另一份规则文件、另一个规则版本）；缺省为空。
     """
 
     init_box: Callable[[str, StructureRules], BoxStates]
@@ -88,6 +89,7 @@ class Calcs:
     build_sentinels_block: Callable[[Sequence[SentinelEvent], int, EngineCfg], SentinelsBlock]
     context_line: Callable[[Snapshot], str | None]
     registry: Registry
+    macro_registry: Registry = field(default_factory=lambda: Registry(()))
 
 
 def default_calcs() -> Calcs:
@@ -99,6 +101,7 @@ def default_calcs() -> Calcs:
     from market.calc import divergence, pivots, structure, traps, vp, wave
     from market.calc import range as range_calc
     from market.sentinel import context, engine
+    from market.sentinel.macro_registry import macro_registry
     from market.sentinel.registry import default_registry
 
     return Calcs(
@@ -119,4 +122,5 @@ def default_calcs() -> Calcs:
         build_sentinels_block=engine.build_sentinels_block,
         context_line=context.context_line,
         registry=default_registry(),
+        macro_registry=macro_registry(),
     )

@@ -153,6 +153,11 @@ class Settings(BaseSettings):
         validation_alias="MARKET_SENTINEL_RULES_PATH",
         description="哨兵规则文件；缺省用包内的 sentinels_v1.json",
     )
+    macro_sentinel_rules_path: Path | None = Field(
+        None,
+        validation_alias="MARKET_MACRO_SENTINEL_RULES_PATH",
+        description="宏观事件哨兵的规则文件；缺省用包内的 macro_sentinels_v1.json",
+    )
     pivots_interval_s: Annotated[int, Field(gt=0)] = Field(
         900, validation_alias="MARKET_PIVOTS_INTERVAL_S", description="pivots 块的发布周期"
     )
@@ -349,6 +354,7 @@ class Settings(BaseSettings):
         "status_path",
         "structure_rules_path",
         "sentinel_rules_path",
+        "macro_sentinel_rules_path",
         "notify_telegram_bot_token",
         "notify_telegram_chat_id",
         "notify_feishu_webhook",

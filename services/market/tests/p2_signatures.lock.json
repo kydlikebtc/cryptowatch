@@ -535,7 +535,8 @@
      "liq: tuple[LiqBucket, ...] = ()",
      "expiry_stats_prev: tuple[ExpiryStat, ...] = ()",
      "health: tuple[SourceHealth, ...] = ()",
-     "ended_breakouts: tuple[EndedBreakout, ...] = ()"
+     "ended_breakouts: tuple[EndedBreakout, ...] = ()",
+     "macro: MacroFacts | None = None"
     ],
     "methods": {}
    }

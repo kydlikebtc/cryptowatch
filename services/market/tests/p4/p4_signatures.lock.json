@@ -18,17 +18,19 @@
         "alongside": "async (self, collecting: 'Awaitable[T]', now_ms: 'int') -> 'T'",
         "augment": "async (self, now_ms: 'int', blocks: 'Mapping[str, Any]', p2: 'P2Result | None') -> 'dict[str, Any]'",
         "cadence_s": "(self, name: 'str', default_s: 'int') -> 'int'",
-        "health": "(self) -> 'tuple[SourceHealth, ...]'"
+        "health": "(self) -> 'tuple[SourceHealth, ...]'",
+        "macro_events": "(self) -> 'tuple[MacroEvent, ...] | None'"
       }
     },
     "P4Runtime": {
       "attributes": {},
       "methods": {
-        "__init__": "(self, *, scheduler: 'SourceScheduler', feeds: 'Sequence[tuple[str, Feed]]', jobs: 'Sequence[P4Job]', make_deps: 'Callable[[int], P4Deps]', monotonic: 'Callable[[], float]' = <built-in function monotonic>) -> 'None'",
+        "__init__": "(self, *, scheduler: 'SourceScheduler', feeds: 'Sequence[tuple[str, Feed]]', jobs: 'Sequence[P4Job]', make_deps: 'Callable[[int], P4Deps]', monotonic: 'Callable[[], float]' = <built-in function monotonic>, macro_watch: 'MacroWatch | None' = None) -> 'None'",
         "aclose": "async (self) -> 'None'",
         "after_publish": "(self, published: 'bool') -> 'None'",
         "collect": "async (self, now_ms: 'int') -> 'None'",
         "health": "(self) -> 'tuple[SourceHealth, ...]'",
+        "macro_events": "(self) -> 'tuple[MacroEvent, ...] | None'",
         "on_cycle": "(self, ctx: 'CycleCtx') -> 'P4Outputs'"
       }
     },

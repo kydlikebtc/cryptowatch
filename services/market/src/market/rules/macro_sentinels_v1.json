@@ -1,0 +1,32 @@
+{
+  "rule_version": "macro-sentinel-rules-v1",
+  "engine": {
+    "max_per_round": 4,
+    "max_per_hour": 8
+  },
+  "rules": {
+    "macro_upcoming": {
+      "enabled": true,
+      "severity": "warn",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "lead_min": 30
+      }
+    },
+    "macro_reaction": {
+      "enabled": true,
+      "severity": "info",
+      "dedup_s": 86400,
+      "cooldown_s": 0,
+      "notify": true,
+      "params": {
+        "settle_min": 15,
+        "max_late_min": 60,
+        "base_days": 30,
+        "min_base_days": 5
+      }
+    }
+  }
+}

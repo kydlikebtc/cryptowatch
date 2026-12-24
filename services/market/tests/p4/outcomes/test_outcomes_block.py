@@ -96,6 +96,22 @@ def test_only_the_current_rule_version_is_published_and_never_mixed(rig: Rig) ->
     assert len(rig.registered()) == 2  # 旧版本照样登记，只是不下发
 
 
+def test_macro_rules_are_current_under_their_own_rule_version(rig: Rig) -> None:
+    """宏观哨兵有自己的规则文件：两个现行版本都下发，各记各的；它的旧版本同样不下发。"""
+    macro, retired = "macro-sentinel-rules-v1", "macro-sentinel-rules-v0"
+    rig.repo.insert_sentinel_events([
+        sentinel(T0, "spike"),
+        sentinel(T0 + HOUR, "soon", rule_id="macro_upcoming", rule_version=macro),
+        sentinel(T0 + 2 * HOUR, "done", rule_id="macro_reaction", rule_version=macro),
+        sentinel(T0 + HOUR, "old", rule_id="macro_upcoming", rule_version=retired),
+    ])  # fmt: skip
+    rows = rig.fresh_block(T0 + 3 * HOUR).rows
+    assert {(r.rule_id, r.rule_version, r.n) for r in rows} == {
+        ("price_spike", VERSION, 1), ("macro_upcoming", macro, 1), ("macro_reaction", macro, 1),
+    }  # fmt: skip
+    assert len(rig.registered()) == 4
+
+
 # ---------------------------------------------------------------- 线上与回放分开
 def test_events_rebuilt_from_history_are_replay_samples_not_live_ones(rig: Rig) -> None:
     """重启重建出来的历史事件不是线上真实触发的，不许算进线上那一栏。"""

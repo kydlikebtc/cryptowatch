@@ -140,6 +140,7 @@ def test_real_replay_finds_structure_and_fires_each_structure_rule_once_per_thin
     assert {"liq_burst", "basis_extreme", "maxpain_shift", "data_health"} <= set(
         summary["skipped_rules"]
     )
+    assert {"macro_upcoming", "macro_reaction"} <= set(summary["skipped_rules"])  # 另一份规则文件
     assert set(summary["starved_rules"]) == {"new_trap", "trap_state"}  # 库里没有 OI 历史
     assert summary["boxes"]["1h"]["count"] > 0
 

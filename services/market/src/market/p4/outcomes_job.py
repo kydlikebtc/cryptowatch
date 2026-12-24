@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import asdict, replace
 from typing import Any, Final, Protocol, runtime_checkable
 
@@ -30,6 +30,7 @@ from market.p4.api import NOTHING, CycleCtx, JobResult, P4Deps
 from market.p4.outcomes_baseline import MARKET, VENUE, BaselineLabels, WindowBars, window_bars
 from market.p4.storage import Giveup, P4Store
 from market.ports import Store
+from market.rules.macro_sentinels import load_macro_sentinel_rules
 from market.rules.p2 import load_sentinel_rules
 from quant.asof import AsOf
 from quant.outcomes import (
@@ -87,16 +88,17 @@ class OutcomesJob:
     name = "outcomes"
 
     def __init__(
-        self, store: P4Store, rules: OutcomeRules, sentinel_version: str, *, slack_ms: int
-    ) -> None:
+        self, store: P4Store, rules: OutcomeRules, sentinel_versions: Collection[str], *,
+        slack_ms: int,
+    ) -> None:  # fmt: skip
         """
         Args:
-            sentinel_version: 现行的哨兵规则版本；块里只下发它的统计。
+            sentinel_versions: 现行的哨兵规则版本（每份规则文件一个）；块里只下发它们的统计。
             slack_ms: 到期判断的余量（半个主周期），避免调度抖动让一次出块整整晚一轮。
         """
         self._store = store
         self._rules = rules
-        self._version = sentinel_version
+        self._versions = frozenset(sentinel_versions)
         self._every_ms = _CADENCE_S * _MS_PER_S - slack_ms
         self._baseline = BaselineLabels(store, rules)
         self._next_ms = 0
@@ -197,10 +199,10 @@ class OutcomesJob:
         与重建出来的同 id（id 不含版本），结果混进来就成了同一条事件的两份。
         """
         stored, stored_outcomes = self._store.replay_outcomes()
-        long_events = [event for event in stored if event.rule_version == self._version]
+        long_events = [event for event in stored if event.rule_version in self._versions]
         long_ids = {event.event_id for event in long_events}
         if len(long_events) < len(stored):
-            _log.warning("outcomes_long_replay_outdated", version=self._version,
+            _log.warning("outcomes_long_replay_outdated", versions=sorted(self._versions),
                          skipped=len(stored) - len(long_events), kept=len(long_events))  # fmt: skip
         times = [event.ts_ms for event in long_events]
         kept = [
@@ -222,7 +224,7 @@ class OutcomesJob:
             for h in self._rules.windows_h
         }
         events = [e for e in self._store.outcome_events(0, now_ms + 1)
-                  if e.rule_version == self._version]  # fmt: skip
+                  if e.rule_version in self._versions]  # fmt: skip
         live = [event for event in events if event.event_id not in rebuilt]
         labels = (
             self._baseline.refresh(read, live[0].ts_ms, now_ms, settled=settled) if live else {}
@@ -286,7 +288,9 @@ def build_job(settings: Settings, store: P4Store) -> OutcomesJob:
     folder = settings.p4_rules_dir
     rules = load_outcome_rules(None if folder is None else folder / DEFAULT_OUTCOMES_FILE)
     _check_contract(rules)
-    version = load_sentinel_rules(settings.sentinel_rules_path).rule_version
-    _log.info("outcomes_job_built", rule_version=rules.rule_version, sentinel_version=version)
+    main = load_sentinel_rules(settings.sentinel_rules_path)
+    macro = load_macro_sentinel_rules(main, settings.macro_sentinel_rules_path)
+    versions = (main.rule_version, macro.rule_version)
+    _log.info("outcomes_job_built", rule_version=rules.rule_version, sentinel_versions=versions)
     slack_ms = settings.interval_s * _MS_PER_S // 2
-    return OutcomesJob(store, rules, version, slack_ms=slack_ms)
+    return OutcomesJob(store, rules, versions, slack_ms=slack_ms)

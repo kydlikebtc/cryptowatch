@@ -24,6 +24,7 @@ from contract import (
 from market.calc.ended import EndedBreakout
 from market.domain import SourceHealth
 from market.domain_p2 import BarAgg, Divergence, ExpiryStat, LiqBucket, Trap
+from market.sentinel.macro_facts import MacroFacts
 from sentinelkit.candidate import Candidate
 from sentinelkit.config import (
     CHANNEL_NAMES,
@@ -56,7 +57,7 @@ __all__ = [
 ]
 
 DataKind = Literal[
-    "structure", "traps", "bars", "liq", "basis", "spot_flow", "options", "health"
+    "structure", "traps", "bars", "liq", "basis", "spot_flow", "options", "health", "macro"
 ]  # fmt: skip
 """规则依赖的数据种类（`RuleSpec.needs`）。`Snapshot.available` 里没有的种类，依赖它的规则本轮跳过：
 
@@ -67,10 +68,11 @@ DataKind = Literal[
 - basis：`derivatives.basis`；
 - spot_flow：现货与永续的 4H 主动净量；
 - options：`options` 块与 `expiry_stats_prev`；
-- health：数据源健康。
+- health：数据源健康；
+- macro：经济日历（P4 出的 macro 块；没接 P4、还没出过块时没有，历史回放里也没有）。
 """
 DATA_KINDS: Final[frozenset[DataKind]] = frozenset(
-    {"structure", "traps", "bars", "liq", "basis", "spot_flow", "options", "health"}
+    {"structure", "traps", "bars", "liq", "basis", "spot_flow", "options", "health", "macro"}
 )
 
 SERIES_PERP_15M: Final = "perp.15m"
@@ -115,6 +117,7 @@ class Snapshot:
         ended_breakouts: **本轮刚结束**的破位跟踪及其最终视图（评审 L-03 后补的可选字段）。
             跟踪结束那一轮 `range_block` 里已经没有这次破位，结束那根 K 线上记下的 TP 命中 /
             破位失败只能从这里读到；只含本轮的，不沿用上一轮。
+        macro: 宏观哨兵的输入（P5 规格 2.5 补的可选字段）；没有日历为 None。
     """
 
     ts_ms: int
@@ -133,6 +136,7 @@ class Snapshot:
     expiry_stats_prev: tuple[ExpiryStat, ...] = ()
     health: tuple[SourceHealth, ...] = ()
     ended_breakouts: tuple[EndedBreakout, ...] = ()
+    macro: MacroFacts | None = None
 
 
 rehome(__name__, Candidate, ChannelCfg, EngineCfg, EngineLimits, NotifyRules, RuleCfg)

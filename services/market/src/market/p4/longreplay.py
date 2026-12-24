@@ -35,6 +35,7 @@ from market.rules.structure_model import StructureRules
 from market.runtime.p2.calcs import Calcs
 from market.runtime.p2.runner import Runner, step_times
 from market.runtime.tuning import MINUTE_MS, Tuning
+from market.sentinel.registry import Registry
 from market.sentinel.types import EngineCfg
 from quant.exchange import (
     EVENTS_FILE,
@@ -147,7 +148,9 @@ def run_long_replay(
     windows = keep_windows(rules.structure, rules.sentinels, rules.tuning)
     frames = LongFrames(series, rules.structure, Freshness.of(rules.tuning), windows)
     runner = Runner(calcs, rules.structure, rules.sentinels, series.symbol)
-    taker, tally, made = RowTaker(rules.structure), KindTally(calcs.registry), _Products()
+    # 宏观哨兵没有历史日历可用，不参与回放，但要列进「没求值的规则」
+    listed = Registry((*calcs.registry.specs, *calcs.macro_registry.specs))
+    taker, tally, made = RowTaker(rules.structure), KindTally(listed), _Products()
     _log.info("long_replay_started", symbol=series.symbol, data_hash=series.data_hash,
               from_ms=times[0], to_ms=times[-1], steps=len(times),
               step_min=rules.tuning.p2_step_min)  # fmt: skip

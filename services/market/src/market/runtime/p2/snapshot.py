@@ -15,6 +15,7 @@ from market.rules.structure_model import StructureRules
 from market.runtime.p2.calcs import Calcs
 from market.runtime.p2.frames import DAY_MS, SPOT, Frame
 from market.runtime.p2.step import StepOutput
+from market.sentinel.macro_facts import MacroFacts
 from market.sentinel.types import (
     SERIES_PERP_1H,
     SERIES_PERP_4H,
@@ -37,7 +38,8 @@ class Extras:
     """`Snapshot` 里不由 P2 计算器产出的部分：线上来自 P1 的块与库；重建 / 回放里没有。
 
     Attributes:
-        kinds: 这些部分实际具备的数据种类（liq / basis / options / health 的子集）。
+        macro: 经济日历与刚公布时刻的行情；没有日历为 None。
+        kinds: 这些部分实际具备的数据种类（liq / basis / options / health / macro 的子集）。
     """
 
     market: MarketBlock | None = None
@@ -46,6 +48,7 @@ class Extras:
     liq: tuple[LiqBucket, ...] = ()
     expiry_stats_prev: tuple[ExpiryStat, ...] = ()
     health: tuple[SourceHealth, ...] = ()
+    macro: MacroFacts | None = None
     kinds: frozenset[DataKind] = frozenset()
 
 
@@ -165,5 +168,6 @@ def build_snapshot(
         expiry_stats_prev=extras.expiry_stats_prev,
         health=extras.health,
         ended_breakouts=out.ended_breakouts,  # 只含本步的，不沿用上一轮
+        macro=extras.macro,
     )
     return replace(snapshot, available=_kinds(snapshot, out, prev) | extras.kinds)

@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from contract.macro import MacroEvent
 from market.p4.hooks import CycleCtx, P4Runtime
 from netkit import SourceHealth
 
@@ -61,6 +62,10 @@ class P4Link:
     def health(self) -> tuple[SourceHealth, ...]:
         """P4 采集源的健康条目。"""
         return () if self._runtime is None else self._runtime.health()
+
+    def macro_events(self) -> tuple[MacroEvent, ...] | None:
+        """日历上的事件（宏观哨兵用）；没接 P4、或还没出过带日程的宏观块为 None。"""
+        return None if self._runtime is None else self._runtime.macro_events()
 
     async def aclose(self) -> None:
         """停掉 P4 的后台采集；可重复调用。"""

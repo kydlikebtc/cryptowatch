@@ -179,6 +179,8 @@ def test_p2_rules_load_from_the_packaged_files(settings: Settings) -> None:
     assert rules.structure.rule_version
     assert rules.sentinels.rule_version
     assert rules.sentinels.engine.retention_days > 0
+    assert rules.macro is not None
+    assert rules.macro.rule_version != rules.sentinels.rule_version
 
 
 def test_default_calcs_is_a_complete_assembly_of_the_real_entry_points() -> None:
@@ -186,7 +188,10 @@ def test_default_calcs_is_a_complete_assembly_of_the_real_entry_points() -> None
     assert isinstance(calcs, Calcs)
     assert len(calcs.registry.specs) > 0
     assert all(callable(getattr(calcs, name)) for name in Calcs.__dataclass_fields__
-               if name != "registry")  # fmt: skip
+               if not name.endswith("registry"))  # fmt: skip
+    macro_ids = {spec.rule_id for spec in calcs.macro_registry.specs}
+    assert macro_ids == {"macro_upcoming", "macro_reaction"}
+    assert not macro_ids & {spec.rule_id for spec in calcs.registry.specs}
 
 
 def test_dispatcher_is_only_built_when_a_channel_is_configured(

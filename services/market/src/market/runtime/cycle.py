@@ -192,6 +192,7 @@ class Service:
             macro_error=macro_error,
             over_budget=lambda: self.monotonic() >= deadline_s,
             p2=None if self.p2 is None else self.p2.pipeline.run,
+            macro_events=self.p4.macro_events(),
         )
 
     def _reader(self, now_ms: int) -> Reader:

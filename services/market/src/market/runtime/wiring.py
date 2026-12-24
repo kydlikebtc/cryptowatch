@@ -176,10 +176,11 @@ def build_price_pump(
 
 @dataclass(frozen=True, slots=True)
 class P2Rules:
-    """P2 的两份规则：结构引擎与哨兵。"""
+    """P2 的规则：结构引擎、哨兵，以及宏观事件哨兵（自己的文件与版本；None 表示不跑）。"""
 
     structure: StructureRules
     sentinels: EngineCfg
+    macro: EngineCfg | None = None
 
 
 def load_p2_rules(settings: Settings) -> P2Rules:
@@ -188,11 +189,14 @@ def load_p2_rules(settings: Settings) -> P2Rules:
     Raises:
         market.rules.RulesError: 文件读不到或内容有误。
     """
+    from market.rules.macro_sentinels import load_macro_sentinel_rules
     from market.rules.p2 import load_sentinel_rules, load_structure_rules
 
+    sentinels = load_sentinel_rules(settings.sentinel_rules_path)
     return P2Rules(
         load_structure_rules(settings.structure_rules_path),
-        load_sentinel_rules(settings.sentinel_rules_path),
+        sentinels,
+        load_macro_sentinel_rules(sentinels, settings.macro_sentinel_rules_path),
     )
 
 
@@ -233,6 +237,8 @@ def build_p2(
 ) -> P2Service:
     """装配 P2：线上流水线与状态准备器各用一个 `Runner`（助推因子缓存互不干扰）。
 
+    宏观哨兵只接在线上流水线上：重建按历史时刻重走，而经济日历没有历史。
+
     Args:
         bars: 与 P1 结构块共用的 1m 条缓存。
         submit: 推送入队函数；None 表示不推送。
@@ -247,7 +253,7 @@ def build_p2(
         dvol_stale_ms=int(tuning.options_stale_cycles * settings.options_interval_s * 1000),
     )
     pipeline = P2Pipeline(
-        Runner(calcs, structure, cfg, symbol),
+        Runner(calcs, structure, cfg, symbol, macro=p2_rules.macro),
         store,
         LiveFrames(store, structure, symbol, bars, params),
     )

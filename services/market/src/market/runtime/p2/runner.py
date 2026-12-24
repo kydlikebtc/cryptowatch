@@ -9,12 +9,13 @@ from common.logging import get_logger
 from contract import SentinelEvent
 from market.rules.structure_model import StructureRules
 from market.runtime.p2.calcs import Calcs
-from market.runtime.p2.events import EventLog, EventWriteError, sentinel_round
+from market.runtime.p2.events import EventLog, EventWriteError, grouped_round
 from market.runtime.p2.frames import Frame
 from market.runtime.p2.history import History
 from market.runtime.p2.snapshot import NO_EXTRAS, Extras, build_snapshot, profiled, snapshot_days
 from market.runtime.p2.states import P2States
 from market.runtime.p2.step import StepOutput, Stepper
+from market.sentinel.registry import Registry
 from market.sentinel.types import EngineCfg, Snapshot
 
 __all__ = ["PART_SENTINELS", "RoundResult", "Runner", "step_times", "walk"]
@@ -49,31 +50,48 @@ class RoundResult:
 
 
 class Runner:
-    """一轮的执行器；除 `Stepper` 的助推因子缓存外没有可变状态。"""
+    """一轮的执行器；除 `Stepper` 的助推因子缓存外没有可变状态。
 
-    def __init__(self, calcs: Calcs, rules: StructureRules, cfg: EngineCfg, symbol: str) -> None:
+    哨兵规则分两组，各有自己的规则文件、规则版本与总量上限：`cfg` 是主的那一组（事件表与事件流块的
+    设置也取自它），`macro` 是宏观那一组。
+    """
+
+    def __init__(
+        self, calcs: Calcs, rules: StructureRules, cfg: EngineCfg, symbol: str,
+        *, macro: EngineCfg | None = None,
+    ) -> None:  # fmt: skip
+        """
+        Args:
+            macro: 宏观哨兵规则；None 表示不跑（重建、补算、回放：历史里没有经济日历）。
+        """
         self.calcs = calcs
         self.rules = rules
         self.cfg = cfg
+        self.macro = macro
         self.symbol = symbol
         self._stepper = Stepper(calcs, rules)
         self._bars_days = snapshot_days(cfg)
+        main: tuple[EngineCfg, Registry] = (cfg, calcs.registry)
+        self._groups = (main,) if macro is None else (main, (macro, calcs.macro_registry))
 
     def _sentinels(
         self, frame: Frame, out: StepOutput, shown: StepOutput | None, snapshot: Snapshot,
         prev: Snapshot | None, log: EventLog, isolate: bool,
     ) -> tuple[tuple[SentinelEvent, ...], StepOutput | None]:  # fmt: skip
         """规则求值用未补分布的快照；有候选时才（若还没算）补分布，用来写上下文行。"""
-        calcs, cfg = self.calcs, self.cfg
-        candidates = calcs.evaluate_rules(snapshot, prev, cfg, calcs.registry)
-        if not candidates:
+        calcs = self.calcs
+        found = [
+            (cfg, calcs.evaluate_rules(snapshot, prev, cfg, registry))
+            for cfg, registry in self._groups
+        ]
+        if not any(candidates for _, candidates in found):
             return (), shown
         if shown is None:
             shown = profiled(calcs, self.rules, frame, out, isolate=isolate)
         block = shown.range_block(self.rules.rule_version)
         detailed = snapshot if block is None else replace(snapshot, range_block=block)
         context = calcs.context_line(detailed)
-        return sentinel_round(calcs, cfg, log, candidates, snapshot, context), shown
+        return grouped_round(calcs, found, log, snapshot, context), shown
 
     def run(
         self, states: P2States, frame: Frame, extras: Extras, prev: Snapshot | None,

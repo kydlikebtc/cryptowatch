@@ -1,7 +1,8 @@
 """哨兵引擎核心（P2 规格 4.2；签名在地基阶段定稿）。
 
 实现在 `sentinelkit.engine` 与 `sentinelkit.block`（对快照类型参数化，各服务共用）；本模块把它们定在
-market 的 `Snapshot` 与 `default_registry()` 上，签名与行为不变。
+market 的 `Snapshot` 与本服务的全部规则（`full_registry()`）上，签名与行为不变。规则分两组、各有
+自己的规则文件（`sentinels_v1.json`、`macro_sentinels_v1.json`），每组各调一次，事件带该组的版本。
 
 全部是纯函数：不碰时钟（时刻由参数传入）、网络、库；状态（近期事件）显式传入，产出的事件由
 运行时落库（`Store.insert_sentinel_events`）后在下一轮再作为 `recent_events` 传回来。
@@ -13,7 +14,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from contract import SentinelEvent
-from market.sentinel.registry import Registry, default_registry
+from market.sentinel.macro_registry import full_registry
+from market.sentinel.registry import Registry
 from market.sentinel.types import Candidate, EngineCfg, Snapshot
 from sentinelkit import engine as kit
 from sentinelkit.block import build_sentinels_block, sort_events
@@ -51,7 +53,7 @@ def run(
 ) -> list[SentinelEvent]:
     """把候选变成本轮要发出的事件：去重、按规则冷却、总量限制、附加上下文行。
 
-    处理顺序与边界见 `sentinelkit.engine.run`；规则类别取自 `default_registry()` 里的注册信息。
+    处理顺序与边界见 `sentinelkit.engine.run`；规则类别取自 `full_registry()` 里的注册信息。
 
     Args:
         candidates: 本轮候选，`evaluate_rules` 的输出。
@@ -65,4 +67,4 @@ def run(
     """
     if not candidates:  # 没有候选就不必装配注册表（回放里绝大多数轮次都是这样）
         return []
-    return kit.run(candidates, recent_events, now_ms, cfg, default_registry(), context=context)
+    return kit.run(candidates, recent_events, now_ms, cfg, full_registry(), context=context)

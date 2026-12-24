@@ -20,6 +20,7 @@ from market.p4.feeds import FeedsRules, load_feeds_rules
 from market.p4.hooks import P4Runtime
 from market.p4.link import P4Link
 from market.p4.macro import build as macro_job
+from market.p4.macro_watch import MacroWatch
 from market.p4.reader import MarketReader, ReaderParams
 from market.p4.recorder import Recorder
 from market.p4.scheduler import SourceScheduler, Timing
@@ -142,6 +143,7 @@ def _build(inputs: P4Inputs, structure: StructureRules) -> P4Runtime:
         ),
         jobs=jobs,
         make_deps=make_deps,
+        macro_watch=MacroWatch(p4),
     )
 
 

@@ -597,6 +597,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   CVD 背离、套单识别。计算只用已收盘的 K 线，由库里的 1 分钟 K 线聚合而来。
 - **哨兵**：15 条规则盯着上面这些结果与 P1 的行情 / 衍生品 / 期权数据，条件成立时生成一条事件
   （标题 + 要点行 + 一句当前 4H 箱体 / 破位状态的上下文），经去重、冷却、限量后落库并发布到页面的哨兵流。
+  另有 2 条宏观事件规则（重要数据公布前 30 分钟提醒、公布满 15 分钟后总结行情反应），规则文件与版本独立，见下面的规则表。
 - **推送**：事件同时推到 Telegram、飞书群、企业微信群（配了哪个推哪个，都不配就只在页面上看）。
 - **历史回放**：拿库里的历史数据把结构引擎与哨兵从头跑一遍，用来检验规则与阈值，不发布也不推送。
 - **强平流采集**：币安与 Bybit 的公开强平流，按 1 分钟聚合多空强平额，供「强平放量」规则使用。
@@ -626,12 +627,13 @@ P0 / P1 的步骤照旧；结构引擎与哨兵随 `make market-run` 一起运�
 
 ### 规则文件与调阈值
 
-两份规则文件都在 `services/market/src/market/rules/`，启动时读入并校验：
+三份规则文件都在 `services/market/src/market/rules/`，启动时读入并校验：
 
 | 文件                | `rule_version`       | 管什么                                                                            | 换成自己的文件                |
 | ------------------- | -------------------- | --------------------------------------------------------------------------------- | ----------------------------- |
 | `structure_v1.json` | `structure-rules-v1` | 箱体、破位、波段、拐点、背离、套单、梯度图的 P2 条目                              | `MARKET_STRUCTURE_RULES_PATH` |
 | `sentinels_v1.json` | `sentinel-rules-v1`  | 15 条哨兵规则的开关 / 严重度 / 去重 / 冷却 / 阈值，引擎限额，推送重试与按渠道过滤 | `MARKET_SENTINEL_RULES_PATH`  |
+| `macro_sentinels_v1.json` | `macro-sentinel-rules-v1` | 2 条宏观事件规则的开关 / 严重度 / 去重 / 阈值，以及这一组自己的限额 | `MARKET_MACRO_SENTINEL_RULES_PATH` |
 
 P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变；哨兵的「基差极端」直接沿用其中的基差告警档。
 
@@ -641,7 +643,7 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
    （例如 `structure-rules-v1-mine`）。版本号会随块与事件一起下发、显示在页面的口径小字里，是分辨「这是哪套规则算出来的」的唯一依据，
    改了数值不改版本号等于给自己埋雷。
 2. 在 `.env.dev` 里加一行 `MARKET_STRUCTURE_RULES_PATH=data/rules/structure_mine.json`
-   （哨兵规则对应 `MARKET_SENTINEL_RULES_PATH`）。路径相对仓库根。
+   （哨兵规则对应 `MARKET_SENTINEL_RULES_PATH`，宏观事件规则对应 `MARKET_MACRO_SENTINEL_RULES_PATH`）。路径相对仓库根。
 3. 先回放再上线：`make history-replay HISTORY_FROM=… HISTORY_TO=…`，看事件数量与分布是否符合预期。
 4. 满意后重启 `make market-run`。
 
@@ -651,8 +653,10 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
 - 箱体只支持 `4h` 与 `1h` 两个周期；拐点三级固定跑在 4H / 1D / 1W 上（可调的只有确认倍数）。
 - `min_width_atr < max_width_atr`，`vol_warm < vol_hot`，`golden_from_h < golden_to_h ≤ track_h`，
   `wave.breakout_h < wave.expansion_h ≤ breakout.track_h`，`traps.strength_mid < strength_strong`。
-- 哨兵规则必须恰好是下表这 15 条（不能增删，只能用 `enabled` 关掉），每条规则的 `params` 里该有的键不能少；
+- `sentinels_v1.json` 必须恰好是下表前 15 条规则（不能增删，只能用 `enabled` 关掉），每条规则的 `params` 里该有的键不能少；
   `engine.max_per_round ≤ max_per_hour`，`engine.block_events ≤ 40`。
+- `macro_sentinels_v1.json` 必须恰好是 `macro_upcoming` 与 `macro_reaction` 两条，`rule_version` 不能与 `sentinels_v1.json` 相同；
+  `macro_reaction` 的 `dedup_s` 必须长于 `max_late_min − settle_min`（换算成秒），否则同一次公布会总结两遍。
 
 `structure_v1.json` 里常调的项：
 
@@ -698,12 +702,18 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
 | `divergence_confirmed` | 持仓   | warn       | 背离被确认或到期作废                                                         | —                                                                                            |
 | `maxpain_shift`        | 期权   | info       | 某交割日痛点变动不小于 3% 或持仓变动不小于 15%（对比 24 小时前），刚越线时报一次 | `lookback_h` 24、`tolerance_min` 30、`mp_change_pct` 3.0、`oi_change_pct` 15.0               |
 | `data_health`          | 系统   | info       | 某个数据源由正常变为异常并持续超过 5 分钟；持续异常期间不重复，恢复后再断才重报 | `down_min` 5；默认 `notify=false`，不外推                                                    |
+| `macro_upcoming`       | 行情   | warn       | 高重要度宏观事件公布前 30 分钟（同一分钟公布的几个事件合并成一条）；改期后按新时刻再提醒 | `lead_min` 30 |
+| `macro_reaction`       | 行情   | info       | 公布满 15 分钟后总结涨跌幅、相当于几倍 ATR、成交量是平时的几倍；**不含公布的数值** | `settle_min` 15、`max_late_min` 60、`base_days` 30、`min_base_days` 5 |
 
-同一个文件里还有两组全局参数：
+最后两条在 `macro_sentinels_v1.json` 里，字段含义与其他规则相同。它们依赖 P4 的经济日历：关掉 P4 就没有这两类事件；
+日历每小时更新一次，临时改期最多晚约 1 小时才反映出来。提醒里会写明日程有没有与官方核对过。
+
+`sentinels_v1.json` 里还有两组全局参数：
 
 - `engine`：每轮最多 8 条、每小时最多 30 条事件（超限时保留严重度高的并记日志），事件保留 30 天，`sentinels` 块放最近 40 条、按类别统计最近 24 小时。
   每小时的名额按严重度分层：一条事件只和近一小时内**同级及更高级**的事件抢这 30 个名额，
   所以 `info` 记满一小时挤不掉 `warn` / `alert`，`warn` 记满挤不掉 `alert`（`info` 自己最容易被挤掉）。
+  宏观事件规则另算（每轮 4 条、每小时 8 条，写在它自己的文件里），两组互不占用；事件保留期与推送设置共用这一份。
 - `notify`：推送失败后快速重试 3 次（`retries`，指数退避，1 秒起、30 秒封顶），单次请求超时 10 秒
   （其中建立连接最多占一半），待发队列上限 200 条（`queue_max`，满了丢最旧的）；
   `redeliver_window_s`（1800）是一条事件的推送时效：连不上、被限频、对方 5xx 这类「换个时间再发就可能成功」的失败，
@@ -724,7 +734,7 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
 
 一条事件要同时满足三个条件才会被推到某个渠道：该规则的 `notify` 为 `true`；严重度不低于该渠道的最低严重度
 （默认取 `NOTIFY_MIN_SEVERITY`，缺省 `warn`）；类别在该渠道的白名单里（默认全部）。
-按默认配置，`info` 级的规则（目标位命中、波段切换、新套单、痛点变动）只出现在页面上；
+按默认配置，`info` 级的规则（目标位命中、波段切换、新套单、痛点变动、宏观公布后的总结）只出现在页面上；
 想收到它们就把 `NOTIFY_MIN_SEVERITY` 设成 `info`，或者在哨兵规则文件里把对应规则的 `severity` 提到 `warn`。
 同一条事件在每个渠道只发一次（投递结果落库，重启后不重发）；发送在后台队列里进行，不拖慢计算。
 
@@ -836,7 +846,7 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   每一步调用的计算器与哨兵引擎和线上是同一份代码；时钟是注入的，任何一步都读不到那一刻之后的数据。
 - **不做什么**：不发布到中继、不推送到任何渠道，所以不需要先起中继，也不会打扰群里的人。
 - **输出**：哨兵事件流，以及箱体 / 波段 / 拐点的状态变化；给了 `HISTORY_OUT`（即 `--out`）就写成 JSON Lines 文件（每行一个 JSON 对象）。
-  结束时的汇总分三类列出没能参与的规则，以汇总为准：`skipped_rules`（整段缺数据：强平、基差、期权、数据源健康没有历史）、
+  结束时的汇总分三类列出没能参与的规则，以汇总为准：`skipped_rules`（整段缺数据：强平、基差、期权、数据源健康、经济日历没有历史）、
   `partially_skipped_rules`（只在预热期被跳过）、`starved_rules`（数据种类有、但历史太短以至于不可能触发，并写明差多少——
   例如套单要 60 根 4H 的 OI 样本，库里的 OI 快照不足 240 小时时 `new_trap` / `trap_state` 会列在这里）。
 - **范围**：回放区间必须落在库里有数据的范围内，默认回补 63 天。
@@ -866,7 +876,8 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 - **生产环境调阈值**：规则文件随镜像打包，两种做法任选——
   直接改仓库里的 `services/market/src/market/rules/*.json`，换一个 `IMAGE_TAG` 再 `dc build && dc up -d --no-build`；
   或者把自己的规则文件挂进容器，并在 `ops/compose.yml` 的 `market.environment` 里加
-  `MARKET_STRUCTURE_RULES_PATH` / `MARKET_SENTINEL_RULES_PATH` 指向挂载路径（和 P1 一样，compose 只把规格第 8 节的变量传进容器）。
+  `MARKET_STRUCTURE_RULES_PATH` / `MARKET_SENTINEL_RULES_PATH` / `MARKET_MACRO_SENTINEL_RULES_PATH` 指向挂载路径
+  （和 P1 一样，compose 只把规格第 8 节的变量传进容器）。
 - **备份**：P2 的新表（强平分钟桶、哨兵事件、投递记录、计算状态等）都在行情库 `market.db` 里，现有的 `ops/backup.sh` 已经覆盖，不用改。
 - **日志**：推送与哨兵的日志和行情服务在一起：`dc logs -f --tail 200 market`。
 
@@ -883,8 +894,8 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 | `NOTIFY_WECOM_WEBHOOK`      | 企业微信「消息推送」的 webhook 地址（密钥），必须 `https://` 开头                          |
 | `NOTIFY_MIN_SEVERITY`       | 推送的默认最低严重度：`info` / `warn` / `alert`，缺省 `warn`；可在哨兵规则文件里按渠道覆盖 |
 
-规格之外新增的可选项（都有默认值，compose 不传）：`MARKET_STRUCTURE_RULES_PATH`、`MARKET_SENTINEL_RULES_PATH`
-（两份规则文件的路径，缺省用包内文件）、`MARKET_PIVOTS_INTERVAL_S`（`pivots` 块的发布间隔，默认 900 秒）。
+规格之外新增的可选项（都有默认值，compose 不传）：`MARKET_STRUCTURE_RULES_PATH`、`MARKET_SENTINEL_RULES_PATH`、
+`MARKET_MACRO_SENTINEL_RULES_PATH`（三份规则文件的路径，缺省用包内文件）、`MARKET_PIVOTS_INTERVAL_S`（`pivots` 块的发布间隔，默认 900 秒）。
 
 只有 Makefile 用的变量：`HISTORY_FROM` / `HISTORY_TO` / `HISTORY_OUT`（历史回放的起止日期与输出路径）、`CHANNEL`（要自检的渠道）。
 它们是 `make` 的参数，不是服务读的环境变量，不要写进 `.env.dev`。
@@ -921,7 +932,7 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 - **事件时刻**是「发现它的那一轮」的时刻，不是触发它的 K 线的收盘时刻：线上每 60 秒一轮，回放每 15 分钟一步。
   事件 id 由去重键与事件时刻算出，所以同一件事在回放里与线上库里的 id 不同，对账要用去重键（`dedup_key`）。
 - **限量**：同一去重键在 `dedup_s` 内只出一次；`cooldown_s` 按「规则 + 方向」计（急涨之后 15 分钟内的急跌照样报）；
-  每轮最多 8 条、每小时最多 30 条，多出来的按严重度取舍，其中每小时的名额按严重度分层
+  每轮最多 8 条、每小时最多 30 条（宏观事件规则另算：4 条与 8 条），多出来的按严重度取舍，其中每小时的名额按严重度分层
   （低级别的事件占满名额不会挤掉高级别的）。被上限挤掉的事件不会补报，只留一条 `sentinel_event_capped` 日志。
 - **持续成立的条件只在刚成立时报一次**：`maxpain_shift`（对比 24 小时前，一次变动会连续成立约一天）与 `data_health`
   （数据源长期不通）都是「上一轮还不满足、这一轮满足」才出事件；服务刚启动的第一轮没有上一轮可比，不出。
@@ -1597,7 +1608,7 @@ dc exec chain sqlite3 -readonly /data/chain.db \
 
 - **因子面板与评分**：53 个因子，每 4 小时正式算一格、每小时一格预览，按规则文件合成 −100…+100 的分数。
   现在的 `scorer_v0_1` 是**先验等权、未经回测**的实验版，页面上照此标注。
-- **哨兵事后表现**：每类哨兵规则触发之后 1 / 4 / 24 / 72 小时的统计，带样本数与区间。
+- **哨兵事后表现**：每类哨兵规则触发之后 1 / 4 / 24 / 72 小时的统计，带样本数与区间；两份哨兵规则文件的现行版本都统计，各记各的。
 - **疑似拐点**：四个模型与条件组合库，连同基准率一起显示。
 - **宏观**：纳指代理、链上盈亏与币天销毁、经济日历。
 - **研究（`research`）**：一次性的离线任务，单独一个库。回补 2020 年以来的历史、重算面板、做因子与事件研究、定权。不常驻、不发布、没有密钥。

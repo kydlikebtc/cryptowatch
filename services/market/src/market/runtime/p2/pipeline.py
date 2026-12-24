@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from common.logging import get_logger
 from contract import DerivativesBlock, MarketBlock, OptionsBlock, RangeBlock, SentinelEvent
+from contract.macro import MacroEvent
 from market.calc.states import BreakoutTrack
 from market.calc.types_p2 import LadderExtras
 from market.domain import SourceHealth
@@ -22,6 +23,7 @@ from market.ports import Store
 from market.runtime.p2.bootstrap import Restored
 from market.runtime.p2.events import StoreEventLog
 from market.runtime.p2.live import LiveFrames
+from market.runtime.p2.macro_feed import MacroFeed
 from market.runtime.p2.runner import PART_SENTINELS, RoundResult, Runner
 from market.runtime.p2.snapshot import Extras
 from market.runtime.p2.states import Meta, P2States, save_meta, save_states
@@ -52,6 +54,7 @@ class P2Inputs:
         market / derivatives / options: 本轮的（或仍有效的最近一次）P1 块；没有为 None。
         options_fresh: `options` 是本轮刚算出来的（要把各交割日痛点记一笔，供 24 小时后对比）。
         health: 全部数据源的健康。
+        macro_events: 经济日历上的事件（P4 记着的，含刚公布的）；没有为 None，宏观哨兵不求值。
     """
 
     now_ms: int
@@ -61,6 +64,7 @@ class P2Inputs:
     options: OptionsBlock | None = None
     options_fresh: bool = False
     health: tuple[SourceHealth, ...] = ()
+    macro_events: tuple[MacroEvent, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +109,11 @@ class P2Pipeline:
     _meta: Meta | None = None
     _saved: P2States | None = None
     _reset: bool = False
+    _macro: MacroFeed = field(init=False)
+
+    def __post_init__(self) -> None:
+        runner = self.runner
+        self._macro = MacroFeed(self.store, runner.rules, runner.symbol, runner.macro)
 
     @property
     def ready(self) -> bool:
@@ -166,7 +175,7 @@ class P2Pipeline:
         self.store.insert_expiry_stats(stats)
 
     def _extras(self, inputs: P2Inputs) -> Extras:
-        """P1 的块、强平桶、24 小时前的痛点；读库失败只少那一样（记日志）。"""
+        """P1 的块、强平桶、24 小时前的痛点、经济日历；读库失败只少那一样（记日志）。"""
         kinds: set[DataKind] = {"health"}
         liq: tuple[LiqBucket, ...] = ()
         expiry_prev: tuple[ExpiryStat, ...] = ()
@@ -183,6 +192,9 @@ class P2Pipeline:
             kinds.add("basis")
         if inputs.options is not None:
             kinds.add("options")
+        macro = self._macro.facts(inputs.macro_events, inputs.now_ms)
+        if macro is not None:
+            kinds.add("macro")
         return Extras(
             market=inputs.market,
             derivatives=inputs.derivatives,
@@ -190,6 +202,7 @@ class P2Pipeline:
             liq=liq,
             expiry_stats_prev=expiry_prev,
             health=inputs.health,
+            macro=macro,
             kinds=frozenset(kinds),
         )
 

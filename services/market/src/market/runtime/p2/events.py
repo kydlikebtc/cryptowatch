@@ -1,4 +1,4 @@
-"""哨兵一轮：求值 → 取近期事件 → 去重 / 冷却 / 限量 → 记入事件簿。以及两种事件簿。
+"""哨兵一轮：取近期事件 → 去重 / 冷却 / 限量 → 记入事件簿。以及两种事件簿。
 
 事件簿把「近期事件从哪来、新事件记到哪」抽出来：线上与重建记进库里（`dedup_key + ts_ms` 唯一，
 重启后去重状态自然恢复），历史回放只记在内存里（不写库、不发布、不推送）。
@@ -22,6 +22,7 @@ __all__ = [
     "EventWriteError",
     "MemoryEventLog",
     "StoreEventLog",
+    "grouped_round",
     "recent_events",
     "sentinel_round",
 ]
@@ -175,12 +176,17 @@ def recent_events(
 ) -> tuple[tuple[SentinelEvent, ...], frozenset[str]]:
     """引擎要的近期事件，以及「库里在本轮之后已经有记录」的去重键。
 
-    近期事件 = `recent_window_h` 内、不晚于本轮的全部，加上去重窗口更长的候选各自按键补查到的。
+    近期事件 = `recent_window_h` 内、不晚于本轮、**属于 `cfg` 这一组规则**的，加上去重窗口更长的候选
+    各自按键补查到的。两份规则文件的事件在同一张表里，别组的不能算进来：引擎拿它们数每小时限额。
     第二项只在重走历史时非空（重建 / 补算碰上库里以前留下的、时刻更晚的事件）：那件事已经记过，
     这一轮不再重复产生。更晚的事件**不**交给引擎——它们不该占用这一轮的每小时限额。
     """
     window_ms = round(cfg.engine.recent_window_h * _HOUR_MS)
-    found = {event.id: event for event in log.recent(now_ms - window_ms, now_ms)}
+    found = {
+        event.id: event
+        for event in log.recent(now_ms - window_ms, now_ms)
+        if event.rule_id in cfg.rules
+    }
     later: set[str] = set()
     asked: set[str] = set()
     for cand in candidates:
@@ -205,20 +211,58 @@ def sentinel_round(
     snapshot: Snapshot,
     context: str | None,
 ) -> tuple[SentinelEvent, ...]:
-    """把本轮候选变成事件并记入事件簿，返回真正新记入的事件。"""
-    if not candidates:
-        return ()
-    now_ms = snapshot.ts_ms
+    """一组规则的一轮：把候选变成事件并记入事件簿，返回真正新记入的事件。"""
+    return grouped_round(calcs, ((cfg, candidates),), log, snapshot, context)
+
+
+def _decide(
+    calcs: Calcs, cfg: EngineCfg, log: EventLog, candidates: Sequence[Candidate], now_ms: int,
+    context: str | None,
+) -> list[SentinelEvent]:  # fmt: skip
+    """一组候选经引擎去重、冷却、限量之后要发的事件；不写库。"""
     recent, later = recent_events(log, candidates, now_ms, cfg)
     pending = [cand for cand in candidates if cand.dedup_key not in later]
     events = calcs.run_engine(pending, recent, now_ms, cfg, context=context) if pending else []
+    _log.info(
+        "p2_sentinel_decided",
+        now_ms=now_ms,
+        rule_version=cfg.rule_version,
+        candidates=len(candidates),
+        recorded_later=len(candidates) - len(pending),
+        recent=len(recent),
+        emitted=len(events),
+    )
+    return events
+
+
+def grouped_round(
+    calcs: Calcs,
+    groups: Sequence[tuple[EngineCfg, Sequence[Candidate]]],
+    log: EventLog,
+    snapshot: Snapshot,
+    context: str | None,
+) -> tuple[SentinelEvent, ...]:
+    """几组规则（各有自己的规则文件）的一轮：各组各自去重限量，最后**一次**记入事件簿。
+
+    分开写的话，后一组写库失败时，前一组已经写进去的事件就没人交给推送了
+    （`EventWriteError.saved` 只知道自己那一次）。
+
+    Raises:
+        EventWriteError: 写库中途失败；`saved` 带着失败之前已经记入的事件（不分组）。
+    """
+    now_ms = snapshot.ts_ms
+    events = [
+        event
+        for cfg, candidates in groups
+        if candidates
+        for event in _decide(calcs, cfg, log, candidates, now_ms, context)
+    ]
+    if not events:
+        return ()
     fresh = log.add(events)
     _log.info(
         "p2_sentinel_round",
         now_ms=now_ms,
-        candidates=len(candidates),
-        recorded_later=len(candidates) - len(pending),
-        recent=len(recent),
         emitted=len(events),
         new=len(fresh),
         rules=sorted({event.rule_id for event in fresh}),

@@ -206,7 +206,9 @@ def test_rules_without_history_are_listed_with_reasons(full: Done) -> None:
     gaps = {gap.rule_id: gap.reason for gap in full.summary.skipped_rules}
     assert set(gaps) == {
         "liq_burst", "basis_extreme", "new_trap", "trap_state", "maxpain_shift", "data_health",
+        "macro_upcoming", "macro_reaction",
     }  # fmt: skip
+    assert "经济日历" in gaps["macro_upcoming"]
     assert "强平" in gaps["liq_burst"]
     assert "binance 没有 OI 历史" in gaps["new_trap"]
     assert "bybit K 线不带主动买卖量" in gaps["new_trap"]

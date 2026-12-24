@@ -31,6 +31,7 @@ from common.logging import configure, get_logger
 from market.config import ConfigError, Settings, load_settings
 from market.p4.wiring import P4Inputs, P4Link, connect_p4
 from market.rules import MarketRules, RulesError, load_rules
+from market.rules.macro_sentinels import combined_cfg
 from market.runtime.backfill import BackfillKeeper, run_backfill
 from market.runtime.cli_p2 import P2_COMMANDS, add_p2_commands, run_p2_command
 from market.runtime.cycle import Service
@@ -262,10 +263,11 @@ def _notify_runner(
     """已配置渠道时的推送看护；没接 P2 或一个渠道都没配为 None。"""
     if p2_rules is None:
         return None
-    dispatcher = build_dispatcher(settings, store, p2_rules.sentinels, clock)
+    cfg = combined_cfg(p2_rules.sentinels, p2_rules.macro)
+    dispatcher = build_dispatcher(settings, store, cfg, clock)
     if dispatcher is None:
         return None
-    notify = p2_rules.sentinels.notify
+    notify = cfg.notify
     window_ms = int(notify.redeliver_window_s * 1000)
     channels = tuple(settings.notify_channels())
     return NotifyRunner(
