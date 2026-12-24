@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# 构建前端静态产物，并把它放进 Caddy 镜像的 /srv（Caddyfile 由 compose 挂载）。
+# 构建前端静态产物，连同 Caddyfile 一起放进 Caddy 镜像。
 # 构建上下文必须是仓库根：docker build -f ops/docker/Dockerfile.web .
 
 # 与 web/package.json 的 engines.node、packageManager 保持一致。
@@ -31,6 +31,10 @@ RUN pnpm build
 FROM caddy:${CADDY_VERSION}-alpine AS runtime
 
 COPY --from=build /repo/web/dist /srv
+COPY ops/Caddyfile /etc/caddy/Caddyfile
+# 写错了就让构建失败，不要等到换上去才发现入口起不来。变量只是占位，真实取值由 compose 传入。
+RUN SITE_ADDRESS=example.com ACME_EMAIL=ops@example.com RELAY_UPSTREAM=relay:8080 \
+    caddy validate --config /etc/caddy/Caddyfile
 
 # 通过管理端口（只监听容器内回环地址）探活。
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

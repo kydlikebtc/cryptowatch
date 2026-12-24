@@ -77,7 +77,7 @@ RUN groupadd --gid "${APP_GID}" app \
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --from=admin-web /repo/web/dist-admin /srv/admin
-COPY --chmod=0755 ops/backup.sh /usr/local/bin/backup.sh
+COPY --chmod=0755 ops/backup.sh ops/restore.sh ops/backup-lib.sh /usr/local/bin/
 COPY --chmod=0755 ops/market-healthcheck.py /usr/local/bin/market-healthcheck.py
 COPY --chmod=0755 ops/chain-healthcheck.py /usr/local/bin/chain-healthcheck.py
 

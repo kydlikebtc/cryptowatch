@@ -1,25 +1,26 @@
-# 单机部署：caddy（对外 80/443）→ relay（公开 API）← squeeze / market（签名写入）。
+# 单机部署：caddy（对外 80/443）→ relay（公开 API）← squeeze / market / chain（签名写入）。
 # 用法（在仓库根执行）：docker compose -f ops/compose.yml up -d --build
 # 变量取自 ops/.env（compose 默认读取本文件所在目录的 .env）；标了 `:?` 的缺失即拒绝启动。
 #
 # 网络隔离：
 #   edge    caddy ↔ relay 的公开端口。
-#   ingest  internal 网络，只有 relay 与两个计算侧服务（squeeze、market）；写入口只在这张网上被使用，且不映射到宿主。
-#   egress  只有 squeeze 与 market，用来访问交易所等外部数据源。
-# P3 起计算侧多一个 chain：同样接 ingest 与 egress 两张网，固定地址也在中继的白名单里；
-# 它另外以只读方式挂 market 的数据卷（只读 1 分钟 K 线与强平桶，从不写入）。
-# relay 没有任何 ports 映射；它还用 RELAY_INGEST_ALLOW_IPS 只放行 squeeze 与 market 的固定地址，
+#   ingest  internal 网络，只有 relay 与三个计算侧服务（squeeze、market、chain）；写入口只在这张网上被使用，且不映射到宿主。
+#   egress  三个计算侧服务与 research，用来访问交易所等外部数据源。
+# chain 另外以只读方式挂 market 的数据卷（只读 1 分钟 K 线与强平桶，从不写入）。
+# relay 的公开口与写入口都不映射到宿主；它还用 RELAY_INGEST_ALLOW_IPS 只放行三个计算侧服务的固定地址，
 # 用 RELAY_TRUSTED_PROXIES 只信任 caddy 传来的 X-Forwarded-For。
 # 例外（P4）：管理后台的端口发布到宿主机，但只绑 127.0.0.1，经 SSH 隧道访问；反代里没有到它的转发。
 # P4 另加一个不随 up 启动的 research（长历史回补与离线统计），只接 egress，拿不到任何密钥。
 
 name: crypto-desk
 
+# 镜像只由 relay 构建，其余服务引用同一个标签：每个服务都带 build 的话，会并行导出同名标签并互相抢，
+# 首次启动可能以 already exists 整体失败。pull_policy: never：镜像只存在于本机，绝不去公共仓库拉同名的东西。
 x-python: &python
   image: crypto-desk/python:${IMAGE_TAG:-local}
-  build:
-    context: ..
-    dockerfile: ops/docker/Dockerfile.python
+  pull_policy: never
+  # Python 自己当 1 号进程的话，刚启动、还没装好信号处理时收到的停止信号会被内核忽略，要等宽限期满才被强杀。
+  init: true
   restart: unless-stopped
   read_only: true
   tmpfs:
@@ -28,15 +29,28 @@ x-python: &python
     - ALL
   security_opt:
     - no-new-privileges:true
+  # Docker Engine 29 起容器默认只有 1024 个描述符，而中继的每条实时通道占一个：不写死的话，
+  # 约一千个连接就会让公开口与写入口一起不可用。
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
   logging: &logging
     driver: json-file
     options:
       max-size: ${LOG_MAX_SIZE:-20m}
       max-file: ${LOG_MAX_FILE:-5}
 
+# 出网的服务用：代理装在这台机器上时填 host.docker.internal:端口。Docker Desktop 自带这个名字，Linux 上要显式声明。
+x-host-gateway: &host-gateway
+  - "host.docker.internal:host-gateway"
+
 services:
   relay:
     <<: *python
+    build:
+      context: ..
+      dockerfile: ops/docker/Dockerfile.python
     command: ["python", "-m", "relay", "serve"]
     environment:
       RELAY_DB_URL: sqlite:////data/relay.db
@@ -121,6 +135,7 @@ services:
       RELAY_INGEST_URL: http://relay:${RELAY_INGEST_PORT:-8081}
       RELAY_INGEST_SECRET: ${RELAY_INGEST_SECRET:?请在 ops/.env 里设置 RELAY_INGEST_SECRET}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    extra_hosts: *host-gateway
     networks:
       ingest:
         ipv4_address: ${SQUEEZE_INGEST_IP:-172.30.20.20}
@@ -130,6 +145,8 @@ services:
     # 没有 HTTP 端口可探；存活靠 restart 策略，数据是否新鲜由前端的「数据延迟 / 过期」告警体现。
     healthcheck:
       disable: true
+    # 一轮扫描约 4 分钟：收到停止信号会中断它并收尾，这里是收尾的上限。
+    stop_grace_period: 20s
 
   # 行情服务（P1）：采集四所 + Hyperliquid + Deribit + 稳定币市值，计算并发布六个块，另推实时价。
   # P2 起同一个进程还跑结构引擎与哨兵，并把哨兵事件推到下面 NOTIFY_* 配置的渠道（经 egress 网络出站）。
@@ -177,6 +194,7 @@ services:
       MARKET_MACRO_SOURCES: ${MARKET_MACRO_SOURCES-qqq,bitview,bea,fed}
       # 运维联系方式：只发给要求自报联系方式的官方数据源；由部署者填在 ops/.env 里。
       MARKET_HTTP_CONTACT: ${MARKET_HTTP_CONTACT:-}
+    extra_hosts: *host-gateway
     networks:
       ingest:
         ipv4_address: ${MARKET_INGEST_IP:-172.30.20.21}
@@ -247,6 +265,7 @@ services:
       NOTIFY_WECOM_WEBHOOK: ${NOTIFY_WECOM_WEBHOOK:-}
       NOTIFY_MIN_SEVERITY: ${NOTIFY_MIN_SEVERITY:-warn}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    extra_hosts: *host-gateway
     networks:
       ingest:
         ipv4_address: ${CHAIN_INGEST_IP:-172.30.20.22}
@@ -267,6 +286,7 @@ services:
 
   caddy:
     image: crypto-desk/web:${IMAGE_TAG:-local}
+    pull_policy: never # 理由见 x-python
     build:
       context: ..
       dockerfile: ops/docker/Dockerfile.web
@@ -278,6 +298,13 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:?请在 ops/.env 里设置 SITE_ADDRESS（你的域名）}
       ACME_EMAIL: ${ACME_EMAIL:?请在 ops/.env 里设置 ACME_EMAIL}
       RELAY_UPSTREAM: relay:${RELAY_PUBLIC_PORT:-8080}
+      # 缺省值与 Caddyfile 里的一致。
+      UPSTREAM_DIAL_TIMEOUT: ${UPSTREAM_DIAL_TIMEOUT:-3s}
+      API_RESPONSE_TIMEOUT: ${API_RESPONSE_TIMEOUT:-30s}
+      SSE_READ_TIMEOUT: ${SSE_READ_TIMEOUT:-75s}
+      API_MAX_BODY: ${API_MAX_BODY:-64KB}
+      CDN_TRUSTED_RANGES: ${CDN_TRUSTED_RANGES:-}
+      CDN_CLIENT_IP_HEADER: ${CDN_CLIENT_IP_HEADER:-X-Forwarded-For}
     ports:
       - "80:80"
       - "443:443"
@@ -285,8 +312,8 @@ services:
     networks:
       edge:
         ipv4_address: ${CADDY_EDGE_IP:-172.30.10.10}
+    # Caddyfile 打在镜像里（ops/docker/Dockerfile.web）：compose 不看挂载文件的内容，挂进来的话只改它时升级不会生效。
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # 证书与 ACME 账户：必须持久化，否则每次重建都会重新申请证书并可能触发签发限流。
       - caddy_data:/data
       - caddy_config:/config
@@ -300,6 +327,8 @@ services:
     <<: *python
     profiles: ["tools"]
     restart: "no"
+    # 默认只等 10 秒：正在改名换备份、或在往回放旧库时被强杀，会停在换到一半的状态。
+    stop_grace_period: 120s
     command: ["backup.sh"]
     network_mode: none
     environment:
@@ -308,6 +337,8 @@ services:
       MARKET_DB_PATH: /data/market/market.db
       CHAIN_DB_PATH: /data/chain/chain.db
       RELAY_BLOCKS_DIR: /data/relay/blocks
+      # 只用来算指纹：恢复时能认出 ops/.env 是不是备份时的那一份。胡椒本身不会写进备份，要另外保存。
+      RELAY_CODE_PEPPER: ${RELAY_CODE_PEPPER:?请在 ops/.env 里设置 RELAY_CODE_PEPPER}
       BACKUP_DIR: /backup
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:?请在 ops/.env 里设置 BACKUP_KEEP_DAYS}
       BACKUP_SQLITE_TIMEOUT_MS: ${BACKUP_SQLITE_TIMEOUT_MS:?请在 ops/.env 里设置 BACKUP_SQLITE_TIMEOUT_MS}
@@ -343,6 +374,7 @@ services:
       RESEARCH_HTTP_PROXY: ${RESEARCH_HTTP_PROXY:-}
       RESEARCH_BACKFILL_RATE_SHARE: ${RESEARCH_BACKFILL_RATE_SHARE:-0.2}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    extra_hosts: *host-gateway
     networks:
       egress: {}
     volumes:
@@ -353,6 +385,8 @@ services:
 
 networks:
   edge:
+    # 域名有 AAAA 记录时必须打开：否则 IPv6 访客到了容器里都变成网关地址，共用一个登录限速名额。
+    enable_ipv6: ${EDGE_ENABLE_IPV6:-false}
     ipam:
       config:
         - subnet: ${EDGE_SUBNET:-172.30.10.0/24}

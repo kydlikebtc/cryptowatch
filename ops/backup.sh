@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # 在线备份：四个 SQLite 库（sqlite3 .backup，不停服）+ 中继的块文件，按天归档并轮转。
+# 每天的目录：{relay,squeeze,market,chain}.db.gz、blocks.tar.gz、pepper.fingerprint，可选 relay_archive.db.gz。
+# 恢复用同目录的 restore.sh。
+#
+# 用法：
+#   backup.sh          定时备份：写到当天（UTC）的日期目录，同一天重跑会覆盖，超出保留天数的轮转掉。
+#                      某个库突然小了一半以上时告警并落标记 <库名>.shrunk，缩水前的那份不会被覆盖或轮转掉
+#   backup.sh <名字>   命名备份：写到 BACKUP_DIR/<名字>/，升级前手动留底用。已有的不覆盖，不参与轮转，不用了要手工删
+#                      名字：小写字母开头，其余为字母、数字、点、下划线、连字符，最长 64 个字符
 #
 # 必填环境变量（没有默认值，缺失即报错退出）：
 #   RELAY_DB_PATH             中继库文件路径，如 /data/relay/relay.db
@@ -8,137 +16,241 @@
 #   CHAIN_DB_PATH             链上服务库文件路径，如 /data/chain/chain.db
 #   RELAY_BLOCKS_DIR          块文件目录，如 /data/relay/blocks
 #   BACKUP_DIR                备份根目录；每天一个子目录 YYYY-MM-DD（UTC）
-#   BACKUP_KEEP_DAYS          保留最近多少天的备份目录（正整数）
+#   BACKUP_KEEP_DAYS          保留最近多少天的备份目录（正整数）；某种产物的最后一份不受此限
 #   BACKUP_SQLITE_TIMEOUT_MS  遇到写锁时的等待毫秒数（非负整数）
 # 可选：
 #   BACKUP_DATE               覆盖归档日期（YYYY-MM-DD），补跑与测试用
-#   BACKUP_ARCHIVE            1 = 把中继的快照归档库也备份上，每七天一份；0 或不设 = 不备份
+#   BACKUP_ARCHIVE            1 = 把中继的快照归档库也备份上，每七天一份（命名备份每次都带）；0 或不设 = 不备份
 #   RELAY_ARCHIVE_DB_PATH     快照归档库文件路径，BACKUP_ARCHIVE=1 时必填
+#   RELAY_CODE_PEPPER         订阅码胡椒：只写它的指纹，供恢复时核对；胡椒本身不进备份也不进日志
 #
 # 退出码：0 全部成功；1 至少一项失败（其余项照常备份）；2 配置错误。
-# 日志：每行一个 JSON 对象，写到标准错误。兼容 bash 3.2（macOS）与 GNU/BSD 工具。
 set -euo pipefail
+# 备份里有订阅码哈希与会话：只让属主读。
+umask 077
 
 readonly SERVICE="backup"
-readonly DATE_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-readonly ARCHIVE_NAME="relay_archive"
+LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup-lib.sh"
+if [ ! -r "${LIB}" ]; then
+  printf '{"level":"error","service":"%s","event":"config.invalid","reason":"同目录下找不到 backup-lib.sh"}\n' "${SERVICE}" >&2
+  exit 2
+fi
+# shellcheck source=ops/backup-lib.sh
+. "${LIB}"
+
 readonly ARCHIVE_EVERY_DAYS=7
-readonly EXIT_FAILED=1
-readonly EXIT_CONFIG=2
+readonly BLOCK_COPY_ATTEMPTS=3
+FAILURES=0
+KEPT_EARLIER="" # 这次没有替换、仍是当天早些时候那份的库名
 
-json_escape() {
-  # 转义反斜杠、双引号，并把换行与制表符压成空格，保证一行一个合法 JSON。
-  printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+parse_args() {
+  # parse_args [名字]：定下这次写到哪个目录。
+  if [ "$#" -gt 1 ]; then die_config "最多一个参数（命名备份的名字），收到 $# 个"; fi
+  BACKUP_DAY="${BACKUP_DATE:-$(date -u +%Y-%m-%d)}"
+  BACKUP_NAME="${1:-}"
+  if [ "$#" -eq 1 ] && ! matches "${BACKUP_NAME}" "${NAME_PATTERN}"; then
+    die_config "备份的名字不合规：${BACKUP_NAME}。要小写字母开头，其余为字母、数字、点、下划线、连字符，最长 64 个字符"
+  fi
+  LABEL="${BACKUP_NAME:-${BACKUP_DAY}}"
 }
 
-log() {
-  # log <level> <event> [key=value ...]
-  local level="$1" event="$2" line pair
-  shift 2
-  line="{\"ts\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"level\":\"${level}\""
-  line="${line},\"service\":\"${SERVICE}\",\"event\":\"$(json_escape "${event}")\""
-  for pair in "$@"; do
-    line="${line},\"$(json_escape "${pair%%=*}")\":\"$(json_escape "${pair#*=}")\""
-  done
-  printf '%s}\n' "${line}" >&2
-}
-
-die_config() {
-  log error "config.invalid" "reason=$1"
-  exit "${EXIT_CONFIG}"
-}
-
-require_env() {
-  local name
-  for name in "$@"; do
-    if [ -z "${!name:-}" ]; then die_config "缺少环境变量 ${name}"; fi
-  done
+check_target() {
+  # 备份目录要读得了也写得了；命名备份是手动留的底，绝不覆盖。
+  local contents
+  require_access "${BACKUP_DIR}" w || exit "${EXIT_FAILED}"
+  if [ -z "${BACKUP_NAME}" ]; then return 0; fi
+  require_access "${DAY_DIR}" w || exit "${EXIT_FAILED}"
+  contents="$(contents_of "${BACKUP_NAME}")"
+  if [ -n "${contents}" ]; then
+    die_config "名为 ${BACKUP_NAME} 的备份已经存在（${contents}），不会覆盖它；请换一个名字"
+  fi
 }
 
 validate_config() {
-  require_env RELAY_DB_PATH SQUEEZE_DB_PATH MARKET_DB_PATH CHAIN_DB_PATH RELAY_BLOCKS_DIR BACKUP_DIR \
-    BACKUP_KEEP_DAYS BACKUP_SQLITE_TIMEOUT_MS
-  if ! printf '%s' "${BACKUP_KEEP_DAYS}" | grep -Eq '^[1-9][0-9]*$'; then
+  validate_common_config
+  require_env BACKUP_KEEP_DAYS
+  if ! matches "${BACKUP_KEEP_DAYS}" '^[1-9][0-9]*$'; then
     die_config "BACKUP_KEEP_DAYS 必须是正整数，当前为 ${BACKUP_KEEP_DAYS}"
   fi
-  if ! printf '%s' "${BACKUP_SQLITE_TIMEOUT_MS}" | grep -Eq '^[0-9]+$'; then
-    die_config "BACKUP_SQLITE_TIMEOUT_MS 必须是非负整数，当前为 ${BACKUP_SQLITE_TIMEOUT_MS}"
-  fi
-  if ! printf '%s' "${BACKUP_DAY}" | grep -Eq "${DATE_PATTERN}"; then
+  if ! matches "${BACKUP_DAY}" "${DATE_PATTERN}"; then
     die_config "BACKUP_DATE 必须是 YYYY-MM-DD，当前为 ${BACKUP_DAY}"
   fi
-  # 路径会被拼进 sqlite3 的点命令，单引号会破坏引用，直接拒绝。
-  case "${RELAY_DB_PATH}${SQUEEZE_DB_PATH}${MARKET_DB_PATH}${CHAIN_DB_PATH}${BACKUP_DIR}" in
-    *"'"*) die_config "路径中不允许出现单引号" ;;
-  esac
-  if ! command -v sqlite3 >/dev/null 2>&1; then die_config "找不到 sqlite3 命令"; fi
-}
-
-validate_archive_config() {
   case "${BACKUP_ARCHIVE:-0}" in
-    0) return 0 ;;
+    0) ;;
     1) require_env RELAY_ARCHIVE_DB_PATH ;;
     *) die_config "BACKUP_ARCHIVE 只能是 0 或 1，当前为 ${BACKUP_ARCHIVE}" ;;
   esac
-  case "${RELAY_ARCHIVE_DB_PATH}" in
-    *"'"*) die_config "路径中不允许出现单引号" ;;
-  esac
 }
 
-file_size() {
-  wc -c <"$1" | tr -d '[:space:]'
+db_bytes() {
+  # 库文件连同 -wal 的字节数：还没合并回主文件的数据也会进备份。
+  local src="$1" total wal=0
+  total="$(file_size "${src}")"
+  if [ -f "${src}-wal" ]; then wal="$(file_size "${src}-wal" 2>/dev/null || true)"; fi
+  printf '%s' $((total + ${wal:-0}))
+}
+
+snapshot_db() {
+  # snapshot_db <名称> <源库> <临时副本>：在线拷出一份并做完整性校验。
+  local name="$1" src="$2" tmp="$3" err="${TMP_DIR}/$1.err" check
+  # 先开一个读事务固定快照再拷：.backup 是逐段拷的，中途只要别的进程提交过就从头再来，
+  # 拷一遍的时间长过写入间隔（链上服务每几秒落一次库）时永远拷不完。
+  if ! sqlite3 "${src}" ".timeout ${BACKUP_SQLITE_TIMEOUT_MS}" "BEGIN" "SELECT count(*) FROM sqlite_master" \
+    ".backup '${tmp}'" >/dev/null 2>"${err}"; then
+    log error "db.backup_failed" "name=${name}" "src=${src}" "stderr=$(read_err "${err}")"
+    return 1
+  fi
+  check="$(inspect_db "${tmp}")"
+  case "${check}" in
+    ok) return 0 ;;
+    empty) log error "db.empty" "name=${name}" "src=${src}" "reason=库里一张表都没有，不能拿它顶替已有的好备份" ;;
+    *) log error "db.integrity_failed" "name=${name}" "src=${src}" "result=${check}" ;;
+  esac
+  return 1
+}
+
+compress_db() {
+  # compress_db <名称> <临时副本>：压缩成 <临时副本>.gz 并校验。
+  local name="$1" tmp="$2" err="${TMP_DIR}/$1.err"
+  if ! gzip -c "${tmp}" >"${tmp}.gz" 2>"${err}" || ! gzip -t "${tmp}.gz" 2>>"${err}"; then
+    log error "db.compress_failed" "name=${name}" "stderr=$(read_err "${err}")"
+    return 1
+  fi
+}
+
+place_db() {
+  # place_db <名称> <压缩好的临时文件> <压缩前的字节数>：原子落位到当天目录。
+  # 库被清空后，服务一启动就会把表建齐，完整性校验与「有没有表」都拦不住，只能靠大小认：比正常的一份小一半以上时
+  # 落一个 <名称>.shrunk 标记，轮转据此不把它当成「更新的一份」，缩水前的最后一份因此一直留着。
+  local name="$1" new="$2" raw="$3" bytes base err="${TMP_DIR}/$1.err"
+  local dst="${DAY_DIR}/${name}.db.gz" marker="${DAY_DIR}/${name}.shrunk"
+  bytes="$(file_size "${new}")"
+  base="$(shrunk_against "${name}" "${bytes}")"
+  if [ -n "${base}" ]; then
+    warn_shrunk "${name}" "${bytes}" "${base}"
+    if [ -z "${BACKUP_NAME}" ] && [ "${base%% *}" = "${BACKUP_DAY}" ]; then
+      KEPT_EARLIER="${KEPT_EARLIER} ${name} "
+      return 0
+    fi
+  fi
+  # 标记先于产物：两步之间断电，宁可多留一份旧的，也不能让缩水的冒充正常的。
+  if { [ -n "${base}" ] && [ -z "${BACKUP_NAME}" ] && ! printf '%s\n' "${base}" 2>"${err}" >"${marker}"; } \
+    || ! mv -f "${new}" "${dst}" 2>"${err}"; then
+    log error "db.place_failed" "name=${name}" "dst=${dst}" "stderr=$(read_err "${err}")"
+    if [ ! -e "${dst}" ]; then rm -f "${marker}"; fi
+    return 1
+  fi
+  if [ -z "${base}" ]; then rm -f "${marker}"; fi
+  rm -f "${DAY_DIR}/${name}.db"
+  log info "db.done" "name=${name}" "dst=${dst}" "raw_bytes=${raw}" "bytes=${bytes}"
 }
 
 backup_db() {
-  # backup_db <名称> <源库路径>：在线备份 → 完整性校验 → 移入当天目录。失败返回 1。
-  local name="$1" src="$2"
-  local tmp="${TMP_DIR}/${name}.db" dst="${DAY_DIR}/${name}.db" check
-  log info "db.start" "name=${name}" "src=${src}" "dst=${dst}"
+  # backup_db <名称> <源库路径>：预检空间 → 在线备份 → 校验 → 压缩落位。失败返回 1，不留半截文件。
+  local name="$1" src="$2" tmp="${TMP_DIR}/$1.db" rc=0
+  log info "db.start" "name=${name}" "src=${src}" "dir=${DAY_DIR}"
+  # 先看所在目录进不进得去：进不去时「文件不存在」的判断是假的。
+  if ! require_access "$(dirname "${src}")" x; then return 1; fi
   if [ ! -f "${src}" ]; then
     log error "db.missing" "name=${name}" "src=${src}"
     return 1
   fi
-  # 先开一个读事务固定快照再拷：.backup 是逐段拷的，中途只要别的进程提交过就从头再来，
-  # 拷一遍的时间长过写入间隔（链上服务每几秒落一次库）时永远拷不完。
-  if ! sqlite3 "${src}" ".timeout ${BACKUP_SQLITE_TIMEOUT_MS}" "BEGIN" "SELECT count(*) FROM sqlite_master" \
-    ".backup '${tmp}'" >/dev/null 2>"${TMP_DIR}/${name}.err"; then
-    log error "db.backup_failed" "name=${name}" "src=${src}" "stderr=$(cat "${TMP_DIR}/${name}.err")"
-    return 1
+  if ! require_access "${src}"; then return 1; fi
+  # 未压缩的副本与压缩产物会同时在盘上；压缩率事先不知道，按压不动算。
+  if ! has_space "db.no_space" "${name}" "${BACKUP_DIR}" $(($(db_bytes "${src}") * 2)); then return 1; fi
+  if ! snapshot_db "${name}" "${src}" "${tmp}" || ! compress_db "${name}" "${tmp}" \
+    || ! place_db "${name}" "${tmp}.gz" "$(file_size "${tmp}")"; then
+    rc=1
   fi
-  check="$(sqlite3 "${tmp}" 'PRAGMA integrity_check;' 2>&1 || true)"
-  if [ "${check}" != "ok" ]; then
-    log error "db.integrity_failed" "name=${name}" "src=${src}" "result=${check}"
-    rm -f "${tmp}"
-    return 1
-  fi
-  mv -f "${tmp}" "${dst}"
-  log info "db.done" "name=${name}" "dst=${dst}" "bytes=$(file_size "${dst}")"
+  rm -f "${tmp}"*
+  return "${rc}"
+}
+
+copy_block() {
+  # copy_block <源> <目标>：用 cat 而不是 cp——GNU cp 发现源文件刚被 rename 换掉会报错退出，
+  # 而打开之后读到的总是完整的一份（旧的或新的），哪份都可以要。
+  local attempt=1
+  while [ "${attempt}" -le "${BLOCK_COPY_ATTEMPTS}" ]; do
+    if cat "$1" 2>"${TMP_DIR}/blocks.err" >"$2"; then return 0; fi
+    log info "blocks.copy_retry" "src=$1" "attempt=${attempt}"
+    attempt=$((attempt + 1))
+  done
+  rm -f "$2"
+  return 1
+}
+
+collect_blocks() {
+  # collect_blocks <暂存目录>：把块文件逐个拷出来，打包时目录就不会再变；点开头的临时文件不匹配 *.json。
+  local stage="$1" src
+  for src in "${RELAY_BLOCKS_DIR}"/*.json; do
+    if [ ! -e "${src}" ] && [ ! -L "${src}" ]; then continue; fi # 一个都没有时，通配符原样留下
+    if copy_block "${src}" "${stage}/$(basename "${src}")"; then continue; fi
+    if [ -e "${src}" ]; then
+      log error "blocks.failed" "src=${src}" "stderr=$(read_err "${TMP_DIR}/blocks.err")"
+      return 1
+    fi
+    log warning "blocks.file_skipped" "src=${src}" "reason=读取时文件已经不在"
+  done
 }
 
 backup_blocks() {
-  # 块文件由中继以「临时文件 + rename」原子写入，直接打包即可拿到一致的内容。
-  local tmp="${TMP_DIR}/blocks.tar.gz" dst="${DAY_DIR}/blocks.tar.gz"
+  local stage="${TMP_DIR}/blocks" tmp="${TMP_DIR}/blocks.tar.gz" dst="${DAY_DIR}/blocks.tar.gz" count size_kb
+  if ! require_access "$(dirname "${RELAY_BLOCKS_DIR}")" x; then return 1; fi
   if [ ! -d "${RELAY_BLOCKS_DIR}" ]; then
     # 首次部署、发布器还没推过数据时目录可能不存在：告警但不算失败。
     log warning "blocks.missing" "src=${RELAY_BLOCKS_DIR}"
     return 0
   fi
+  if ! require_access "${RELAY_BLOCKS_DIR}"; then return 1; fi
   log info "blocks.start" "src=${RELAY_BLOCKS_DIR}" "dst=${dst}"
-  if ! tar -czf "${tmp}" -C "$(dirname "${RELAY_BLOCKS_DIR}")" "$(basename "${RELAY_BLOCKS_DIR}")" 2>"${TMP_DIR}/blocks.err"; then
-    log error "blocks.failed" "src=${RELAY_BLOCKS_DIR}" "stderr=$(cat "${TMP_DIR}/blocks.err")"
+  size_kb="$(du -sk "${RELAY_BLOCKS_DIR}" 2>/dev/null | awk '{ print $1 }' || true)"
+  if ! has_space "blocks.no_space" blocks "${BACKUP_DIR}" $((${size_kb:-0} * 1024 * 2)); then return 1; fi
+  mkdir -p "${stage}"
+  if ! collect_blocks "${stage}"; then return 1; fi
+  count="$(find "${stage}" -type f | wc -l | tr -d '[:space:]')"
+  if [ "${count}" -eq 0 ]; then
+    # 空归档会被轮转当成「更新的一份」，把真正有内容的旧归档挤掉。
+    log warning "blocks.empty" "src=${RELAY_BLOCKS_DIR}"
+    return 0
+  fi
+  # COPYFILE_DISABLE 只对 macOS 的 tar 有意义：不让它往归档里塞 ._ 开头的附加文件。
+  if ! COPYFILE_DISABLE=1 tar -czf "${tmp}" -C "${TMP_DIR}" blocks 2>"${TMP_DIR}/blocks.err" \
+    || ! gzip -t "${tmp}" 2>>"${TMP_DIR}/blocks.err" || ! mv -f "${tmp}" "${dst}" 2>>"${TMP_DIR}/blocks.err"; then
+    log error "blocks.failed" "src=${RELAY_BLOCKS_DIR}" "stderr=$(read_err "${TMP_DIR}/blocks.err")"
     return 1
   fi
-  mv -f "${tmp}" "${dst}"
-  log info "blocks.done" "dst=${dst}" "bytes=$(file_size "${dst}")"
+  log info "blocks.done" "dst=${dst}" "files=${count}" "bytes=$(file_size "${dst}")"
+}
+
+backup_pepper() {
+  # 指纹与同目录的中继库配对，所以只在中继库刚备份成功之后调用。
+  local tmp="${TMP_DIR}/${PEPPER_FILE}" dst="${DAY_DIR}/${PEPPER_FILE}"
+  case "${KEPT_EARLIER}" in
+    *" relay "*)
+      log info "pepper.unchanged" "reason=中继库保留的是当天早些时候那份，指纹也保持那时的"
+      return 0
+      ;;
+  esac
+  if [ -z "${RELAY_CODE_PEPPER:-}" ]; then
+    # 当天早些时候留下的指纹可能对不上刚换上的库，宁可没有。
+    rm -f "${dst}"
+    log info "pepper.skipped" "reason=没有给 RELAY_CODE_PEPPER，恢复时无法核对胡椒"
+    return 0
+  fi
+  if ! pepper_fingerprint >"${tmp}" 2>"${TMP_DIR}/pepper.err" || ! mv -f "${tmp}" "${dst}" 2>>"${TMP_DIR}/pepper.err"; then
+    log error "pepper.failed" "dst=${dst}" "stderr=$(read_err "${TMP_DIR}/pepper.err")"
+    return 1
+  fi
+  log info "pepper.done" "dst=${dst}"
 }
 
 recent_archive_day() {
   # 七天之内（不含当天）最近一份归档库备份的日期；没有则输出空。日期加减借 sqlite3，GNU 与 BSD 的 date 写法不同。
   local cutoff day
   cutoff="$(sqlite3 :memory: "SELECT date('${BACKUP_DAY}', '-$((ARCHIVE_EVERY_DAYS - 1)) days');")"
-  ls -1 "${BACKUP_DIR}" | grep -E "${DATE_PATTERN}" | sort -r | while IFS= read -r day; do
+  for day in $(backup_days); do
     if [[ "${day}" < "${cutoff}" ]]; then break; fi
-    if [[ "${day}" < "${BACKUP_DAY}" ]] && [ -f "${BACKUP_DIR}/${day}/${ARCHIVE_NAME}.db" ]; then
+    if [[ "${day}" < "${BACKUP_DAY}" ]] && artifact_path "${BACKUP_DIR}/${day}" "${ARCHIVE_NAME}" >/dev/null; then
       printf '%s' "${day}"
       break
     fi
@@ -146,10 +258,10 @@ recent_archive_day() {
 }
 
 backup_archive() {
-  # 归档库体量大、可丢失：默认不备份，打开后每七天一份。上一份被轮转掉了就提前补。
-  local last
+  # 归档库体量大、可丢失：默认不备份，打开后每七天一份；命名备份要自成一套，每次都带。
+  local last=""
   if [ "${BACKUP_ARCHIVE:-0}" != "1" ]; then return 0; fi
-  last="$(recent_archive_day)"
+  if [ -z "${BACKUP_NAME}" ]; then last="$(recent_archive_day)"; fi
   if [ -n "${last}" ]; then
     log info "archive.skipped" "last=${last}" "every_days=${ARCHIVE_EVERY_DAYS}"
     return 0
@@ -157,57 +269,123 @@ backup_archive() {
   backup_db "${ARCHIVE_NAME}" "${RELAY_ARCHIVE_DB_PATH}"
 }
 
+last_copy_of() {
+  # last_copy_of <日期> <更新的、会保留的日期...>：该目录里哪些产物在后者中一份都没有，逗号相连。
+  # 带缩水标记的不能顶替正常的；它自己则有任何更新的一份就可以删，否则缩水之后的每一天都会留下来。
+  local day="$1" kind other found out="" own_shrunk
+  shift
+  for kind in ${ARTIFACT_KINDS}; do
+    # 归档备份关着就不会再有更新的一份：还当它是要保的，那一整天会永远留着。
+    if [ "${kind}" = "${ARCHIVE_NAME}" ] && [ "${BACKUP_ARCHIVE:-0}" != 1 ]; then continue; fi
+    if ! artifact_path "${BACKUP_DIR}/${day}" "${kind}" >/dev/null; then continue; fi
+    found=0
+    own_shrunk=0
+    if is_shrunk "${BACKUP_DIR}/${day}" "${kind}"; then own_shrunk=1; fi
+    for other in "$@"; do
+      if [ "${own_shrunk}" -eq 0 ] && is_shrunk "${BACKUP_DIR}/${other}" "${kind}"; then continue; fi
+      if artifact_path "${BACKUP_DIR}/${other}" "${kind}" >/dev/null; then
+        found=1
+        break
+      fi
+    done
+    if [ "${found}" -eq 0 ]; then out="${out:+${out},}${kind}"; fi
+  done
+  printf '%s' "${out}"
+}
+
 rotate() {
-  # 只动名字形如 YYYY-MM-DD 的子目录，按名字排序保留最新的 BACKUP_KEEP_DAYS 个。
-  local days total excess day
-  days="$(ls -1 "${BACKUP_DIR}" | grep -E "${DATE_PATTERN}" | sort || true)"
-  total="$(printf '%s\n' "${days}" | grep -c . || true)"
-  excess=$((total - BACKUP_KEEP_DAYS))
-  log info "rotate.start" "total=${total}" "keep=${BACKUP_KEEP_DAYS}"
-  if [ "${excess}" -le 0 ]; then return 0; fi
-  printf '%s\n' "${days}" | head -n "${excess}" | while IFS= read -r day; do
-    if [ -d "${BACKUP_DIR}/${day}" ]; then
-      rm -rf "${BACKUP_DIR:?}/${day}"
+  # rotate <阶段>：只动名字形如 YYYY-MM-DD 的子目录。从新到旧看：前 BACKUP_KEEP_DAYS 个保留；
+  # 更旧的，只有每种产物在已保留的目录里都有一份才删。备份天天失败时，最后一份好备份因此不会被删光。
+  # 当天无论有没有产物都占一个名额：磁盘写满、什么都写不进去时，照样能腾出最旧的一天。
+  local phase="$1" days day index=0 last rc=0
+  local kept=()
+  days="$({ printf '%s\n' "${BACKUP_DAY}"; backup_days; } | sort -ru)"
+  log info "rotate.start" "phase=${phase}" "total=$(printf '%s\n' "${days}" | grep -c .)" "keep=${BACKUP_KEEP_DAYS}"
+  for day in ${days}; do
+    index=$((index + 1))
+    # 补跑很早的日期时，当天可能已在保留范围之外：不删刚写（或正要写）的目录。
+    if [ "${index}" -le "${BACKUP_KEEP_DAYS}" ] || [ "${day}" = "${BACKUP_DAY}" ]; then
+      kept+=("${day}")
+      continue
+    fi
+    # 读不了的目录看不出里面有什么，不能当成空的删掉。
+    if ! require_access "${BACKUP_DIR}/${day}"; then
+      rc=1
+      continue
+    fi
+    last="$(last_copy_of "${day}" "${kept[@]}")"
+    if [ -n "${last}" ]; then
+      log warning "rotate.kept" "dir=${BACKUP_DIR}/${day}" "last_copy_of=${last}"
+      kept+=("${day}")
+    elif rm -rf "${BACKUP_DIR:?}/${day}"; then
       log info "rotate.removed" "dir=${BACKUP_DIR}/${day}"
+    else
+      log error "rotate.remove_failed" "dir=${BACKUP_DIR}/${day}"
+      rc=1
     fi
   done
+  return "${rc}"
 }
 
 cleanup() {
+  # 清理期间再来的信号（连按 Ctrl-C、停容器）不能把清理打断。
+  trap '' HUP INT TERM
   if [ -n "${TMP_DIR:-}" ] && [ -d "${TMP_DIR}" ]; then rm -rf "${TMP_DIR}"; fi
+  # rmdir 只删得掉空目录：一个产物都没有时不留空壳。
+  if rmdir "${DAY_DIR}" 2>/dev/null; then log warning "day.empty_removed" "dir=${DAY_DIR}"; fi
 }
 
-main() {
-  local failures=0
-  BACKUP_DAY="${BACKUP_DATE:-$(date -u +%Y-%m-%d)}"
-  validate_config
-  validate_archive_config
-  DAY_DIR="${BACKUP_DIR}/${BACKUP_DAY}"
-  log info "backup.start" "day=${BACKUP_DAY}" "backup_dir=${BACKUP_DIR}" "keep_days=${BACKUP_KEEP_DAYS}"
+count_failure() {
+  FAILURES=$((FAILURES + 1))
+}
 
+run_items() {
+  # 一项失败不影响其余项。
+  if backup_db relay "${RELAY_DB_PATH}"; then
+    backup_pepper || count_failure
+  else
+    count_failure
+  fi
+  backup_db squeeze "${SQUEEZE_DB_PATH}" || count_failure
+  backup_db market "${MARKET_DB_PATH}" || count_failure
+  backup_db chain "${CHAIN_DB_PATH}" || count_failure
+  backup_blocks || count_failure
+  backup_archive || count_failure
+}
+
+prepare_dirs() {
   if ! mkdir -p "${DAY_DIR}"; then
     log error "backup.mkdir_failed" "dir=${DAY_DIR}"
     exit "${EXIT_FAILED}"
   fi
-  TMP_DIR="$(mktemp -d "${BACKUP_DIR}/.tmp.XXXXXX")"
-  trap cleanup EXIT
-
-  backup_db relay "${RELAY_DB_PATH}" || failures=$((failures + 1))
-  backup_db squeeze "${SQUEEZE_DB_PATH}" || failures=$((failures + 1))
-  backup_db market "${MARKET_DB_PATH}" || failures=$((failures + 1))
-  backup_db chain "${CHAIN_DB_PATH}" || failures=$((failures + 1))
-  backup_blocks || failures=$((failures + 1))
-  backup_archive || failures=$((failures + 1))
-  rotate || {
-    log error "rotate.failed" "backup_dir=${BACKUP_DIR}"
-    failures=$((failures + 1))
-  }
-
-  if [ "${failures}" -gt 0 ]; then
-    log error "backup.failed" "day=${BACKUP_DAY}" "failures=${failures}"
+  if ! TMP_DIR="$(mktemp -d "${BACKUP_DIR}/.tmp.XXXXXX")"; then
+    log error "backup.mktemp_failed" "dir=${BACKUP_DIR}"
     exit "${EXIT_FAILED}"
   fi
-  log info "backup.done" "day=${BACKUP_DAY}" "dir=${DAY_DIR}"
+}
+
+main() {
+  parse_args "$@"
+  validate_config
+  DAY_DIR="${BACKUP_DIR}/${LABEL}"
+  check_target
+  log info "backup.start" "label=${LABEL}" "backup_dir=${BACKUP_DIR}" "keep_days=${BACKUP_KEEP_DAYS}"
+  trap cleanup EXIT
+  trap 'trap "" HUP INT TERM; exit "${EXIT_FAILED}"' HUP INT TERM
+
+  remove_stale_tmp "${BACKUP_DIR}" '.tmp.*'
+  # 先轮转一次：盘满时连当天的目录都建不出来，要先腾出空间；备份完再轮转一次，把刚被取代的最后一份清掉。
+  if [ -z "${BACKUP_NAME}" ]; then rotate before || count_failure; fi
+  prepare_dirs
+  run_items
+  flush_disk
+  if [ -z "${BACKUP_NAME}" ]; then rotate after || count_failure; fi
+
+  if [ "${FAILURES}" -gt 0 ]; then
+    log error "backup.failed" "label=${LABEL}" "failures=${FAILURES}"
+    exit "${EXIT_FAILED}"
+  fi
+  log info "backup.done" "label=${LABEL}" "dir=${DAY_DIR}"
 }
 
 main "$@"

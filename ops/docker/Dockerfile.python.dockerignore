@@ -11,6 +11,8 @@
 !ops
 ops/*
 !ops/backup.sh
+!ops/restore.sh
+!ops/backup-lib.sh
 !ops/market-healthcheck.py
 !ops/chain-healthcheck.py
 **/__pycache__

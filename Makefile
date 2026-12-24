@@ -64,6 +64,8 @@ test-web: ## vitest（含覆盖率门槛）
 
 test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_backup.sh
+	bash ops/tests/test_restore.sh
+	bash ops/tests/test_deploy.sh
 	bash ops/tests/test_gen_dev_env.sh
 	bash ops/tests/test_market_healthcheck.sh
 	bash ops/tests/test_chain_healthcheck.sh
@@ -90,8 +92,12 @@ lint-web: ## tsc + eslint
 
 lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/backup.sh
+	bash -n ops/restore.sh
+	bash -n ops/backup-lib.sh
 	bash -n ops/gen-dev-env.sh
 	bash -n ops/tests/test_backup.sh
+	bash -n ops/tests/test_restore.sh
+	bash -n ops/tests/test_deploy.sh
 	bash -n ops/tests/test_gen_dev_env.sh
 	bash -n ops/tests/test_market_healthcheck.sh
 	bash -n ops/tests/test_chain_healthcheck.sh
@@ -114,7 +120,7 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	$(UV) run ruff format --check ops/chain-healthcheck.py
 	$(UV) run mypy --strict ops/chain-healthcheck.py
 	@if command -v shellcheck >/dev/null 2>&1; then \
-		shellcheck ops/backup.sh ops/gen-dev-env.sh ops/tests/*.sh; \
+		shellcheck ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/tests/*.sh; \
 	else \
 		echo "未安装 shellcheck，已跳过（只做了 bash -n 语法检查）" >&2; \
 	fi

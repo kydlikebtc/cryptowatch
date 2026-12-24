@@ -1,6 +1,9 @@
-# Dockerfile.web 专用的忽略清单：只放行前端源码、契约 schema 与样例夹具。
+# Dockerfile.web 专用的忽略清单：只放行前端源码、Caddyfile、契约 schema 与样例夹具。
 *
 !web
+!ops
+ops/*
+!ops/Caddyfile
 !packages
 packages/*
 !packages/contract

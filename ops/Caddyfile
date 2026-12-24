@@ -1,10 +1,19 @@
 # 对外入口：自动 TLS、托管前端静态产物（/srv）、把 /api 反代到中继的公开端口。
 # 所有可调项都来自环境变量（见 ops/.env.example），冒号后面是缺省值。
 # 中继的写入口（RELAY_INGEST_PORT）不在这里出现，也不会被代理。
-
 {
 	# 证书到期等通知发到这个邮箱（Let's Encrypt 账户邮箱）。
 	email {$ACME_EMAIL}
+
+	# 前面接了 CDN / WAF 时，把它的回源网段填进 CDN_TRUSTED_RANGES（空格分隔），真实访客地址才认得出来。
+	# 默认为空：谁传来的地址都不信。strict 让它从右往左认，访客自己伪造的那一段不算数。
+	# CDN 有专用的访客地址头时填 CDN_CLIENT_IP_HEADER（Cloudflare 是 CF-Connecting-IP）：
+	# 同一家 CDN 的其他客户也从这些网段发请求，只看 X-Forwarded-For 有被冒充的余地。
+	servers {
+		trusted_proxies static {$CDN_TRUSTED_RANGES}
+		trusted_proxies_strict
+		client_ip_headers {$CDN_CLIENT_IP_HEADER:X-Forwarded-For}
+	}
 }
 
 {$SITE_ADDRESS} {
@@ -12,7 +21,7 @@
 	# 全部用 `?`（仅当响应里没有该头时才补上，且推迟到写响应时执行）：
 	# 中继自己给 /api 响应设置的头原样保留，这里只为静态文件兜底，两边不会冲突或重复。
 	header {
-		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?Strict-Transport-Security "max-age=31536000"
 		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		?X-Content-Type-Options "nosniff"
 		?X-Frame-Options "DENY"
@@ -26,6 +35,7 @@
 	@stream path /api/stream
 	handle @stream {
 		reverse_proxy {$RELAY_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
 			flush_interval -1
 			transport http {
 				dial_timeout {$UPSTREAM_DIAL_TIMEOUT:3s}
@@ -43,6 +53,7 @@
 		}
 		encode
 		reverse_proxy {$RELAY_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
 			transport http {
 				dial_timeout {$UPSTREAM_DIAL_TIMEOUT:3s}
 				response_header_timeout {$API_RESPONSE_TIMEOUT:30s}
@@ -54,6 +65,7 @@
 	# 外部监控探活用（无需登录）。
 	handle /healthz {
 		reverse_proxy {$RELAY_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
 			transport http {
 				dial_timeout {$UPSTREAM_DIAL_TIMEOUT:3s}
 				response_header_timeout {$API_RESPONSE_TIMEOUT:30s}
