@@ -1,9 +1,11 @@
 import { z } from "zod";
 
-import { EpochMs, NonEmptyString, NonNegInt, PositiveInt } from "./primitives.ts";
+import { EpochMs, NonEmptyString, NonNegInt, Pct100, PositiveInt, Share, isAscending } from "./primitives.ts";
+import { SAMPLE_MIN_N } from "./sentinelStats.ts";
 
 /**
- * score 块（`score-1.0`，cadence 3600s）：综合评分。与 packages/contract 的 score.py 一一对应。
+ * score 块（`score-1.1`，cadence 3600s）：综合评分。与 packages/contract 的 score.py、score_evidence.py 一一对应。
+ * 1.1 加了因子与评分版本的长历史检验、影子对照与补算的历史分数，都带默认值，1.0 的快照仍能解析。
  *
  * 展示纪律：score 为 null 时显示「数据不足」，绝不显示 0；disclosure.notes 的每一句都必须原样显示。
  */
@@ -37,12 +39,87 @@ export const FACTOR_REASONS = [
 export type FactorReason = (typeof FACTOR_REASONS)[number];
 
 export const MAX_SCORE_HISTORY = 180;
+export const MAX_SCORE_REPLAYED = 180;
 export const MAX_TOP_FACTORS = 5;
 
 /** −100…100 的整数，正为偏多。 */
 const SignedScore = z.int().min(-100).max(100);
-/** 0–1 的占比。 */
-const Share = z.number().min(0).max(1);
+
+/** 长历史检验的结论：与计分方向同向且显著 / 相反且显著 / 不显著 / 样本不足。 */
+export const EVIDENCE_VERDICTS = ["supports", "opposite", "not_significant", "insufficient"] as const;
+export const EvidenceVerdictSchema = z.enum(EVIDENCE_VERDICTS);
+export type EvidenceVerdict = z.infer<typeof EvidenceVerdictSchema>;
+
+/** 一个未来窗口上的检验结果；ic 按「标准化值与未来收益」算，方向是否相反看 verdict。 */
+export const EvidenceWindowSchema = z
+  .object({
+    window_h: PositiveInt,
+    ic: z.number().min(-1).max(1),
+    t_adj: z.number(),
+    n_eff: NonNegInt,
+    /** 各折里与整体同号的折数。 */
+    same_sign_folds: NonNegInt,
+    folds: PositiveInt,
+    /** 是否过了多重检验校正。 */
+    passed_fdr: z.boolean(),
+  })
+  .refine((v) => v.same_sign_folds <= v.folds, "same_sign_folds 不能大于 folds");
+export type EvidenceWindow = z.infer<typeof EvidenceWindowSchema>;
+
+const EvidenceWindows = z
+  .array(EvidenceWindowSchema)
+  .refine((v) => isAscending(v.map((cell) => cell.window_h)), "windows 必须按窗口升序且不重复");
+
+/** 一个因子在长历史上的检验结论。 */
+export const FactorEvidenceSchema = z
+  .object({ verdict: EvidenceVerdictSchema, windows: EvidenceWindows })
+  .refine((v) => v.verdict === "insufficient" || v.windows.length > 0, "结论不是样本不足时至少一个窗口");
+export type FactorEvidence = z.infer<typeof FactorEvidenceSchema>;
+
+/** 一个评分版本在长历史上的检验结论；in_sample=true 表示权重就是在这段历史上定的，页面必须写明。 */
+export const ScorerEvidenceSchema = z.object({
+  from_ms: EpochMs,
+  to_ms: EpochMs,
+  run_id: NonEmptyString,
+  data_hash: NonEmptyString,
+  verdict: EvidenceVerdictSchema,
+  windows: EvidenceWindows,
+  in_sample: z.boolean(),
+});
+export type ScorerEvidence = z.infer<typeof ScorerEvidenceSchema>;
+
+/** 并行期间一个版本的累计表现。 */
+export const VersionTrackSchema = z
+  .object({
+    scorer_version: NonEmptyString,
+    /** 并行期内的正式格数，含没有分数的。 */
+    slots: NonNegInt,
+    null_slots: NonNegInt,
+    avg_coverage: Share.nullable(),
+    band_changes: NonNegInt,
+    /** 偏多、偏空各档里已回填 24 小时收益的格数。 */
+    filled_24h: NonNegInt,
+    /** 顺着分档方向的 24 小时平均收益，百分数；样本不足 30 为 null。 */
+    aligned_ret_24h_pct: z.number().nullable(),
+  })
+  .refine((v) => v.null_slots <= v.slots, "null_slots 不能大于 slots")
+  .refine(
+    (v) => v.filled_24h >= SAMPLE_MIN_N || v.aligned_ret_24h_pct === null,
+    `filled_24h < ${SAMPLE_MIN_N} 时 aligned_ret_24h_pct 必须为 null`,
+  );
+export type VersionTrack = z.infer<typeof VersionTrackSchema>;
+
+/** 线上与影子两版的并行对照。 */
+export const ShadowTrackSchema = z.object({
+  since_ms: EpochMs,
+  days: NonNegInt,
+  days_need: PositiveInt,
+  /** 两版分档相同的格数占比；没有可比的格为 null。 */
+  agree_pct: Pct100.nullable(),
+  /** 依次为线上、影子。 */
+  rows: z.tuple([VersionTrackSchema, VersionTrackSchema]),
+});
+export type ShadowTrack = z.infer<typeof ShadowTrackSchema>;
 
 export const TopFactorSchema = z.object({
   factor_id: NonEmptyString,
@@ -84,6 +161,8 @@ export const ScoreViewSchema = z.object({
   conflict: ScoreConflictSchema,
   /** 先验等权版为 null。 */
   trained: TrainedSpanSchema.nullable(),
+  /** 长历史检验；没有做过、或旧快照为 null。 */
+  evidence: ScorerEvidenceSchema.nullable().default(null),
 });
 export type ScoreView = z.infer<typeof ScoreViewSchema>;
 
@@ -139,6 +218,8 @@ export const FactorRowSchema = z.object({
   baseline_n: NonNegInt,
   /** 基线里来自长历史回灌的占比。 */
   seed_share: Share,
+  /** 长历史检验；没有做过、或旧快照为 null。 */
+  evidence: FactorEvidenceSchema.nullable().default(null),
 });
 export type FactorRow = z.infer<typeof FactorRowSchema>;
 
@@ -163,20 +244,51 @@ export const DisclosureSchema = z.object({
 });
 export type Disclosure = z.infer<typeof DisclosureSchema>;
 
-export const ScoreBlockSchema = z.object({
-  symbol: NonEmptyString,
-  /** live / shadow / factors 对应的正式格时刻。 */
-  as_of_ms: EpochMs,
-  factor_set_version: NonEmptyString,
-  live: ScoreViewSchema,
-  shadow: ScoreViewSchema.nullable(),
-  /** 最近整点正好是正式格、或那个整点的面板还没算好时为 null。 */
-  preview: ScorePreviewSchema.nullable(),
-  /** 近 30 日正式值，按 ts_ms 升序。 */
-  history: z.array(ScorePointSchema).max(MAX_SCORE_HISTORY),
-  range_30d: ScoreRangeSchema.nullable(),
-  /** 因子集全部因子，顺序同规则文件。 */
-  factors: z.array(FactorRowSchema),
-  disclosure: DisclosureSchema,
-});
+/** 影子对照的两行依次是线上与影子版本；没有影子版本就没有对照。 */
+function tracksBothVersions(block: {
+  readonly live: ScoreView;
+  readonly shadow: ScoreView | null;
+  readonly shadow_track: ShadowTrack | null;
+}): boolean {
+  if (block.shadow_track === null) return true;
+  const [live, shadow] = block.shadow_track.rows;
+  return live.scorer_version === block.live.scorer_version && shadow.scorer_version === block.shadow?.scorer_version;
+}
+
+export const ScoreBlockSchema = z
+  .object({
+    symbol: NonEmptyString,
+    /** live / shadow / factors 对应的正式格时刻。 */
+    as_of_ms: EpochMs,
+    factor_set_version: NonEmptyString,
+    live: ScoreViewSchema,
+    shadow: ScoreViewSchema.nullable(),
+    /** 最近整点正好是正式格、或那个整点的面板还没算好时为 null。 */
+    preview: ScorePreviewSchema.nullable(),
+    /** 近 30 日正式值，按 ts_ms 升序。 */
+    history: z.array(ScorePointSchema).max(MAX_SCORE_HISTORY),
+    range_30d: ScoreRangeSchema.nullable(),
+    /** 因子集全部因子，顺序同规则文件。 */
+    factors: z.array(FactorRowSchema),
+    disclosure: DisclosureSchema,
+    /** 线上与影子的并行对照；没有影子版本、或旧快照为 null。 */
+    shadow_track: ShadowTrackSchema.nullable().default(null),
+    /** 事后补算的历史分数，按 ts_ms 升序，与 history 没有相同的格；旧快照为空。 */
+    replayed: z
+      .array(ScorePointSchema)
+      .max(MAX_SCORE_REPLAYED)
+      .refine((v) => isAscending(v.map((point) => point.ts_ms)), "replayed 必须按 ts_ms 严格升序")
+      .default([]),
+  })
+  .refine(tracksBothVersions, {
+    error: "shadow_track.rows 必须依次为线上、影子两个版本",
+    path: ["shadow_track"],
+  })
+  .refine(
+    (v) => {
+      const live = new Set(v.history.map((point) => point.ts_ms));
+      return !v.replayed.some((point) => live.has(point.ts_ms));
+    },
+    { error: "replayed 与 history 不能重叠", path: ["replayed"] },
+  );
 export type ScoreBlock = z.infer<typeof ScoreBlockSchema>;

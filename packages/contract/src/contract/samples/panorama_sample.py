@@ -8,11 +8,14 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Final
 
+from contract.chain_base import PositionSide
 from contract.panorama import (
     BigCell,
     BigLayer,
     Candle,
+    EntrySide,
     HlCell,
+    HlEntryStats,
     HlLayer,
     NetCell,
     NetLayer,
@@ -31,6 +34,8 @@ from contract.samples.data import GENERATED_MS
 _SIG: Final = 4
 _OI_STEP_MS: Final = 5 * MINUTE_MS
 _NET_SERIES: Final = ("binance.perp", "binance.spot")
+_LIVE_BAR: Final = (6.5, 9.0, 14.2)
+"""未收盘那一根：（最高比现价高多少，最低比现价低多少，成交量）。"""
 # 视图 → (列宽分钟, 列数, 价格桶)
 _VIEWS: Final[dict[PanoramaViewId, tuple[int, int, float]]] = {
     "1h": (1, 60, 200.0), "4h": (5, 48, 200.0), "12h": (15, 48, 250.0),
@@ -164,6 +169,57 @@ def _hl(grid: _Grid) -> HlLayer:
     return HlLayer(min_pos_usd=cd.HL_FOOTPRINT_MIN_USD, cells=cells)
 
 
+def _entries() -> Iterator[tuple[int, int, PositionSide, float, float]]:
+    """`(ts_ms, 地址序号, 方向, 加仓数量, 成交价)`：全部加仓，含反手后新开的一侧，不设门槛。"""
+    for move in cd.MOVE_SEEDS:
+        if move.action in ("open", "add", "flip"):
+            added = move.pos_btc if move.action == "flip" else move.delta_btc
+            price = typical(bar_at(move.ago_min))
+            yield cd.event_ms(move.ago_min), move.address, move.side, added, price
+    for address, ago_min, side, added in cd.ENTRY_SEEDS:
+        yield cd.event_ms(ago_min), address, side, added, typical(bar_at(ago_min))
+
+
+def _entry_side(grid: _Grid, side: PositionSide) -> EntrySide | None:
+    rows = [
+        (address, added, price)
+        for ts_ms, address, entry_side, added, price in _entries()
+        if entry_side == side and grid.has(ts_ms)
+    ]
+    holders = len({address for address, _, _ in rows})
+    if holders < cd.ENTRY_MIN_N:
+        return None
+    total = sum(added for _, added, _ in rows)
+    direction = 1 if side == "long" else -1
+    trapped = sum(added for _, added, price in rows if (price - cd.HL_MARK) * direction > 0)
+    return EntrySide(
+        avg_px=round(sum(added * price for _, added, price in rows) / total, 1),
+        add_btc=round(total, 3),
+        trapped_usd_m=round(trapped * cd.HL_MARK / 1e6, 3),
+        n=holders,
+    )
+
+
+def _hl_entry(grid: _Grid) -> HlEntryStats | None:
+    long, short = _entry_side(grid, "long"), _entry_side(grid, "short")
+    if long is None and short is None:
+        return None
+    return HlEntryStats(ref_px=cd.HL_MARK, long=long, short=short)
+
+
+def _live_candle(grid: _Grid) -> Candle | None:
+    """刚开盘的那一列。1 分钟列没有更细的已收盘条可合成，恒为 None。
+
+    样例时刻正好落在各视图的列边界上，真实数据这时还合不出这一根；放一根只走了很短一段的，
+    让页面与回放有得画。
+    """
+    if grid.col_ms <= MINUTE_MS:
+        return None
+    high, low, volume = _LIVE_BAR
+    end_ms = grid.start_ms + grid.cols * grid.col_ms
+    return (end_ms, td.PRICE, td.PRICE + high, td.PRICE - low, td.PRICE, volume)
+
+
 def _big(grid: _Grid) -> BigLayer:
     acc: dict[tuple[int, float, int], tuple[float, float]] = {}
     for ago_min, tier, buy, sell in cd.BIG_SEEDS:
@@ -215,6 +271,8 @@ def _view(view_id: PanoramaViewId) -> PanoramaView:
         hl=_hl(grid),
         big=_big(grid),
         lanes=_lanes(bars, grid, with_oi=has_oi),
+        live_candle=_live_candle(grid),
+        hl_entry=_hl_entry(grid),
     )
 
 

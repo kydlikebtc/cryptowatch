@@ -19,11 +19,12 @@ export function isChainBlock(name: string): name is ChainBlockName {
 
 const HOUR_MS = 3_600_000;
 /** 表示时刻的键：整体平移。其余 `_ms`（`latency_ms`、`col_ms`）是时长，不动。 */
-const MOMENTS: ReadonlySet<string> = new Set(["ts_ms", "as_of_ms", "last_ok_ms", "since_ms", "time_ms"]);
+const MOMENTS: ReadonlySet<string> = new Set(["ts_ms", "as_of_ms", "last_ok_ms", "since_ms", "time_ms", "last_try_ms"]);
 /** 落在整点上的时刻：只按整小时平移。 */
 const HOURS: ReadonlySet<string> = new Set(["first_ms", "status_since_ms"]);
 
 type Row = Readonly<Record<string, unknown>>;
+type CandleRow = readonly [number, ...unknown[]];
 
 function floorTo(value: number, step: number): number {
   return Math.floor(value / step) * step;
@@ -32,11 +33,13 @@ function floorTo(value: number, step: number): number {
 /** 全景图的一个视图：列起点与 K 线按列宽的整数倍平移，否则对不齐网格。 */
 function shiftView(view: Row, colMs: number, deltaMs: number): Row {
   const step = floorTo(deltaMs, colMs);
-  const candles = view["candles"] as readonly (readonly [number, ...unknown[]])[];
+  const moved = ([openMs, ...rest]: CandleRow): CandleRow => [openMs + step, ...rest];
+  const live = (view["live_candle"] ?? null) as CandleRow | null;
   return {
     ...shiftRow(view, deltaMs),
     start_ms: (view["start_ms"] as number) + step,
-    candles: candles.map(([openMs, ...rest]) => [openMs + step, ...rest]),
+    candles: (view["candles"] as readonly CandleRow[]).map(moved),
+    live_candle: live === null ? null : moved(live),
   };
 }
 

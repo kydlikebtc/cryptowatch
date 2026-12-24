@@ -3,8 +3,9 @@ import { z } from "zod";
 import { EpochMs, NonEmptyString, NonNegNumber, PositiveInt, PositiveNumber } from "./primitives.ts";
 
 /**
- * derivatives 块（`derivatives-1.1`）。单位约定：*_pct 百分数，d1/d4/d24 为百分点变化，*_btc 为币数量，*_m 为百万美元。
- * 1.1 加了 `OiRow.missing_venues` 与 `flow_windows`，都带默认值，1.0 的快照仍能解析。
+ * derivatives 块（`derivatives-1.2`）。单位约定：*_pct 百分数，d1/d4/d24 为百分点变化，*_btc 为币数量，*_m 为百万美元。
+ * 1.1 加了 `OiRow.missing_venues` 与 `flow_windows`，1.2 加了 `SpotRow.wall_covered_pct`，都带默认值，
+ * 旧版的快照仍能解析。
  */
 
 export const FUNDING_VENUES = ["binance", "bybit", "okx", "hyperliquid"] as const;
@@ -90,6 +91,8 @@ export const SpotRowSchema = z.object({
   zones_24h: z.array(ZoneSchema).max(3),
   zones_72h: z.array(ZoneSchema).max(3),
   walls: z.array(WallSchema).max(6),
+  /** 挂单墙实际看到的范围：现价上下各百分之几，两侧取较小的一侧；旧快照或没取到订单簿为 null。 */
+  wall_covered_pct: PositiveNumber.nullable().default(null),
 });
 export type SpotRow = z.infer<typeof SpotRowSchema>;
 

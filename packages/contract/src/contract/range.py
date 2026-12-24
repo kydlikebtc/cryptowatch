@@ -1,4 +1,4 @@
-"""range 块 payload（P2 规格 3.1–3.3 / 第 5 节，`range-1.0`，cadence 60s）：动态箱体、破位、波段。
+"""range 块 payload（P2 3.1–3.3 / 第 5 节、P6 规格 1.1，`range-1.1`，60s）：箱体、破位、波段。
 
 箱体识别、波段阶段都是自定基线（`rule_version` 标明规则文件版本，前端须注明口径）；
 破位确认位与目标位的三个系数（0.25 / 0.75 / 1.15 倍箱宽）是已验证的固定口径。
@@ -7,6 +7,10 @@
 - 全部只依赖**已收盘** K 线；`*_ms` 为 UTC 毫秒，`*_h` 为小时，价格美元。
 - 方向 `dir`：1 向上 / 偏多，-1 向下 / 偏空，0 无方向。
 - 缺数据为 null（键必填）。
+
+1.1 相对 1.0 的增量，都带默认值，1.0 的 payload 仍能通过校验：
+- `Breakout.tp1_on_break_bar`：破位那根 K 线自己就越过了 TP1；
+- `RangeInfo.prior_breakout`：新箱体已经成立、但上一次破位仍在跟踪。
 """
 
 from __future__ import annotations
@@ -88,6 +92,9 @@ class Breakout(FrozenModel):
     tp1_hit: bool
     tp2_hit: bool
     failed: bool = Field(description="破位后有 K 线收盘回到箱内（[low, high]）")
+    tp1_on_break_bar: bool | None = Field(
+        default=None, description="破位那根 K 线自己就越过了 TP1；旧快照为 null"
+    )
 
     @model_validator(mode="after")
     def _targets_ordered(self) -> Self:
@@ -100,6 +107,21 @@ class Breakout(FrozenModel):
             raise ValueError("brk_px / tp1 / tp2 必须沿破位方向依次排开")
         if (self.vol_rel is None) != (self.vol_tag is None):
             raise ValueError("vol_rel 与 vol_tag 必须同时为 null 或同时有值")
+        return self
+
+
+class TrackedBreakout(FrozenModel):
+    """仍在跟踪的上一次破位，连同它结束的那个箱体。"""
+
+    range: PrevRange = Field(description="被这次破位结束的箱体")
+    breakout: Breakout
+
+    @model_validator(mode="after")
+    def _same_event(self) -> Self:
+        if self.range.exit_dir != self.breakout.dir:
+            raise ValueError("range.exit_dir 与 breakout.dir 必须一致")
+        if self.breakout.brk_ms != self.range.end_ms:
+            raise ValueError("breakout.brk_ms 必须等于 range.end_ms")
         return self
 
 
@@ -137,6 +159,13 @@ class RangeInfo(FrozenModel):
     breakout: Breakout | None = Field(
         description="本周期最近一次破位的跟踪；不在破位后流程中（或已有新箱体）为 null"
     )
+    prior_breakout: TrackedBreakout | None = Field(
+        default=None,
+        description=(
+            "新箱体已经成立、但上一次破位仍在跟踪时给出；in_range=false 时必为 null"
+            "（此时破位在 breakout 里）；没有在跟踪、规则没开或旧快照为 null"
+        ),
+    )
 
     @model_validator(mode="after")
     def _shape(self) -> Self:
@@ -150,6 +179,8 @@ class RangeInfo(FrozenModel):
             if self.breakout is not None:
                 raise ValueError("in_range=true 时 breakout 必须为 null")
             return self
+        if self.prior_breakout is not None:
+            raise ValueError("in_range=false 时 prior_breakout 必须为 null")
         if any(v is not None for v in (*box, self.poc, self.vah, self.val, self.pos_range_pct)):
             raise ValueError("in_range=false 时箱体字段必须全为 null")
         if (self.wait_h is None) != (self.prev_range is None):

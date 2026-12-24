@@ -105,6 +105,17 @@ PIVOT_LEVELS: Final[tuple[PivotLevelSeed, ...]] = (
     ),
 )  # fmt: skip
 SUSPECTED_REASON: Final = "第 5 期"
+# 确认那一刻的盘面：（级别, 第几个已确认拐点）→ 依次为 PivotContext 的七项。
+# 价格、净买、持仓变化与强平额参照 `chain_path` 同一窗口的数字；更早的拐点没有这些数据，不在表里。
+PivotContextSeed = tuple[
+    float | None, float | None, float | None, float | None, float | None, float | None, float | None
+]
+PIVOT_CONTEXTS: Final[dict[tuple[str, int], PivotContextSeed]] = {
+    ("small", 2): (0.94, -418.7, None, -0.13, None, None, 88.0),
+    ("small", 3): (1.31, 1_060.2, 379.2, 1.02, 10.86, 2.5, 18.0),
+    ("small", 4): (1.07, -640.5, -210.6, 0.15, 20.47, 3.94, 62.0),
+    ("mid", 3): (1.46, None, None, None, None, None, 9.0),
+}
 
 # ---------------------------------------------------------------- 背离与套单（进哨兵事件与梯度图）
 # CVD 背离：(方向, 第二个极值价, 出现偏移 h, 当时现价)

@@ -10,8 +10,8 @@ import { DataHealthSchema } from "./core.ts";
 import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, Pct100, PositiveInt, PositiveNumber } from "./primitives.ts";
 
 /**
- * hl_positions 块（`hl_positions-1.0`，cadence 60s）：Hyperliquid 逐户持仓层，全部是**实测**。
- * 与 packages/contract 的 hl_positions.py 一一对应。
+ * hl_positions 块（`hl_positions-1.1`，cadence 60s）：Hyperliquid 逐户持仓层，全部是**实测**。
+ * 与 packages/contract 的 hl_positions.py 一一对应。1.1 给群体加了两侧明细与净变化，都带默认值。
  *
  * `coverage.state` 决定哪些部分可用：
  * - census（覆盖率 < 30% 或算不出）：liq_map、quadrants、net_upnl_pct、cost_bands 都为 null；
@@ -134,12 +134,51 @@ export const CostBandSchema = z.object({
 });
 export type CostBand = z.infer<typeof CostBandSchema>;
 
-export const TagGroupSchema = z.object({
-  tag: z.enum(HL_GROUPS),
-  n: NonNegInt,
-  long_usd_m: NonNegNumber,
-  short_usd_m: NonNegNumber,
+/** 窗口内一个群体净仓位的变化拆成两部分，币数量、多为正；两者之和就是净仓位的变化。 */
+export const GroupFlowSchema = z.object({
+  /** 这些地址自己加减仓造成的。 */
+  traded_net_btc: z.number(),
+  /** 新纳入追踪、或标签变化进出本群体造成的。 */
+  enrolled_net_btc: z.number(),
+  traded_n: NonNegInt,
 });
+export type GroupFlow = z.infer<typeof GroupFlowSchema>;
+
+/** 一个群体当前的持仓；1.1 新增的键默认 null = 旧快照不知道。 */
+export const TagGroupSchema = z
+  .object({
+    tag: z.enum(HL_GROUPS),
+    n: NonNegInt,
+    long_usd_m: NonNegNumber,
+    short_usd_m: NonNegNumber,
+    /** 两侧户数，合计等于 n。 */
+    long_n: NonNegInt.nullable().default(null),
+    short_n: NonNegInt.nullable().default(null),
+    /** 按仓位数量加权的开仓均价；该侧没有仓位为 null。 */
+    long_avg_px: PositiveNumber.nullable().default(null),
+    short_avg_px: PositiveNumber.nullable().default(null),
+    long_upnl_usd_m: z.number().nullable().default(null),
+    short_upnl_usd_m: z.number().nullable().default(null),
+    /** 浮盈户数占比；该侧没有仓位为 null，不是 0。 */
+    long_win_pct: Pct100.nullable().default(null),
+    short_win_pct: Pct100.nullable().default(null),
+    /** 数据不满整个窗口时整项为 null。 */
+    flow_1h: GroupFlowSchema.nullable().default(null),
+    flow_24h: GroupFlowSchema.nullable().default(null),
+  })
+  .refine((v) => (v.long_n === null) === (v.short_n === null), "long_n 与 short_n 必须同时为 null 或同时有值")
+  .refine(
+    (v) => v.long_n === null || v.short_n === null || v.long_n + v.short_n === v.n,
+    "long_n 与 short_n 合计必须等于 n",
+  )
+  .refine(
+    (v) => v.long_n !== 0 || (v.long_avg_px === null && v.long_win_pct === null),
+    "没有多头时 long_avg_px 与 long_win_pct 必须为 null",
+  )
+  .refine(
+    (v) => v.short_n !== 0 || (v.short_avg_px === null && v.short_win_pct === null),
+    "没有空头时 short_avg_px 与 short_win_pct 必须为 null",
+  );
 export type TagGroup = z.infer<typeof TagGroupSchema>;
 
 export const RecentMoveSchema = z.object({

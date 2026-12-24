@@ -44,11 +44,12 @@ STEP_MS = 4 * 3_600_000
 SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     ScoreBlock: [
         "symbol", "as_of_ms", "factor_set_version", "live", "shadow", "preview", "history",
-        "range_30d", "factors", "disclosure",
+        "range_30d", "factors", "disclosure", "shadow_track", "replayed",
     ],
     ScoreView: [
         "scorer_version", "config_hash", "status", "score", "band", "band_label", "coverage",
         "core_coverage", "n_used", "n_total", "top", "conflict", "trained",
+        "evidence",
     ],
     TopFactor: ["factor_id", "label", "points"],
     ScoreConflict: ["active", "reason"],
@@ -59,7 +60,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     FactorRow: [
         "id", "family", "label", "layer", "history_class", "parity", "raw", "raw_unit", "norm",
         "cat", "coverage", "reason", "as_of_ms", "weight", "sign", "points", "baseline_n",
-        "seed_share",
+        "seed_share", "evidence",
     ],
     Disclosure: [
         "sample", "ic", "hypotheses_tested", "holdout_checked", "live_since_ms", "live_days",
@@ -69,7 +70,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     DisclosureIc: ["window_h", "value", "t_adj", "n_eff"],
     SentinelStatsBlock: ["rule_version", "windows_h", "baseline", "rows"],
     BaselineRow: [
-        "period", "window_h", "n", "up_share_pct", "avg_ret_pct", "avg_abs_ret_pct",
+        "period", "window_h", "n", "up_share_pct", "avg_ret_pct", "avg_abs_ret_pct", "source",
     ],
     StatsRow: [
         "rule_id", "rule_version", "dir", "severity", "source", "period", "n", "by_window",
@@ -80,8 +81,15 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
         "edge_pct", "cluster_share_pct",
     ],
 }  # fmt: skip
+MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
+    ScoreBlock: {"shadow_track", "replayed"},
+    ScoreView: {"evidence"},
+    FactorRow: {"evidence"},
+    BaselineRow: {"source"},
+}
+"""1.1 为兼容 1.0 payload 而带默认值的键（仅此几个；序列化时恒输出）。"""
 BUILDERS = {"score": build_score_block, "sentinel_stats": build_sentinel_stats_block}
-EXPECTED_SPECS = {"score": ("score-1.0", 3600), "sentinel_stats": ("sentinel_stats-1.0", 900)}
+EXPECTED_SPECS = {"score": ("score-1.1", 3600), "sentinel_stats": ("sentinel_stats-1.1", 900)}
 
 
 def _dump(model: BaseModel) -> dict[str, Any]:
@@ -92,7 +100,8 @@ def _dump(model: BaseModel) -> dict[str, Any]:
 @pytest.mark.parametrize("model", list(SPEC_FIELDS), ids=lambda m: m.__name__)
 def test_field_sets_are_locked_and_every_key_is_required(model: type[BaseModel]) -> None:
     assert list(model.model_fields) == SPEC_FIELDS[model]
-    assert all(f.is_required() for f in model.model_fields.values())
+    optional = {name for name, f in model.model_fields.items() if not f.is_required()}
+    assert optional == MINOR_UPGRADE_DEFAULTED.get(model, set())
 
 
 @pytest.mark.parametrize("block", P4_BLOCKS)
@@ -225,6 +234,8 @@ def test_score_block_constraints() -> None:
         "preview": None,
         "history": [],
         "range_30d": None,
+        "shadow_track": None,
+        "replayed": [],
     }
     assert ScoreBlock.model_validate(nothing).range_30d is None
 
@@ -257,7 +268,7 @@ def test_sentinel_stats_sample_covers_every_state() -> None:
     assert {row.source for row in block.rows} == {"live", "replay"}
     assert {row.dir for row in block.rows} == {-1, 0, 1}
     assert [row.n for row in block.rows] == sorted((r.n for r in block.rows), reverse=True)
-    assert len(block.baseline) == 2 * len(block.windows_h)
+    assert len(block.baseline) == 3 * len(block.windows_h), "线上两个周期 + 回放一个周期"
     for w in windows:
         if w.win_rate_pct is not None and w.ci_low_pct is not None and w.ci_high_pct is not None:
             assert w.ci_low_pct < w.win_rate_pct < w.ci_high_pct
@@ -267,13 +278,13 @@ def test_sentinel_stats_sample_covers_every_state() -> None:
 
 def test_edge_is_measured_against_the_baseline() -> None:
     block = build_sentinel_stats_block()
-    base = {(b.period, b.window_h): b.avg_ret_pct for b in block.baseline}
+    base = {(b.source, b.period, b.window_h): b.avg_ret_pct for b in block.baseline}
     checked = 0
     for row in block.rows:
         for w in row.by_window:
             if w.edge_pct is None or w.avg_ret_pct is None:
                 continue
-            reference = base[(row.period, w.window_h)]
+            reference = base[(row.source, row.period, w.window_h)]
             assert reference is not None
             assert w.edge_pct == pytest.approx(w.avg_ret_pct - row.dir * reference, abs=0.006)
             checked += 1

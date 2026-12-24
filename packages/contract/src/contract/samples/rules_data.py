@@ -132,6 +132,7 @@ SAMPLE_RULES: Final = SqueezeRules(
             DualTag(prio=2, tag="⚡ 费率差领跑", description="两所资金费率相差 ≥ 0.02 个百分点"),
             DualTag(prio=1, tag="⚖️ 双所同步观察", description="两所都入围但未命中以上条件"),
         ),
+        max_price_diff_pct=5.0,
     ),
     signals=SignalRules(
         cooldown_h=6.0,

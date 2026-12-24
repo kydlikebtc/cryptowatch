@@ -1,0 +1,725 @@
+{
+  "block": "liq_est",
+  "cadence_s": 300,
+  "content_hash": "79acbb1f0b246f0293a88ac93fca625f612974640871922fa17b8a681a58072c",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "as_of_ms": 1797674400000,
+    "calibration": {
+      "as_of_ms": null,
+      "days": 3,
+      "lift": null,
+      "spearman": null,
+      "status": "uncalibrated"
+    },
+    "disclaimer": "模型估算 · 未校准：由 OI 增量与假设杠杆分布推算，不是真实持仓，强度只在同一张图内可比",
+    "model_share_pct": 61.4,
+    "price": 97412.5,
+    "profiles": [
+      {
+        "bands": [
+          {
+            "amount_m": null,
+            "px_hi": 101450.0,
+            "px_lo": 101100.0,
+            "rel": 61.0,
+            "resonance": true,
+            "side": "short",
+            "strength": "med"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 99400.0,
+            "px_lo": 99150.0,
+            "rel": 47.2,
+            "resonance": false,
+            "side": "short",
+            "strength": "med"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 98700.0,
+            "px_lo": 98350.0,
+            "rel": 82.4,
+            "resonance": false,
+            "side": "short",
+            "strength": "high"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 96700.0,
+            "px_lo": 96400.0,
+            "rel": 100.0,
+            "resonance": false,
+            "side": "long",
+            "strength": "high"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 95450.0,
+            "px_lo": 95150.0,
+            "rel": 58.0,
+            "resonance": false,
+            "side": "long",
+            "strength": "med"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 93700.0,
+            "px_lo": 93350.0,
+            "rel": 66.0,
+            "resonance": true,
+            "side": "long",
+            "strength": "high"
+          }
+        ],
+        "bins": [
+          {
+            "long_rel": 2.7,
+            "px": 92750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 16.0,
+            "px": 93000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 46.3,
+            "px": 93250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 66.0,
+            "px": 93500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 46.3,
+            "px": 93750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 16.0,
+            "px": 94000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 2.8,
+            "px": 94250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 1.4,
+            "px": 94500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 10.3,
+            "px": 94750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 37.6,
+            "px": 95000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 58.0,
+            "px": 95250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 37.6,
+            "px": 95500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 10.7,
+            "px": 95750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 9.9,
+            "px": 96000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 54.4,
+            "px": 96250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 100.0,
+            "px": 96500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 54.3,
+            "px": 96750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 8.7,
+            "px": 97000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 98000.0,
+            "short_rel": 5.1
+          },
+          {
+            "long_rel": 0.0,
+            "px": 98250.0,
+            "short_rel": 41.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 98500.0,
+            "short_rel": 82.4
+          },
+          {
+            "long_rel": 0.0,
+            "px": 98750.0,
+            "short_rel": 46.4
+          },
+          {
+            "long_rel": 0.0,
+            "px": 99000.0,
+            "short_rel": 32.5
+          },
+          {
+            "long_rel": 0.0,
+            "px": 99250.0,
+            "short_rel": 47.2
+          },
+          {
+            "long_rel": 0.0,
+            "px": 99500.0,
+            "short_rel": 27.4
+          },
+          {
+            "long_rel": 0.0,
+            "px": 99750.0,
+            "short_rel": 5.4
+          },
+          {
+            "long_rel": 0.0,
+            "px": 100500.0,
+            "short_rel": 4.3
+          },
+          {
+            "long_rel": 0.0,
+            "px": 100750.0,
+            "short_rel": 18.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101000.0,
+            "short_rel": 45.4
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101250.0,
+            "short_rel": 61.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101500.0,
+            "short_rel": 45.4
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101750.0,
+            "short_rel": 18.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 102000.0,
+            "short_rel": 4.3
+          }
+        ],
+        "half_life_h": 72.0,
+        "id": "short",
+        "leverage": [
+          {
+            "lev": 25.0,
+            "w": 0.3
+          },
+          {
+            "lev": 50.0,
+            "w": 0.35
+          },
+          {
+            "lev": 100.0,
+            "w": 0.35
+          }
+        ],
+        "mmr": [
+          {
+            "mmr": 0.004,
+            "venue": "binance"
+          },
+          {
+            "mmr": 0.0033,
+            "venue": "bybit"
+          },
+          {
+            "mmr": 0.004,
+            "venue": "okx"
+          }
+        ],
+        "window_h": 72.0
+      },
+      {
+        "bands": [
+          {
+            "amount_m": null,
+            "px_hi": 107300.0,
+            "px_lo": 106700.0,
+            "rel": 57.0,
+            "resonance": false,
+            "side": "short",
+            "strength": "med"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 101600.0,
+            "px_lo": 100900.0,
+            "rel": 100.0,
+            "resonance": true,
+            "side": "short",
+            "strength": "high"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 93800.0,
+            "px_lo": 93200.0,
+            "rel": 88.0,
+            "resonance": true,
+            "side": "long",
+            "strength": "high"
+          },
+          {
+            "amount_m": null,
+            "px_hi": 90300.0,
+            "px_lo": 89700.0,
+            "rel": 54.0,
+            "resonance": false,
+            "side": "long",
+            "strength": "med"
+          }
+        ],
+        "bins": [
+          {
+            "long_rel": 1.0,
+            "px": 85750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 2.7,
+            "px": 86000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 6.2,
+            "px": 86250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 12.5,
+            "px": 86500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 21.5,
+            "px": 86750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 31.6,
+            "px": 87000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 39.8,
+            "px": 87250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 43.0,
+            "px": 87500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 39.8,
+            "px": 87750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 31.7,
+            "px": 88000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 21.9,
+            "px": 88250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 14.1,
+            "px": 88500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 10.9,
+            "px": 88750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 14.0,
+            "px": 89000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 23.4,
+            "px": 89250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 36.8,
+            "px": 89500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 49.1,
+            "px": 89750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 54.0,
+            "px": 90000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 49.0,
+            "px": 90250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 36.5,
+            "px": 90500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 22.4,
+            "px": 90750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 11.3,
+            "px": 91000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 4.7,
+            "px": 91250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 1.6,
+            "px": 91500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 1.0,
+            "px": 92000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 3.6,
+            "px": 92250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 11.4,
+            "px": 92500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 27.9,
+            "px": 92750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 52.8,
+            "px": 93000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 77.5,
+            "px": 93250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 88.0,
+            "px": 93500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 77.5,
+            "px": 93750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 52.8,
+            "px": 94000.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 27.9,
+            "px": 94250.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 11.4,
+            "px": 94500.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 3.6,
+            "px": 94750.0,
+            "short_rel": 0.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 99750.0,
+            "short_rel": 2.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 100000.0,
+            "short_rel": 6.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 100250.0,
+            "short_rel": 17.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 100500.0,
+            "short_rel": 37.8
+          },
+          {
+            "long_rel": 0.0,
+            "px": 100750.0,
+            "short_rel": 64.9
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101000.0,
+            "short_rel": 89.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101250.0,
+            "short_rel": 100.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101500.0,
+            "short_rel": 89.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 101750.0,
+            "short_rel": 64.9
+          },
+          {
+            "long_rel": 0.0,
+            "px": 102000.0,
+            "short_rel": 37.8
+          },
+          {
+            "long_rel": 0.0,
+            "px": 102250.0,
+            "short_rel": 17.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 102500.0,
+            "short_rel": 6.7
+          },
+          {
+            "long_rel": 0.0,
+            "px": 102750.0,
+            "short_rel": 2.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 105250.0,
+            "short_rel": 1.3
+          },
+          {
+            "long_rel": 0.0,
+            "px": 105500.0,
+            "short_rel": 3.5
+          },
+          {
+            "long_rel": 0.0,
+            "px": 105750.0,
+            "short_rel": 8.3
+          },
+          {
+            "long_rel": 0.0,
+            "px": 106000.0,
+            "short_rel": 16.6
+          },
+          {
+            "long_rel": 0.0,
+            "px": 106250.0,
+            "short_rel": 28.5
+          },
+          {
+            "long_rel": 0.0,
+            "px": 106500.0,
+            "short_rel": 41.9
+          },
+          {
+            "long_rel": 0.0,
+            "px": 106750.0,
+            "short_rel": 52.8
+          },
+          {
+            "long_rel": 0.0,
+            "px": 107000.0,
+            "short_rel": 57.0
+          },
+          {
+            "long_rel": 0.0,
+            "px": 107250.0,
+            "short_rel": 52.8
+          },
+          {
+            "long_rel": 0.0,
+            "px": 107500.0,
+            "short_rel": 41.9
+          },
+          {
+            "long_rel": 0.0,
+            "px": 107750.0,
+            "short_rel": 28.5
+          },
+          {
+            "long_rel": 0.0,
+            "px": 108000.0,
+            "short_rel": 16.6
+          },
+          {
+            "long_rel": 0.0,
+            "px": 108250.0,
+            "short_rel": 8.3
+          },
+          {
+            "long_rel": 0.0,
+            "px": 108500.0,
+            "short_rel": 3.5
+          },
+          {
+            "long_rel": 0.0,
+            "px": 108750.0,
+            "short_rel": 1.3
+          }
+        ],
+        "half_life_h": 336.0,
+        "id": "major",
+        "leverage": [
+          {
+            "lev": 5.0,
+            "w": 0.15
+          },
+          {
+            "lev": 10.0,
+            "w": 0.3
+          },
+          {
+            "lev": 25.0,
+            "w": 0.3
+          },
+          {
+            "lev": 50.0,
+            "w": 0.15
+          },
+          {
+            "lev": 100.0,
+            "w": 0.1
+          }
+        ],
+        "mmr": [
+          {
+            "mmr": 0.004,
+            "venue": "binance"
+          },
+          {
+            "mmr": 0.0033,
+            "venue": "bybit"
+          },
+          {
+            "mmr": 0.004,
+            "venue": "okx"
+          }
+        ],
+        "window_h": 720.0
+      }
+    ],
+    "rule_version": "liq-est-rules-v1",
+    "swept": [
+      {
+        "actual_lower_bound": true,
+        "actual_usd_m": 3.62,
+        "model_usd_m": null,
+        "profile": "short",
+        "px": 97250.0,
+        "rel": 52.6,
+        "side": "short",
+        "ts_ms": 1797656400000
+      },
+      {
+        "actual_lower_bound": true,
+        "actual_usd_m": 16.93,
+        "model_usd_m": null,
+        "profile": "short",
+        "px": 96750.0,
+        "rel": 71.3,
+        "side": "long",
+        "ts_ms": 1797623700000
+      },
+      {
+        "actual_lower_bound": true,
+        "actual_usd_m": 7.8,
+        "model_usd_m": null,
+        "profile": "short",
+        "px": 95900.0,
+        "rel": 48.8,
+        "side": "long",
+        "ts_ms": 1797493800000
+      }
+    ],
+    "symbol": "BTC",
+    "unavailable": [
+      {
+        "id": "defi_liq",
+        "reason": "没有长期可用的免费数据源",
+        "title": "DeFi 清算位"
+      }
+    ],
+    "venues_used": [
+      "binance",
+      "bybit",
+      "okx"
+    ]
+  },
+  "schema_version": "liq_est-1.0"
+}

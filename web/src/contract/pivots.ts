@@ -12,8 +12,9 @@ import {
 import { SampleTagSchema } from "./sentinelStats.ts";
 
 /**
- * pivots 块（`pivots-1.1`，cadence 900s）：小 / 中 / 大三级已确认拐点与疑似拐点。
- * 与 packages/contract 的 pivots.py 一一对应；1.1 新增的键都带默认值，1.0 的 payload 仍能解析。
+ * pivots 块（`pivots-1.2`，cadence 900s）：小 / 中 / 大三级已确认拐点与疑似拐点。
+ * 与 packages/contract 的 pivots.py 一一对应；1.1（疑似拐点）与 1.2（`PivotPoint.context`）新增的键
+ * 都带默认值，旧版的 payload 仍能解析。
  */
 
 export const PIVOT_LEVELS = ["small", "mid", "large"] as const;
@@ -25,6 +26,29 @@ export type PivotTimeframe = (typeof PIVOT_TIMEFRAMES)[number];
 export const PivotKindSchema = z.enum(["high", "low"]);
 export type PivotKind = z.infer<typeof PivotKindSchema>;
 
+/** 拐点确认那一刻的盘面，窗口是「极值那根开盘 → 确认那根收盘」；写下后不再改。缺哪项哪项为 null。 */
+export const PivotContextSchema = z
+  .object({
+    /** 确认那根的成交量 ÷ 它之前 30 根同周期均量。 */
+    vol_x: NonNegNumber.nullable(),
+    /** 窗口内币安永续、现货的主动净买入，币数量。 */
+    perp_net_btc: z.number().nullable(),
+    spot_net_btc: z.number().nullable(),
+    /** 窗口两端持仓量的变化，百分数，两端是同一组场所。 */
+    oi_chg_pct: z.number().nullable(),
+    /** 窗口内多头、空头强平额，百万美元；两项同时有值或同时为 null。 */
+    liq_long_usd_m: NonNegNumber.nullable(),
+    liq_short_usd_m: NonNegNumber.nullable(),
+    /** 确认时刻资金费率在近 30 日里的分位。 */
+    funding_pctile: Pct100.nullable(),
+  })
+  .refine((v) => Object.values(v).some((value) => value !== null), "context 的七项不能全为 null")
+  .refine(
+    (v) => (v.liq_long_usd_m === null) === (v.liq_short_usd_m === null),
+    "两个强平额必须同时为 null 或同时有值",
+  );
+export type PivotContext = z.infer<typeof PivotContextSchema>;
+
 /** 一个已确认拐点；第一个拐点没有「上一段」，swing_* 为 null。 */
 export const PivotPointSchema = z.object({
   kind: PivotKindSchema,
@@ -35,6 +59,8 @@ export const PivotPointSchema = z.object({
   confirmed_ms: EpochMs,
   swing_pct: z.number().nullable(),
   swing_atr: NonNegNumber.nullable(),
+  /** 确认那一刻的盘面；没有特征的旧拐点、旧快照为 null。 */
+  context: PivotContextSchema.nullable().default(null),
 });
 export type PivotPoint = z.infer<typeof PivotPointSchema>;
 

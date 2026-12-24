@@ -2,6 +2,9 @@
 
 业务阈值、权重预算、层容量都不在这里，在 `chain.rules`。数据源主机的默认值是各采集器模块里的
 常量：这里的覆盖项为 None 表示「用采集器的默认值」。
+
+P6 规格第 1.10 节新增：`CHAIN_WATCHDOG_STALL_S, CHAIN_LIQ_CALIBRATE_INTERVAL_S,
+CHAIN_CONTEXT_MAX_AGE_S`。数值留空按写错处理，不当成 0，也不用默认值。
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ _PLACEHOLDER_PREFIX: Final = "CHANGE_ME"
 _MS_PER_S: Final = 1000
 
 PosInt = Annotated[int, Field(gt=0)]
+NonNegInt = Annotated[int, Field(ge=0)]
 PosFloat = Annotated[float, Field(gt=0)]
 NonNegFloat = Annotated[float, Field(ge=0)]
 HttpUrl = Annotated[str, Field(pattern=r"^https?://\S+$")]
@@ -76,6 +80,26 @@ class Settings(BaseSettings):
     )
     relay_ingest_url: HttpUrl = Field("http://127.0.0.1:8081", validation_alias="RELAY_INGEST_URL")
     relay_ingest_secret: SecretStr = Field(min_length=1, validation_alias="RELAY_INGEST_SECRET")
+
+    # ------------------------------------------------------------ P6 规格第 1.10 节
+    watchdog_stall_s: NonNegInt = Field(
+        900,
+        validation_alias="CHAIN_WATCHDOG_STALL_S",
+        description=(
+            "主循环超过多少秒没走完一轮就以非 0 退出，交给容器重启；0 = 关闭。"
+            "要明显大于 `CHAIN_INTERVAL_S`，否则正常的一轮也会被当成卡死"
+        ),
+    )
+    liq_calibrate_interval_s: NonNegInt = Field(
+        86_400,
+        validation_alias="CHAIN_LIQ_CALIBRATE_INTERVAL_S",
+        description="多久自动尝试一次强平模型校准；0 = 不自动尝试，只能手动执行命令",
+    )
+    context_max_age_s: PosInt = Field(
+        600,
+        validation_alias="CHAIN_CONTEXT_MAX_AGE_S",
+        description="行情侧写下的上下文句超过多少秒就算过期，哨兵事件不再附上它",
+    )
 
     # ------------------------------------------------------------ 主机覆盖（None = 采集器默认）
     hl_base_url: HttpUrl | None = Field(None, validation_alias="CHAIN_HL_BASE_URL")
@@ -258,6 +282,9 @@ def load_settings() -> Settings:
         market_db=settings.market_db_url is not None,
         proxy=settings.http_proxy is not None,
         rules_dir=str(settings.rules_dir or ""),
+        watchdog_stall_s=settings.watchdog_stall_s,
+        liq_calibrate_interval_s=settings.liq_calibrate_interval_s,
+        context_max_age_s=settings.context_max_age_s,
         notify_min_severity=settings.notify_min_severity,
     )
     return settings

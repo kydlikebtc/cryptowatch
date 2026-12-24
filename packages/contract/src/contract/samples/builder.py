@@ -19,6 +19,13 @@ from contract.samples.data import (
 )
 from contract.samples.rules_data import SAMPLE_RULES
 from contract.samples.squeeze_p5 import stage_perf, trigger_hits
+from contract.samples.squeeze_p6 import (
+    bench_returns,
+    can_pair,
+    missing_factors,
+    price_diff_pct,
+    with_edges,
+)
 from contract.squeeze import (
     CandidateBrief,
     DualRow,
@@ -31,6 +38,7 @@ from contract.squeeze import (
     SqueezeBlock,
     SqueezeCandidate,
     StageStat,
+    UnpairedRow,
 )
 
 _MIN_MS: Final = 60_000
@@ -141,13 +149,26 @@ def _candidate(
         trade_url=_trade_url(seed.exchange, seed.sym),
         trigger_hits=trigger_hits(seed, rules),
         stage_entered_ms=_stage_entered_ms(seed),
+        missing_factors=missing_factors(seed),
+    )
+
+
+def _peer(seed: CandidateSeed, rules: SqueezeRules) -> CandidateSeed | None:
+    """另一所的同代号候选；价差超过阈值的不算同一个币。"""
+    return next(
+        (
+            other
+            for other in CANDIDATES
+            if other.sym == seed.sym
+            and other.exchange != seed.exchange
+            and can_pair(seed.price, other.price, rules)
+        ),
+        None,
     )
 
 
 def _candidates(rules: SqueezeRules) -> tuple[SqueezeCandidate, ...]:
-    by_key = {(s.exchange, s.sym): s for s in CANDIDATES}
-    other: dict[Exchange, Exchange] = {"binance": "okx", "okx": "binance"}
-    rows = (_candidate(s, by_key.get((other[s.exchange], s.sym)), rules) for s in CANDIDATES)
+    rows = (_candidate(s, _peer(s, rules), rules) for s in CANDIDATES)
     return tuple(sorted(rows, key=lambda c: (-c.squeeze_score, c.sym, c.exchange)))
 
 
@@ -183,20 +204,42 @@ def _dual(candidates: tuple[SqueezeCandidate, ...]) -> tuple[DualRow, ...]:
                 binance=_brief(bn),
                 okx=_brief(ok),
                 funding_diff_pct=diff,
+                price_diff_pct=price_diff_pct(bn.price, ok.price),
             )
         )
     return tuple(sorted(rows, key=lambda d: (-d.cross_prio, d.sym)))
 
 
+def _unpaired(candidates: tuple[SqueezeCandidate, ...]) -> tuple[UnpairedRow, ...]:
+    okx = {c.sym: c for c in candidates if c.exchange == "okx" and not c.is_dual}
+    rows = (
+        UnpairedRow(
+            sym=bn.sym,
+            binance=_brief(bn),
+            okx=_brief(okx[bn.sym]),
+            price_diff_pct=price_diff_pct(bn.price, okx[bn.sym].price),
+        )
+        for bn in candidates
+        if bn.exchange == "binance" and not bn.is_dual and bn.sym in okx
+    )
+    return tuple(sorted(rows, key=lambda r: (-abs(r.price_diff_pct), r.sym)))
+
+
 def _signal(index: int, seed: SignalSeed, rules: SqueezeRules) -> SignalRow:
     triggered_ms = GENERATED_MS - seed.age_min * _MIN_MS
     lag_ms = (rules.signals.settle_delay_min + _FILL_LAG_MIN) * _MIN_MS
-    filled: list[Outcome | None] = [
-        Outcome(
-            ret_pct=ret, mfe_pct=mfe, mae_pct=mae, filled_ms=triggered_ms + h * _HOUR_MS + lag_ms
+    filled: list[Outcome | None] = []
+    for h, (ret, mfe, mae) in zip(rules.signals.windows_h, seed.outcomes, strict=False):
+        btc_ret, peers_ret = bench_returns(seed, h)
+        outcome = Outcome(
+            ret_pct=ret,
+            mfe_pct=mfe,
+            mae_pct=mae,
+            filled_ms=triggered_ms + h * _HOUR_MS + lag_ms,
+            btc_ret_pct=btc_ret,
+            peers_ret_pct=peers_ret,
         )
-        for h, (ret, mfe, mae) in zip(rules.signals.windows_h, seed.outcomes, strict=False)
-    ]
+        filled.append(outcome)
     h4, h24, h48, h72 = (filled + [None] * 4)[:4]
     return SignalRow(
         id=f"sig-{len(SIGNALS) - index:05d}",
@@ -263,7 +306,8 @@ def build_squeeze_block() -> SqueezeBlock:
         dual=_dual(candidates),
         signals=signals,
         stage_stats=tuple(_stage_stat(stage, signals) for stage in _STAGE_ORDER),
-        stage_perf=stage_perf(signals, rules),
+        stage_perf=with_edges(stage_perf(signals, rules), signals),
+        unpaired=_unpaired(candidates),
     )
 
 

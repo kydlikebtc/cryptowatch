@@ -161,7 +161,7 @@ def test_smoke_settings_only_read_the_proxy() -> None:
     plain = smoke_rest._smoke_settings({})
     assert plain.http_proxy is None
     assert plain.symbol == "BTC"
-    assert plain.backfill_days == 63
+    assert plain.backfill_days == 98
     proxied = smoke_rest._smoke_settings({"MARKET_HTTP_PROXY": "socks5://127.0.0.1:1080"})
     assert proxied.http_proxy == "socks5://127.0.0.1:1080"
 

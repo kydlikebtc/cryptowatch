@@ -89,6 +89,7 @@ class SpotSeed:
     zones_24h: tuple[tuple[float, float], ...]  # (桶下沿, 净量)
     zones_72h: tuple[tuple[float, float], ...]
     walls: tuple[tuple[WallSide, float, float, WallPersistence], ...]  # 侧, 价, 币数量, 持续性
+    wall_covered_pct: float  # 订单簿在现价上下实际覆盖的百分比，取较小的一侧
 
 
 ZONE_BUCKET_USD: Final = 500.0
@@ -100,6 +101,7 @@ SPOT: Final = (
         (("ask", 98_500.0, 412.6, "stable"), ("ask", 99_000.0, 388.2, "stable"),
          ("ask", 100_000.0, 356.9, "new"), ("bid", 96_000.0, 524.3, "stable"),
          ("bid", 95_000.0, 468.1, "stable"), ("bid", 96_500.0, 302.7, "new")),
+        3.0,
     ),
     # Coinbase 的买卖量只能靠成交流累计：30 日基线与 72h 集中区还在积累中。
     SpotSeed(
@@ -108,6 +110,7 @@ SPOT: Final = (
         (),
         (("ask", 98_000.0, 96.4, "stable"), ("ask", 99_500.0, 81.7, "new"),
          ("bid", 96_000.0, 118.9, "stable"), ("bid", 95_500.0, 74.2, "stable")),
+        2.41,
     ),
 )  # fmt: skip
 

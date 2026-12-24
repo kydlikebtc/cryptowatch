@@ -1,10 +1,14 @@
-"""sentinel_stats 块 payload（P4 规格 9.2，`sentinel_stats-1.0`，cadence 900s）：哨兵事后表现。
+"""sentinel_stats 块 payload（P4 规格 9.2 / P6 规格 1.9，`sentinel_stats-1.1`，cadence 900s）。
 
-`chain_sentinel_stats` 块（P5 规格 1.5，由 chain 服务发布）复用同一个 `SentinelStatsBlock`。
+哨兵的事后表现。`chain_sentinel_stats` 块（P5 规格 1.5，由 chain 服务发布）复用同一个
+`SentinelStatsBlock`，版本也一起升。
 
 每行是一个聚合键：规则 × 规则版本 × 方向 × 严重度 × 来源 × 周期。线上（live）与长回放（replay）
 分开成行、永不合并。样本不足 30 时只给样本数，**不给任何统计值**：20 次事件的「胜率 65%」与
 抛硬币分不开，这条由本模型强制，不留给前端自觉。
+
+1.1 相对 1.0 的增量是 `BaselineRow.source`，默认 `live`（1.0 的基准都是线上那段的）。回放样本与它
+自己那段历史的基准比，不与线上基准比：两段行情的涨跌不同，混着比等于把行情当成规则的功劳。
 """
 
 from __future__ import annotations
@@ -110,6 +114,9 @@ class BaselineRow(FrozenModel):
     up_share_pct: Pct100 | None = Field(description="上涨占比；n = 0 为 null")
     avg_ret_pct: float | None
     avg_abs_ret_pct: NonNegFloat | None
+    source: StatsSource = Field(
+        default="live", description="基准取自哪一段历史；同来源的统计行才与它比"
+    )
 
     @model_validator(mode="after")
     def _null_when_empty(self) -> Self:
@@ -124,7 +131,7 @@ class SentinelStatsBlock(FrozenModel):
 
     rule_version: str = Field(min_length=1, description="事后表现规则文件版本，如 outcomes-v1")
     windows_h: tuple[WindowH, ...] = Field(min_length=1, description="统计窗口，升序")
-    baseline: tuple[BaselineRow, ...] = Field(description="周期 × 窗口")
+    baseline: tuple[BaselineRow, ...] = Field(description="来源 × 周期 × 窗口")
     rows: tuple[StatsRow, ...] = Field(
         max_length=MAX_STATS_ROWS, description="只含各规则的当前版本；按 n 降序"
     )
@@ -140,7 +147,7 @@ class SentinelStatsBlock(FrozenModel):
         ]
         if len(set(keys)) != len(keys):
             raise ValueError("rows 的聚合键重复")
-        pairs = [(b.period, b.window_h) for b in self.baseline]
-        if len(set(pairs)) != len(pairs) or {h for _, h in pairs} - set(self.windows_h):
-            raise ValueError("baseline 的（周期, 窗口）不许重复、窗口必须在 windows_h 里")
+        cells = [(b.source, b.period, b.window_h) for b in self.baseline]
+        if len(set(cells)) != len(cells) or {h for *_, h in cells} - set(self.windows_h):
+            raise ValueError("baseline 的（来源, 周期, 窗口）不许重复、窗口必须在 windows_h 里")
         return self

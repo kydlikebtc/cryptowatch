@@ -63,7 +63,7 @@ def test_write_fixtures_and_main(tmp_path: Path, fixtures_dir: Path) -> None:
         *(f"{block}.envelope.json" for block in BLOCK_SPECS),
         "price.tick.json",
     }
-    assert {p.parent.name for p in written} == {"a", "p4"}
+    assert {p.parent.name for p in written} == {"a", "p4", "p6"}
     for path in written:
         relative = path.relative_to(tmp_path / "a")
         assert path.read_bytes() == (fixtures_dir / relative).read_bytes()
@@ -222,7 +222,8 @@ def test_dual_rows_are_consistent_with_candidates(squeeze: BlockEnvelope[Squeeze
     by_key = {(c.exchange, c.sym): c for c in block.candidates}
     tags = {t.prio: t.tag for t in block.rules.dual.tags}
     per_sym = Counter(c.sym for c in block.candidates)
-    assert {d.sym for d in block.dual} == {s for s, n in per_sym.items() if n == 2}
+    unpaired = {row.sym for row in block.unpaired}
+    assert {d.sym for d in block.dual} == {s for s, n in per_sym.items() if n == 2} - unpaired
     for d in block.dual:
         bn, ok = by_key[("binance", d.sym)], by_key[("okx", d.sym)]
         assert d.cross_prio == _expected_prio(bn, ok, block.rules)
@@ -237,7 +238,7 @@ def test_dual_rows_are_consistent_with_candidates(squeeze: BlockEnvelope[Squeeze
             assert (me.cross_tag, me.cross_prio) == (d.cross_tag, d.cross_prio)
             assert (me.peer_score, me.peer_stage) == (peer.squeeze_score, peer.stage_code)
     for c in block.candidates:
-        if per_sym[c.sym] == 1:
+        if per_sym[c.sym] == 1 or c.sym in unpaired:
             assert not c.is_dual
             assert (c.cross_tag, c.cross_prio, c.peer_score, c.peer_stage) == (None,) * 4
 

@@ -68,9 +68,9 @@ describe("P5 · 现行夹具", () => {
       chain_sentinels: "1.1",
       ladder: "1.2",
       chain_ladder: "1.1",
-      derivatives: "1.1",
-      squeeze: "1.1",
-      chain_sentinel_stats: "1.0",
+      derivatives: "1.2",
+      squeeze: "1.2",
+      chain_sentinel_stats: "1.1",
     } as const;
     for (const [block, version] of Object.entries(versions) as [keyof typeof versions, string][]) {
       const raw = rawFixture(block);

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 from contract.base import Exchange, StageCode
 
@@ -39,11 +39,15 @@ class CandidateSeed:
     stage: StageCode
 
 
+Bench = Literal["both", "btc", "none"]
+
+
 @dataclass(frozen=True, slots=True)
 class SignalSeed:
     """一条信号：`age_min` 是距样例生成时刻的分钟数，`outcomes` 按窗口从短到长只列已回填的。
 
-    `prev` 是触发前的阶段（None = 首次见到该合约）；`given_up_h` 是已放弃回填的窗口。
+    `prev` 是触发前的阶段（None = 首次见到该合约）；`given_up_h` 是已放弃回填的窗口；`bench` 是
+    归因时取到了哪些同期基准：两种都有、只有 BTC、都没有（基准上线之前回填的）。
     """
 
     exchange: Exchange
@@ -55,6 +59,7 @@ class SignalSeed:
     outcomes: tuple[tuple[float, float, float], ...] = ()
     prev: StageCode | None = None
     given_up_h: tuple[int, ...] = ()
+    bench: Bench = "both"
 
 
 _B: Final[Exchange] = "binance"
@@ -92,7 +97,8 @@ CANDIDATES: Final[tuple[CandidateSeed, ...]] = (
                   1.15, 1.02, 0.97, -28.4, 92.0, (0, 0, 0, 0, 0, 16), "WASHOUT"),
     CandidateSeed(_B, "EMBER", 0.845, 9.7, 31.2, 74.0, 28.0, 35.0, 29.0, True, 1, -0.26, -0.61,
                   2.05, 0.90, 1.50, -12.5, 58.0, (14, 6, 14, 18, 12, 12), "IGNITE"),
-    CandidateSeed(_O, "SABLE", 0.02231, -0.6, -4.0, 9.8, 3.1, 24.0, 9.0, False, 8, -0.004, -0.10,
+    # 与币安的 PYRE 只是代号相同，价差 137%，不是同一个币：不配对，进 unpaired。
+    CandidateSeed(_O, "PYRE", 0.02231, -0.6, -4.0, 9.8, 3.1, 24.0, 9.0, False, 8, -0.004, -0.10,
                   1.10, 1.00, 0.95, -8.0, 20.0, (20, 6, 14, 0, 0, 0), "WATCH"),
 )
 
@@ -123,15 +129,15 @@ SIGNALS: Final[tuple[SignalSeed, ...]] = (
                 (45.80, 52.43, -1.94)), "STEALTH"),
     SignalSeed(_O, "TORQ", "STEALTH", 62, 1.905, 5880,
                ((-0.63, 1.31, -2.26), (-4.72, 1.31, -7.09), (-9.45, 1.31, -12.34)),
-               given_up_h=(72,)),
+               given_up_h=(72,), bench="btc"),
     SignalSeed(_B, "EMBER", "STEALTH", 66, 0.612, 7200,
                ((1.96, 3.59, -0.82), (8.50, 11.27, -0.82), (14.38, 19.93, -0.82),
                 (27.61, 33.99, -0.82)), "WATCH"),
     SignalSeed(_O, "ORBX", "WASHOUT", 22, 1.31, 8400,
                ((-1.07, 0.61, -3.05), (3.21, 5.50, -3.82), (-6.87, 5.50, -9.92),
-                (-12.90, 5.50, -15.27)), "WATCH"),
+                (-12.90, 5.50, -15.27)), "WATCH", bench="none"),
     SignalSeed(_B, "DRFT", "PUMPING", 44, 0.0531, 9000,
                ((-5.84, 3.01, -11.86), (-18.27, 3.01, -24.67), (-26.74, 3.01, -31.07),
-                (-22.41, 3.01, -33.52))),
+                (-22.41, 3.01, -33.52)), bench="none"),
 )
 # fmt: on

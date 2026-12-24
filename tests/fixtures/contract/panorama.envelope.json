@@ -1,7 +1,7 @@
 {
   "block": "panorama",
   "cadence_s": 60,
-  "content_hash": "5f4c5096870ddb260aae18d9a1217b6986005009d7fe39dd578a6f42186e0d56",
+  "content_hash": "b20062559b467df7ea1000e3d66ea43a4800d36307e72ad0e36a8dc9209e71eb",
   "generated_ms": 1797674400000,
   "payload": {
     "as_of_ms": 1797674400000,
@@ -562,6 +562,7 @@
           ],
           "min_pos_usd": 1000000.0
         },
+        "hl_entry": null,
         "id": "1h",
         "lanes": {
           "cvd_btc": [
@@ -814,6 +815,7 @@
             null
           ]
         },
+        "live_candle": null,
         "net": {
           "cells": [
             [
@@ -1756,6 +1758,16 @@
           ],
           "min_pos_usd": 1000000.0
         },
+        "hl_entry": {
+          "long": {
+            "add_btc": 327.4,
+            "avg_px": 97406.9,
+            "n": 5,
+            "trapped_usd_m": 12.176
+          },
+          "ref_px": 97405.0,
+          "short": null
+        },
         "id": "4h",
         "lanes": {
           "cvd_btc": [
@@ -1960,6 +1972,14 @@
             147445.0
           ]
         },
+        "live_candle": [
+          1797674400000,
+          97412.5,
+          97419.0,
+          97403.5,
+          97412.5,
+          14.2
+        ],
         "net": {
           "cells": [
             [
@@ -3060,6 +3080,21 @@
           ],
           "min_pos_usd": 1000000.0
         },
+        "hl_entry": {
+          "long": {
+            "add_btc": 332.5,
+            "avg_px": 97406.4,
+            "n": 6,
+            "trapped_usd_m": 12.176
+          },
+          "ref_px": 97405.0,
+          "short": {
+            "add_btc": 162.9,
+            "avg_px": 97385.9,
+            "n": 5,
+            "trapped_usd_m": 1.987
+          }
+        },
         "id": "12h",
         "lanes": {
           "cvd_btc": [
@@ -3264,6 +3299,14 @@
             147445.0
           ]
         },
+        "live_candle": [
+          1797674400000,
+          97412.5,
+          97419.0,
+          97403.5,
+          97412.5,
+          14.2
+        ],
         "net": {
           "cells": [
             [
@@ -4498,6 +4541,21 @@
           ],
           "min_pos_usd": 1000000.0
         },
+        "hl_entry": {
+          "long": {
+            "add_btc": 341.8,
+            "avg_px": 97412.4,
+            "n": 7,
+            "trapped_usd_m": 13.081
+          },
+          "ref_px": 97405.0,
+          "short": {
+            "add_btc": 174.5,
+            "avg_px": 97410.4,
+            "n": 6,
+            "trapped_usd_m": 1.987
+          }
+        },
         "id": "24h",
         "lanes": {
           "cvd_btc": [
@@ -4702,6 +4760,14 @@
             147445.0
           ]
         },
+        "live_candle": [
+          1797674400000,
+          97412.5,
+          97419.0,
+          97403.5,
+          97412.5,
+          14.2
+        ],
         "net": {
           "cells": [
             [
@@ -6236,6 +6302,21 @@
           ],
           "min_pos_usd": 1000000.0
         },
+        "hl_entry": {
+          "long": {
+            "add_btc": 429.5,
+            "avg_px": 97562.4,
+            "n": 11,
+            "trapped_usd_m": 20.689
+          },
+          "ref_px": 97405.0,
+          "short": {
+            "add_btc": 183.6,
+            "avg_px": 97342.8,
+            "n": 7,
+            "trapped_usd_m": 2.873
+          }
+        },
         "id": "72h",
         "lanes": {
           "cvd_btc": [
@@ -6536,6 +6617,14 @@
             147445.0
           ]
         },
+        "live_candle": [
+          1797674400000,
+          97412.5,
+          97419.0,
+          97403.5,
+          97412.5,
+          14.2
+        ],
         "net": {
           "cells": [
             [
@@ -8603,6 +8692,21 @@
           ],
           "min_pos_usd": 1000000.0
         },
+        "hl_entry": {
+          "long": {
+            "add_btc": 443.3,
+            "avg_px": 97468.8,
+            "n": 13,
+            "trapped_usd_m": 20.689
+          },
+          "ref_px": 97405.0,
+          "short": {
+            "add_btc": 198.1,
+            "avg_px": 97349.8,
+            "n": 9,
+            "trapped_usd_m": 3.516
+          }
+        },
         "id": "7d",
         "lanes": {
           "cvd_btc": [
@@ -8951,6 +9055,14 @@
             147445.0
           ]
         },
+        "live_candle": [
+          1797674400000,
+          97412.5,
+          97419.0,
+          97403.5,
+          97412.5,
+          14.2
+        ],
         "net": {
           "cells": [
             [
@@ -10557,5 +10669,5 @@
       }
     ]
   },
-  "schema_version": "panorama-1.0"
+  "schema_version": "panorama-1.1"
 }

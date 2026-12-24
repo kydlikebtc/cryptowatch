@@ -1,4 +1,4 @@
-"""pivots 块 payload（P2 规格 3.4 / P4 规格 9.3，`pivots-1.1`，cadence 900s）：三级拐点与疑似拐点。
+"""pivots 块 payload（P2 规格 3.4 / P4 规格 9.3 / P6 规格 1.2，`pivots-1.2`，cadence 900s）：拐点。
 
 ZigZag：小 / 中 / 大三级分别跑在 4H / 1D / 1W；价格从极值回撤 ≥ N × ATR14 即确认。
 只用已收盘 K 线；确认时刻 = 触发那根 K 线的收盘时刻，确认后不再改写（无未来函数）。
@@ -6,6 +6,7 @@ ZigZag：小 / 中 / 大三级分别跑在 4H / 1D / 1W；价格从极值回撤 
 1.1 相对 1.0 的增量只在 `suspected`（四个并行模型与组合库）：新键全部带默认值，1.0 的 payload
 仍能通过本模型校验；`available=false` 时内容与 1.0 相同。信封层仍按版本号精确匹配，中继与计算节点
 要同批升级（与 ladder-1.1 当时相同）。
+1.2 相对 1.1 的增量是 `PivotPoint.context`（确认那一刻的盘面），默认 null。
 """
 
 from __future__ import annotations
@@ -31,6 +32,33 @@ MAX_ACTIVE_COMBOS: Final = 5
 ModelScore100 = Annotated[int, Field(ge=0, le=100, strict=True)]
 
 
+class PivotContext(FrozenModel):
+    """拐点确认那一刻的盘面，窗口是「极值那根开盘 → 确认那根收盘」。
+
+    写下后不再改；缺哪项哪项为 null。
+    """
+
+    vol_x: NonNegFloat | None = Field(description="确认那根的成交量 ÷ 它之前 30 根同周期均量")
+    perp_net_btc: float | None = Field(
+        description="窗口内币安永续的主动净买入；有买卖量的分钟占比低于规则下限时为 null"
+    )
+    spot_net_btc: float | None = Field(description="窗口内币安现货的主动净买入；同上")
+    oi_chg_pct: float | None = Field(
+        description="窗口两端持仓量的变化，百分数；两端只用同一组场所，凑不齐为 null"
+    )
+    liq_long_usd_m: NonNegFloat | None = Field(description="窗口内多头强平额，百万美元")
+    liq_short_usd_m: NonNegFloat | None = Field(description="窗口内空头强平额，百万美元")
+    funding_pctile: Pct100 | None = Field(description="确认时刻资金费率在近 30 日里的分位")
+
+    @model_validator(mode="after")
+    def _has_something(self) -> Self:
+        if all(value is None for value in self.__dict__.values()):
+            raise ValueError("七项不能全为 null：全缺时整个 context 应为 null")
+        if (self.liq_long_usd_m is None) != (self.liq_short_usd_m is None):
+            raise ValueError("两个强平额必须同时为 null 或同时有值")
+        return self
+
+
 class PivotPoint(FrozenModel):
     """一个已确认拐点。"""
 
@@ -43,6 +71,9 @@ class PivotPoint(FrozenModel):
     )
     swing_atr: NonNegFloat | None = Field(
         description="相对上一个已确认拐点的价差 ÷ 确认时的 ATR14；第一个拐点为 null"
+    )
+    context: PivotContext | None = Field(
+        default=None, description="确认那一刻的盘面；没有特征的旧拐点、旧快照为 null"
     )
 
     @model_validator(mode="after")

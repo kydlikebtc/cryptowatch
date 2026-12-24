@@ -80,7 +80,11 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
         "lo", "hi", "long_usd_m", "short_usd_m", "n", "state_code", "state_label",
         "cohort_remain_pct", "add_1h_usd_m", "sub_1h_usd_m",
     ],
-    TagGroup: ["tag", "n", "long_usd_m", "short_usd_m"],
+    TagGroup: [
+        "tag", "n", "long_usd_m", "short_usd_m", "long_n", "short_n", "long_avg_px",
+        "short_avg_px", "long_upnl_usd_m", "short_upnl_usd_m", "long_win_pct", "short_win_pct",
+        "flow_1h", "flow_24h",
+    ],
     SmartEvent: [
         "id", "ts_ms", "addr_id", "addr_short", "tag", "is_whale", "action", "side", "delta_btc",
         "delta_usd_m", "pos_btc", "pos_usd_m", "price", "leverage", "entry_px", "liq_px",
@@ -111,7 +115,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
         "symbol", "price", "as_of_ms", "rule_version", "venues_used", "model_share_pct",
         "calibration", "profiles", "swept", "unavailable", "disclaimer",
     ],
-    LiqCalibration: ["status", "as_of_ms", "lift", "spearman", "days"],
+    LiqCalibration: ["status", "as_of_ms", "lift", "spearman", "days", "progress"],
     LiqProfile: ["id", "window_h", "half_life_h", "leverage", "mmr", "bands", "bins"],
     LeverageWeight: ["lev", "w"],
     VenueMmr: ["venue", "mmr"],
@@ -124,7 +128,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     PanoramaBlock: ["symbol", "as_of_ms", "rule_version", "primary_venue", "views"],
     PanoramaView: [
         "id", "col_ms", "cols", "start_ms", "bin_usd", "candles", "net", "quad", "hl", "big",
-        "lanes",
+        "lanes", "live_candle", "hl_entry",
     ],
     NetLayer: ["venues_used", "cells"],
     QuadLayer: ["unknown_pct", "cells"],
@@ -135,6 +139,12 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     ],
     UnavailableItem: ["id", "title", "reason"],
 }  # fmt: skip
+MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
+    TagGroup: set(SPEC_FIELDS[TagGroup][4:]),
+    LiqCalibration: {"progress"},
+    PanoramaView: {"live_candle", "hl_entry"},
+}
+"""1.1 为兼容 1.0 payload 而带默认值的键（仅此几个；序列化时恒输出）。"""
 
 
 @pytest.fixture
@@ -166,15 +176,16 @@ def view(pano_source: Payload) -> Payload:
 @pytest.mark.parametrize(("model", "fields"), SPEC_FIELDS.items(), ids=lambda v: str(v)[:60])
 def test_model_fields_match_spec(model: type[BaseModel], fields: list[str]) -> None:
     assert list(model.model_fields) == fields
-    assert all(info.is_required() for info in model.model_fields.values()), "键必填，缺数据为 null"
+    optional = {name for name, info in model.model_fields.items() if not info.is_required()}
+    assert optional == MINOR_UPGRADE_DEFAULTED.get(model, set()), "键必填，缺数据为 null"
 
 
 def test_blocks_are_registered() -> None:
     expected = {
-        "hl_positions": ("hl_positions-1.0", 60, HlPositionsBlock),
+        "hl_positions": ("hl_positions-1.1", 60, HlPositionsBlock),
         "cex_positions": ("cex_positions-1.0", 300, CexPositionsBlock),
-        "liq_est": ("liq_est-1.0", 300, LiqEstBlock),
-        "panorama": ("panorama-1.0", 60, PanoramaBlock),
+        "liq_est": ("liq_est-1.1", 300, LiqEstBlock),
+        "panorama": ("panorama-1.1", 60, PanoramaBlock),
         "chain_ladder": ("chain_ladder-1.1", 60, LadderBlock),
         "chain_sentinels": ("chain_sentinels-1.1", 60, SentinelsBlock),
     }

@@ -14,6 +14,7 @@ from contract.samples.builder import build_core_envelope, build_squeeze_envelope
 from contract.samples.chain import build_p3_envelopes
 from contract.samples.p4 import build_p4_envelopes, build_p4_variants
 from contract.samples.p5 import build_p5_envelopes
+from contract.samples.p6 import build_p6_variants
 from contract.samples.terminal import (
     build_p2_envelopes,
     build_price_tick,
@@ -25,6 +26,8 @@ _log = get_logger(__name__)
 PRICE_TICK_FIXTURE: Final = "price.tick.json"
 P4_VARIANT_DIR: Final = "p4"
 """既有块的 P4 可用态样例放在这个子目录，不覆盖主夹具。"""
+P6_VARIANT_DIR: Final = "p6"
+"""同上：主夹具的故事线里放不下的 P6 状态。"""
 DEFAULT_FIXTURES_DIR: Final = (
     Path(__file__).resolve().parents[5] / "tests" / "fixtures" / "contract"
 )
@@ -61,15 +64,18 @@ def _write_envelope(envelope: BlockEnvelope[Any], out_dir: Path) -> Path:
 def write_fixtures(out_dir: Path) -> list[Path]:
     """把全部样例信封与样例实时价写成便于阅读的 JSON（缩进 2、保留中文），返回写出的路径。
 
-    既有块的 P4 可用态写进 `p4/` 子目录。
+    既有块的另一种状态写进 `p4/`、`p6/` 子目录。
 
     Raises:
         OSError: 目录无法创建或文件无法写入。
     """
-    variant_dir = out_dir / P4_VARIANT_DIR
-    variant_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
     written = [_write_envelope(envelope, out_dir) for envelope in build_all_envelopes()]
-    written.extend(_write_envelope(envelope, variant_dir) for envelope in build_p4_variants())
+    variants = ((P4_VARIANT_DIR, build_p4_variants()), (P6_VARIANT_DIR, build_p6_variants()))
+    for name, envelopes in variants:
+        variant_dir = out_dir / name
+        variant_dir.mkdir(exist_ok=True)
+        written.extend(_write_envelope(envelope, variant_dir) for envelope in envelopes)
     tick_path = out_dir / PRICE_TICK_FIXTURE
     tick = json.loads(canonical_json(build_price_tick()))
     tick_path.write_text(json.dumps(tick, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

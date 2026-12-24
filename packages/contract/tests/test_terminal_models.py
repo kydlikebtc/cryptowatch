@@ -64,6 +64,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     SpotRow: [
         "venue", "net_24h_btc", "buy_24h_btc", "sell_24h_btc", "base_7d_btc", "base_30d_btc",
         "rate_1h", "rate_4h", "rate_24h", "zones_24h", "zones_72h", "walls",
+        "wall_covered_pct",
     ],
     Zone: ["lo", "hi", "net_btc", "side"],
     Wall: ["side", "price", "btc", "usd_m", "persistence"],
@@ -101,6 +102,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
 MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
     DerivativesBlock: {"flow_windows"},
     OiRow: {"missing_venues"},
+    SpotRow: {"wall_covered_pct"},
     LadderBlock: {"view_pct", "rule_version"},
     LadderItem: {"time_ms", "dir"},
     MacroBlock: {"events"},
@@ -119,7 +121,7 @@ BUILDERS = {
 
 EXPECTED_SPECS = {
     "market": ("market-1.0", 60),
-    "derivatives": ("derivatives-1.1", 60),
+    "derivatives": ("derivatives-1.2", 60),
     "structure": ("structure-1.0", 60),
     "options": ("options-1.0", 300),
     "ladder": ("ladder-1.2", 60),
@@ -142,7 +144,7 @@ def test_blocks_are_registered_with_version_and_cadence(block: str) -> None:
 
 
 def test_p0_blocks_keep_their_registration() -> None:
-    assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.1"
+    assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.2"
     assert BLOCK_SPECS["core"].schema_version == "core-1.0"
     p2 = {"range", "pivots", "sentinels"}
     p3 = {

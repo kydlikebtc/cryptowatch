@@ -12,6 +12,7 @@ from contract.hl_positions import (
     QUADRANT_IDS,
     CostBand,
     CostBandState,
+    GroupFlow,
     HlCoverage,
     HlLiqEvent,
     HlPositionsBlock,
@@ -256,6 +257,34 @@ def build_hl_liq_events() -> tuple[HlLiqEvent, ...]:
     return tuple(sorted(rows, key=lambda e: (-e.ts_ms, e.id)))
 
 
+def _flow(seed: tuple[float, float, int]) -> GroupFlow:
+    traded, enrolled, traded_n = seed
+    return GroupFlow(traded_net_btc=traded, enrolled_net_btc=enrolled, traded_n=traded_n)
+
+
+def _tag_group(seed: cd.TagSeed) -> TagGroup:
+    long_n, short_n = seed.n
+    long_btc, short_btc = seed.btc
+    long_px, short_px = seed.avg_px
+    long_win, short_win = seed.win_n
+    return TagGroup(
+        tag=seed.tag,
+        n=long_n + short_n,
+        long_usd_m=usd_m(long_btc),
+        short_usd_m=usd_m(short_btc),
+        long_n=long_n,
+        short_n=short_n,
+        long_avg_px=long_px,
+        short_avg_px=short_px,
+        long_upnl_usd_m=usd_m(long_btc, cd.HL_MARK - long_px),
+        short_upnl_usd_m=usd_m(short_btc, short_px - cd.HL_MARK),
+        long_win_pct=round(long_win / long_n * _PCT, 2),
+        short_win_pct=round(short_win / short_n * _PCT, 2),
+        flow_1h=_flow(seed.flow_1h),
+        flow_24h=_flow(seed.flow_24h),
+    )
+
+
 def build_hl_positions_block() -> HlPositionsBlock:
     """样例 hl_positions 块 payload：覆盖率约 79%、磁力偏上方、7 条动向、3 条强平。"""
     bins = _liq_bins()
@@ -277,10 +306,7 @@ def build_hl_positions_block() -> HlPositionsBlock:
         quadrants=_quadrants(),
         net_upnl_pct=round(sum(_upnl(g) for g in cd.HL_GROUP_SEEDS) / total_usd * _PCT, 4),
         cost_bands=_cost_bands(),
-        tags=tuple(
-            TagGroup(tag=tag, n=n, long_usd_m=usd_m(long_btc), short_usd_m=usd_m(short_btc))
-            for tag, n, long_btc, short_btc in cd.TAG_SEEDS
-        ),
+        tags=tuple(_tag_group(seed) for seed in cd.TAG_SEEDS),
         smart_events=build_smart_events(),
         liq_events=build_hl_liq_events(),
         attributions=(),

@@ -3,7 +3,8 @@ import { z } from "zod";
 import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, Pct100, PositiveInt, PositiveNumber } from "./primitives.ts";
 
 /**
- * panorama 块（`panorama-1.0`，cadence 60s）：主战区全景图。与 packages/contract 的 panorama.py 一一对应。
+ * panorama 块（`panorama-1.1`，cadence 60s）：主战区全景图。与 packages/contract 的 panorama.py 一一对应。
+ * 1.1 加了视图的 `live_candle` 与 `hl_entry`，都带默认值，1.0 的快照仍能解析。
  *
  * - `col` 是列下标（0 起），列起点 = start_ms + col × col_ms；`bin_px` 是价格桶下沿。
  * - 单元按 (col, bin_px[, tier]) 升序；每层每视图至多 1,200 个。
@@ -97,20 +98,51 @@ export const PanoramaLanesSchema = z.object({
 });
 export type PanoramaLanes = z.infer<typeof PanoramaLanesSchema>;
 
-export const PanoramaViewSchema = z.object({
-  id: PanoramaViewIdSchema,
-  col_ms: PositiveInt,
-  cols: PositiveInt,
-  start_ms: EpochMs,
-  bin_usd: PositiveNumber,
-  /** 主场所 K 线，按 open_ms 升序；缺的列直接缺失，不补。 */
-  candles: z.array(CandleSchema),
-  net: NetLayerSchema.nullable(),
-  quad: QuadLayerSchema.nullable(),
-  hl: HlLayerSchema.nullable(),
-  big: BigLayerSchema.nullable(),
-  lanes: PanoramaLanesSchema,
+/** 一侧的加仓统计：只按窗口内的加仓算，不扣之后的减仓。 */
+export const EntrySideSchema = z.object({
+  /** 按加仓量加权的均价。 */
+  avg_px: PositiveNumber,
+  add_btc: PositiveNumber,
+  /** 加仓价位处在亏损一侧的那部分加仓量 × ref_px，百万美元。 */
+  trapped_usd_m: NonNegNumber,
+  /** 加过仓的户数。 */
+  n: PositiveInt,
 });
+export type EntrySide = z.infer<typeof EntrySideSchema>;
+
+/** 视图窗口内被追踪地址的加仓统计；户数太少的一侧为 null。 */
+export const HlEntryStatsSchema = z
+  .object({
+    /** 判断加仓价位盈亏的参考价。 */
+    ref_px: PositiveNumber,
+    long: EntrySideSchema.nullable(),
+    short: EntrySideSchema.nullable(),
+  })
+  .refine((v) => v.long !== null || v.short !== null, "long 与 short 至少一侧有值");
+export type HlEntryStats = z.infer<typeof HlEntryStatsSchema>;
+
+export const PanoramaViewSchema = z
+  .object({
+    id: PanoramaViewIdSchema,
+    col_ms: PositiveInt,
+    cols: PositiveInt,
+    start_ms: EpochMs,
+    bin_usd: PositiveNumber,
+    /** 主场所 K 线，按 open_ms 升序；缺的列直接缺失，不补。 */
+    candles: z.array(CandleSchema),
+    net: NetLayerSchema.nullable(),
+    quad: QuadLayerSchema.nullable(),
+    hl: HlLayerSchema.nullable(),
+    big: BigLayerSchema.nullable(),
+    lanes: PanoramaLanesSchema,
+    /** 当前还没收盘的那一列，紧贴在视图右边界之外；没有或旧快照为 null。 */
+    live_candle: CandleSchema.nullable().default(null),
+    hl_entry: HlEntryStatsSchema.nullable().default(null),
+  })
+  .refine((v) => v.live_candle === null || v.live_candle[0] === v.start_ms + v.cols * v.col_ms, {
+    error: "live_candle 的 open_ms 必须等于视图右边界",
+    path: ["live_candle"],
+  });
 export type PanoramaView = z.infer<typeof PanoramaViewSchema>;
 
 export const PanoramaBlockSchema = z.object({

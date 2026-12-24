@@ -1,7 +1,7 @@
 {
   "block": "range",
   "cadence_s": 60,
-  "content_hash": "5bec50423705f9dc44815578023ce3b99d6e3c968ab30fe738210e53f5a7cefe",
+  "content_hash": "21c09ec73966a4392c2e237e6b567a0b1388f39295e8ec69bb2c58cbfb879125",
   "generated_ms": 1797674400000,
   "payload": {
     "range_1h": {
@@ -16,6 +16,7 @@
         "in_golden_window": false,
         "tp1": 97525.0,
         "tp1_hit": false,
+        "tp1_on_break_bar": false,
         "tp2": 97725.0,
         "tp2_hit": false,
         "vol_rel": 1.82,
@@ -48,6 +49,7 @@
         "start_ms": 1797580800000,
         "width_usd": 500.0
       },
+      "prior_breakout": null,
       "start_ms": null,
       "vah": null,
       "val": null,
@@ -85,6 +87,7 @@
         "start_ms": 1797033600000,
         "width_usd": 2500.0
       },
+      "prior_breakout": null,
       "start_ms": 1797480000000,
       "vah": 98050.0,
       "val": 96500.0,
@@ -210,5 +213,5 @@
       }
     }
   },
-  "schema_version": "range-1.0"
+  "schema_version": "range-1.1"
 }

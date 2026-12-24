@@ -4,11 +4,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mockApiPlugin } from "../../mock/mockApi.ts";
-import { TERMINAL_BLOCK_NAMES } from "../contract/index.ts";
+import { shiftScore } from "../../mock/mockP4.ts";
+import { parseEnvelope, TERMINAL_BLOCK_NAMES } from "../contract/index.ts";
 import type { EnvelopeByBlock, TerminalBlockName } from "../contract/index.ts";
 import { fetchBlock } from "../data/blocks.ts";
 import { fetchHistoryIndex, fetchSnapshot } from "../data/history.ts";
 import type { FetchFn } from "../data/http.ts";
+import { blockFixture, rawFixture } from "./fixtures.ts";
 
 /**
  * dev:mock 的 P4 部分：两个新块、疑似拐点与宏观的可用态、历史快照接口。
@@ -153,5 +155,19 @@ describe("mock · 历史快照", () => {
       status: 503,
       code: "archive_unavailable",
     });
+  });
+});
+
+describe("mock · 评分块平移", () => {
+  it("平移后仍合契约；补算的历史与并行起点跟着正式格走，检验区间是绝对日期不动", () => {
+    const delta = 33 * DAY + 5 * HOUR + 7 * 60_000 + 123;
+    const raw = rawFixture("score") as { payload: unknown };
+    const { payload: after } = parseEnvelope("score", { ...raw, payload: shiftScore(raw.payload, delta) });
+    const before = blockFixture("score").payload;
+    const step = after.as_of_ms - before.as_of_ms;
+    expect(step % (4 * HOUR)).toBe(0);
+    expect(after.replayed.map((point) => point.ts_ms)).toEqual(before.replayed.map((point) => point.ts_ms + step));
+    expect(after.shadow_track?.since_ms).toBe((before.shadow_track?.since_ms ?? 0) + step);
+    expect(after.live.evidence).toEqual(before.live.evidence);
   });
 });

@@ -12,7 +12,7 @@ const payload = blockFixture("liq_est").payload;
 /** 每条带都带上金额：用来验证没校准时页面不会把它显示出来。 */
 function withAmounts(status: LiqCalibration["status"]): Partial<LiqEstBlock> {
   return {
-    calibration: { status, as_of_ms: 1_797_500_000_000, days: 37, lift: 1.82, spearman: 0.36 },
+    calibration: { status, as_of_ms: 1_797_500_000_000, days: 37, lift: 1.82, spearman: 0.36, progress: null },
     profiles: payload.profiles.map((p) => ({ ...p, bands: p.bands.map((b) => ({ ...b, amount_m: 77.7 })) })),
     swept: payload.swept.map((row) => ({ ...row, model_usd_m: 77.7 })),
   };

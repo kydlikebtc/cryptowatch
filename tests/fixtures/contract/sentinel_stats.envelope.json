@@ -1,7 +1,7 @@
 {
   "block": "sentinel_stats",
   "cadence_s": 900,
-  "content_hash": "c34352198f825273a628429a721452479e68a84a6eea80bfc909c187318f1fe5",
+  "content_hash": "0cbf9474c8882ff57d0935e1410d2dbde67450b337dd473dbadbc51bb22883d3",
   "generated_ms": 1797674400000,
   "payload": {
     "baseline": [
@@ -10,6 +10,7 @@
         "avg_ret_pct": 0.01,
         "n": 180,
         "period": "30d",
+        "source": "live",
         "up_share_pct": 51.7,
         "window_h": 1
       },
@@ -18,6 +19,7 @@
         "avg_ret_pct": 0.05,
         "n": 180,
         "period": "30d",
+        "source": "live",
         "up_share_pct": 52.2,
         "window_h": 4
       },
@@ -26,6 +28,7 @@
         "avg_ret_pct": 0.28,
         "n": 174,
         "period": "30d",
+        "source": "live",
         "up_share_pct": 54.0,
         "window_h": 24
       },
@@ -34,6 +37,7 @@
         "avg_ret_pct": 0.83,
         "n": 162,
         "period": "30d",
+        "source": "live",
         "up_share_pct": 56.8,
         "window_h": 72
       },
@@ -42,6 +46,7 @@
         "avg_ret_pct": 0.0,
         "n": 378,
         "period": "all",
+        "source": "live",
         "up_share_pct": 50.3,
         "window_h": 1
       },
@@ -50,6 +55,7 @@
         "avg_ret_pct": 0.01,
         "n": 378,
         "period": "all",
+        "source": "live",
         "up_share_pct": 50.8,
         "window_h": 4
       },
@@ -58,6 +64,7 @@
         "avg_ret_pct": -0.09,
         "n": 372,
         "period": "all",
+        "source": "live",
         "up_share_pct": 48.9,
         "window_h": 24
       },
@@ -66,7 +73,44 @@
         "avg_ret_pct": -0.31,
         "n": 360,
         "period": "all",
+        "source": "live",
         "up_share_pct": 47.5,
+        "window_h": 72
+      },
+      {
+        "avg_abs_ret_pct": 0.34,
+        "avg_ret_pct": 0.01,
+        "n": 4386,
+        "period": "all",
+        "source": "replay",
+        "up_share_pct": 50.6,
+        "window_h": 1
+      },
+      {
+        "avg_abs_ret_pct": 0.71,
+        "avg_ret_pct": 0.04,
+        "n": 4386,
+        "period": "all",
+        "source": "replay",
+        "up_share_pct": 51.1,
+        "window_h": 4
+      },
+      {
+        "avg_abs_ret_pct": 1.86,
+        "avg_ret_pct": 0.22,
+        "n": 4380,
+        "period": "all",
+        "source": "replay",
+        "up_share_pct": 52.3,
+        "window_h": 24
+      },
+      {
+        "avg_abs_ret_pct": 3.42,
+        "avg_ret_pct": 0.64,
+        "n": 4368,
+        "period": "all",
+        "source": "replay",
+        "up_share_pct": 53.7,
         "window_h": 72
       }
     ],
@@ -81,7 +125,7 @@
             "ci_high_pct": 56.0,
             "ci_low_pct": 46.4,
             "cluster_share_pct": 0.0,
-            "edge_pct": 0.01,
+            "edge_pct": 0.02,
             "filled": 412,
             "med_ret_pct": 0.01,
             "n_eff": 412,
@@ -97,7 +141,7 @@
             "ci_high_pct": 58.5,
             "ci_low_pct": 48.6,
             "cluster_share_pct": 6.0,
-            "edge_pct": 0.06,
+            "edge_pct": 0.09,
             "filled": 412,
             "med_ret_pct": 0.03,
             "n_eff": 387,
@@ -113,7 +157,7 @@
             "ci_high_pct": 60.4,
             "ci_low_pct": 49.6,
             "cluster_share_pct": 22.0,
-            "edge_pct": 0.1,
+            "edge_pct": 0.41,
             "filled": 412,
             "med_ret_pct": 0.11,
             "n_eff": 321,
@@ -129,7 +173,7 @@
             "ci_high_pct": 59.4,
             "ci_low_pct": 46.1,
             "cluster_share_pct": 48.0,
-            "edge_pct": -0.12,
+            "edge_pct": 0.83,
             "filled": 409,
             "med_ret_pct": 0.11,
             "n_eff": 213,
@@ -231,7 +275,7 @@
             "ci_high_pct": 62.7,
             "ci_low_pct": 46.4,
             "cluster_share_pct": 0.0,
-            "edge_pct": 0.03,
+            "edge_pct": 0.02,
             "filled": 139,
             "med_ret_pct": 0.02,
             "n_eff": 139,
@@ -247,7 +291,7 @@
             "ci_high_pct": 64.3,
             "ci_low_pct": 47.5,
             "cluster_share_pct": 6.0,
-            "edge_pct": 0.08,
+            "edge_pct": 0.05,
             "filled": 139,
             "med_ret_pct": 0.05,
             "n_eff": 131,
@@ -263,7 +307,7 @@
             "ci_high_pct": 67.2,
             "ci_low_pct": 48.9,
             "cluster_share_pct": 22.0,
-            "edge_pct": 0.4,
+            "edge_pct": 0.09,
             "filled": 139,
             "med_ret_pct": 0.19,
             "n_eff": 108,
@@ -279,7 +323,7 @@
             "ci_high_pct": 66.7,
             "ci_low_pct": 44.3,
             "cluster_share_pct": 48.0,
-            "edge_pct": 0.71,
+            "edge_pct": -0.24,
             "filled": 138,
             "med_ret_pct": 0.24,
             "n_eff": 72,
@@ -680,5 +724,5 @@
       72
     ]
   },
-  "schema_version": "sentinel_stats-1.0"
+  "schema_version": "sentinel_stats-1.1"
 }

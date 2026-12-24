@@ -130,6 +130,7 @@ def _spot_row(seed: td.SpotSeed) -> SpotRow:
         zones_24h=_zones(seed.zones_24h),
         zones_72h=_zones(seed.zones_72h),
         walls=walls,
+        wall_covered_pct=seed.wall_covered_pct,
     )
 
 

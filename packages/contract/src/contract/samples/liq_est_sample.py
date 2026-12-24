@@ -9,6 +9,8 @@ from contract.chain_base import CEX_VENUES, CexVenue, UnavailableItem
 from contract.liq_est import (
     LIQ_PROFILES,
     BandStrength,
+    CalibrationGap,
+    CalibrationProgress,
     LeverageWeight,
     LiqBand,
     LiqCalibration,
@@ -117,6 +119,22 @@ def _swept() -> tuple[SweptBand, ...]:
     )
 
 
+def _progress() -> CalibrationProgress:
+    days, days_need, volatile_days, volatile_need, tried_min = cd.LIQ_PROGRESS
+    gaps: tuple[tuple[CalibrationGap, bool], ...] = (
+        ("days", days < days_need),
+        ("volatile_days", volatile_days < volatile_need),
+    )
+    return CalibrationProgress(
+        days=days,
+        days_need=days_need,
+        volatile_days=volatile_days,
+        volatile_days_need=volatile_need,
+        last_try_ms=cd.ago_min_ms(tried_min),
+        blocked_by=tuple(gap for gap, short in gaps if short),
+    )
+
+
 def build_liq_est_block() -> LiqEstBlock:
     """样例 liq_est 块 payload：两档参数、两处共振、3 条已扫带，状态为未校准。"""
     return LiqEstBlock(
@@ -127,7 +145,12 @@ def build_liq_est_block() -> LiqEstBlock:
         venues_used=CEX_VENUES,
         model_share_pct=cd.MODEL_SHARE_PCT,
         calibration=LiqCalibration(
-            status="uncalibrated", as_of_ms=None, lift=None, spearman=None, days=cd.LIQ_DATA_DAYS
+            status="uncalibrated",
+            as_of_ms=None,
+            lift=None,
+            spearman=None,
+            days=cd.LIQ_DATA_DAYS,
+            progress=_progress(),
         ),
         profiles=tuple(_profile(profile) for profile in LIQ_PROFILES),
         swept=_swept(),

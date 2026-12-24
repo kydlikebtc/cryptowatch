@@ -29,10 +29,10 @@ UPGRADES = {
     "chain_sentinels": ("1.0", "1.1"),
     "ladder": ("1.1", "1.2"),
     "chain_ladder": ("1.0", "1.1"),
-    "derivatives": ("1.0", "1.1"),
-    "squeeze": ("1.0", "1.1"),
+    "derivatives": ("1.0", "1.2"),
+    "squeeze": ("1.0", "1.2"),
 }
-"""块 → （旧版本，现行版本）。"""
+"""块 → （P5 之前的版本，现行版本）；derivatives 与 squeeze 在 P6 又升了一版。"""
 
 NEW_KEYS: dict[type[BaseModel], dict[str, Any]] = {
     SentinelsBlock: {"important": (), "important_n_24h": None},
@@ -46,6 +46,17 @@ NEW_KEYS: dict[type[BaseModel], dict[str, Any]] = {
 }
 """P5 新增的键与它们的默认值：默认值就是「旧快照不知道」。"""
 
+LATER_KEYS = {
+    "derivatives": frozenset({"wall_covered_pct"}),
+    "squeeze": frozenset(
+        {
+            "missing_factors", "price_diff_pct", "max_price_diff_pct", "btc_ret_pct",
+            "peers_ret_pct", "unpaired",
+        }
+    ),
+}  # fmt: skip
+"""P6 在这两个块上又新增的键（见 test_p6_upgrades）：比对旧 payload 时一并去掉。"""
+
 
 def _legacy(fixtures_dir: Path, block: str) -> dict[str, Any]:
     path = fixtures_dir / "legacy" / f"{block}-{UPGRADES[block][0]}.envelope.json"
@@ -54,7 +65,7 @@ def _legacy(fixtures_dir: Path, block: str) -> dict[str, Any]:
 
 
 def _strip(value: Any, names: frozenset[str]) -> Any:
-    """去掉 P5 新增的键（任意深度）。"""
+    """去掉指定的键（任意深度）。"""
     if isinstance(value, dict):
         return {k: _strip(v, names) for k, v in value.items() if k not in names}
     if isinstance(value, list):
@@ -63,7 +74,7 @@ def _strip(value: Any, names: frozenset[str]) -> Any:
 
 
 def _new_names(block: str) -> frozenset[str]:
-    """一个块的 payload 里可能出现的 P5 新键；ladder 的 rule_version 只在 ladder 里算新键。"""
+    """一个块的 payload 里可能出现的 P5 及之后的新键；rule_version 只在 ladder 里算新键。"""
     groups: dict[str, tuple[type[BaseModel], ...]] = {
         "sentinels": (SentinelsBlock,),
         "chain_sentinels": (SentinelsBlock,),
@@ -72,7 +83,8 @@ def _new_names(block: str) -> frozenset[str]:
         "derivatives": (OiRow, DerivativesBlock),
         "squeeze": (SqueezeCandidate, SignalRow, SignalRules, SqueezeBlock),
     }
-    return frozenset(name for model in groups[block] for name in NEW_KEYS[model])
+    names = frozenset(name for model in groups[block] for name in NEW_KEYS[model])
+    return names | LATER_KEYS.get(block, frozenset())
 
 
 @pytest.mark.parametrize("model", list(NEW_KEYS), ids=lambda m: m.__name__)
@@ -128,5 +140,5 @@ def test_old_snapshots_are_distinguishable_from_none(fixtures_dir: Path) -> None
 def test_chain_sentinel_stats_is_its_own_block() -> None:
     """chain 的事后表现单独成块：同一个块由两个进程发布会互相覆盖。"""
     ours, market = BLOCK_SPECS["chain_sentinel_stats"], BLOCK_SPECS["sentinel_stats"]
-    assert (ours.schema_version, ours.default_cadence_s) == ("chain_sentinel_stats-1.0", 900)
+    assert (ours.schema_version, ours.default_cadence_s) == ("chain_sentinel_stats-1.1", 900)
     assert ours.payload_type is market.payload_type is SentinelStatsBlock

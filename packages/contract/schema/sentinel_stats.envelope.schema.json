@@ -40,6 +40,16 @@
           "title": "Period",
           "type": "string"
         },
+        "source": {
+          "default": "live",
+          "description": "基准取自哪一段历史；同来源的统计行才与它比",
+          "enum": [
+            "live",
+            "replay"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
         "up_share_pct": {
           "anyOf": [
             {
@@ -67,7 +77,8 @@
         "n",
         "up_share_pct",
         "avg_ret_pct",
-        "avg_abs_ret_pct"
+        "avg_abs_ret_pct",
+        "source"
       ],
       "title": "BaselineRow",
       "type": "object"
@@ -77,7 +88,7 @@
       "description": "sentinel_stats 块 payload。",
       "properties": {
         "baseline": {
-          "description": "周期 × 窗口",
+          "description": "来源 × 周期 × 窗口",
           "items": {
             "$ref": "#/$defs/BaselineRow"
           },
@@ -387,7 +398,7 @@
       "type": "object"
     }
   },
-  "$id": "sentinel_stats-1.0/envelope",
+  "$id": "sentinel_stats-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -433,6 +444,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "sentinel_stats 块信封（sentinel_stats-1.0）",
+  "title": "sentinel_stats 块信封（sentinel_stats-1.1）",
   "type": "object"
 }

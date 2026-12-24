@@ -168,6 +168,35 @@
       "title": "DataHealth",
       "type": "object"
     },
+    "GroupFlow": {
+      "additionalProperties": false,
+      "description": "窗口内一个群体净仓位的变化，拆成两个来源；两者之和就是净仓位的变化。多为正。",
+      "properties": {
+        "enrolled_net_btc": {
+          "description": "因为新纳入追踪、或标签变化进出本群体造成的净变化，不是谁买卖了",
+          "title": "Enrolled Net Btc",
+          "type": "number"
+        },
+        "traded_n": {
+          "description": "窗口内加减过仓的户数",
+          "minimum": 0,
+          "title": "Traded N",
+          "type": "integer"
+        },
+        "traded_net_btc": {
+          "description": "这些地址自己加减仓造成的净变化",
+          "title": "Traded Net Btc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "traded_net_btc",
+        "enrolled_net_btc",
+        "traded_n"
+      ],
+      "title": "GroupFlow",
+      "type": "object"
+    },
     "HlCoverage": {
       "additionalProperties": false,
       "description": "覆盖率：被追踪地址的持仓占全市场的多少。分子分母都是**多空两侧之和**。",
@@ -1071,12 +1100,92 @@
     },
     "TagGroup": {
       "additionalProperties": false,
-      "description": "一个群体当前的持仓。",
+      "description": "一个群体当前的持仓。1.1 新增的键为 null 表示旧快照不知道，或该项算不出。",
       "properties": {
+        "flow_1h": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupFlow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "近 1 小时净仓位的变化；数据不满整个窗口时为 null"
+        },
+        "flow_24h": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupFlow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "近 24 小时净仓位的变化；同上"
+        },
+        "long_avg_px": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "多头按仓位数量加权的开仓均价；没有多头仓位为 null",
+          "title": "Long Avg Px"
+        },
+        "long_n": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "多头户数；与 short_n 合计等于 n",
+          "title": "Long N"
+        },
+        "long_upnl_usd_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "多头浮盈亏，亏损为负",
+          "title": "Long Upnl Usd M"
+        },
         "long_usd_m": {
           "minimum": 0,
           "title": "Long Usd M",
           "type": "number"
+        },
+        "long_win_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "多头里浮盈户数的占比；没有多头为 null，不是 0",
+          "title": "Long Win Pct"
         },
         "n": {
           "description": "当前有仓位的户数",
@@ -1084,10 +1193,66 @@
           "title": "N",
           "type": "integer"
         },
+        "short_avg_px": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "空头按仓位数量加权的开仓均价；没有空头仓位为 null",
+          "title": "Short Avg Px"
+        },
+        "short_n": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "空头户数",
+          "title": "Short N"
+        },
+        "short_upnl_usd_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "空头浮盈亏，亏损为负",
+          "title": "Short Upnl Usd M"
+        },
         "short_usd_m": {
           "minimum": 0,
           "title": "Short Usd M",
           "type": "number"
+        },
+        "short_win_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "空头里浮盈户数的占比；没有空头为 null，不是 0",
+          "title": "Short Win Pct"
         },
         "tag": {
           "enum": [
@@ -1105,13 +1270,23 @@
         "tag",
         "n",
         "long_usd_m",
-        "short_usd_m"
+        "short_usd_m",
+        "long_n",
+        "short_n",
+        "long_avg_px",
+        "short_avg_px",
+        "long_upnl_usd_m",
+        "short_upnl_usd_m",
+        "long_win_pct",
+        "short_win_pct",
+        "flow_1h",
+        "flow_24h"
       ],
       "title": "TagGroup",
       "type": "object"
     }
   },
-  "$id": "hl_positions-1.0/envelope",
+  "$id": "hl_positions-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -1157,6 +1332,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "hl_positions 块信封（hl_positions-1.0）",
+  "title": "hl_positions 块信封（hl_positions-1.1）",
   "type": "object"
 }

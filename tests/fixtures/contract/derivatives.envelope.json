@@ -1,7 +1,7 @@
 {
   "block": "derivatives",
   "cadence_s": 60,
-  "content_hash": "e5b0750e622391e3048886dc4dbec1702bc996251602efacbb6bfe0075002531",
+  "content_hash": "240d5115d0906a5ef35d12b6752268b07bffe1bf93ade40ce9e29bebd2a45c67",
   "generated_ms": 1797674400000,
   "payload": {
     "basis": {
@@ -1374,6 +1374,7 @@
         "rate_4h": 96.3,
         "sell_24h_btc": 17215.8,
         "venue": "binance",
+        "wall_covered_pct": 3.0,
         "walls": [
           {
             "btc": 412.6,
@@ -1469,6 +1470,7 @@
         "rate_4h": 27.9,
         "sell_24h_btc": 5731.2,
         "venue": "coinbase",
+        "wall_covered_pct": 2.41,
         "walls": [
           {
             "btc": 96.4,
@@ -1523,5 +1525,5 @@
       }
     ]
   },
-  "schema_version": "derivatives-1.1"
+  "schema_version": "derivatives-1.2"
 }

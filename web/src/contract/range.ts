@@ -9,9 +9,10 @@ import {
 } from "./primitives.ts";
 
 /**
- * range 块（`range-1.0`，cadence 60s）：4H / 1H 动态箱体、破位跟踪、波段 6 阶段。
- * 与 packages/contract 的 range.py 一一对应；跨字段约束（如 in_range 时 breakout 必为 null）由发布方保证，
- * 页面只校验形状，渲染时对每个可空字段单独兜底。
+ * range 块（`range-1.1`，cadence 60s）：4H / 1H 动态箱体、破位跟踪、波段 6 阶段。
+ * 与 packages/contract 的 range.py 一一对应；1.0 就有的跨字段约束（如 in_range 时 breakout 必为 null）
+ * 由发布方保证，页面只校验形状，渲染时对每个可空字段单独兜底。
+ * 1.1 加了 `tp1_on_break_bar` 与 `prior_breakout`，都带默认值，1.0 的快照仍能解析；它们的约束页面也校验。
  */
 
 /** 方向：1 向上 / 偏多，-1 向下 / 偏空。 */
@@ -102,31 +103,50 @@ export const BreakoutSchema = z.object({
   tp1_hit: z.boolean(),
   tp2_hit: z.boolean(),
   failed: z.boolean(),
+  /** 破位那根 K 线自己就越过了 TP1；旧快照为 null。 */
+  tp1_on_break_bar: z.boolean().nullable().default(null),
 });
 export type Breakout = z.infer<typeof BreakoutSchema>;
 
+/** 仍在跟踪的上一次破位，连同它结束的那个箱体。 */
+export const TrackedBreakoutSchema = z
+  .object({
+    range: PrevRangeSchema,
+    breakout: BreakoutSchema,
+  })
+  .refine((v) => v.range.exit_dir === v.breakout.dir, "range.exit_dir 与 breakout.dir 必须一致")
+  .refine((v) => v.breakout.brk_ms === v.range.end_ms, "breakout.brk_ms 必须等于 range.end_ms");
+export type TrackedBreakout = z.infer<typeof TrackedBreakoutSchema>;
+
 /** 一个周期的动态箱体。in_range=false 时箱体字段全为 null。 */
-export const RangeInfoSchema = z.object({
-  in_range: z.boolean(),
-  start_ms: EpochMs.nullable(),
-  age_h: NonNegNumber.nullable(),
-  /** 无箱体时：距上一个箱体结束的小时数。 */
-  wait_h: NonNegNumber.nullable(),
-  width_usd: PositiveNumber.nullable(),
-  width_atr: PositiveNumber.nullable(),
-  high: PositiveNumber.nullable(),
-  low: PositiveNumber.nullable(),
-  mid: PositiveNumber.nullable(),
-  poc: PositiveNumber.nullable(),
-  vah: PositiveNumber.nullable(),
-  val: PositiveNumber.nullable(),
-  /** 现价在箱内的位置（百分数），可小于 0 或大于 100。 */
-  pos_range_pct: z.number().nullable(),
-  dev_state: z.enum(DEV_STATES).nullable(),
-  prev_range: PrevRangeSchema.nullable(),
-  duration_stats: DurationStatsSchema,
-  breakout: BreakoutSchema.nullable(),
-});
+export const RangeInfoSchema = z
+  .object({
+    in_range: z.boolean(),
+    start_ms: EpochMs.nullable(),
+    age_h: NonNegNumber.nullable(),
+    /** 无箱体时：距上一个箱体结束的小时数。 */
+    wait_h: NonNegNumber.nullable(),
+    width_usd: PositiveNumber.nullable(),
+    width_atr: PositiveNumber.nullable(),
+    high: PositiveNumber.nullable(),
+    low: PositiveNumber.nullable(),
+    mid: PositiveNumber.nullable(),
+    poc: PositiveNumber.nullable(),
+    vah: PositiveNumber.nullable(),
+    val: PositiveNumber.nullable(),
+    /** 现价在箱内的位置（百分数），可小于 0 或大于 100。 */
+    pos_range_pct: z.number().nullable(),
+    dev_state: z.enum(DEV_STATES).nullable(),
+    prev_range: PrevRangeSchema.nullable(),
+    duration_stats: DurationStatsSchema,
+    breakout: BreakoutSchema.nullable(),
+    /** 新箱体已经成立、但上一次破位仍在跟踪时给出；没有在跟踪、或旧快照为 null。 */
+    prior_breakout: TrackedBreakoutSchema.nullable().default(null),
+  })
+  .refine((v) => v.in_range || v.prior_breakout === null, {
+    error: "in_range=false 时 prior_breakout 必须为 null",
+    path: ["prior_breakout"],
+  });
 export type RangeInfo = z.infer<typeof RangeInfoSchema>;
 
 /** 波段当前阶段；等待新箱体时 phase / phase_code 为 null。 */

@@ -24,11 +24,19 @@ WINDOWS_H: Final = (1, 4, 24, 72)
 _Z95: Final = 1.959964
 _ABS_RET: Final = {1: 0.34, 4: 0.71, 24: 1.86, 72: 3.42}
 """各窗口的平均 |收益|，也是样例里其余幅度的比例尺。"""
-_BASELINE: Final[tuple[tuple[StatsPeriod, tuple[tuple[int, float, float], ...]], ...]] = (
-    ("30d", ((180, 51.7, 0.01), (180, 52.2, 0.05), (174, 54.0, 0.28), (162, 56.8, 0.83))),
-    ("all", ((378, 50.3, 0.0), (378, 50.8, 0.01), (372, 48.9, -0.09), (360, 47.5, -0.31))),
-)
-"""周期 → 各窗口的（n，上涨占比，平均收益）。"""
+_BaselineKey = tuple[StatsSource, StatsPeriod]
+_BASELINE: Final[dict[_BaselineKey, tuple[tuple[int, float, float], ...]]] = {
+    ("live", "30d"): (
+        (180, 51.7, 0.01), (180, 52.2, 0.05), (174, 54.0, 0.28), (162, 56.8, 0.83),
+    ),
+    ("live", "all"): (
+        (378, 50.3, 0.0), (378, 50.8, 0.01), (372, 48.9, -0.09), (360, 47.5, -0.31),
+    ),
+    ("replay", "all"): (
+        (4_386, 50.6, 0.01), (4_386, 51.1, 0.04), (4_380, 52.3, 0.22), (4_368, 53.7, 0.64),
+    ),
+}  # fmt: skip
+"""（来源，周期）→ 各窗口的（n，上涨占比，平均收益）；回放样本只与它自己那段历史的基准比。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +134,7 @@ def _window(seed: StatsSeed, index: int, base_avg: float) -> WindowStats:
 
 
 def _row(seed: StatsSeed, rule_version: str) -> StatsRow:
-    base = dict(_BASELINE)[seed.period]
+    base = _BASELINE[(seed.source, seed.period)]
     return StatsRow(
         rule_id=seed.rule_id,
         rule_version=rule_version,
@@ -140,7 +148,11 @@ def _row(seed: StatsSeed, rule_version: str) -> StatsRow:
 
 
 def stats_block(seeds: tuple[StatsSeed, ...], sentinel_rule_version: str) -> SentinelStatsBlock:
-    """由种子组装一个事后表现块；基准取同一段行情，所以两个服务的块基准相同。"""
+    """由种子组装一个事后表现块；线上基准取同一段行情，所以两个服务的块线上基准相同。
+
+    没有回放样本的块不给回放基准。
+    """
+    sources = {"live", *(seed.source for seed in seeds)}
     return SentinelStatsBlock(
         rule_version=OUTCOME_RULE_VERSION,
         windows_h=WINDOWS_H,
@@ -152,8 +164,10 @@ def stats_block(seeds: tuple[StatsSeed, ...], sentinel_rule_version: str) -> Sen
                 up_share_pct=up,
                 avg_ret_pct=avg,
                 avg_abs_ret_pct=_ABS_RET[window_h],
+                source=source,
             )
-            for period, cells in _BASELINE
+            for (source, period), cells in _BASELINE.items()
+            if source in sources
             for window_h, (n, up, avg) in zip(WINDOWS_H, cells, strict=True)
         ),
         rows=tuple(_row(seed, sentinel_rule_version) for seed in seeds),

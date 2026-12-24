@@ -46,6 +46,7 @@ def test_every_variable_in_the_spec_exists() -> None:
         "CHAIN_HL_BASE_URL", "CHAIN_HL_WS_URL", "CHAIN_HL_LEADERBOARD_URL",
         "CHAIN_BINANCE_FAPI_BASE_URL", "CHAIN_BINANCE_FAPI_WS_URL", "CHAIN_BYBIT_BASE_URL",
         "CHAIN_BYBIT_WS_URL", "CHAIN_OKX_BASE_URL", "CHAIN_OKX_WS_URL",
+        "CHAIN_WATCHDOG_STALL_S", "CHAIN_LIQ_CALIBRATE_INTERVAL_S", "CHAIN_CONTEXT_MAX_AGE_S",
         "RELAY_INGEST_URL", "RELAY_INGEST_SECRET",
     }  # fmt: skip
     assert spec <= aliases

@@ -1,4 +1,4 @@
-"""pivots-1.1 / macro-1.1：1.0 兼容边界、新增字段的约束、P4 可用态夹具防漂移。"""
+"""pivots / macro 在 P4 的升级：1.0 兼容边界、新增字段的约束、P4 可用态夹具防漂移。"""
 
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from contract import (
+    BLOCK_SPECS,
     SUSPECT_MODEL_IDS,
     ComboHit,
     ContentHashMismatchError,
@@ -54,6 +55,20 @@ SUSPECTED_NEW_KEYS = {
 ITEM_NEW_KEYS = {"kv", "note", "attribution", "stale"}
 
 
+def _drop_context(payload: dict[str, Any]) -> dict[str, Any]:
+    """去掉已确认拐点上的 `context`：那是 pivots-1.2 才有的键。"""
+    levels = [
+        {
+            **level,
+            "confirmed": [
+                {k: v for k, v in point.items() if k != "context"} for point in level["confirmed"]
+            ],
+        }
+        for level in payload["levels"]
+    ]
+    return {**payload, "levels": levels}
+
+
 def _dump(model: BaseModel) -> dict[str, Any]:
     data: dict[str, Any] = model.model_dump(mode="json")
     return data
@@ -76,8 +91,9 @@ def test_pivots_1_0_payload_still_validates(fixtures_dir: Path) -> None:
     assert raw["schema_version"] == "pivots-1.0"
     assert set(raw["payload"]["suspected"]) == {"available", "reason"}
     block = PivotsBlock.model_validate(raw["payload"])
-    assert block == build_pivots_block(), "主夹具与 1.0 时期语义相同"
-    dumped = _dump(block)
+    dumped = _drop_context(_dump(block))
+    current = _drop_context(_dump(build_pivots_block()))
+    assert dumped == current, "除确认时的盘面外，主夹具与 1.0 时期语义相同"
     dumped["suspected"] = {
         k: v for k, v in dumped["suspected"].items() if k not in SUSPECTED_NEW_KEYS
     }
@@ -106,7 +122,7 @@ def test_1_0_envelopes_are_refused_at_the_envelope_layer(block: str, fixtures_di
     with pytest.raises(EnvelopeValidationError, match="schema_version"):
         parse_envelope(block, raw)
     with pytest.raises(ContentHashMismatchError):
-        parse_envelope(block, {**raw, "schema_version": f"{block}-1.1"})
+        parse_envelope(block, {**raw, "schema_version": BLOCK_SPECS[block].schema_version})
 
 
 def test_p4_variant_fixtures_match_generator(fixtures_dir: Path) -> None:

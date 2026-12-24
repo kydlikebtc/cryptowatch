@@ -87,6 +87,9 @@ def test_fixtures_shift_to_now_and_stay_valid() -> None:
                 assert 0 <= now_ms - edge < 2 * view.col_ms
         if envelope.block == "hl_positions":
             assert moved.payload.as_of_ms <= now_ms
+        if envelope.block == "liq_est":
+            progress, before = (e.payload.calibration.progress for e in (moved, envelope))
+            assert now_ms - progress.last_try_ms == envelope.generated_ms - before.last_try_ms
 
 
 async def test_replay_publishes_every_block_and_can_look_stale() -> None:

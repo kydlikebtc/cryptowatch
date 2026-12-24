@@ -25,3 +25,16 @@ export const Score = z.int().min(0).max(100);
 export const Pct100 = z.number().min(0).max(100);
 /** UTC Unix 毫秒。 */
 export const EpochMs = NonNegInt;
+/** 0–1 的占比。 */
+export const Share = z.number().min(0).max(1);
+
+/** 严格升序（所以也不重复）。 */
+export function isAscending(values: readonly number[]): boolean {
+  return values.every((value, i) => i === 0 || value > (values[i - 1] as number));
+}
+
+/** 取值都在 order 里、按它的顺序、不重复。 */
+export function followsOrder<T>(values: readonly T[], order: readonly T[]): boolean {
+  const ranks = values.map((value) => order.indexOf(value));
+  return !ranks.includes(-1) && isAscending(ranks);
+}

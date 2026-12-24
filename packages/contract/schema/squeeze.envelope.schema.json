@@ -125,6 +125,19 @@
         "okx": {
           "$ref": "#/$defs/CandidateBrief"
         },
+        "price_diff_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "按倍数前缀换算后 (OKX 价 ÷ 币安价 − 1) × 100；旧快照为 null",
+          "title": "Price Diff Pct"
+        },
         "sym": {
           "minLength": 1,
           "title": "Sym",
@@ -137,7 +150,8 @@
         "cross_prio",
         "binance",
         "okx",
-        "funding_diff_pct"
+        "funding_diff_pct",
+        "price_diff_pct"
       ],
       "title": "DualRow",
       "type": "object"
@@ -151,6 +165,20 @@
           "minimum": 0,
           "title": "Funding Diff Gte Pct",
           "type": "number"
+        },
+        "max_price_diff_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "两所价格按倍数前缀换算后，|OKX ÷ 币安 − 1| 超过此值（百分数）就不配对、不给标签；null 表示不比较",
+          "title": "Max Price Diff Pct"
         },
         "neg_funding_lte_pct": {
           "description": "prio 3：两所 funding_pct 都 ≤ 此值",
@@ -186,7 +214,8 @@
         "strong_stages",
         "neg_funding_lte_pct",
         "funding_diff_gte_pct",
-        "tags"
+        "tags",
+        "max_price_diff_pct"
       ],
       "title": "DualRules",
       "type": "object"
@@ -554,6 +583,19 @@
       "additionalProperties": false,
       "description": "一个窗口的归因结果（做多视角，百分数）。",
       "properties": {
+        "btc_ret_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "同一窗口 BTC 的收益，百分数；取不到或旧快照为 null",
+          "title": "Btc Ret Pct"
+        },
         "filled_ms": {
           "description": "回填时刻",
           "minimum": 0,
@@ -570,6 +612,19 @@
           "title": "Mfe Pct",
           "type": "number"
         },
+        "peers_ret_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "同一窗口同所扫描范围内标的的等权收益，百分数；取不到或旧快照为 null",
+          "title": "Peers Ret Pct"
+        },
         "ret_pct": {
           "description": "窗口末收盘 ÷ 触发价 − 1",
           "title": "Ret Pct",
@@ -580,7 +635,9 @@
         "ret_pct",
         "mfe_pct",
         "mae_pct",
-        "filled_ms"
+        "filled_ms",
+        "btc_ret_pct",
+        "peers_ret_pct"
       ],
       "title": "Outcome",
       "type": "object"
@@ -1003,6 +1060,15 @@
           },
           "title": "Stage Stats",
           "type": "array"
+        },
+        "unpaired": {
+          "default": [],
+          "description": "代号相同、但价差超过 rules.dual.max_price_diff_pct 所以没有配对的标的，按 |price_diff_pct| 降序；旧快照为空",
+          "items": {
+            "$ref": "#/$defs/UnpairedRow"
+          },
+          "title": "Unpaired",
+          "type": "array"
         }
       },
       "required": [
@@ -1012,7 +1078,8 @@
         "dual",
         "signals",
         "stage_stats",
-        "stage_perf"
+        "stage_perf",
+        "unpaired"
       ],
       "title": "SqueezeBlock",
       "type": "object"
@@ -1209,6 +1276,30 @@
           ],
           "description": "近 30 日内最大的 3 日涨幅，百分数",
           "title": "Max 3D 30D Pct"
+        },
+        "missing_factors": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "f1",
+                  "f2",
+                  "f3",
+                  "f4",
+                  "f5",
+                  "f6"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "本轮缺输入、按 0 分计的因子，升序不重复；空表示都有，旧快照为 null",
+          "title": "Missing Factors"
         },
         "oi_m": {
           "anyOf": [
@@ -1422,7 +1513,8 @@
         "peer_stage",
         "trade_url",
         "trigger_hits",
-        "stage_entered_ms"
+        "stage_entered_ms",
+        "missing_factors"
       ],
       "title": "SqueezeCandidate",
       "type": "object"
@@ -1488,6 +1580,55 @@
       "title": "SqueezeRules",
       "type": "object"
     },
+    "StageEdge": {
+      "additionalProperties": false,
+      "description": "一个窗口上信号的平均收益减去同期基准，百分点。",
+      "properties": {
+        "n": {
+          "description": "两种基准都取到的样本数；两个差值都只在这些样本上算",
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "vs_btc_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均收益 − 同期 BTC 的平均收益",
+          "title": "Vs Btc Pct"
+        },
+        "vs_peers_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均收益 − 同期同所等权收益的平均",
+          "title": "Vs Peers Pct"
+        },
+        "window_h": {
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_h",
+        "n",
+        "vs_btc_pct",
+        "vs_peers_pct"
+      ],
+      "title": "StageEdge",
+      "type": "object"
+    },
     "StageMeta": {
       "additionalProperties": false,
       "description": "阶段的展示文案。",
@@ -1530,7 +1671,7 @@
     },
     "StagePerf": {
       "additionalProperties": false,
-      "description": "某阶段在一个周期里的事后表现。只有做多视角，没有同期基准，所以 `edge_pct` 恒为 null。",
+      "description": "某阶段在一个周期里的事后表现，做多视角。\n\n与同期基准的差在 `edges` 里：基准有两种，放进 `WindowStats.edge_pct` 一个数字里说不清，\n所以 `edge_pct` 恒为 null。",
       "properties": {
         "by_window": {
           "description": "各归因窗口的统计，窗口升序；样本不足 30 时只给样本数",
@@ -1539,6 +1680,15 @@
           },
           "minItems": 1,
           "title": "By Window",
+          "type": "array"
+        },
+        "edges": {
+          "default": [],
+          "description": "相对两种同期基准的差，窗口升序；旧快照为空",
+          "items": {
+            "$ref": "#/$defs/StageEdge"
+          },
+          "title": "Edges",
           "type": "array"
         },
         "n": {
@@ -1576,7 +1726,8 @@
         "period_d",
         "rule_version",
         "n",
-        "by_window"
+        "by_window",
+        "edges"
       ],
       "title": "StagePerf",
       "type": "object"
@@ -1781,6 +1932,36 @@
       "title": "TriggerHit",
       "type": "object"
     },
+    "UnpairedRow": {
+      "additionalProperties": false,
+      "description": "代号相同、但两所价差超过阈值所以没有配对的标的：多半不是同一个币。",
+      "properties": {
+        "binance": {
+          "$ref": "#/$defs/CandidateBrief"
+        },
+        "okx": {
+          "$ref": "#/$defs/CandidateBrief"
+        },
+        "price_diff_pct": {
+          "description": "按倍数前缀换算后 (OKX 价 ÷ 币安价 − 1) × 100",
+          "title": "Price Diff Pct",
+          "type": "number"
+        },
+        "sym": {
+          "minLength": 1,
+          "title": "Sym",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sym",
+        "binance",
+        "okx",
+        "price_diff_pct"
+      ],
+      "title": "UnpairedRow",
+      "type": "object"
+    },
     "WindowStats": {
       "additionalProperties": false,
       "description": "一行统计在一个窗口上的数字。收益都是顺着事件方向的口径，百分数。\n\n`filled < 30` 时除 `window_h` / `filled` / `sample_tag` 外全部为 null；\n无方向事件（`dir = 0`）没有胜率、区间、顺向收益与相对基准的差。",
@@ -1969,7 +2150,7 @@
       "type": "object"
     }
   },
-  "$id": "squeeze-1.1/envelope",
+  "$id": "squeeze-1.2/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -2015,6 +2196,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "squeeze 块信封（squeeze-1.1）",
+  "title": "squeeze 块信封（squeeze-1.2）",
   "type": "object"
 }

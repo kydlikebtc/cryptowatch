@@ -55,7 +55,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     RangeInfo: [
         "in_range", "start_ms", "age_h", "wait_h", "width_usd", "width_atr", "high", "low", "mid",
         "poc", "vah", "val", "pos_range_pct", "dev_state", "prev_range", "duration_stats",
-        "breakout",
+        "breakout", "prior_breakout",
     ],
     PrevRange: [
         "start_ms", "end_ms", "high", "low", "mid", "width_usd", "duration_h", "exit_dir",
@@ -65,7 +65,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     ],
     Breakout: [
         "dir", "brk_px", "brk_ms", "tp1", "tp2", "vol_rel", "vol_tag", "age_h",
-        "in_golden_window", "ext_w", "tp1_hit", "tp2_hit", "failed",
+        "in_golden_window", "ext_w", "tp1_hit", "tp2_hit", "failed", "tp1_on_break_bar",
     ],
     WaveInfo: ["wave", "phase_duration", "range", "breakout", "boosters", "history"],
     WavePhase: ["dir", "phase", "phase_code", "phase_label", "tip"],
@@ -75,7 +75,9 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     WaveSegment: ["phase_code", "dir", "start_ms", "end_ms", "change_pct", "duration_h"],
     PivotsBlock: ["levels", "suspected", "rule_version"],
     PivotLevel: ["level", "timeframe", "unit_usd", "n", "confirmed", "pending"],
-    PivotPoint: ["kind", "price", "extreme_ms", "confirmed_ms", "swing_pct", "swing_atr"],
+    PivotPoint: [
+        "kind", "price", "extreme_ms", "confirmed_ms", "swing_pct", "swing_atr", "context",
+    ],
     PendingPivot: ["kind", "price", "ms", "retrace_atr", "need_atr"],
     Suspected: [
         "available", "reason", "as_of_ms", "rule_version", "base_rate_all_pct",
@@ -95,6 +97,14 @@ PIVOTS_1_1_DEFAULTED = set(SPEC_FIELDS[Suspected]) - {"available", "reason"}
 """pivots-1.1 为兼容 1.0 payload 而带默认值的键（只在 Suspected 上；序列化时恒输出）。"""
 SENTINELS_1_1_DEFAULTED = {"important", "important_n_24h"}
 """sentinels-1.1 为兼容 1.0 payload 而带默认值的键（序列化时恒输出）。"""
+MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
+    Suspected: PIVOTS_1_1_DEFAULTED,
+    SentinelsBlock: SENTINELS_1_1_DEFAULTED,
+    RangeInfo: {"prior_breakout"},
+    Breakout: {"tp1_on_break_bar"},
+    PivotPoint: {"context"},
+}
+"""小版本升级为兼容旧 payload 而带默认值的键（仅此几个）。"""
 
 BUILDERS = {
     "range": build_range_block,
@@ -102,8 +112,8 @@ BUILDERS = {
     "sentinels": build_sentinels_block,
 }
 EXPECTED_SPECS = {
-    "range": ("range-1.0", 60),
-    "pivots": ("pivots-1.1", 900),
+    "range": ("range-1.1", 60),
+    "pivots": ("pivots-1.2", 900),
     "sentinels": ("sentinels-1.1", 60),
 }
 
@@ -125,8 +135,7 @@ def envelopes(fixtures_dir: Path) -> dict[str, BlockEnvelope[Any]]:
 def test_field_sets_are_locked_and_every_key_is_required(model: type[BaseModel]) -> None:
     assert list(model.model_fields) == SPEC_FIELDS[model]
     optional = {name for name, f in model.model_fields.items() if not f.is_required()}
-    defaulted = {Suspected: PIVOTS_1_1_DEFAULTED, SentinelsBlock: SENTINELS_1_1_DEFAULTED}
-    assert optional == defaulted.get(model, set())
+    assert optional == MINOR_UPGRADE_DEFAULTED.get(model, set())
 
 
 @pytest.mark.parametrize("block", list(EXPECTED_SPECS))

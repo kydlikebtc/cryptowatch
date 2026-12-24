@@ -1,11 +1,20 @@
 import { z } from "zod";
 
 import { CexVenueSchema, PositionSideSchema, UnavailableItemSchema } from "./chainBase.ts";
-import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, Pct100, PositiveNumber } from "./primitives.ts";
+import {
+  EpochMs,
+  NonEmptyString,
+  NonNegInt,
+  NonNegNumber,
+  Pct100,
+  PositiveInt,
+  PositiveNumber,
+  followsOrder,
+} from "./primitives.ts";
 
 /**
- * liq_est 块（`liq_est-1.0`，cadence 300s）：清算估算带。**模型估算，不是真实持仓。**
- * 与 packages/contract 的 liq_est.py 一一对应。
+ * liq_est 块（`liq_est-1.1`，cadence 300s）：清算估算带。**模型估算，不是真实持仓。**
+ * 与 packages/contract 的 liq_est.py 一一对应。1.1 加了校准的积累进度，带默认值。
  *
  * 强度（rel）只在同一张图内可比。`calibration.status` 不是 calibrated 时 amount_m 与 model_usd_m
  * 恒为 null，页面不许自行折算美元。数据不足时 venues_used 为空、两档的 bands / bins 为空数组。
@@ -20,16 +29,42 @@ export type CalibrationStatus = (typeof CALIBRATION_STATUSES)[number];
 
 export const MAX_BANDS_PER_SIDE = 5;
 
-export const LiqCalibrationSchema = z.object({
-  /** stale：曾经达标但规则已变或结果过旧，按未校准对待。 */
-  status: z.enum(CALIBRATION_STATUSES),
-  as_of_ms: EpochMs.nullable(),
-  /** 样本外带级命中提升倍数。 */
-  lift: NonNegNumber.nullable(),
-  spearman: z.number().min(-1).max(1).nullable(),
-  /** 参与校准的实际强平数据天数。 */
-  days: NonNegInt.nullable(),
+/** 还没通过校准的原因，按这个顺序列出。 */
+export const CALIBRATION_GAPS = ["days", "volatile_days", "lift", "spearman", "params", "no_data"] as const;
+export const CalibrationGapSchema = z.enum(CALIBRATION_GAPS);
+export type CalibrationGap = z.infer<typeof CalibrationGapSchema>;
+
+/** 校准的积累进度。 */
+export const CalibrationProgressSchema = z.object({
+  /** 按实际观测到的时间折算的天数，不是首末两点的跨度。 */
+  days: NonNegNumber,
+  days_need: PositiveInt,
+  volatile_days: NonNegInt,
+  volatile_days_need: NonNegInt,
+  last_try_ms: EpochMs.nullable(),
+  blocked_by: z
+    .array(CalibrationGapSchema)
+    .refine((v) => followsOrder(v, CALIBRATION_GAPS), "blocked_by 必须按固定顺序、不重复"),
 });
+export type CalibrationProgress = z.infer<typeof CalibrationProgressSchema>;
+
+export const LiqCalibrationSchema = z
+  .object({
+    /** stale：曾经达标但规则已变或结果过旧，按未校准对待。 */
+    status: z.enum(CALIBRATION_STATUSES),
+    as_of_ms: EpochMs.nullable(),
+    /** 样本外带级命中提升倍数。 */
+    lift: NonNegNumber.nullable(),
+    spearman: z.number().min(-1).max(1).nullable(),
+    /** 参与校准的实际强平数据天数。 */
+    days: NonNegInt.nullable(),
+    /** 积累进度；旧快照为 null。 */
+    progress: CalibrationProgressSchema.nullable().default(null),
+  })
+  .refine((v) => v.status !== "calibrated" || v.progress === null || v.progress.blocked_by.length === 0, {
+    error: "status=calibrated 时 blocked_by 必须为空",
+    path: ["progress", "blocked_by"],
+  });
 export type LiqCalibration = z.infer<typeof LiqCalibrationSchema>;
 
 export const LiqBandSchema = z.object({

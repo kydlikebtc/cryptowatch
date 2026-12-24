@@ -234,7 +234,10 @@ describe("妖币页 · 双所比对与排行", () => {
     expect(items).toHaveLength(11);
     expect(items[0]).toHaveTextContent("ZEPH");
     expect(items[0]).toHaveTextContent("−0.182%");
-    expect(panel).not.toHaveTextContent("PYRE");
+    // PYRE 两所只是代号相同：币安那个是正费率，不收；OKX 那个是负费率，收。
+    const pyre = items.filter((item) => item.textContent.includes("PYRE"));
+    expect(pyre).toHaveLength(1);
+    expect(within(pyre[0]!).getByTitle("OKX")).toBeInTheDocument();
   });
 });
 

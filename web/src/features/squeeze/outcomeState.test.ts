@@ -8,7 +8,14 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const T0 = 1_797_600_000_000;
 const DELAY_MIN = 15;
-const FILLED: Outcome = { ret_pct: 1.5, mfe_pct: 3, mae_pct: -1, filled_ms: T0 + 5 * HOUR };
+const FILLED: Outcome = {
+  ret_pct: 1.5,
+  mfe_pct: 3,
+  mae_pct: -1,
+  filled_ms: T0 + 5 * HOUR,
+  btc_ret_pct: null,
+  peers_ret_pct: null,
+};
 
 function signal(patch: Partial<SignalRow> = {}): SignalRow {
   const outcomes = { "4h": null, "24h": null, "48h": null, "72h": null };

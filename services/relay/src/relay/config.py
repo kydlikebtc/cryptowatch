@@ -1,4 +1,4 @@
-"""中继配置：全部来自 `RELAY_*` 环境变量（P0 规格第 8 节、P4 规格第 14 节）。
+"""中继配置：全部来自 `RELAY_*` 环境变量（P0 规格第 8 节、P4 规格第 14 节、P6 规格第 1.10 节）。
 
 密钥类变量（`RELAY_CODE_PEPPER`、`RELAY_INGEST_SECRET`）没有默认值；缺失、为空、
 仍是 `.env.example` 的占位值（`CHANGE_ME…`）或不足 32 个字符时启动即报错。
@@ -161,6 +161,13 @@ class Settings(OpsSettings, AdminSettings):
     # 以下是规格里写了默认值的阈值，全部可用同名环境变量覆盖。
     login_ip_limit: PositiveInt = 10
     login_global_limit: PositiveInt = 300
+    login_reserved_limit: PositiveInt = Field(
+        default=60,
+        description=(
+            "全局名额用满后，另外留给近期成功登录过的来源的名额，窗口同 `RELAY_LOGIN_WINDOW_S`；"
+            "按 IP 的上限照旧生效"
+        ),
+    )
     login_window_s: PositiveInt = 600
     login_max_body_bytes: PositiveInt = 4096
     max_code_chars: PositiveInt = 64
@@ -184,6 +191,10 @@ class Settings(OpsSettings, AdminSettings):
     ingest_price_replay_cache_size: PositiveInt = Field(
         default=1024,
         description="实时价写入口记住多少个已接受的签名；按时间窗清理，这个数只是硬上限",
+    )
+    ingest_access_log: bool = Field(
+        default=False,
+        description="写入口的成功请求是否也打访问日志；失败的请求不受它影响，一律照打",
     )
     price_max_body_bytes: PositiveInt = Field(default=1024, description="实时价请求体上限")
     price_max_symbols: PositiveInt = Field(
@@ -305,6 +316,15 @@ def load_settings() -> Settings:
     except ValidationError as exc:
         raise ConfigError(_describe(exc)) from exc
     _reject_empty_admin_token()
+    _log.info(
+        "config_loaded",
+        login_ip_limit=settings.login_ip_limit,
+        login_global_limit=settings.login_global_limit,
+        login_reserved_limit=settings.login_reserved_limit,
+        login_window_s=settings.login_window_s,
+        ingest_access_log=settings.ingest_access_log,
+        archive_enabled=settings.archive_enabled,
+    )
     return settings
 
 

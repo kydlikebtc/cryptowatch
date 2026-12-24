@@ -81,37 +81,37 @@ def _specs(*specs: BlockSpec) -> Mapping[str, BlockSpec]:
 
 
 BLOCK_SPECS: Final[Mapping[str, BlockSpec]] = _specs(
-    BlockSpec("squeeze", "squeeze-1.1", SqueezeBlock, BlockEnvelope[SqueezeBlock], 600),
+    BlockSpec("squeeze", "squeeze-1.2", SqueezeBlock, BlockEnvelope[SqueezeBlock], 600),
     BlockSpec("core", "core-1.0", CoreBlock, BlockEnvelope[CoreBlock], 600),
     BlockSpec("market", "market-1.0", MarketBlock, BlockEnvelope[MarketBlock], 60),
     BlockSpec(
-        "derivatives", "derivatives-1.1", DerivativesBlock, BlockEnvelope[DerivativesBlock], 60
+        "derivatives", "derivatives-1.2", DerivativesBlock, BlockEnvelope[DerivativesBlock], 60
     ),
     BlockSpec("structure", "structure-1.0", StructureBlock, BlockEnvelope[StructureBlock], 60),
     BlockSpec("options", "options-1.0", OptionsBlock, BlockEnvelope[OptionsBlock], 300),
     BlockSpec("ladder", "ladder-1.2", LadderBlock, BlockEnvelope[LadderBlock], 60),
     BlockSpec("macro", "macro-1.1", MacroBlock, BlockEnvelope[MacroBlock], 3600),
-    BlockSpec("range", "range-1.0", RangeBlock, BlockEnvelope[RangeBlock], 60),
-    BlockSpec("pivots", "pivots-1.1", PivotsBlock, BlockEnvelope[PivotsBlock], 900),
+    BlockSpec("range", "range-1.1", RangeBlock, BlockEnvelope[RangeBlock], 60),
+    BlockSpec("pivots", "pivots-1.2", PivotsBlock, BlockEnvelope[PivotsBlock], 900),
     BlockSpec("sentinels", "sentinels-1.1", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60),
     BlockSpec(
-        "hl_positions", "hl_positions-1.0", HlPositionsBlock, BlockEnvelope[HlPositionsBlock], 60
+        "hl_positions", "hl_positions-1.1", HlPositionsBlock, BlockEnvelope[HlPositionsBlock], 60
     ),
     BlockSpec(
         "cex_positions", "cex_positions-1.0", CexPositionsBlock,
         BlockEnvelope[CexPositionsBlock], 300,
     ),
-    BlockSpec("liq_est", "liq_est-1.0", LiqEstBlock, BlockEnvelope[LiqEstBlock], 300),
-    BlockSpec("panorama", "panorama-1.0", PanoramaBlock, BlockEnvelope[PanoramaBlock], 60),
+    BlockSpec("liq_est", "liq_est-1.1", LiqEstBlock, BlockEnvelope[LiqEstBlock], 300),
+    BlockSpec("panorama", "panorama-1.1", PanoramaBlock, BlockEnvelope[PanoramaBlock], 60),
     # 下面两块的 payload 复用既有模型：与 market 服务的 ladder / sentinels 块各发各的，由前端合并。
     BlockSpec("chain_ladder", "chain_ladder-1.1", LadderBlock, BlockEnvelope[LadderBlock], 60),
     BlockSpec(
         "chain_sentinels", "chain_sentinels-1.1", SentinelsBlock, BlockEnvelope[SentinelsBlock], 60
     ),
-    BlockSpec("score", "score-1.0", ScoreBlock, BlockEnvelope[ScoreBlock], 3600),
+    BlockSpec("score", "score-1.1", ScoreBlock, BlockEnvelope[ScoreBlock], 3600),
     BlockSpec(
         "sentinel_stats",
-        "sentinel_stats-1.0",
+        "sentinel_stats-1.1",
         SentinelStatsBlock,
         BlockEnvelope[SentinelStatsBlock],
         900,
@@ -119,7 +119,7 @@ BLOCK_SPECS: Final[Mapping[str, BlockSpec]] = _specs(
     # 链上哨兵的事后表现由 chain 服务发布：同一个块由两个进程发会互相覆盖，所以单独成块。
     BlockSpec(
         "chain_sentinel_stats",
-        "chain_sentinel_stats-1.0",
+        "chain_sentinel_stats-1.1",
         SentinelStatsBlock,
         BlockEnvelope[SentinelStatsBlock],
         900,

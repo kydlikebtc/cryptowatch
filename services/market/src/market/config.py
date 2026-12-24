@@ -13,6 +13,11 @@ P4 规格第 14 节新增：`MARKET_P4_ENABLED, MARKET_SCORER_LIVE, MARKET_SCORE
 MARKET_P4_RULES_DIR, MARKET_P4_PANEL_SETTLE_S, MARKET_LSRATIO_INTERVAL_S,
 MARKET_CALENDAR_INTERVAL_S, MARKET_MACRO_SOURCES, MARKET_HTTP_CONTACT`。
 联系方式由部署者填写，按密钥对待：不进仓库、不进日志。
+
+P6 规格第 1.10 节新增：`MARKET_RAW_ARCHIVE_DB_URL, MARKET_RAW_ARCHIVE_INTERVAL_S,
+MARKET_RAW_ARCHIVE_DAYS, MARKET_COINBASE_BACKFILL_DAYS, MARKET_CHAIN_DB_URL,
+MARKET_WATCHDOG_STALL_S`，并把 `MARKET_BACKFILL_DAYS` 的默认值从 63 改成 98。
+两个库地址留空表示不用；数值留空按写错处理，不当成 0，也不用默认值。
 """
 
 from __future__ import annotations
@@ -29,10 +34,13 @@ from pydantic import (
     Field,
     SecretStr,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 from common.logging import get_logger
 
@@ -49,6 +57,11 @@ _log = get_logger(__name__)
 _PLACEHOLDER_PREFIX: Final = "CHANGE_ME"
 _MS_PER_S: Final = 1000
 _HOUR_S: Final = 3600
+_MEMORY_NAMES: Final = (None, "", ":memory:")
+_DB_FILE_ENV: Final[Mapping[str, str]] = MappingProxyType(
+    {"db_url": "MARKET_DB_URL", "raw_archive_db_url": "MARKET_RAW_ARCHIVE_DB_URL"}
+)
+"""本服务会写的库：字段名 → 变量名。旁路库不能与它们是同一个文件。"""
 
 MacroSourceName = Literal["qqq", "bitview", "bea", "fed", "bls"]
 """可启用的宏观来源；`bls` 只有同时配置了 `MARKET_HTTP_CONTACT` 才会真的发请求。"""
@@ -59,6 +72,17 @@ def _split_comma(value: Any) -> Any:
     if isinstance(value, str):
         return tuple(item.strip() for item in value.split(",") if item.strip())
     return value
+
+
+def _sqlite_file(db_url: str) -> Path | None:
+    """SQLite 地址指向的文件（绝对路径，便于比较）；地址不合法、不是 SQLite 或是内存库时为 None。"""
+    try:
+        url = make_url(db_url)
+    except ArgumentError:
+        return None
+    if url.get_backend_name() != "sqlite" or url.database in _MEMORY_NAMES:
+        return None
+    return Path(str(url.database)).absolute()
 
 
 MacroSourceNames = Annotated[tuple[MacroSourceName, ...], NoDecode, BeforeValidator(_split_comma)]
@@ -162,11 +186,12 @@ class Settings(BaseSettings):
         900, validation_alias="MARKET_PIVOTS_INTERVAL_S", description="pivots 块的发布周期"
     )
     backfill_days: Annotated[int, Field(gt=0)] = Field(
-        63,
+        98,
         validation_alias="MARKET_BACKFILL_DAYS",
         description=(
-            "回补的 1m K 线天数。63 = 上一个完整自然月（最长 31 天）+ 当月至今（最长 31 天）再留"
-            " 1 天余量：成交量分布的「上月」要求整月覆盖，少于 62 天时它在每月大部分日子是 null"
+            "回补的 1m K 线天数。98 = 裸 POC 回看的 12 个完整周（84 天）+ 当周至今（最长 7 天）"
+            "再留 7 天余量，凑不满 12 周时裸 POC 因子没有值；成交量分布的「上月」要求整月覆盖，"
+            "最多需要 62 天，也包含在内"
         ),
     )
     status_path: Path | None = Field(
@@ -186,6 +211,39 @@ class Settings(BaseSettings):
     )
     stablecoin_days: Annotated[int, Field(gt=0)] = Field(
         14, validation_alias="MARKET_STABLECOIN_DAYS", description="每轮拉取的稳定币市值天数"
+    )
+
+    # ------------------------------------------------------------ P6 规格第 1.10 节
+    raw_archive_db_url: str | None = Field(
+        "sqlite:///data/market_raw.db",
+        validation_alias="MARKET_RAW_ARCHIVE_DB_URL",
+        description="原始快照归档库，与行情库分开（体量大、可以整库丢弃）；设为空串（None）则不归档",
+    )
+    raw_archive_interval_s: Annotated[int, Field(gt=0)] = Field(
+        3600,
+        validation_alias="MARKET_RAW_ARCHIVE_INTERVAL_S",
+        description="每类原始快照最多多久存一份",
+    )
+    raw_archive_days: Annotated[int, Field(gt=0)] = Field(
+        400, validation_alias="MARKET_RAW_ARCHIVE_DAYS", description="原始快照归档的保留天数"
+    )
+    coinbase_backfill_days: Annotated[int, Field(ge=0)] = Field(
+        30,
+        validation_alias="MARKET_COINBASE_BACKFILL_DAYS",
+        description="Coinbase 成交最多往回补多少天；0 = 不补。超过行情库保留天数的部分会被清掉",
+    )
+    chain_db_url: str | None = Field(
+        None,
+        validation_alias="MARKET_CHAIN_DB_URL",
+        description="只读链上库；留空 = 不读，链上因子显示未接入",
+    )
+    watchdog_stall_s: Annotated[int, Field(ge=0)] = Field(
+        900,
+        validation_alias="MARKET_WATCHDOG_STALL_S",
+        description=(
+            "主循环超过多少秒没走完一轮就以非 0 退出，交给容器重启；0 = 关闭。"
+            "要明显大于 `MARKET_INTERVAL_S`，否则正常的一轮也会被当成卡死"
+        ),
     )
 
     # ------------------------------------------------------------ 发布与实时价
@@ -331,6 +389,23 @@ class Settings(BaseSettings):
             raise ValueError("仍是 .env.example 里的占位值；没有联系方式就留空")
         return value
 
+    @field_validator("raw_archive_db_url", "chain_db_url", mode="after")
+    @classmethod
+    def _side_db_is_its_own_file(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """旁路库出问题不影响主流程，所以地址写错要在启动时就报出来，不能等到悄悄没归档才发现。"""
+        if value is None:
+            return None
+        path = _sqlite_file(value)
+        if path is None:
+            raise ValueError(
+                "必须是指向文件的 SQLite 地址，写法如 sqlite:///data/xxx.db；不用就留空"
+            )
+        for field_name, env_name in _DB_FILE_ENV.items():
+            other = info.data.get(field_name)
+            if other is not None and path == _sqlite_file(other):
+                raise ValueError(f"不能与 {env_name} 指向同一个文件")
+        return value
+
     @field_validator("macro_sources", mode="after")
     @classmethod
     def _unique_macro_sources(
@@ -355,6 +430,8 @@ class Settings(BaseSettings):
         "structure_rules_path",
         "sentinel_rules_path",
         "macro_sentinel_rules_path",
+        "raw_archive_db_url",
+        "chain_db_url",
         "notify_telegram_bot_token",
         "notify_telegram_chat_id",
         "notify_feishu_webhook",
@@ -430,6 +507,13 @@ def load_settings() -> Settings:
         interval_s=settings.interval_s,
         options_interval_s=settings.options_interval_s,
         macro_interval_s=settings.macro_interval_s,
+        backfill_days=settings.backfill_days,
+        coinbase_backfill_days=settings.coinbase_backfill_days,
+        raw_archive=settings.raw_archive_db_url is not None,
+        raw_archive_interval_s=settings.raw_archive_interval_s,
+        raw_archive_days=settings.raw_archive_days,
+        chain_db=settings.chain_db_url is not None,
+        watchdog_stall_s=settings.watchdog_stall_s,
         proxy=settings.http_proxy is not None,
         notify_channels=list(settings.notify_channels()),
         notify_min_severity=settings.notify_min_severity,

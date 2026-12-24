@@ -88,7 +88,7 @@ def test_build_envelope_fills_schema_version_and_hash() -> None:
 def test_block_specs_cover_p0_blocks() -> None:
     assert {"squeeze", "core"} <= set(BLOCK_SPECS)
     assert all(spec.name == name for name, spec in BLOCK_SPECS.items())
-    assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.1"
+    assert BLOCK_SPECS["squeeze"].schema_version == "squeeze-1.2"
     assert BLOCK_SPECS["core"].schema_version == "core-1.0"
 
 

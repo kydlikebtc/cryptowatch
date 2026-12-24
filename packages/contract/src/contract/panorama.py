@@ -1,4 +1,4 @@
-"""panorama 块 payload（P3 规格第 8 节 / 9.4，`panorama-1.0`，cadence 60s）：主战区全景图数据。
+"""panorama 块 payload（P3 第 8 节 / 9.4、P6 规格 1.4，`panorama-1.1`，60s）：全景图。
 
 六个视图固定都在，前端的缩放 = 切换视图 + 视图内连续缩放。为控制体积，K 线与足迹单元用定长数组：
 `col` 是列下标（0 起，列起点 = `start_ms + col × col_ms`），`bin_px` 是价格桶下沿。
@@ -6,11 +6,14 @@
 - 单元与泳道数值保留 4 位有效数字；K 线与价位是原值。
 - 每层每视图至多 1,200 个单元（超出时丢弃绝对值最小的）；单元按 `(col, bin_px[, tier])` 升序。
 - 只含**已收盘**的列：视图的右边界 `start_ms + cols × col_ms` 是最近一个已走完的列边界。
+  唯一的例外是 1.1 新增的 `live_candle`：当前还没收盘的那一列，单独成一个字段。
 - 数量单位都是标的币；净量带符号（买为正），其余为非负。
 - 层为 null 表示「这一层在该视图没有数据」（如 `1h` 视图没有四象限，大额成交上线前没有历史）。
 
 `net`、`quad` 是由公开成交与持仓量推断的（全市场推断），`hl` 是被追踪地址的实测，`big` 是大额主动
 成交（不是「巨鲸」：拆单识别不出来，做市对冲单会被计入）。
+
+1.1 相对 1.0 的增量是视图的 `live_candle` 与 `hl_entry`，默认 null，1.0 的 payload 仍能通过校验。
 """
 
 from __future__ import annotations
@@ -85,6 +88,34 @@ class PanoramaLanes(FrozenModel):
     )
 
 
+class EntrySide(FrozenModel):
+    """一侧的加仓统计。只按窗口内的加仓算，**不扣之后的减仓**，文案必须写明。"""
+
+    avg_px: PosFloat = Field(description="按加仓量加权的均价")
+    add_btc: PosFloat = Field(description="窗口内的加仓量合计")
+    trapped_usd_m: NonNegFloat = Field(
+        description=(
+            "加仓价位处在亏损一侧（多头高于 ref_px、空头低于 ref_px）的那部分加仓量 × ref_px，"
+            "百万美元"
+        )
+    )
+    n: Annotated[int, Field(ge=1, strict=True)] = Field(description="加过仓的户数")
+
+
+class HlEntryStats(FrozenModel):
+    """视图窗口内被追踪地址的加仓统计（实测，只含被追踪地址）。"""
+
+    ref_px: PosFloat = Field(description="判断加仓价位盈亏的参考价，也用来折算 trapped_usd_m")
+    long: EntrySide | None = Field(description="没有加仓、或户数少于规则下限为 null")
+    short: EntrySide | None = Field(description="同上")
+
+    @model_validator(mode="after")
+    def _some_side(self) -> Self:
+        if self.long is None and self.short is None:
+            raise ValueError("long 与 short 至少一侧有值：都没有时整个 hl_entry 应为 null")
+        return self
+
+
 class PanoramaView(FrozenModel):
     """一个视图。"""
 
@@ -101,6 +132,16 @@ class PanoramaView(FrozenModel):
     hl: HlLayer | None
     big: BigLayer | None
     lanes: PanoramaLanes
+    live_candle: Candle | None = Field(
+        default=None,
+        description=(
+            "当前还没收盘的那一列，open_ms 等于视图右边界；"
+            "还没有可用的数据、或旧快照为 null。其余各层不含这一列"
+        ),
+    )
+    hl_entry: HlEntryStats | None = Field(
+        default=None, description="窗口内被追踪地址的加仓统计；两侧都不够户数、或旧快照为 null"
+    )
 
     @model_validator(mode="after")
     def _grid(self) -> Self:
@@ -112,6 +153,8 @@ class PanoramaView(FrozenModel):
             t < self.start_ms or t >= end_ms or t % self.col_ms for t in times
         ):
             raise ValueError("candles 必须按 open_ms 严格升序、对齐列宽且落在视图范围内")
+        if self.live_candle is not None and self.live_candle[0] != end_ms:
+            raise ValueError(f"live_candle 的 open_ms 必须等于视图右边界 {end_ms}")
         lanes = self.lanes
         lengths = {len(lanes.cvd_btc), len(lanes.oi_btc)}
         lengths |= {len(lanes.liq_long_usd_m), len(lanes.liq_short_usd_m)}

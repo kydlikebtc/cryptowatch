@@ -1,7 +1,7 @@
 {
   "block": "pivots",
   "cadence_s": 900,
-  "content_hash": "53bd044a46afa9464215defce88036e58c5192e624db8cbc3d3a5b6198fd8d43",
+  "content_hash": "7452f01bc94ff3b270955205f446916dca86a1b6211519a8b5410eff8dfc7e7a",
   "generated_ms": 1797674400000,
   "payload": {
     "levels": [
@@ -9,6 +9,7 @@
         "confirmed": [
           {
             "confirmed_ms": 1796774400000,
+            "context": null,
             "extreme_ms": 1796731200000,
             "kind": "high",
             "price": 94480.0,
@@ -17,6 +18,7 @@
           },
           {
             "confirmed_ms": 1796947200000,
+            "context": null,
             "extreme_ms": 1796904000000,
             "kind": "low",
             "price": 92150.0,
@@ -25,6 +27,15 @@
           },
           {
             "confirmed_ms": 1797422400000,
+            "context": {
+              "funding_pctile": 88.0,
+              "liq_long_usd_m": null,
+              "liq_short_usd_m": null,
+              "oi_chg_pct": -0.13,
+              "perp_net_btc": -418.7,
+              "spot_net_btc": null,
+              "vol_x": 0.94
+            },
             "extreme_ms": 1797321600000,
             "kind": "high",
             "price": 98240.0,
@@ -33,6 +44,15 @@
           },
           {
             "confirmed_ms": 1797537600000,
+            "context": {
+              "funding_pctile": 18.0,
+              "liq_long_usd_m": 10.86,
+              "liq_short_usd_m": 2.5,
+              "oi_chg_pct": 1.02,
+              "perp_net_btc": 1060.2,
+              "spot_net_btc": 379.2,
+              "vol_x": 1.31
+            },
             "extreme_ms": 1797494400000,
             "kind": "low",
             "price": 95800.0,
@@ -41,6 +61,15 @@
           },
           {
             "confirmed_ms": 1797624000000,
+            "context": {
+              "funding_pctile": 62.0,
+              "liq_long_usd_m": 20.47,
+              "liq_short_usd_m": 3.94,
+              "oi_chg_pct": 0.15,
+              "perp_net_btc": -640.5,
+              "spot_net_btc": -210.6,
+              "vol_x": 1.07
+            },
             "extreme_ms": 1797566400000,
             "kind": "high",
             "price": 98600.0,
@@ -64,6 +93,7 @@
         "confirmed": [
           {
             "confirmed_ms": 1793664000000,
+            "context": null,
             "extreme_ms": 1793145600000,
             "kind": "high",
             "price": 108400.0,
@@ -72,6 +102,7 @@
           },
           {
             "confirmed_ms": 1795651200000,
+            "context": null,
             "extreme_ms": 1795219200000,
             "kind": "low",
             "price": 84300.0,
@@ -80,6 +111,7 @@
           },
           {
             "confirmed_ms": 1796774400000,
+            "context": null,
             "extreme_ms": 1796256000000,
             "kind": "high",
             "price": 99850.0,
@@ -88,6 +120,15 @@
           },
           {
             "confirmed_ms": 1797120000000,
+            "context": {
+              "funding_pctile": 9.0,
+              "liq_long_usd_m": null,
+              "liq_short_usd_m": null,
+              "oi_chg_pct": null,
+              "perp_net_btc": null,
+              "spot_net_btc": null,
+              "vol_x": 1.46
+            },
             "extreme_ms": 1796860800000,
             "kind": "low",
             "price": 92150.0,
@@ -111,6 +152,7 @@
         "confirmed": [
           {
             "confirmed_ms": 1794182400000,
+            "context": null,
             "extreme_ms": 1792972800000,
             "kind": "high",
             "price": 108400.0,
@@ -119,6 +161,7 @@
           },
           {
             "confirmed_ms": 1796601600000,
+            "context": null,
             "extreme_ms": 1794787200000,
             "kind": "low",
             "price": 84300.0,
@@ -302,5 +345,5 @@
       "rule_version": "pivot-models-v1"
     }
   },
-  "schema_version": "pivots-1.1"
+  "schema_version": "pivots-1.2"
 }

@@ -314,4 +314,4 @@ def test_the_runtime_accepts_the_block_and_it_fits_an_envelope(
     envelope: BlockEnvelope[Any] = build_envelope(
         BLOCK, out.extra[BLOCK], generated_ms=now, cadence_s=out.cadences[BLOCK]
     )
-    assert envelope.schema_version == "sentinel_stats-1.0"
+    assert envelope.schema_version == "sentinel_stats-1.1"

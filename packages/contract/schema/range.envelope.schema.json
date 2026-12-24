@@ -111,6 +111,19 @@
           "title": "Tp1 Hit",
           "type": "boolean"
         },
+        "tp1_on_break_bar": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "破位那根 K 线自己就越过了 TP1；旧快照为 null",
+          "title": "Tp1 On Break Bar"
+        },
         "tp2": {
           "description": "边沿 ± 1.15w",
           "exclusiveMinimum": 0,
@@ -165,7 +178,8 @@
         "ext_w",
         "tp1_hit",
         "tp2_hit",
-        "failed"
+        "failed",
+        "tp1_on_break_bar"
       ],
       "title": "Breakout",
       "type": "object"
@@ -545,6 +559,18 @@
             }
           ]
         },
+        "prior_breakout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackedBreakout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "新箱体已经成立、但上一次破位仍在跟踪时给出；in_range=false 时必为 null（此时破位在 breakout 里）；没有在跟踪、规则没开或旧快照为 null"
+        },
         "start_ms": {
           "anyOf": [
             {
@@ -640,9 +666,29 @@
         "dev_state",
         "prev_range",
         "duration_stats",
-        "breakout"
+        "breakout",
+        "prior_breakout"
       ],
       "title": "RangeInfo",
+      "type": "object"
+    },
+    "TrackedBreakout": {
+      "additionalProperties": false,
+      "description": "仍在跟踪的上一次破位，连同它结束的那个箱体。",
+      "properties": {
+        "breakout": {
+          "$ref": "#/$defs/Breakout"
+        },
+        "range": {
+          "$ref": "#/$defs/PrevRange",
+          "description": "被这次破位结束的箱体"
+        }
+      },
+      "required": [
+        "range",
+        "breakout"
+      ],
+      "title": "TrackedBreakout",
       "type": "object"
     },
     "WaveInfo": {
@@ -876,7 +922,7 @@
       "type": "object"
     }
   },
-  "$id": "range-1.0/envelope",
+  "$id": "range-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -922,6 +968,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "range 块信封（range-1.0）",
+  "title": "range 块信封（range-1.1）",
   "type": "object"
 }

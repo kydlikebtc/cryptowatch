@@ -2,8 +2,8 @@
 
 规则文件（`squeeze/rules/*.json`）就是本模型的 JSON；引擎读它来算分，
 发布器把它原样放进 squeeze 块，前端「6 因子逻辑」页直接渲染。
-所有阈值都没有代码默认值，必须由规则文件给出；唯一的例外是 `SignalRules` 里 squeeze-1.1 新增的三项，
-它们的默认值只为读旧快照。
+所有阈值都没有代码默认值，必须由规则文件给出；例外是 `SignalRules` 里 squeeze-1.1 新增的三项与
+`DualRules` 里 squeeze-1.2 新增的 `max_price_diff_pct`，它们的默认值只为读旧快照。
 
 分档约定：每个 `tuple[ScoreTier, ...]` 按「从严到宽」排列，取**第一个命中**的档位；
 比较方向由字段名后缀决定（`_gte` 值 ≥ 阈值、`_lte` 值 ≤ 阈值、`_lt` 值 < 阈值）。
@@ -15,7 +15,15 @@ from typing import Annotated, Self
 
 from pydantic import Field, model_validator
 
-from contract.base import CrossPrio, FrozenModel, NonNegFloat, NonNegInt, Score, StageCode
+from contract.base import (
+    CrossPrio,
+    FrozenModel,
+    NonNegFloat,
+    NonNegInt,
+    PosFloat,
+    Score,
+    StageCode,
+)
 
 
 class ScoreTier(FrozenModel):
@@ -150,6 +158,14 @@ class DualRules(FrozenModel):
     neg_funding_lte_pct: float = Field(description="prio 3：两所 funding_pct 都 ≤ 此值")
     funding_diff_gte_pct: NonNegFloat = Field(description="prio 2：|funding 差| ≥ 此值（百分点）")
     tags: Annotated[tuple[DualTag, ...], Field(min_length=4, max_length=4)]
+    # squeeze-1.2 新增：默认值等于旧行为（不比价格），只为读旧快照；现行规则文件必须写明。
+    max_price_diff_pct: PosFloat | None = Field(
+        default=None,
+        description=(
+            "两所价格按倍数前缀换算后，|OKX ÷ 币安 − 1| 超过此值（百分数）就不配对、不给标签；"
+            "null 表示不比较"
+        ),
+    )
 
 
 class SignalRules(FrozenModel):

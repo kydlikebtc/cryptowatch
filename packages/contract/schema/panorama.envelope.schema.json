@@ -73,6 +73,85 @@
       "title": "BigLayer",
       "type": "object"
     },
+    "EntrySide": {
+      "additionalProperties": false,
+      "description": "一侧的加仓统计。只按窗口内的加仓算，**不扣之后的减仓**，文案必须写明。",
+      "properties": {
+        "add_btc": {
+          "description": "窗口内的加仓量合计",
+          "exclusiveMinimum": 0,
+          "title": "Add Btc",
+          "type": "number"
+        },
+        "avg_px": {
+          "description": "按加仓量加权的均价",
+          "exclusiveMinimum": 0,
+          "title": "Avg Px",
+          "type": "number"
+        },
+        "n": {
+          "description": "加过仓的户数",
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "trapped_usd_m": {
+          "description": "加仓价位处在亏损一侧（多头高于 ref_px、空头低于 ref_px）的那部分加仓量 × ref_px，百万美元",
+          "minimum": 0,
+          "title": "Trapped Usd M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "avg_px",
+        "add_btc",
+        "trapped_usd_m",
+        "n"
+      ],
+      "title": "EntrySide",
+      "type": "object"
+    },
+    "HlEntryStats": {
+      "additionalProperties": false,
+      "description": "视图窗口内被追踪地址的加仓统计（实测，只含被追踪地址）。",
+      "properties": {
+        "long": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntrySide"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "没有加仓、或户数少于规则下限为 null"
+        },
+        "ref_px": {
+          "description": "判断加仓价位盈亏的参考价，也用来折算 trapped_usd_m",
+          "exclusiveMinimum": 0,
+          "title": "Ref Px",
+          "type": "number"
+        },
+        "short": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntrySide"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "同上"
+        }
+      },
+      "required": [
+        "ref_px",
+        "long",
+        "short"
+      ],
+      "title": "HlEntryStats",
+      "type": "object"
+    },
     "HlLayer": {
       "additionalProperties": false,
       "description": "被追踪大户足迹（实测）：只覆盖被追踪地址。",
@@ -385,6 +464,18 @@
             }
           ]
         },
+        "hl_entry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HlEntryStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "窗口内被追踪地址的加仓统计；两侧都不够户数、或旧快照为 null"
+        },
         "id": {
           "enum": [
             "1h",
@@ -399,6 +490,48 @@
         },
         "lanes": {
           "$ref": "#/$defs/PanoramaLanes"
+        },
+        "live_candle": {
+          "anyOf": [
+            {
+              "maxItems": 6,
+              "minItems": 6,
+              "prefixItems": [
+                {
+                  "description": "UTC Unix 毫秒",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前还没收盘的那一列，open_ms 等于视图右边界；还没有可用的数据、或旧快照为 null。其余各层不含这一列",
+          "title": "Live Candle"
         },
         "net": {
           "anyOf": [
@@ -438,7 +571,9 @@
         "quad",
         "hl",
         "big",
-        "lanes"
+        "lanes",
+        "live_candle",
+        "hl_entry"
       ],
       "title": "PanoramaView",
       "type": "object"
@@ -506,7 +641,7 @@
       "type": "object"
     }
   },
-  "$id": "panorama-1.0/envelope",
+  "$id": "panorama-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -552,6 +687,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "panorama 块信封（panorama-1.0）",
+  "title": "panorama 块信封（panorama-1.1）",
   "type": "object"
 }

@@ -206,6 +206,8 @@ def test_to_signal_row_maps_windows(repo: SqueezeRepo, rules: SqueezeRules) -> N
         "mfe_pct": 2.0,
         "mae_pct": -1.0,
         "filled_ms": NOW + 5 * HOUR_MS,
+        "btc_ret_pct": None,
+        "peers_ret_pct": None,
     }
     assert dumped["24h"] is None
     assert dumped["48h"] is None

@@ -192,7 +192,7 @@ const BASELINE: readonly (readonly [string, Render<BaselineRow>])[] = [
   ["平均涨跌幅", (b) => plain(fmtPct(b.avg_abs_ret_pct, { signed: false }))],
 ];
 
-/** 同期无条件基准：不看任何信号，同样的窗口平均下来怎样。 */
+/** 同期无条件基准：不看任何信号，同样的窗口平均下来怎样。只取线上那段的，回放样本另有自己的基准。 */
 export function baselineTable(block: SentinelStatsBlock, period: StatsPeriod): readonly StatsLine[] {
-  return lines(BASELINE, block.baseline.filter((row) => row.period === period), block.windows_h);
+  return lines(BASELINE, block.baseline.filter((row) => row.period === period && row.source === "live"), block.windows_h);
 }

@@ -797,6 +797,20 @@
           "title": "Venue",
           "type": "string"
         },
+        "wall_covered_pct": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "挂单墙实际看到的范围：现价上下各百分之几，两侧取较小的一侧；没取到订单簿、算出来是 0、或旧快照为 null",
+          "title": "Wall Covered Pct"
+        },
         "walls": {
           "description": "挂单墙：先 ask 后 bid，每侧按 btc 降序最多 3 个",
           "items": {
@@ -837,7 +851,8 @@
         "rate_24h",
         "zones_24h",
         "zones_72h",
-        "walls"
+        "walls",
+        "wall_covered_pct"
       ],
       "title": "SpotRow",
       "type": "object"
@@ -934,7 +949,7 @@
       "type": "object"
     }
   },
-  "$id": "derivatives-1.1/envelope",
+  "$id": "derivatives-1.2/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -980,6 +995,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "derivatives 块信封（derivatives-1.1）",
+  "title": "derivatives 块信封（derivatives-1.2）",
   "type": "object"
 }

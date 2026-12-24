@@ -1,4 +1,4 @@
-"""hl_positions 块 payload（P3 规格 9.1，`hl_positions-1.0`，cadence 60s）：Hyperliquid 逐户持仓层。
+"""hl_positions 块 payload（P3 9.1 / P6 规格 1.5，`hl_positions-1.1`，60s）：HL 逐户持仓层。
 
 全部是**实测**：来自被追踪地址的逐户持仓与成交。单位：`*_usd_m` 百万美元、`*_btc` 标的币数量、
 `*_pct` 百分数、价格美元；缺数据为 null（键必填）。现价一律是 HL 标记价。
@@ -8,6 +8,9 @@
 - warming（30%–70%）：只有 `liq_map.magnet` 为 null；
 - ok / degraded（曾经 ok 而过期仓位过多）：都给，覆盖率低于 70% 时 `magnet` 仍为 null。
 `tags` 与两个事件列表在任何状态下照常给。
+
+1.1 相对 1.0 的增量都在 `TagGroup`：两侧的户数、均价、浮盈亏、浮盈占比，以及近 1 / 24 小时净仓位
+变化的两个来源。全部默认 null，1.0 的 payload 仍能通过校验。
 """
 
 from __future__ import annotations
@@ -162,13 +165,57 @@ class CostBand(FrozenModel):
         return self
 
 
+class GroupFlow(FrozenModel):
+    """窗口内一个群体净仓位的变化，拆成两个来源；两者之和就是净仓位的变化。多为正。"""
+
+    traded_net_btc: float = Field(description="这些地址自己加减仓造成的净变化")
+    enrolled_net_btc: float = Field(
+        description="因为新纳入追踪、或标签变化进出本群体造成的净变化，不是谁买卖了"
+    )
+    traded_n: NonNegInt = Field(description="窗口内加减过仓的户数")
+
+
 class TagGroup(FrozenModel):
-    """一个群体当前的持仓。"""
+    """一个群体当前的持仓。1.1 新增的键为 null 表示旧快照不知道，或该项算不出。"""
 
     tag: HlGroup
     n: NonNegInt = Field(description="当前有仓位的户数")
     long_usd_m: NonNegFloat
     short_usd_m: NonNegFloat
+    long_n: NonNegInt | None = Field(default=None, description="多头户数；与 short_n 合计等于 n")
+    short_n: NonNegInt | None = Field(default=None, description="空头户数")
+    long_avg_px: PosFloat | None = Field(
+        default=None, description="多头按仓位数量加权的开仓均价；没有多头仓位为 null"
+    )
+    short_avg_px: PosFloat | None = Field(
+        default=None, description="空头按仓位数量加权的开仓均价；没有空头仓位为 null"
+    )
+    long_upnl_usd_m: float | None = Field(default=None, description="多头浮盈亏，亏损为负")
+    short_upnl_usd_m: float | None = Field(default=None, description="空头浮盈亏，亏损为负")
+    long_win_pct: Pct100 | None = Field(
+        default=None, description="多头里浮盈户数的占比；没有多头为 null，不是 0"
+    )
+    short_win_pct: Pct100 | None = Field(
+        default=None, description="空头里浮盈户数的占比；没有空头为 null，不是 0"
+    )
+    flow_1h: GroupFlow | None = Field(
+        default=None, description="近 1 小时净仓位的变化；数据不满整个窗口时为 null"
+    )
+    flow_24h: GroupFlow | None = Field(default=None, description="近 24 小时净仓位的变化；同上")
+
+    @model_validator(mode="after")
+    def _sides_add_up(self) -> Self:
+        if self.long_n is None and self.short_n is None:
+            return self
+        if self.long_n is None or self.short_n is None:
+            raise ValueError("long_n 与 short_n 必须同时为 null 或同时有值")
+        if self.long_n + self.short_n != self.n:
+            raise ValueError(f"{self.tag}: long_n 与 short_n 合计必须等于 n")
+        if self.long_n == 0 and (self.long_avg_px, self.long_win_pct) != (None, None):
+            raise ValueError(f"{self.tag}: 没有多头时 long_avg_px 与 long_win_pct 必须为 null")
+        if self.short_n == 0 and (self.short_avg_px, self.short_win_pct) != (None, None):
+            raise ValueError(f"{self.tag}: 没有空头时 short_avg_px 与 short_win_pct 必须为 null")
+        return self
 
 
 class RecentMove(FrozenModel):

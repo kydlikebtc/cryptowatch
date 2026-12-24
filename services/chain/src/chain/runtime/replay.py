@@ -26,7 +26,9 @@ REPLAY_BLOCKS: Final = (
     "hl_positions", "cex_positions", "liq_est", "panorama", "chain_ladder", "chain_sentinels",
     "chain_sentinel_stats",
 )  # fmt: skip
-_MOMENTS: Final = frozenset({"ts_ms", "as_of_ms", "last_ok_ms", "since_ms", "time_ms"})
+_MOMENTS: Final = frozenset(
+    {"ts_ms", "as_of_ms", "last_ok_ms", "since_ms", "time_ms", "last_try_ms"}
+)
 """表示时刻的键：整体平移。`latency_ms` 是时长，不动。"""
 _HOURS: Final = frozenset({"first_ms", "status_since_ms"})
 """落在整点上的时刻：只按整小时平移。"""
@@ -58,12 +60,14 @@ def load_fixtures(fixtures_dir: Path) -> tuple[BlockEnvelope[Any], ...]:
 
 
 def _shift_view(view: dict[str, Any], delta_ms: int) -> dict[str, Any]:
-    """全景图的一个视图：列的起点与 K 线按列宽的整数倍平移，否则对不齐网格。"""
+    """全景图的一个视图：列的起点与 K 线（含未收盘的那一根）按列宽的整数倍平移，否则对不齐网格。"""
     step = floor_to(delta_ms, view["col_ms"])
+    live = view["live_candle"]
     return {
         **{key: _shift(item, delta_ms) for key, item in view.items()},
         "start_ms": view["start_ms"] + step,
         "candles": [[candle[0] + step, *candle[1:]] for candle in view["candles"]],
+        "live_candle": None if live is None else [live[0] + step, *live[1:]],
     }
 
 

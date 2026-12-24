@@ -32,7 +32,14 @@ describe("校准状态", () => {
   });
 
   it("已校准：给出样本外的两项指标", () => {
-    const done = calibrationText({ status: "calibrated", as_of_ms: 1, lift: 1.82, spearman: 0.36, days: 37 });
+    const done = calibrationText({
+      status: "calibrated",
+      as_of_ms: 1,
+      lift: 1.82,
+      spearman: 0.36,
+      days: 37,
+      progress: null,
+    });
     expect(done).toEqual({
       label: "模型估算 · 已校准",
       detail: "用 37 天实际强平数据拟合；样本外命中提升 1.82 倍，相关系数 0.36",

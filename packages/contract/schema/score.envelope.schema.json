@@ -142,6 +142,94 @@
       "title": "DisclosureSample",
       "type": "object"
     },
+    "EvidenceWindow": {
+      "additionalProperties": false,
+      "description": "一个未来窗口上的检验结果。",
+      "properties": {
+        "folds": {
+          "description": "向前验证的折数",
+          "exclusiveMinimum": 0,
+          "title": "Folds",
+          "type": "integer"
+        },
+        "ic": {
+          "description": "标准化值与未来收益的秩相关；方向与计分方向是否相反由 verdict 说明",
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Ic",
+          "type": "number"
+        },
+        "n_eff": {
+          "description": "有效样本数（扣除窗口重叠）",
+          "minimum": 0,
+          "title": "N Eff",
+          "type": "integer"
+        },
+        "passed_fdr": {
+          "description": "是否过了多重检验校正",
+          "title": "Passed Fdr",
+          "type": "boolean"
+        },
+        "same_sign_folds": {
+          "description": "各折里与整体同号的折数，不大于 folds",
+          "minimum": 0,
+          "title": "Same Sign Folds",
+          "type": "integer"
+        },
+        "t_adj": {
+          "description": "按窗口重叠调整后的 t 值",
+          "title": "T Adj",
+          "type": "number"
+        },
+        "window_h": {
+          "description": "未来收益的窗口，小时",
+          "exclusiveMinimum": 0,
+          "title": "Window H",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_h",
+        "ic",
+        "t_adj",
+        "n_eff",
+        "same_sign_folds",
+        "folds",
+        "passed_fdr"
+      ],
+      "title": "EvidenceWindow",
+      "type": "object"
+    },
+    "FactorEvidence": {
+      "additionalProperties": false,
+      "description": "一个因子在长历史上的检验结论。",
+      "properties": {
+        "verdict": {
+          "enum": [
+            "supports",
+            "opposite",
+            "not_significant",
+            "insufficient"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "windows": {
+          "description": "窗口升序不重复；verdict=insufficient 时可为空，其余至少一个。样本太少、算不出 IC 或 t 的窗口不列",
+          "items": {
+            "$ref": "#/$defs/EvidenceWindow"
+          },
+          "title": "Windows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "verdict",
+        "windows"
+      ],
+      "title": "FactorEvidence",
+      "type": "object"
+    },
     "FactorRow": {
       "additionalProperties": false,
       "description": "因子表的一行（线上版本的权重与得分）。",
@@ -192,6 +280,18 @@
           ],
           "description": "取值窗口里有数据的占比",
           "title": "Coverage"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FactorEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "这个因子在长历史上的检验；没有做过、或旧快照为 null"
         },
         "family": {
           "enum": [
@@ -350,7 +450,8 @@
         "sign",
         "points",
         "baseline_n",
-        "seed_share"
+        "seed_share",
+        "evidence"
       ],
       "title": "FactorRow",
       "type": "object"
@@ -415,6 +516,16 @@
           ],
           "description": "还没有历史为 null"
         },
+        "replayed": {
+          "default": [],
+          "description": "事后用同一套规则补算的历史分数，按 ts_ms 升序，与 history 没有相同的格；不是当时发布过的，页面要与 history 分开标；旧快照为空",
+          "items": {
+            "$ref": "#/$defs/ScorePoint"
+          },
+          "maxItems": 180,
+          "title": "Replayed",
+          "type": "array"
+        },
         "shadow": {
           "anyOf": [
             {
@@ -425,6 +536,18 @@
             }
           ],
           "description": "没有影子版本为 null"
+        },
+        "shadow_track": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShadowTrack"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "线上与影子两版的并行对照；没有影子版本、或旧快照为 null"
         },
         "symbol": {
           "description": "标的 base 币种代号，大写，如 \"BTC\"",
@@ -443,7 +566,9 @@
         "history",
         "range_30d",
         "factors",
-        "disclosure"
+        "disclosure",
+        "shadow_track",
+        "replayed"
       ],
       "title": "ScoreBlock",
       "type": "object"
@@ -657,6 +782,18 @@
           "title": "Coverage",
           "type": "number"
         },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScorerEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "这一版在长历史上的检验；没有做过、或旧快照为 null"
+        },
         "n_total": {
           "description": "权重大于 0 的因子数",
           "minimum": 0,
@@ -729,9 +866,136 @@
         "n_total",
         "top",
         "conflict",
-        "trained"
+        "trained",
+        "evidence"
       ],
       "title": "ScoreView",
+      "type": "object"
+    },
+    "ScorerEvidence": {
+      "additionalProperties": false,
+      "description": "一个评分版本在长历史上的检验结论。",
+      "properties": {
+        "data_hash": {
+          "description": "回测所用数据集的指纹",
+          "minLength": 1,
+          "title": "Data Hash",
+          "type": "string"
+        },
+        "from_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "From Ms",
+          "type": "integer"
+        },
+        "in_sample": {
+          "description": "权重就是在这段历史上定的；为 true 时页面必须写明",
+          "title": "In Sample",
+          "type": "boolean"
+        },
+        "run_id": {
+          "description": "产出这份结论的回测编号",
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "to_ms": {
+          "description": "UTC Unix 毫秒",
+          "minimum": 0,
+          "title": "To Ms",
+          "type": "integer"
+        },
+        "verdict": {
+          "enum": [
+            "supports",
+            "opposite",
+            "not_significant",
+            "insufficient"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "windows": {
+          "description": "窗口升序不重复；算不出 IC 或 t 的窗口不列，可为空",
+          "items": {
+            "$ref": "#/$defs/EvidenceWindow"
+          },
+          "title": "Windows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "from_ms",
+        "to_ms",
+        "run_id",
+        "data_hash",
+        "verdict",
+        "windows",
+        "in_sample"
+      ],
+      "title": "ScorerEvidence",
+      "type": "object"
+    },
+    "ShadowTrack": {
+      "additionalProperties": false,
+      "description": "线上与影子两版的并行对照。",
+      "properties": {
+        "agree_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "两版分档相同的格数占比；没有可比的格为 null",
+          "title": "Agree Pct"
+        },
+        "days": {
+          "description": "已并行的天数",
+          "minimum": 0,
+          "title": "Days",
+          "type": "integer"
+        },
+        "days_need": {
+          "description": "换版要求的天数",
+          "exclusiveMinimum": 0,
+          "title": "Days Need",
+          "type": "integer"
+        },
+        "rows": {
+          "description": "依次为线上、影子",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/VersionTrack"
+            },
+            {
+              "$ref": "#/$defs/VersionTrack"
+            }
+          ],
+          "title": "Rows",
+          "type": "array"
+        },
+        "since_ms": {
+          "description": "两版开始并行的时刻",
+          "minimum": 0,
+          "title": "Since Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "since_ms",
+        "days",
+        "days_need",
+        "agree_pct",
+        "rows"
+      ],
+      "title": "ShadowTrack",
       "type": "object"
     },
     "TopFactor": {
@@ -791,9 +1055,82 @@
       ],
       "title": "TrainedSpan",
       "type": "object"
+    },
+    "VersionTrack": {
+      "additionalProperties": false,
+      "description": "并行期间一个评分版本的累计表现。",
+      "properties": {
+        "aligned_ret_24h_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "顺着分档方向的 24 小时平均收益，只算偏多、偏空各档；样本不足 30 为 null",
+          "title": "Aligned Ret 24H Pct"
+        },
+        "avg_coverage": {
+          "anyOf": [
+            {
+              "description": "占比，0-1 的小数（不是百分数）",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "平均覆盖率；没有格为 null",
+          "title": "Avg Coverage"
+        },
+        "band_changes": {
+          "description": "分档变化的次数",
+          "minimum": 0,
+          "title": "Band Changes",
+          "type": "integer"
+        },
+        "filled_24h": {
+          "description": "偏多、偏空各档里已回填 24 小时收益的格数",
+          "minimum": 0,
+          "title": "Filled 24H",
+          "type": "integer"
+        },
+        "null_slots": {
+          "description": "其中分数为 null 的格数",
+          "minimum": 0,
+          "title": "Null Slots",
+          "type": "integer"
+        },
+        "scorer_version": {
+          "minLength": 1,
+          "title": "Scorer Version",
+          "type": "string"
+        },
+        "slots": {
+          "description": "并行期内的正式格数，含没有分数的",
+          "minimum": 0,
+          "title": "Slots",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scorer_version",
+        "slots",
+        "null_slots",
+        "avg_coverage",
+        "band_changes",
+        "filled_24h",
+        "aligned_ret_24h_pct"
+      ],
+      "title": "VersionTrack",
+      "type": "object"
     }
   },
-  "$id": "score-1.0/envelope",
+  "$id": "score-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -839,6 +1176,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "score 块信封（score-1.0）",
+  "title": "score 块信封（score-1.1）",
   "type": "object"
 }

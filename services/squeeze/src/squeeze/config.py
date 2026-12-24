@@ -1,6 +1,9 @@
 """运行配置（规格第 8 节）：全部来自环境变量，密钥缺失启动即报错。
 
 采集器自己的限流 / 重试参数在 `squeeze.collectors.config`，不在这里。
+
+P6 规格第 1.10 节新增：`SQUEEZE_WATCHDOG_STALL_S, SQUEEZE_INPUTS_INTERVAL_S,
+SQUEEZE_INPUTS_DAYS`。数值留空按写错处理，不当成 0，也不用默认值。
 """
 
 from __future__ import annotations
@@ -82,6 +85,22 @@ class Settings(BaseSettings):
         validation_alias="SQUEEZE_RETENTION_DAYS",
         description="runs / signals / 归因结果的保留天数；小于统计与回填所需时按所需下限",
     )
+    inputs_interval_s: Annotated[int, Field(ge=0)] = Field(
+        3600,
+        validation_alias="SQUEEZE_INPUTS_INTERVAL_S",
+        description="打分输入最多多久留存一份，供离线重打分；0 = 不留存",
+    )
+    inputs_days: Annotated[int, Field(gt=0)] = Field(
+        180, validation_alias="SQUEEZE_INPUTS_DAYS", description="打分输入的保留天数"
+    )
+    watchdog_stall_s: Annotated[int, Field(ge=0)] = Field(
+        3600,
+        validation_alias="SQUEEZE_WATCHDOG_STALL_S",
+        description=(
+            "主循环超过多少秒没走完一轮就以非 0 退出，交给容器重启；0 = 关闭。"
+            "要明显大于 `SQUEEZE_INTERVAL_S`；扫描周期本来就长，默认比另外两个服务宽"
+        ),
+    )
 
     @field_validator("relay_ingest_secret", mode="after")
     @classmethod
@@ -103,7 +122,7 @@ def load_settings() -> Settings:
         ConfigError: 列出出问题的环境变量名与原因（不含取值，避免泄露密钥）。
     """
     try:
-        return Settings()
+        settings = Settings()
     except ValidationError as exc:
         problems = [
             f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}"
@@ -111,3 +130,14 @@ def load_settings() -> Settings:
         ]
         _log.error("config_invalid", problems=problems)
         raise ConfigError(f"环境变量配置有误: {'; '.join(problems)}") from exc
+    _log.info(
+        "config_loaded",
+        interval_s=settings.interval_s,
+        proxy=settings.http_proxy is not None,
+        rules_path=str(settings.rules_path or ""),
+        retention_days=settings.retention_days,
+        inputs_interval_s=settings.inputs_interval_s,
+        inputs_days=settings.inputs_days,
+        watchdog_stall_s=settings.watchdog_stall_s,
+    )
+    return settings

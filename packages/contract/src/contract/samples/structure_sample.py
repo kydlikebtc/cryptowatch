@@ -5,7 +5,14 @@ from __future__ import annotations
 import statistics
 from typing import Final
 
-from contract.pivots import PendingPivot, PivotLevel, PivotPoint, PivotsBlock, Suspected
+from contract.pivots import (
+    PendingPivot,
+    PivotContext,
+    PivotLevel,
+    PivotPoint,
+    PivotsBlock,
+    Suspected,
+)
 from contract.range import PHASE_CODES as _PHASE_CODES
 from contract.range import (
     Booster,
@@ -35,8 +42,9 @@ def ago_ms(hours: float) -> int:
     return GENERATED_MS - round(hours * _HOUR_MS)
 
 
-def _duration_stats(durations: tuple[float, ...], cur_h: float | None, verdict: str | None
-                    ) -> DurationStats:  # fmt: skip
+def duration_stats(durations: tuple[float, ...], cur_h: float | None, verdict: str | None
+                   ) -> DurationStats:  # fmt: skip
+    """历史箱体持续小时数的统计；`cur_h` 是当前箱体的箱龄，没有箱体为 None。"""
     median_h = statistics.median(durations)
     return DurationStats(
         n=len(durations),
@@ -50,7 +58,8 @@ def _duration_stats(durations: tuple[float, ...], cur_h: float | None, verdict: 
     )
 
 
-def _prev_range(seed: tuple[float, float, float, float, int]) -> PrevRange:
+def prev_range(seed: tuple[float, float, float, float, int]) -> PrevRange:
+    """上一个箱体：种子依次为 起点偏移 h、终点偏移 h、上沿、下沿、破位方向。"""
     start_h, end_h, high, low, exit_dir = seed
     return PrevRange.model_validate(
         {
@@ -76,7 +85,8 @@ def _dev_state(high: float, low: float, vah: float, val: float) -> DevState:
     return "below_val" if val > td.PRICE else "inside"
 
 
-def _vol_tag(vol_rel: float) -> VolTag:
+def vol_tag(vol_rel: float) -> VolTag:
+    """破位那根的量能分级。"""
     if vol_rel < sd.VOL_WARM:
         return "thin"
     return "hot" if vol_rel > sd.VOL_HOT else "warm"
@@ -101,8 +111,8 @@ def build_range_4h() -> RangeInfo:
         val=val,
         pos_range_pct=round((td.PRICE - low) / width * _PCT, 2),
         dev_state=_dev_state(high, low, vah, val),
-        prev_range=_prev_range(sd.PREV_BOX_4H),
-        duration_stats=_duration_stats(sd.DURATIONS_4H, start_h, sd.VERDICT_4H),
+        prev_range=prev_range(sd.PREV_BOX_4H),
+        duration_stats=duration_stats(sd.DURATIONS_4H, start_h, sd.VERDICT_4H),
         breakout=None,
     )
 
@@ -120,13 +130,14 @@ def build_breakout_1h() -> Breakout:
             "tp1": high + sd.TP1_W * width,
             "tp2": high + sd.TP2_W * width,
             "vol_rel": vol_rel,
-            "vol_tag": _vol_tag(vol_rel),
+            "vol_tag": vol_tag(vol_rel),
             "age_h": end_h,
             "in_golden_window": sd.GOLDEN_H[0] <= end_h <= sd.GOLDEN_H[1],
             "ext_w": round((max_high - high) / width, 4),
             "tp1_hit": max_high >= high + sd.TP1_W * width,
             "tp2_hit": max_high >= high + sd.TP2_W * width,
             "failed": False,
+            "tp1_on_break_bar": False,
         }
     )
 
@@ -148,8 +159,8 @@ def build_range_1h() -> RangeInfo:
         val=None,
         pos_range_pct=None,
         dev_state=None,
-        prev_range=_prev_range(sd.PREV_BOX_1H),
-        duration_stats=_duration_stats(sd.DURATIONS_1H, None, None),
+        prev_range=prev_range(sd.PREV_BOX_1H),
+        duration_stats=duration_stats(sd.DURATIONS_1H, None, None),
         breakout=build_breakout_1h(),
     )
 
@@ -217,10 +228,17 @@ def build_range_block() -> RangeBlock:
     )
 
 
-def _confirmed(rows: tuple[sd.ConfirmedSeed, ...]) -> tuple[PivotPoint, ...]:
+def _context(level: str, index: int) -> PivotContext | None:
+    seed = sd.PIVOT_CONTEXTS.get((level, index))
+    if seed is None:
+        return None
+    return PivotContext(**dict(zip(PivotContext.model_fields, seed, strict=True)))
+
+
+def _confirmed(level: str, rows: tuple[sd.ConfirmedSeed, ...]) -> tuple[PivotPoint, ...]:
     out: list[PivotPoint] = []
     prev_price: float | None = None
-    for kind, price, extreme_h, confirmed_h, atr in rows:
+    for index, (kind, price, extreme_h, confirmed_h, atr) in enumerate(rows):
         swing = None if prev_price is None else price - prev_price
         out.append(
             PivotPoint.model_validate(
@@ -233,6 +251,7 @@ def _confirmed(rows: tuple[sd.ConfirmedSeed, ...]) -> tuple[PivotPoint, ...]:
                     if swing is None or prev_price is None
                     else round(swing / prev_price * _PCT, 2),
                     "swing_atr": None if swing is None else round(abs(swing) / atr, 2),
+                    "context": _context(level, index),
                 }
             )
         )
@@ -249,7 +268,7 @@ def _pivot_level(seed: sd.PivotLevelSeed) -> PivotLevel:
             "timeframe": timeframe,
             "unit_usd": unit_usd,
             "n": n,
-            "confirmed": _confirmed(confirmed),
+            "confirmed": _confirmed(level, confirmed),
             "pending": PendingPivot.model_validate(
                 {
                     "kind": kind,

@@ -1,15 +1,21 @@
-"""squeeze 块 payload（`squeeze-1.1`）：`SqueezeBlock` 及其组成部分（规格 2.2 / P5 规格 1.4）。
+"""squeeze 块 payload（`squeeze-1.2`）：`SqueezeBlock` 及其组成部分（规格 2.2 / P5 1.4 / P6 1.7）。
 
 1.1 相对 1.0 的增量，都带默认值，1.0 的 payload 仍能通过校验：
 - `SqueezeCandidate.trigger_hits`（结构化的触发项）、`stage_entered_ms`；
 - `SignalRow.prev_stage_code`、`given_up_h`；
 - `SqueezeBlock.stage_perf`（分窗口、带区间的阶段事后表现；`stage_stats` 保留一个版本）；
 - `SignalRules` 的三项，见 `contract.rules`。
+
+1.2 相对 1.1 的增量，同样都带默认值：
+- `SqueezeCandidate.missing_factors`（本轮缺输入的因子；null 是旧快照不知道，空元组是都有）；
+- `DualRow.price_diff_pct`、`SqueezeBlock.unpaired`（代号相同但价差过大、没有配对的标的）；
+- `Outcome.btc_ret_pct`、`peers_ret_pct` 与 `StagePerf.edges`（信号相对两种同期基准的差）；
+- `DualRules.max_price_diff_pct`，见 `contract.rules`。
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Final, Literal, Self, get_args
 
 from pydantic import Field, model_validator
 
@@ -25,7 +31,7 @@ from contract.base import (
     StageCode,
 )
 from contract.rules import SqueezeRules
-from contract.sentinel_stats import WindowStats
+from contract.sentinel_stats import SAMPLE_MIN_N, WindowStats
 
 Pct0To100 = Annotated[float, Field(ge=0, le=100)]
 
@@ -34,6 +40,8 @@ HitCode = Literal[
     "f5.ls_div", "f5.glb_ls", "f6.max_3d", "f6.dd_7d",
 ]  # fmt: skip
 """触发项代码：`因子.条件`。评分引擎与契约共用这一份定义。"""
+FactorId = Literal["f1", "f2", "f3", "f4", "f5", "f6"]
+FACTOR_IDS: Final[tuple[FactorId, ...]] = get_args(FactorId)
 SIGNAL_WINDOWS_H: Final = (4, 24, 48, 72)
 """归因窗口，小时；与 `SignalOutcomes` 的四个字段一一对应。"""
 
@@ -123,6 +131,17 @@ class SqueezeCandidate(FrozenModel):
     stage_entered_ms: Ms | None = Field(
         default=None, description="进入当前阶段的时刻；旧快照或没有记录时为 null"
     )
+    missing_factors: tuple[FactorId, ...] | None = Field(
+        default=None,
+        description="本轮缺输入、按 0 分计的因子，升序不重复；空表示都有，旧快照为 null",
+    )
+
+    @model_validator(mode="after")
+    def _missing_factors_ordered(self) -> Self:
+        missing = self.missing_factors
+        if missing is not None and list(missing) != sorted(set(missing)):
+            raise ValueError(f"missing_factors 必须升序且不重复: {missing}")
+        return self
 
 
 class CandidateBrief(FrozenModel):
@@ -151,6 +170,19 @@ class DualRow(FrozenModel):
     funding_diff_pct: float | None = Field(
         description="binance.funding_pct − okx.funding_pct，百分点；任一侧缺失为 null"
     )
+    price_diff_pct: float | None = Field(
+        default=None,
+        description="按倍数前缀换算后 (OKX 价 ÷ 币安价 − 1) × 100；旧快照为 null",
+    )
+
+
+class UnpairedRow(FrozenModel):
+    """代号相同、但两所价差超过阈值所以没有配对的标的：多半不是同一个币。"""
+
+    sym: str = Field(min_length=1)
+    binance: CandidateBrief
+    okx: CandidateBrief
+    price_diff_pct: float = Field(description="按倍数前缀换算后 (OKX 价 ÷ 币安价 − 1) × 100")
 
 
 class Outcome(FrozenModel):
@@ -160,6 +192,13 @@ class Outcome(FrozenModel):
     mfe_pct: float = Field(description="窗口内最高价 ÷ 触发价 − 1（最大有利波动）")
     mae_pct: float = Field(description="窗口内最低价 ÷ 触发价 − 1（最大不利波动）")
     filled_ms: Ms = Field(description="回填时刻")
+    btc_ret_pct: float | None = Field(
+        default=None, description="同一窗口 BTC 的收益，百分数；取不到或旧快照为 null"
+    )
+    peers_ret_pct: float | None = Field(
+        default=None,
+        description="同一窗口同所扫描范围内标的的等权收益，百分数；取不到或旧快照为 null",
+    )
 
 
 class SignalOutcomes(FrozenModel):
@@ -219,8 +258,27 @@ class StageStat(FrozenModel):
     sample_24h: NonNegInt = Field(description="已回填 24h 的信号数")
 
 
+class StageEdge(FrozenModel):
+    """一个窗口上信号的平均收益减去同期基准，百分点。"""
+
+    window_h: Annotated[int, Field(gt=0, strict=True)]
+    n: NonNegInt = Field(description="两种基准都取到的样本数；两个差值都只在这些样本上算")
+    vs_btc_pct: float | None = Field(description="平均收益 − 同期 BTC 的平均收益")
+    vs_peers_pct: float | None = Field(description="平均收益 − 同期同所等权收益的平均")
+
+    @model_validator(mode="after")
+    def _honest(self) -> Self:
+        if self.n < SAMPLE_MIN_N and (self.vs_btc_pct, self.vs_peers_pct) != (None, None):
+            raise ValueError(f"n < {SAMPLE_MIN_N} 时两个差值必须为 null")
+        return self
+
+
 class StagePerf(FrozenModel):
-    """某阶段在一个周期里的事后表现。只有做多视角，没有同期基准，所以 `edge_pct` 恒为 null。"""
+    """某阶段在一个周期里的事后表现，做多视角。
+
+    与同期基准的差在 `edges` 里：基准有两种，放进 `WindowStats.edge_pct` 一个数字里说不清，
+    所以 `edge_pct` 恒为 null。
+    """
 
     stage_code: StageCode
     period_d: Annotated[int, Field(gt=0, strict=True)] = Field(description="统计周期，天")
@@ -231,6 +289,9 @@ class StagePerf(FrozenModel):
     by_window: tuple[WindowStats, ...] = Field(
         min_length=1, description="各归因窗口的统计，窗口升序；样本不足 30 时只给样本数"
     )
+    edges: tuple[StageEdge, ...] = Field(
+        default=(), description="相对两种同期基准的差，窗口升序；旧快照为空"
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -240,7 +301,20 @@ class StagePerf(FrozenModel):
         if any(w.filled > self.n for w in self.by_window):
             raise ValueError("filled 不能大于 n")
         if any(w.edge_pct is not None for w in self.by_window):
-            raise ValueError("阶段表现没有同期基准，edge_pct 必须为 null")
+            raise ValueError("与基准的差在 edges 里，edge_pct 必须为 null")
+        return self
+
+    @model_validator(mode="after")
+    def _edges_consistent(self) -> Self:
+        hours = [e.window_h for e in self.edges]
+        if hours != sorted(set(hours)):
+            raise ValueError(f"edges 的窗口必须升序且不重复: {hours}")
+        filled = {w.window_h: w.filled for w in self.by_window}
+        for edge in self.edges:
+            if edge.window_h not in filled:
+                raise ValueError(f"edges 里有 by_window 没有的窗口: {edge.window_h}")
+            if edge.n > filled[edge.window_h]:
+                raise ValueError(f"edges 的 n 不能大于同窗口的 filled: {edge.window_h}h")
         return self
 
 
@@ -260,10 +334,31 @@ class SqueezeBlock(FrozenModel):
     stage_perf: tuple[StagePerf, ...] = Field(
         default=(), description="阶段 × 周期 × 规则版本 的事后表现；旧快照为空"
     )
+    unpaired: tuple[UnpairedRow, ...] = Field(
+        default=(),
+        description=(
+            "代号相同、但价差超过 rules.dual.max_price_diff_pct 所以没有配对的标的，"
+            "按 |price_diff_pct| 降序；旧快照为空"
+        ),
+    )
 
     @model_validator(mode="after")
     def _stage_perf_unique(self) -> Self:
         keys = [(r.stage_code, r.period_d, r.rule_version) for r in self.stage_perf]
         if len(set(keys)) != len(keys):
             raise ValueError("stage_perf 的（阶段, 周期, 规则版本）重复")
+        return self
+
+    @model_validator(mode="after")
+    def _unpaired_consistent(self) -> Self:
+        sizes = [abs(row.price_diff_pct) for row in self.unpaired]
+        if sizes != sorted(sizes, reverse=True):
+            raise ValueError("unpaired 必须按 |price_diff_pct| 降序")
+        both = {row.sym for row in self.unpaired} & {row.sym for row in self.dual}
+        if both:
+            raise ValueError(f"标的不能既在 unpaired 又在 dual 里: {sorted(both)}")
+        limit = self.rules.dual.max_price_diff_pct
+        # 判定用原值、发布用舍入值：刚超过阈值的一行可能舍入成阈值本身，所以等于也放行。
+        if limit is not None and any(size < limit for size in sizes):
+            raise ValueError(f"unpaired 的价差不能小于 max_price_diff_pct={limit}")
         return self

@@ -1,4 +1,4 @@
-"""derivatives 块 payload（P1 规格 3.2 / P5 规格 1.3，`derivatives-1.1`，cadence 60s）：衍生品四卡。
+"""derivatives 块 payload（P1 3.2 / P5、P6 规格 1.3，`derivatives-1.2`，60s）：衍生品四卡。
 
 `funding` / `oi` / `spot` 三个列表都是**固定顺序、每个场所恰好一行**；某个场所拿不到数据时
 该行仍在，数值字段为 null。`d1` / `d4` / `d24` 一律是「当前值 − N 小时前的值」。
@@ -6,6 +6,7 @@
 1.1 相对 1.0 的增量（1.0 的 payload 仍能通过校验，新键取空）：
 - `OiRow.missing_venues`：合计行改为「当前有值的场所之和」，缺的场所点名；
 - `DerivativesBlock.flow_windows`：币安现货与永续近 1 / 4 / 24 小时的主动净买与成交量。
+1.2 相对 1.1 的增量：`SpotRow.wall_covered_pct`（挂单墙实际看到的范围），默认 null。
 """
 
 from __future__ import annotations
@@ -203,6 +204,13 @@ class SpotRow(FrozenModel):
     )
     walls: Annotated[tuple[Wall, ...], Field(max_length=2 * _TOP_N)] = Field(
         description="挂单墙：先 ask 后 bid，每侧按 btc 降序最多 3 个"
+    )
+    wall_covered_pct: PosFloat | None = Field(
+        default=None,
+        description=(
+            "挂单墙实际看到的范围：现价上下各百分之几，两侧取较小的一侧；"
+            "没取到订单簿、算出来是 0、或旧快照为 null"
+        ),
     )
 
 

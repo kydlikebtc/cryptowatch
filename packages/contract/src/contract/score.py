@@ -1,9 +1,14 @@
-"""score 块 payload（P4 规格 9.1 / 12.3，`score-1.0`，cadence 3600s）：综合评分。
+"""score 块 payload（P4 规格 9.1 / 12.3、P6 规格 1.8，`score-1.1`，cadence 3600s）：综合评分。
 
 - 分数是 −100…+100 的整数，越大越偏多；有数据的因子权重占比低于规则门槛时分数与分档都为 null，
   前端显示「数据不足」，**不许显示 0**。
 - 正式值只在 UTC 0 / 4 / 8 / 12 / 16 / 20 点产生；其余整点只有 `preview`，不进任何统计。
 - 局限说明（`disclosure`）随块下发，前端必须原样展示 `notes` 的每一句。
+
+1.1 相对 1.0 的增量，都带默认值，1.0 的 payload 仍能通过校验：
+- `FactorRow.evidence`、`ScoreView.evidence`：长历史检验的结论，模型见 `contract.score_evidence`；
+- `ScoreBlock.shadow_track`：线上与影子两版的并行对照；
+- `ScoreBlock.replayed`：事后补算的历史分数，与当时真实发布的 `history` 分开放。
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import Field, model_validator
 
 from contract.base import FrozenModel, Ms, NonNegInt, Share, Symbol
+from contract.score_evidence import FactorEvidence, ScorerEvidence, ShadowTrack
 
 ScoreStatus = Literal["experimental", "calibrated"]
 """experimental 实验评分（先验等权或未晋升）；calibrated 回测定权且核对过留出集。"""
@@ -33,6 +39,7 @@ FactorReason = Literal[
 """取不到值的原因：无数据 / 覆盖不足 / 输入过期 / 积累中 / 离散度为 0 / 未启用 / 数据源未接入。"""
 
 MAX_SCORE_HISTORY: Final = 180
+MAX_SCORE_REPLAYED: Final = 180
 MAX_TOP_FACTORS: Final = 5
 
 SignedScore = Annotated[int, Field(ge=-100, le=100, strict=True)]
@@ -93,6 +100,9 @@ class ScoreView(FrozenModel):
     )
     conflict: ScoreConflict
     trained: TrainedSpan | None = Field(description="先验等权版为 null")
+    evidence: ScorerEvidence | None = Field(
+        default=None, description="这一版在长历史上的检验；没有做过、或旧快照为 null"
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -173,6 +183,9 @@ class FactorRow(FrozenModel):
     points: float | None = Field(description="得分；不计分、缺数据或许可未清时为 null，不是 0")
     baseline_n: NonNegInt = Field(description="标准化基线的样本数")
     seed_share: Share = Field(description="基线里来自长历史回灌的占比")
+    evidence: FactorEvidence | None = Field(
+        default=None, description="这个因子在长历史上的检验；没有做过、或旧快照为 null"
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -242,6 +255,17 @@ class ScoreBlock(FrozenModel):
     range_30d: ScoreRange | None = Field(description="还没有历史为 null")
     factors: tuple[FactorRow, ...] = Field(description="因子集全部因子，顺序同规则文件")
     disclosure: Disclosure
+    shadow_track: ShadowTrack | None = Field(
+        default=None, description="线上与影子两版的并行对照；没有影子版本、或旧快照为 null"
+    )
+    replayed: tuple[ScorePoint, ...] = Field(
+        default=(),
+        max_length=MAX_SCORE_REPLAYED,
+        description=(
+            "事后用同一套规则补算的历史分数，按 ts_ms 升序，与 history 没有相同的格；"
+            "不是当时发布过的，页面要与 history 分开标；旧快照为空"
+        ),
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -256,4 +280,23 @@ class ScoreBlock(FrozenModel):
             raise ValueError("history 必须按 ts_ms 严格升序")
         if self.preview is not None and self.preview.as_of_ms <= self.as_of_ms:
             raise ValueError("preview 必须晚于正式格")
+        return self
+
+    @model_validator(mode="after")
+    def _shadow_track_matches(self) -> Self:
+        if self.shadow_track is None:
+            return self
+        tracked = [row.scorer_version for row in self.shadow_track.rows]
+        shadow = None if self.shadow is None else self.shadow.scorer_version
+        if tracked != [self.live.scorer_version, shadow]:
+            raise ValueError(f"shadow_track.rows 必须依次为线上、影子两个版本: {tracked}")
+        return self
+
+    @model_validator(mode="after")
+    def _replayed_consistent(self) -> Self:
+        times = [point.ts_ms for point in self.replayed]
+        if times != sorted(set(times)):
+            raise ValueError("replayed 必须按 ts_ms 严格升序")
+        if set(times) & {point.ts_ms for point in self.history}:
+            raise ValueError("replayed 与 history 不能重叠")
         return self

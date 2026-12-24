@@ -1,7 +1,7 @@
 {
   "block": "hl_positions",
   "cadence_s": 60,
-  "content_hash": "8fbcf51c489e0e0583307292b2f5312feeae51b82f6ecbd8c73d1ef5a8295cca",
+  "content_hash": "9266947202a304e4c67a00326f55059663cfdaa8e0403d5c5427ad0bcf680238",
   "generated_ms": 1797674400000,
   "payload": {
     "as_of_ms": 1797674400000,
@@ -734,36 +734,126 @@
     "symbol": "BTC",
     "tags": [
       {
+        "flow_1h": {
+          "enrolled_net_btc": 0.0,
+          "traded_n": 1,
+          "traded_net_btc": -142.5
+        },
+        "flow_24h": {
+          "enrolled_net_btc": 0.0,
+          "traded_n": 2,
+          "traded_net_btc": 105.2
+        },
+        "long_avg_px": 93820.0,
+        "long_n": 19,
+        "long_upnl_usd_m": 4.445,
         "long_usd_m": 120.782,
+        "long_win_pct": 84.21,
         "n": 46,
+        "short_avg_px": 99640.0,
+        "short_n": 27,
+        "short_upnl_usd_m": 4.872,
         "short_usd_m": 212.343,
+        "short_win_pct": 81.48,
         "tag": "smart"
       },
       {
+        "flow_1h": {
+          "enrolled_net_btc": 0.0,
+          "traded_n": 1,
+          "traded_net_btc": 36.2
+        },
+        "flow_24h": {
+          "enrolled_net_btc": -12.5,
+          "traded_n": 2,
+          "traded_net_btc": 100.6
+        },
+        "long_avg_px": 98310.0,
+        "long_n": 48,
+        "long_upnl_usd_m": -1.493,
         "long_usd_m": 160.718,
+        "long_win_pct": 29.17,
         "n": 71,
+        "short_avg_px": 95870.0,
+        "short_n": 23,
+        "short_upnl_usd_m": -0.952,
         "short_usd_m": 60.391,
+        "short_win_pct": 26.09,
         "tag": "weak"
       },
       {
+        "flow_1h": {
+          "enrolled_net_btc": 0.0,
+          "traded_n": 9,
+          "traded_net_btc": 22.6
+        },
+        "flow_24h": {
+          "enrolled_net_btc": 0.0,
+          "traded_n": 17,
+          "traded_net_btc": -48.3
+        },
+        "long_avg_px": 97120.0,
+        "long_n": 9,
+        "long_upnl_usd_m": 0.279,
         "long_usd_m": 95.457,
+        "long_win_pct": 55.56,
         "n": 18,
+        "short_avg_px": 97690.0,
+        "short_n": 9,
+        "short_upnl_usd_m": 0.288,
         "short_usd_m": 98.379,
+        "short_win_pct": 66.67,
         "tag": "mm"
       },
       {
+        "flow_1h": {
+          "enrolled_net_btc": 6.2,
+          "traded_n": 37,
+          "traded_net_btc": 118.4
+        },
+        "flow_24h": {
+          "enrolled_net_btc": 415.0,
+          "traded_n": 268,
+          "traded_net_btc": -342.7
+        },
+        "long_avg_px": 95460.0,
+        "long_n": 391,
+        "long_upnl_usd_m": 9.919,
         "long_usd_m": 496.765,
+        "long_win_pct": 62.92,
         "n": 702,
+        "short_avg_px": 98930.0,
+        "short_n": 311,
+        "short_upnl_usd_m": 6.588,
         "short_usd_m": 420.79,
+        "short_win_pct": 58.84,
         "tag": "neutral"
       },
       {
+        "flow_1h": {
+          "enrolled_net_btc": 0.0,
+          "traded_n": 1,
+          "traded_net_btc": 85.0
+        },
+        "flow_24h": {
+          "enrolled_net_btc": 220.0,
+          "traded_n": 3,
+          "traded_net_btc": 607.0
+        },
+        "long_avg_px": 91880.0,
+        "long_n": 31,
+        "long_upnl_usd_m": 38.123,
         "long_usd_m": 672.095,
+        "long_win_pct": 80.65,
         "n": 61,
+        "short_avg_px": 100720.0,
+        "short_n": 30,
+        "short_upnl_usd_m": 21.05,
         "short_usd_m": 618.522,
+        "short_win_pct": 70.0,
         "tag": "whale"
       }
     ]
   },
-  "schema_version": "hl_positions-1.0"
+  "schema_version": "hl_positions-1.1"
 }

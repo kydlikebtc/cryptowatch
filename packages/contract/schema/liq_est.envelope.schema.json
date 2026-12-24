@@ -1,5 +1,75 @@
 {
   "$defs": {
+    "CalibrationProgress": {
+      "additionalProperties": false,
+      "description": "校准的积累进度与还没通过的原因。",
+      "properties": {
+        "blocked_by": {
+          "description": "没通过的原因，按 CALIBRATION_GAPS 的顺序、不重复；空表示没有已知的障碍。沿用中的校准结果仍有效（status=calibrated）时恒为空，哪怕最近一次重新尝试没通过",
+          "items": {
+            "enum": [
+              "days",
+              "volatile_days",
+              "lift",
+              "spearman",
+              "params",
+              "no_data"
+            ],
+            "type": "string"
+          },
+          "title": "Blocked By",
+          "type": "array"
+        },
+        "days": {
+          "description": "已积累的强平数据天数：按实际观测到的时间折算，不是首末两点的跨度",
+          "minimum": 0,
+          "title": "Days",
+          "type": "number"
+        },
+        "days_need": {
+          "description": "规则要求的天数",
+          "exclusiveMinimum": 0,
+          "title": "Days Need",
+          "type": "integer"
+        },
+        "last_try_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "最近一次尝试校准的时刻；从未尝试为 null",
+          "title": "Last Try Ms"
+        },
+        "volatile_days": {
+          "description": "其中的大波动日数",
+          "minimum": 0,
+          "title": "Volatile Days",
+          "type": "integer"
+        },
+        "volatile_days_need": {
+          "description": "规则要求的大波动日数",
+          "minimum": 0,
+          "title": "Volatile Days Need",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "days",
+        "days_need",
+        "volatile_days",
+        "volatile_days_need",
+        "last_try_ms",
+        "blocked_by"
+      ],
+      "title": "CalibrationProgress",
+      "type": "object"
+    },
     "LeverageWeight": {
       "additionalProperties": false,
       "description": "一个假设的杠杆档及其权重。",
@@ -138,6 +208,18 @@
           "description": "样本外带级命中提升倍数",
           "title": "Lift"
         },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CalibrationProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "积累进度；旧快照为 null"
+        },
         "spearman": {
           "anyOf": [
             {
@@ -168,7 +250,8 @@
         "as_of_ms",
         "lift",
         "spearman",
-        "days"
+        "days",
+        "progress"
       ],
       "title": "LiqCalibration",
       "type": "object"
@@ -529,7 +612,7 @@
       "type": "object"
     }
   },
-  "$id": "liq_est-1.0/envelope",
+  "$id": "liq_est-1.1/envelope",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -575,6 +658,6 @@
     "content_hash",
     "payload"
   ],
-  "title": "liq_est 块信封（liq_est-1.0）",
+  "title": "liq_est 块信封（liq_est-1.1）",
   "type": "object"
 }

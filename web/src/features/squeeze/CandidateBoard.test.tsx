@@ -32,7 +32,7 @@ describe("总榜 · 在当前阶段停留多久", () => {
 
   it("没有记录的标的不写，更不写 0", () => {
     show();
-    expect(rowOf("SABLE", "OKX")).not.toHaveTextContent(/已 \d|刚进入/);
+    expect(rowOf("PYRE", "OKX")).not.toHaveTextContent(/已 \d|刚进入/);
     expect(within(board()).getByRole("button", { name: "阶段" }).title).toContain("没写时长的，是没有进入时刻的记录");
   });
 

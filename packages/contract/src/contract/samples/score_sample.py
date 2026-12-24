@@ -17,6 +17,13 @@ from contract.samples.score_data import (
     WEIGHTS,
     FactorSeed,
 )
+from contract.samples.score_p6 import (
+    DEV_FROM_MS,
+    DEV_TO_MS,
+    factor_evidence,
+    scorer_evidence,
+    shadow_track,
+)
 from contract.score import (
     MAX_SCORE_HISTORY,
     MAX_TOP_FACTORS,
@@ -42,6 +49,8 @@ _STEP_MS: Final = 4 * _HOUR_MS
 SCORE_AS_OF_MS: Final = GENERATED_MS - GENERATED_MS % _STEP_MS
 """样例时刻（10:00 UTC）之前最近的正式格：08:00 UTC。"""
 _LIVE_DAYS: Final = 42
+_LIVE_SINCE_MS: Final = SCORE_AS_OF_MS - _LIVE_DAYS * _DAY_MS
+_REPLAYED_N: Final = 60
 _TIERS: Final = ((0.67, 1.0), (0.33, 0.5))
 _BANDS: Final[tuple[tuple[int, ScoreBand, str], ...]] = (
     (50, "strong_bull", "强多"),
@@ -97,6 +106,7 @@ def _factor_row(seed: FactorSeed) -> FactorRow:
         points=_points(seed),
         baseline_n=seed.baseline_n,
         seed_share=seed.seed_share,
+        evidence=factor_evidence(seed.id, seed.history, connected=connected),
     )
 
 
@@ -130,11 +140,13 @@ def _live_view(rows: tuple[FactorRow, ...]) -> ScoreView:
         ),
         conflict=ScoreConflict(active=False, reason=None),
         trained=None,
+        evidence=scorer_evidence("scorer_v0_1", trained=None),
     )
 
 
 def _shadow_view(live: ScoreView) -> ScoreView:
     """影子版本：数字是虚构的，只为让前端有「回测定权」一态可渲染。"""
+    trained = TrainedSpan(from_ms=DEV_FROM_MS, to_ms=DEV_TO_MS, run_id="fit-20260701-sample")
     return ScoreView(
         scorer_version="scorer_v1_0",
         config_hash="7b21e4d09c6f",
@@ -148,9 +160,8 @@ def _shadow_view(live: ScoreView) -> ScoreView:
         n_total=11,
         top=live.top[:3],
         conflict=ScoreConflict(active=False, reason=None),
-        trained=TrainedSpan(
-            from_ms=1_640_995_200_000, to_ms=1_782_864_000_000, run_id="fit-20260701-sample"
-        ),
+        trained=trained,
+        evidence=scorer_evidence("scorer_v1_0", trained=trained),
     )
 
 
@@ -163,6 +174,16 @@ def _history(last: int) -> tuple[ScorePoint, ...]:
         score = _round_half_away(last - wave)
         band, _ = _band(score)
         points.append(ScorePoint(ts_ms=SCORE_AS_OF_MS - back * _STEP_MS, score=score, band=band))
+    return tuple(points)
+
+
+def _replayed(live_since_ms: int) -> tuple[ScorePoint, ...]:
+    """上线之前补算的一段，最后一格紧挨着上线那一格。"""
+    points = []
+    for back in range(_REPLAYED_N, 0, -1):
+        score = _round_half_away(8 + 34 * math.sin(back / 11) + 9 * math.sin(back / 4))
+        ts_ms = live_since_ms - back * _STEP_MS
+        points.append(ScorePoint(ts_ms=ts_ms, score=score, band=_band(score)[0]))
     return tuple(points)
 
 
@@ -182,12 +203,13 @@ def build_score_block() -> ScoreBlock:
         raise ValueError("样例评分应当有值")
     history = _history(live.score)
     preview = live.score + 3
+    shadow = _shadow_view(live)
     return ScoreBlock(
         symbol=td.SYMBOL,
         as_of_ms=SCORE_AS_OF_MS,
         factor_set_version=FACTOR_SET_VERSION,
         live=live,
-        shadow=_shadow_view(live),
+        shadow=shadow,
         preview=ScorePreview(
             as_of_ms=GENERATED_MS, score=preview, band=_band(preview)[0], coverage=live.coverage
         ),
@@ -199,8 +221,10 @@ def build_score_block() -> ScoreBlock:
             ic=None,
             hypotheses_tested=None,
             holdout_checked=False,
-            live_since_ms=SCORE_AS_OF_MS - _LIVE_DAYS * _DAY_MS,
+            live_since_ms=_LIVE_SINCE_MS,
             live_days=_LIVE_DAYS,
             notes=_NOTES,
         ),
+        shadow_track=shadow_track(live, shadow, history),
+        replayed=_replayed(_LIVE_SINCE_MS),
     )

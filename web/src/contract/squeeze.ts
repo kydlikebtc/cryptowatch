@@ -11,13 +11,15 @@ import {
   PositiveNumber,
   Score,
   StageCodeSchema,
+  followsOrder,
+  isAscending,
 } from "./primitives.ts";
 import { SqueezeRulesSchema } from "./rules.ts";
-import { WindowStatsSchema } from "./sentinelStats.ts";
+import { SAMPLE_MIN_N, WindowStatsSchema } from "./sentinelStats.ts";
 
 /**
- * squeeze 块（`squeeze-1.1`）。单位约定：*_pct 是百分数（1.5 = 1.5%），*_m 是百万美元，funding_pct 是单期费率百分数。
- * 1.1 新增的键都带默认值，1.0 的快照仍能解析：空数组 / null 表示「旧快照不知道」。
+ * squeeze 块（`squeeze-1.2`）。单位约定：*_pct 是百分数（1.5 = 1.5%），*_m 是百万美元，funding_pct 是单期费率百分数。
+ * 1.1 与 1.2 新增的键都带默认值，旧版的快照仍能解析：空数组 / null 表示「旧快照不知道」。
  */
 
 export const ExchangeCountsSchema = z.object({
@@ -114,6 +116,12 @@ export const SqueezeCandidateSchema = z.object({
   trigger_hits: z.array(TriggerHitSchema).default([]),
   /** 进入当前阶段的时刻；旧快照或没有记录为 null。 */
   stage_entered_ms: EpochMs.nullable().default(null),
+  /** 本轮缺输入、按 0 分计的因子；空数组 = 都有，null = 旧快照不知道。 */
+  missing_factors: z
+    .array(z.enum(FACTOR_KEYS))
+    .refine((v) => followsOrder(v, FACTOR_KEYS), "missing_factors 必须升序且不重复")
+    .nullable()
+    .default(null),
 });
 export type SqueezeCandidate = z.infer<typeof SqueezeCandidateSchema>;
 
@@ -138,14 +146,29 @@ export const DualRowSchema = z.object({
   binance: CandidateBriefSchema,
   okx: CandidateBriefSchema,
   funding_diff_pct: z.number().nullable(),
+  /** 按倍数前缀换算后 (OKX ÷ 币安 − 1) × 100；旧快照为 null。 */
+  price_diff_pct: z.number().nullable().default(null),
 });
 export type DualRow = z.infer<typeof DualRowSchema>;
+
+/** 代号相同、但价差超过阈值所以没有配对的标的：多半不是同一个币。 */
+export const UnpairedRowSchema = z.object({
+  sym: NonEmptyString,
+  binance: CandidateBriefSchema,
+  okx: CandidateBriefSchema,
+  /** 口径同 DualRow.price_diff_pct。 */
+  price_diff_pct: z.number(),
+});
+export type UnpairedRow = z.infer<typeof UnpairedRowSchema>;
 
 export const OutcomeSchema = z.object({
   ret_pct: z.number(),
   mfe_pct: z.number(),
   mae_pct: z.number(),
   filled_ms: EpochMs,
+  /** 同一窗口 BTC 的收益、同所扫描范围内标的的等权收益；取不到或旧快照为 null，不是 0。 */
+  btc_ret_pct: z.number().nullable().default(null),
+  peers_ret_pct: z.number().nullable().default(null),
 });
 export type Outcome = z.infer<typeof OutcomeSchema>;
 
@@ -187,26 +210,79 @@ export const StageStatSchema = z.object({
 });
 export type StageStat = z.infer<typeof StageStatSchema>;
 
-/** 某阶段在一个周期里的事后表现（做多视角，没有同期基准，edge_pct 恒为 null）。 */
-export const StagePerfSchema = z.object({
-  stage_code: StageCodeSchema,
-  period_d: PositiveInt,
-  rule_version: NonEmptyString,
-  /** 信号总数，含还没到期、没回填上的。 */
-  n: PositiveInt,
-  /** 样本不足 30 的窗口只有样本数。 */
-  by_window: z.array(WindowStatsSchema).min(1),
-});
+/** 一个窗口上，信号的平均收益比两种基准各多多少（百分点）。 */
+export const StageEdgeSchema = z
+  .object({
+    window_h: PositiveInt,
+    /** 两种基准都取到的样本数；两个差值都只在这些样本上算。 */
+    n: NonNegInt,
+    vs_btc_pct: z.number().nullable(),
+    vs_peers_pct: z.number().nullable(),
+  })
+  .refine(
+    (v) => v.n >= SAMPLE_MIN_N || (v.vs_btc_pct === null && v.vs_peers_pct === null),
+    `n < ${SAMPLE_MIN_N} 时两个差值必须为 null`,
+  );
+export type StageEdge = z.infer<typeof StageEdgeSchema>;
+
+/** 某阶段在一个周期里的事后表现（做多视角）；与基准的差在 edges 里，by_window 的 edge_pct 恒为 null。 */
+export const StagePerfSchema = z
+  .object({
+    stage_code: StageCodeSchema,
+    period_d: PositiveInt,
+    rule_version: NonEmptyString,
+    /** 信号总数，含还没到期、没回填上的。 */
+    n: PositiveInt,
+    /** 样本不足 30 的窗口只有样本数。 */
+    by_window: z.array(WindowStatsSchema).min(1),
+    /** 比 BTC、比同所多多少，窗口升序；旧快照为空。 */
+    edges: z
+      .array(StageEdgeSchema)
+      .refine((v) => isAscending(v.map((edge) => edge.window_h)), "edges 的窗口必须升序且不重复")
+      .default([]),
+  })
+  .refine(
+    ({ by_window, edges }) => {
+      const filled = new Map(by_window.map((cell) => [cell.window_h, cell.filled]));
+      return edges.every((edge) => edge.n <= (filled.get(edge.window_h) ?? -1));
+    },
+    { error: "edges 的窗口必须在 by_window 里，且 n 不超过同窗口的 filled", path: ["edges"] },
+  );
 export type StagePerf = z.infer<typeof StagePerfSchema>;
 
-export const SqueezeBlockSchema = z.object({
-  run: RunInfoSchema,
-  rules: SqueezeRulesSchema,
-  candidates: z.array(SqueezeCandidateSchema),
-  dual: z.array(DualRowSchema),
-  signals: z.array(SignalRowSchema),
-  stage_stats: z.array(StageStatSchema),
-  /** 阶段 × 周期 × 规则版本；旧快照为空。 */
-  stage_perf: z.array(StagePerfSchema).default([]),
-});
+/** 没配对的标的与已配对的、与规则里的阈值互相对得上。 */
+function checkUnpaired(
+  block: {
+    readonly rules: { readonly dual: { readonly max_price_diff_pct: number | null } };
+    readonly dual: readonly DualRow[];
+    readonly unpaired: readonly UnpairedRow[];
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const fail = (message: string): void => {
+    ctx.addIssue({ code: "custom", message, path: ["unpaired"] });
+  };
+  const gaps = block.unpaired.map((row) => Math.abs(row.price_diff_pct));
+  if (gaps.some((gap, i) => i > 0 && gap > (gaps[i - 1] as number))) fail("unpaired 必须按 |price_diff_pct| 降序");
+  const paired = new Set(block.dual.map((row) => row.sym));
+  if (block.unpaired.some((row) => paired.has(row.sym))) fail("unpaired 的 sym 不得同时出现在 dual 里");
+  const limit = block.rules.dual.max_price_diff_pct;
+  // 后端按原值判定、按舍入值发布：刚超过阈值的一行可能舍入成阈值本身，所以等于也放行。
+  if (limit !== null && gaps.some((gap) => gap < limit)) fail("unpaired 每行的价差不能小于 max_price_diff_pct");
+}
+
+export const SqueezeBlockSchema = z
+  .object({
+    run: RunInfoSchema,
+    rules: SqueezeRulesSchema,
+    candidates: z.array(SqueezeCandidateSchema),
+    dual: z.array(DualRowSchema),
+    signals: z.array(SignalRowSchema),
+    stage_stats: z.array(StageStatSchema),
+    /** 阶段 × 周期 × 规则版本；旧快照为空。 */
+    stage_perf: z.array(StagePerfSchema).default([]),
+    /** 代号相同但价差过大、没有配对的标的，按 |price_diff_pct| 降序；旧快照为空。 */
+    unpaired: z.array(UnpairedRowSchema).default([]),
+  })
+  .superRefine(checkUnpaired);
 export type SqueezeBlock = z.infer<typeof SqueezeBlockSchema>;

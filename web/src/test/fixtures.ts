@@ -32,6 +32,11 @@ export function rawP4Fixture(block: "pivots" | "macro"): unknown {
   return readJson(`tests/fixtures/contract/p4/${block}.envelope.json`);
 }
 
+/** range 的另一份原始夹具（`tests/fixtures/contract/p6/`）：1H 新箱体已成立、上一次破位仍在跟踪。 */
+export function rawP6Fixture(block: "range"): unknown {
+  return readJson(`tests/fixtures/contract/p6/${block}.envelope.json`);
+}
+
 /** 契约包导出的 JSON Schema。 */
 export function jsonSchema(block: BlockName): unknown {
   return readJson(`packages/contract/schema/${block}.envelope.schema.json`);
@@ -53,6 +58,11 @@ export function blockFixture<N extends BlockName>(block: N): EnvelopeByBlock[N] 
 /** 既有块的 P4 可用态夹具（已过 zod）。 */
 export function p4Fixture<N extends "pivots" | "macro">(block: N): EnvelopeByBlock[N] {
   return parseEnvelope(block, rawP4Fixture(block));
+}
+
+/** 同 `rawP6Fixture`，已过 zod。 */
+export function p6Fixture<N extends "range">(block: N): EnvelopeByBlock[N] {
+  return parseEnvelope(block, rawP6Fixture(block));
 }
 
 export function rawPriceTick(): unknown {

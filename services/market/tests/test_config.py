@@ -35,7 +35,7 @@ def test_spec_defaults(clean_env: pytest.MonkeyPatch) -> None:
     assert s.relay_ingest_url == "http://127.0.0.1:8081"
     assert s.relay_ingest_secret.get_secret_value() == SECRET
     assert SECRET not in repr(s)
-    assert s.backfill_days == 63
+    assert s.backfill_days == 98
     assert s.book_depth_pct == 3.0
     assert s.price_push_interval_s == 1.0
     assert s.rules_path is None

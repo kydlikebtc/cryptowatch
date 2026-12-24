@@ -163,8 +163,14 @@ describe("基准表", () => {
     expect(lines.map((line) => line.label)).toEqual(["时点数", "上涨占比", "平均收益", "平均涨跌幅"]);
     expect(lines[0]!.cells.map((c) => c.text)).toEqual(["180", "180", "174", "162"]);
     expect(lines[1]!.cells[2]!.text).toBe("54%");
-    const none = { period: "30d", n: 0, up_share_pct: null, avg_ret_pct: null, avg_abs_ret_pct: null } as const;
+    const blank = { up_share_pct: null, avg_ret_pct: null, avg_abs_ret_pct: null };
+    const none = { source: "live", period: "30d", n: 0, ...blank } as const;
     const empty = { ...block, baseline: block.windows_h.map((window_h) => ({ ...none, window_h })) };
     expect(baselineTable(empty, "30d").map((line) => line.cells[0]!.text)).toEqual(["0", "—", "—", "—"]);
+  });
+
+  it("块里另有回放那段历史的基准时，只取线上的，不混在一起", () => {
+    expect(new Set(block.baseline.filter((row) => row.period === "all").map((row) => row.source)).size).toBe(2);
+    expect(baselineTable(block, "all")[0]!.cells.map((c) => c.text)).toEqual(["378", "378", "372", "360"]);
   });
 });

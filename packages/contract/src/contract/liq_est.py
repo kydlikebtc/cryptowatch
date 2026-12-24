@@ -1,4 +1,4 @@
-"""liq_est 块 payload（P3 规格 9.3，`liq_est-1.0`，cadence 300s）：清算估算带。
+"""liq_est 块 payload（P3 规格 9.3 / P6 规格 1.6，`liq_est-1.1`，cadence 300s）：清算估算带。
 
 **模型估算，不是真实持仓**：把 OI 正增量当作新开仓、按假设的杠杆分布推算强平价并按价位累加。
 强度（`rel`）只在同一张图内可比。未校准（`calibration.status != "calibrated"`）时任何金额都是
@@ -7,11 +7,13 @@ null——本模型强制，前端、梯度条目、哨兵文案都不许自行�
 方向：`side="long"` 是**多头的强平价位**（在现价下方），`side="short"` 是空头的（在上方）。
 数据不足（OI 历史没覆盖窗口、只读市场库不可用）时：`venues_used` 为空、`model_share_pct` 为 null，
 两档的 `bands` / `bins` 为空数组，前端显示「积累中」。
+
+1.1 相对 1.0 的增量是 `LiqCalibration.progress`（校准的积累进度），默认 null。
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Final, Literal, Self, get_args
 
 from pydantic import Field, model_validator
 
@@ -22,12 +24,39 @@ LiqProfileId = Literal["short", "major"]
 """两档参数：short 短线带（窗口 3 天），major 大级别带（窗口 30 天）。"""
 CalibrationStatus = Literal["uncalibrated", "calibrated", "stale"]
 BandStrength = Literal["high", "med"]
+CalibrationGap = Literal["days", "volatile_days", "lift", "spearman", "params", "no_data"]
+"""还没通过校准的原因：天数 / 大波动日 / 命中提升 / 相关系数不够，没有合格的参数，没有数据。"""
 
+CALIBRATION_GAPS: Final[tuple[CalibrationGap, ...]] = get_args(CalibrationGap)
 LIQ_PROFILES: Final[tuple[LiqProfileId, ...]] = ("short", "major")
 MAX_BANDS_PER_SIDE: Final = 5
 MAX_SWEPT: Final = 60
 
 Rel = Annotated[float, Field(ge=0, le=100, description="相对强度 0–100，只在同一张图内可比")]
+
+
+class CalibrationProgress(FrozenModel):
+    """校准的积累进度与还没通过的原因。"""
+
+    days: NonNegFloat = Field(
+        description="已积累的强平数据天数：按实际观测到的时间折算，不是首末两点的跨度"
+    )
+    days_need: Annotated[int, Field(gt=0, strict=True)] = Field(description="规则要求的天数")
+    volatile_days: NonNegInt = Field(description="其中的大波动日数")
+    volatile_days_need: NonNegInt = Field(description="规则要求的大波动日数")
+    last_try_ms: Ms | None = Field(description="最近一次尝试校准的时刻；从未尝试为 null")
+    blocked_by: tuple[CalibrationGap, ...] = Field(
+        description=(
+            "没通过的原因，按 CALIBRATION_GAPS 的顺序、不重复；空表示没有已知的障碍。"
+            "沿用中的校准结果仍有效（status=calibrated）时恒为空，哪怕最近一次重新尝试没通过"
+        )
+    )
+
+    @model_validator(mode="after")
+    def _gaps_ordered(self) -> Self:
+        if self.blocked_by != tuple(g for g in CALIBRATION_GAPS if g in self.blocked_by):
+            raise ValueError(f"blocked_by 必须按固定顺序、不重复: {self.blocked_by}")
+        return self
 
 
 class LiqCalibration(FrozenModel):
@@ -40,6 +69,16 @@ class LiqCalibration(FrozenModel):
     lift: NonNegFloat | None = Field(description="样本外带级命中提升倍数")
     spearman: Annotated[float, Field(ge=-1, le=1)] | None = Field(description="样本外桶级相关系数")
     days: NonNegInt | None = Field(description="参与校准的实际强平数据天数")
+    progress: CalibrationProgress | None = Field(
+        default=None, description="积累进度；旧快照为 null"
+    )
+
+    @model_validator(mode="after")
+    def _nothing_blocks_calibrated(self) -> Self:
+        blocked = self.progress is not None and bool(self.progress.blocked_by)
+        if self.status == "calibrated" and blocked:
+            raise ValueError("status=calibrated 时 blocked_by 必须为空")
+        return self
 
 
 class LeverageWeight(FrozenModel):

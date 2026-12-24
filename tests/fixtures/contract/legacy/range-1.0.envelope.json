@@ -1,0 +1,214 @@
+{
+  "block": "range",
+  "cadence_s": 60,
+  "content_hash": "5bec50423705f9dc44815578023ce3b99d6e3c968ab30fe738210e53f5a7cefe",
+  "generated_ms": 1797674400000,
+  "payload": {
+    "range_1h": {
+      "age_h": null,
+      "breakout": {
+        "age_h": 5.0,
+        "brk_ms": 1797656400000,
+        "brk_px": 97275.0,
+        "dir": 1,
+        "ext_w": 0.66,
+        "failed": false,
+        "in_golden_window": false,
+        "tp1": 97525.0,
+        "tp1_hit": false,
+        "tp2": 97725.0,
+        "tp2_hit": false,
+        "vol_rel": 1.82,
+        "vol_tag": "warm"
+      },
+      "dev_state": null,
+      "duration_stats": {
+        "cur_h": null,
+        "max_h": 47.0,
+        "mean_h": 25.89,
+        "median_h": 24.0,
+        "min_h": 13.0,
+        "n": 9,
+        "verdict": null,
+        "vs_med_pct": null
+      },
+      "high": null,
+      "in_range": false,
+      "low": null,
+      "mid": null,
+      "poc": null,
+      "pos_range_pct": null,
+      "prev_range": {
+        "duration_h": 21.0,
+        "end_ms": 1797656400000,
+        "exit_dir": 1,
+        "high": 97150.0,
+        "low": 96650.0,
+        "mid": 96900.0,
+        "start_ms": 1797580800000,
+        "width_usd": 500.0
+      },
+      "start_ms": null,
+      "vah": null,
+      "val": null,
+      "wait_h": 5.0,
+      "width_atr": null,
+      "width_usd": null
+    },
+    "range_4h": {
+      "age_h": 54.0,
+      "breakout": null,
+      "dev_state": "inside",
+      "duration_stats": {
+        "cur_h": 54.0,
+        "max_h": 76.0,
+        "mean_h": 49.14,
+        "median_h": 44.0,
+        "min_h": 28.0,
+        "n": 7,
+        "verdict": "已超过历史中位数，箱体偏成熟",
+        "vs_med_pct": 22.73
+      },
+      "high": 98600.0,
+      "in_range": true,
+      "low": 95800.0,
+      "mid": 97200.0,
+      "poc": 97350.0,
+      "pos_range_pct": 57.59,
+      "prev_range": {
+        "duration_h": 68.0,
+        "end_ms": 1797278400000,
+        "exit_dir": 1,
+        "high": 94900.0,
+        "low": 92400.0,
+        "mid": 93650.0,
+        "start_ms": 1797033600000,
+        "width_usd": 2500.0
+      },
+      "start_ms": 1797480000000,
+      "vah": 98050.0,
+      "val": 96500.0,
+      "wait_h": null,
+      "width_atr": 2.9787,
+      "width_usd": 2800.0
+    },
+    "rule_version": "structure-rules-v1",
+    "wave": {
+      "boosters": [
+        {
+          "available": true,
+          "id": "F_zperp_24h",
+          "label": "永续净买 24h",
+          "reading": "永续主动买盘高于 30 日常态",
+          "value": 1.24
+        },
+        {
+          "available": true,
+          "id": "F_zperp_7d",
+          "label": "永续净买 7d",
+          "reading": "一周维度温和偏多",
+          "value": 0.61
+        },
+        {
+          "available": true,
+          "id": "F_spot_perp24",
+          "label": "现货减永续 24h",
+          "reading": "现货弱于永续，上行更多靠杠杆推动",
+          "value": -0.48
+        },
+        {
+          "available": true,
+          "id": "O_dvol_pct",
+          "label": "DVOL 一年分位",
+          "reading": "隐含波动率处在近一年偏低区间",
+          "value": 38.0
+        },
+        {
+          "available": true,
+          "id": "V_mkt24h",
+          "label": "三所成交量 24h",
+          "reading": "成交量略高于 30 日均值",
+          "value": 1.17
+        },
+        {
+          "available": false,
+          "id": "E_btc_qqq",
+          "label": "BTC 与纳指联动",
+          "reading": "未接入：暂无已核实的数据源",
+          "value": null
+        }
+      ],
+      "breakout": null,
+      "history": [
+        {
+          "change_pct": 0.42,
+          "dir": 0,
+          "duration_h": 44.0,
+          "end_ms": 1797192000000,
+          "phase_code": "forming",
+          "start_ms": 1797033600000
+        },
+        {
+          "change_pct": 1.31,
+          "dir": 0,
+          "duration_h": 24.0,
+          "end_ms": 1797278400000,
+          "phase_code": "mature",
+          "start_ms": 1797192000000
+        },
+        {
+          "change_pct": 1.12,
+          "dir": 1,
+          "duration_h": 8.0,
+          "end_ms": 1797307200000,
+          "phase_code": "breakout",
+          "start_ms": 1797278400000
+        },
+        {
+          "change_pct": 1.05,
+          "dir": 1,
+          "duration_h": 8.0,
+          "end_ms": 1797336000000,
+          "phase_code": "expansion",
+          "start_ms": 1797307200000
+        },
+        {
+          "change_pct": 0.9,
+          "dir": 1,
+          "duration_h": 32.0,
+          "end_ms": 1797451200000,
+          "phase_code": "target",
+          "start_ms": 1797336000000
+        },
+        {
+          "change_pct": 0.35,
+          "dir": 0,
+          "duration_h": 20.0,
+          "end_ms": 1797638400000,
+          "phase_code": "forming",
+          "start_ms": 1797566400000
+        }
+      ],
+      "phase_duration": {
+        "cur_h": 10.0,
+        "median_h": 26.0,
+        "n": 6
+      },
+      "range": {
+        "brk_dn_px": 95100.0,
+        "brk_up_px": 99300.0,
+        "hi": 98600.0,
+        "lo": 95800.0,
+        "mid": 97200.0
+      },
+      "wave": {
+        "dir": 0,
+        "phase": 2,
+        "phase_code": "mature",
+        "phase_label": "箱体成熟",
+        "tip": "箱龄已过历史中位数，盯住上下破位确认位，放量收盘越线再跟"
+      }
+    }
+  },
+  "schema_version": "range-1.0"
+}

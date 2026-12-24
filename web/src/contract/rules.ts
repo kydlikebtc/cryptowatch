@@ -5,6 +5,7 @@ import {
   NonNegInt,
   NonNegNumber,
   PositiveInt,
+  PositiveNumber,
   Score,
   StageCodeSchema,
 } from "./primitives.ts";
@@ -113,6 +114,8 @@ export const DualRulesSchema = z.object({
   neg_funding_lte_pct: z.number(),
   funding_diff_gte_pct: NonNegNumber,
   tags: z.array(DualTagSchema).length(4),
+  /** squeeze-1.2 新增：两所价差超过它就不配对；null 只为读旧快照。 */
+  max_price_diff_pct: PositiveNumber.nullable().default(null),
 });
 
 export const SignalRulesSchema = z.object({

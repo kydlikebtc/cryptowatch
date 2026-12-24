@@ -1,7 +1,7 @@
 {
   "block": "liq_est",
   "cadence_s": 300,
-  "content_hash": "79acbb1f0b246f0293a88ac93fca625f612974640871922fa17b8a681a58072c",
+  "content_hash": "8ce3504ea008a2cad5095dd12463116d6de94fb2161b78563b049cc4bd36261d",
   "generated_ms": 1797674400000,
   "payload": {
     "as_of_ms": 1797674400000,
@@ -9,6 +9,17 @@
       "as_of_ms": null,
       "days": 3,
       "lift": null,
+      "progress": {
+        "blocked_by": [
+          "days",
+          "volatile_days"
+        ],
+        "days": 3.4,
+        "days_need": 30,
+        "last_try_ms": 1797653100000,
+        "volatile_days": 1,
+        "volatile_days_need": 5
+      },
       "spearman": null,
       "status": "uncalibrated"
     },
@@ -721,5 +732,5 @@
       "okx"
     ]
   },
-  "schema_version": "liq_est-1.0"
+  "schema_version": "liq_est-1.1"
 }

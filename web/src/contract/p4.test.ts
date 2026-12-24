@@ -89,7 +89,7 @@ describe("P4 新块 · 严格性", () => {
     for (const [i, mutate] of bad.entries()) expect(acceptsAfter("score", mutate), `第 ${i} 个`).toBe(false);
     const insufficient = (p: Json): void => {
       Object.assign(live(p), { score: null, band: null, band_label: "数据不足" });
-      Object.assign(p, { shadow: null, preview: null, history: [], range_30d: null });
+      Object.assign(p, { shadow: null, preview: null, history: [], range_30d: null, shadow_track: null });
     };
     expect(acceptsAfter("score", insufficient)).toBe(true);
   });
