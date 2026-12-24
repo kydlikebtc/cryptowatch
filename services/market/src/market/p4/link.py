@@ -7,17 +7,23 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Mapping
+from dataclasses import replace
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from common.logging import get_logger
 from contract.macro import MacroEvent
 from market.p4.hooks import CycleCtx, P4Runtime
 from netkit import SourceHealth
 
 if TYPE_CHECKING:  # 只用来标注；运行时导入会与 market.runtime 成环
     from market.runtime.p2.pipeline import P2Result
+    from market.runtime.p2.service import P2Service
 
 __all__ = ["P4Link"]
+
+_log = get_logger(__name__)
 
 
 class P4Link:
@@ -26,6 +32,15 @@ class P4Link:
     def __init__(self, runtime: P4Runtime | None = None) -> None:
         self._runtime = runtime
         self._cadences: Mapping[str, int] = MappingProxyType({})
+
+    def follow(self, p2: P2Service | None) -> None:
+        """启动时调用一次：P2 停机补算走过的整点交给 P4 补格；没接 P4 或没接 P2 时什么都不做。"""
+        box = None if self._runtime is None else self._runtime.grid_box
+        if box is None or p2 is None:
+            return
+        listener = partial(box.take, dvol_stale_ms=p2.dvol_stale_ms)
+        p2.bootstrap = replace(p2.bootstrap, on_hour=listener)
+        _log.info("p4_follows_p2_restore", dvol_stale_ms=p2.dvol_stale_ms)
 
     async def alongside[T](self, collecting: Awaitable[T], now_ms: int) -> T:
         """与 P1 / P2 的采集并行地跑 P4 采集；返回前者的结果，前者的异常照常抛出。"""

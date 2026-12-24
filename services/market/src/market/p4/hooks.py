@@ -31,6 +31,7 @@ from market.p4.api import (
 )
 from market.p4.macro_watch import MacroWatch
 from market.p4.scheduler import SourceScheduler
+from market.p4.structure_fill import GridBox
 from netkit import SourceHealth
 from quant.series import SeriesReader
 
@@ -94,6 +95,7 @@ class P4Runtime:
         make_deps: Callable[[int], P4Deps],
         monotonic: Callable[[], float] = time.monotonic,
         macro_watch: MacroWatch | None = None,
+        grid_box: GridBox | None = None,
     ) -> None:
         """
         Args:
@@ -101,7 +103,9 @@ class P4Runtime:
             jobs: 按固定顺序登记的任务。
             make_deps: 本轮时刻 → 任务依赖；每轮调用一次，读取器因此每轮是新的一份快照。
             macro_watch: 记住日历事件的地方（宏观哨兵用）；None 表示不记。
+            grid_box: 结构序列的补格信箱；P2 的停机补算往里放（见 `P4Link.follow`）。
         """
+        self.grid_box = grid_box
         self._scheduler = scheduler
         self._feeds = tuple(feeds)
         self._jobs = tuple(jobs)

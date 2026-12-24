@@ -10,17 +10,16 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from contract import SentinelEvent
-from market.domain import Venue
 from market.p4.structure_points import (
-    BOOSTER_IDS_FED,
     GridInputs,
     SeriesKey,
-    booster_series,
+    fed_series,
+    frame_inputs,
     structure_points,
 )
 from market.rules.structure_model import StructureRules
 from market.runtime.p2.events import MemoryEventLog
-from market.runtime.p2.frames import MINUTE_MS, Frame
+from market.runtime.p2.frames import Frame
 from market.runtime.p2.runner import RoundResult, Runner
 from market.runtime.p2.snapshot import NO_EXTRAS
 from market.runtime.p2.states import P2States, init_states
@@ -86,8 +85,7 @@ class RowTaker:
     _fed: tuple[SeriesKey, ...] = ()
 
     def __post_init__(self) -> None:
-        used = (booster_series(booster, self.rules) for booster in BOOSTER_IDS_FED)
-        self._fed = tuple(sorted(frozenset().union(*used)))
+        self._fed = fed_series(self.rules)
 
     def _pivots(self, states: P2States) -> Iterator[PivotLine]:
         """状态里新出现的已确认拐点。取状态而不取块：块里每级只有最近 5 枚。"""
@@ -107,18 +105,7 @@ class RowTaker:
 
     def grid_inputs(self, frame: Frame) -> GridInputs:
         """整点上抽取 `p2.*` 还需要的量，口径同线上的 `structure_feed`。"""
-        lagging = frozenset(
-            (venue, market)
-            for venue, market in self._fed
-            if not (bars := frame.bars(venue, market, "1h")) or bars[-1].close_ms != frame.now_ms
-        )
-        tolerance_ms = round(self.rules.traps.oi_tolerance_min * MINUTE_MS)
-        oi: dict[Venue, float] = {}
-        for venue in self.rules.traps.venues:
-            snaps = frame.oi(venue)
-            if snaps and frame.now_ms - snaps[-1].ts_ms <= tolerance_ms:
-                oi[venue] = snaps[-1].oi_base
-        return GridInputs(frame.price, oi, lagging)
+        return frame_inputs(frame, self.rules, self._fed)
 
     def _metrics(self, frame: Frame, result: RoundResult) -> tuple[MetricLine, ...]:
         """整点那一步的 `p2.*`；主序列这一小时没有 K 线时整格不写（线上也会放弃这一格）。"""

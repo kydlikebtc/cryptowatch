@@ -1,7 +1,8 @@
 """币安 REST 采集器：现货 + U 本位（场所 "binance"）。端点依据见 README_rest.md。
 
 能力：1m K 线（现货 / 永续，含主动买入量；另有永续标记价 K 线，基差历史用）、1h / 4h / 1d K 线、
-永续 OI、资金费率、标记价 / 指数价 / 最新价 / 现货价、现货订单簿。币本位见 `binance_coinm_rest.py`。
+永续 OI（含历史）、资金费率、标记价 / 指数价 / 最新价 / 现货价、现货订单簿。
+币本位见 `binance_coinm_rest.py`。
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from typing import Any, Final
 
 from market.collectors.cex import binance_parse_rest as bp
 from market.collectors.cex.common_rest import RestBase, as_mapping, build_book
+from market.collectors.cex.oi_history_rest import OiQuery
 from market.domain import (
     Bar1m,
     BarHtf,
@@ -22,6 +24,7 @@ from market.domain import (
     PriceSnap,
     Venue,
 )
+from market.ports_p5 import OiPeriod
 from netkit import Params, ResponseFormatError
 
 __all__ = ["GROUP_FAPI", "GROUP_SPOT", "BinanceRestCollector"]
@@ -46,10 +49,11 @@ _W_SPOT_KLINES: Final = 2
 _W_SPOT_TICKER: Final = 2
 _W_FAPI_SINGLE: Final = 1
 _W_FAPI_FUNDING_INFO: Final = 1  # 官方权重 0（另有 500 次 / 5 分钟 / IP），这里按一次请求计。
+_W_FAPI_OI_HISTORY: Final = 1  # 官方权重 0（另有 1000 次 / 5 分钟 / IP），同上。
 
 
 class BinanceRestCollector(RestBase):
-    """实现 1m / 高周期 K 线、OI、资金费率、价格、现货订单簿六种能力协议。"""
+    """实现 1m / 高周期 K 线、OI 及其历史、资金费率、价格、现货订单簿七种能力协议。"""
 
     venue: Venue = "binance"
     kline_markets: frozenset[MarketKind] = frozenset({"spot", "perp", "mark"})
@@ -115,6 +119,26 @@ class BinanceRestCollector(RestBase):
         )
         self._log.debug("oi_fetched", symbol=symbol, oi_base=snap.oi_base, oi_usd=snap.oi_usd)
         return snap
+
+    async def fetch_oi_history(
+        self, symbol: str, start_ms: int, end_ms: int, period: OiPeriod
+    ) -> list[OiSnap]:
+        page = self._opt.binance_oi_page
+        oldest_ms = self._clock.now_ms() - self._opt.binance_oi_history_ms
+
+        async def fetch_window(lower: int, upper: int) -> list[OiSnap]:
+            params: Params = {
+                "symbol": self._pair(symbol),
+                "period": period,
+                "startTime": lower,
+                "endTime": upper - 1,
+                "limit": page,
+            }
+            body = await self._fapi("/futures/data/openInterestHist", params, _W_FAPI_OI_HISTORY)
+            return bp.parse_oi_history(body, symbol)
+
+        query = OiQuery(start_ms, end_ms, period, page, oldest_ms)
+        return await self._oi_history(symbol, query, fetch_window)
 
     async def fetch_funding(self, symbol: str) -> FundingSnap:
         pair = self._pair(symbol)

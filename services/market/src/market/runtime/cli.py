@@ -1,7 +1,7 @@
 """命令行入口（P1 规格第 1、2 节）。
 
 - `run`：常驻。每 `MARKET_INTERVAL_S` 一轮采集 / 计算 / 发布；成交流与价格流常驻；
-  启动时在后台回补缺的 1m K 线，之后周期性重跑（没补齐时进 `data_health`）。
+  启动时在后台回补缺的 1m K 线与未平仓量历史，之后周期性重跑（没补齐时进 `data_health`）。
   SIGTERM / SIGINT 时停流、落库、退出码 0。
 - `once`：跑一轮即退。
 - `replay --fixtures <dir> [--age-s N] [--keep-times] [--prices N] [--price-interval-s S]`：
@@ -32,11 +32,12 @@ from market.config import ConfigError, Settings, load_settings
 from market.p4.wiring import P4Inputs, P4Link, connect_p4
 from market.rules import MarketRules, RulesError, load_rules
 from market.rules.macro_sentinels import combined_cfg
-from market.runtime.backfill import BackfillKeeper, run_backfill
+from market.runtime.backfill import BackfillKeeper, GapMemory, run_backfill
 from market.runtime.cli_p2 import P2_COMMANDS, add_p2_commands, run_p2_command
 from market.runtime.cycle import Service
 from market.runtime.history_replay import HistoryReplayError
 from market.runtime.notify_ops import NotifyRunner, undelivered_events
+from market.runtime.oi_seed import OiSeeder
 from market.runtime.price import PricePump
 from market.runtime.replay import ReplayError, ReplayPlan
 from market.runtime.replay import replay as run_replay
@@ -176,6 +177,7 @@ class _Runtime:
             submit=None if self.notify is None else self.notify.submit,
         )  # fmt: skip
         service.p4 = self.p4
+        self.p4.follow(service.p2)
         return service
 
 
@@ -215,13 +217,15 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
     settings, sources, tuning = rt.settings, rt.sources, rt.tuning
     pump = build_price_pump(settings, sources, rt.publisher, rt.clock, tuning)
     service = rt.service(sources, pump)
+    gaps = GapMemory()
     keeper = BackfillKeeper(
         lambda: run_backfill(
             sources.rest, rt.store, settings.symbol, days=settings.backfill_days,
-            clock=rt.clock, tuning=tuning, stop=stop,
+            clock=rt.clock, tuning=tuning, stop=stop, gaps=gaps,
         ),
         rt.clock,
         interval_s=tuning.backfill_interval_s,
+        oi_history=OiSeeder(sources.rest, rt.store, settings.symbol, rt.clock, tuning).run,
     )  # fmt: skip
     notify_health = (lambda: ()) if rt.notify is None else rt.notify.health
     service.extra_health = lambda: (*pump.health(), *keeper.health(), *notify_health())

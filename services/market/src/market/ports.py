@@ -17,6 +17,8 @@
 币安的主动买卖量由 K 线自带，不需要成交流（`TradeStream`）；实时价流即 `PriceStream`。
 另有三个专用协议：hyperliquid 实现 `HlCollector`（一次请求拿到 OI / 费率 / 价格），
 deribit 实现 `OptionsCollector`，defillama 实现 `MacroCollector`。
+币安、币安币本位、Bybit、OKX 另实现 `OiHistorySource`（P5 新增，定义在 `market.ports_p5`；
+hyperliquid 没有历史接口，不实现）。
 
 P2 新增：币安、Bybit 的强平流实现 `LiqStream`；deribit 另实现 `DvolHistorySource`（核实不了历史
 接口就不实现，助推因子 `O_dvol_pct` 相应为 `available=false`）；币安的 `KlinesHtfSource` 扩到 "1w"。
@@ -56,6 +58,7 @@ from market.domain import (
     Venue,
 )
 from market.ports_p2 import DvolHistorySource, LiqStream, P2Store
+from market.ports_p5 import OiHistorySource
 
 __all__ = [
     "BookSource",
@@ -67,6 +70,7 @@ __all__ = [
     "KlinesHtfSource",
     "LiqStream",
     "MacroCollector",
+    "OiHistorySource",
     "OiSource",
     "OptionsCollector",
     "P2Store",

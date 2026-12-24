@@ -350,3 +350,33 @@ async def test_serve_with_injected_collectors_builds_p4_without_any_network_sour
     assert inputs.rest is None
     assert inputs.structure is not None
     assert len(closed) == 1
+
+
+async def test_hours_missed_while_the_process_was_down_are_filled_before_the_panel(
+    stage: Stage, clean_env: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """停机从 10:00 到 13:10：11 / 12 / 13 点的 `p2.*` 都补上，随后才算 12 点与 13 点的面板。"""
+    clean_env.setenv("MARKET_DB_URL", f"sqlite:///{tmp_path / 'market.db'}")
+    settings = Settings()
+    back_ms = NOW_MS + 3 * HOUR + 10 * MIN
+    with closing(open_repo(settings.db_url)) as store:
+        seed_bars(store, (back_ms - T0) // MIN)
+    for now_ms in (NOW_MS, back_ms):
+        caplog.clear()
+        clock = ManualClock(now_ms)
+        with caplog.at_level("INFO"):
+            code = await asyncio.wait_for(
+                cli.serve(settings, forever=False, clock=clock, sources=full_sources(clock)), 60
+            )
+        assert code == cli.EXIT_OK
+    ten = NOW_MS // HOUR * HOUR
+    hours = [ten + n * HOUR for n in (1, 2, 3)]
+    with closing(open_repo(settings.db_url)) as store:
+        series = p2_series(store)
+        p4 = P4Store(store._db, "BTC")
+        rows = {ts_ms: p4.factor_row(ts_ms) for ts_ms in hours}
+    assert [point.ts_ms for point in series["p2.range4h.in_range"]][-3:] == hours
+    assert [bool(rows[ts_ms]) for ts_ms in hours] == [False, True, True]  # 面板只算正式格与当前
+    said = [record.getMessage() for record in caplog.records]
+    assert said.index("structure_feed_filled") < said.index("panel_stored")
+    assert "structure_feed_gap" not in said

@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from contract import samples
 from market.p4.api import CycleCtx, P4Outputs
 from market.p4.link import P4Link
+from market.runtime.p2.bootstrap import Bootstrap
 from market.runtime.p2.pipeline import P2Result
+from market.runtime.tuning import Tuning
 from netkit import SourceHealth
 
 from .helpers import T0
@@ -27,6 +30,7 @@ class SpyRuntime:
         self.ctx: CycleCtx | None = None
         self.thread: int | None = None
         self.log: list[object] = []
+        self.grid_box: Any = None
 
     async def collect(self, now_ms: int) -> None:
         self.log.append(("collect", now_ms))
@@ -113,3 +117,29 @@ async def test_the_rest_is_forwarded() -> None:
     await p4.aclose()
     assert spy.log == [("published", False), "closed"]
     assert p4.health() == (HEALTH,)
+
+
+# ---------------------------------------------------------------- 停机补格
+def p2_service() -> Any:
+    """只有补格要用到的那几样。"""
+    bootstrap = Bootstrap(cast(Any, "runner"), cast(Any, "store"), Tuning())
+    return SimpleNamespace(bootstrap=bootstrap, dvol_stale_ms=900_000)
+
+
+def test_the_hours_of_an_outage_go_into_the_grid_box() -> None:
+    taken: list[tuple[Any, ...]] = []
+    box = SimpleNamespace(take=lambda *args, **kwargs: taken.append((*args, kwargs)))
+    spy = SpyRuntime()
+    spy.grid_box = box
+    p2 = p2_service()
+    link(spy).follow(p2)
+    assert p2.bootstrap.on_hour is not None
+    p2.bootstrap.on_hour("frame", "out")
+    assert taken == [("frame", "out", {"dvol_stale_ms": 900_000})]
+
+
+def test_nothing_listens_without_a_runtime_or_without_p2() -> None:
+    p2 = p2_service()
+    P4Link().follow(p2)
+    assert p2.bootstrap.on_hour is None
+    link(SpyRuntime()).follow(None)

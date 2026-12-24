@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
+from typing import Any
 
 import pytest
+from sqlalchemy import text
 
-from market.runtime.backfill import BackfillKeeper, BackfillReport, chunk_windows, run_backfill
+from market.domain import Bar1m, MarketKind
+from market.runtime.backfill import (
+    BackfillKeeper,
+    BackfillReport,
+    GapMemory,
+    chunk_windows,
+    run_backfill,
+)
 from market.runtime.testing import FakeFullVenue, FakeOiVenue, FakePerpVenue, ManualClock
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS, Tuning, floor_minute
 from market.storage import StorageError
@@ -15,6 +25,31 @@ from market.storage.repo import MarketRepo
 
 TUNING = Tuning(backfill_chunk_min=360, backfill_max_failures=2)
 CHUNK = 360 * MINUTE_MS
+
+
+def _dig(repo: MarketRepo, lo: int, hi: int) -> None:
+    """从库里挖掉 `[lo, hi)` 的 1m 条。"""
+    with repo._db._engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM bars_1m WHERE open_ms >= :lo AND open_ms < :hi"),
+            {"lo": lo, "hi": hi},
+        )
+
+
+def _logged(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]]:
+    return [r.ctx for r in caplog.records if r.getMessage() == event]  # type: ignore[attr-defined]
+
+
+class GappyVenue(FakePerpVenue):
+    """交易所自己就缺一段 K 线：无论拉几次，`gap` 里的分钟都不给。"""
+
+    gap: Sequence[int] = ()
+
+    async def fetch_klines_1m(
+        self, market: MarketKind, symbol: str, start_ms: int, end_ms: int
+    ) -> list[Bar1m]:
+        bars = await super().fetch_klines_1m(market, symbol, start_ms, end_ms)
+        return [bar for bar in bars if bar.open_ms not in self.gap]
 
 
 def test_chunk_windows_are_aligned_and_newest_first() -> None:
@@ -40,7 +75,7 @@ async def test_backfill_fills_every_kline_series(
     assert report.bars == 3 * 1440
     for venue, market in (("binance", "spot"), ("binance", "perp"), ("bybit", "perp")):
         assert repo.count_bars_1m(venue, market, "BTC", end - DAY_MS, end) == 1440  # type: ignore[arg-type]
-    progress = [r.ctx for r in caplog.records if r.getMessage() == "backfill_progress"]  # type: ignore[attr-defined]
+    progress = _logged(caplog, "backfill_progress")
     assert len(progress) == report.chunks == 15  # 每个序列 5 片（首尾两片不满）
     assert progress[4]["pct"] == 100.0
     assert progress[0]["done"] == 1
@@ -62,13 +97,7 @@ async def test_rerun_skips_complete_chunks_and_only_fills_the_hole(
 
     end = floor_minute(clock.now_ms())
     hole_start = (end - 10 * HOUR_MS) // CHUNK * CHUNK
-    with repo._db._engine.begin() as conn:  # 人为挖一个洞
-        from sqlalchemy import text
-
-        conn.execute(
-            text("DELETE FROM bars_1m WHERE open_ms >= :lo AND open_ms < :hi"),
-            {"lo": hole_start + 5 * MINUTE_MS, "hi": hole_start + 9 * MINUTE_MS},
-        )
+    _dig(repo, hole_start + 5 * MINUTE_MS, hole_start + 9 * MINUTE_MS)
     patched = await run_backfill([bybit], repo, "BTC", days=1, clock=clock, tuning=TUNING)
     assert patched.fetched == 1
     assert patched.complete
@@ -163,6 +192,134 @@ async def test_storage_write_failure_is_a_failed_chunk_too(
     assert report.fetched == 0
 
 
+# ---------------------------------------------------------------- 源头就缺的分片
+def _hole(clock: ManualClock, chunks_back: int, minutes: int = 3) -> range:
+    """往回数第 `chunks_back` 个整片开头第 10 分钟起的一小段。"""
+    start = clock.now_ms() // CHUNK * CHUNK - chunks_back * CHUNK + 10 * MINUTE_MS
+    return range(start, start + minutes * MINUTE_MS, MINUTE_MS)
+
+
+async def test_complete_chunks_are_skipped_without_a_log_line_each(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    bybit = FakePerpVenue("bybit", clock)
+    await run_backfill([bybit], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+    hole = _hole(clock, 2)
+    _dig(repo, hole[0], hole[-1] + MINUTE_MS)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
+        report = await run_backfill([bybit], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+    assert (report.skipped, report.fetched) == (4, 1)
+    assert [line["done"] for line in _logged(caplog, "backfill_progress")] == [3]
+    (done,) = _logged(caplog, "backfill_done")
+    assert (done["skipped"], done["fetched"]) == (4, 1)
+
+
+async def test_a_chunk_the_exchange_cannot_complete_is_left_alone_for_a_day(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    okx = GappyVenue("okx", clock)
+    okx.gap = _hole(clock, 2)
+    gaps = GapMemory()
+
+    async def again() -> BackfillReport:
+        okx.calls.clear()
+        return await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=TUNING, gaps=gaps)
+
+    with caplog.at_level(logging.INFO):
+        first = await again()
+    assert first.complete, "源头没有的 K 线不算失败，健康里不该一直挂着"
+    assert (first.fetched, first.incomplete, first.deferred) == (5, 1, 0)
+    (noted,) = _logged(caplog, "backfill_chunk_incomplete")
+    assert (noted["venue"], noted["missing"]) == ("okx", 3)
+
+    clock.advance(HOUR_MS)
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        second = await again()
+    lo = okx.gap[0] // CHUNK * CHUNK
+    asked = [call[2] for call in okx.called("fetch_klines_1m")]
+    assert lo not in asked
+    assert (second.incomplete, second.deferred) == (0, 1)
+    (done,) = _logged(caplog, "backfill_done")
+    assert (done["incomplete"], done["deferred"], done["complete"]) == (0, 1, True)
+
+
+async def test_the_day_is_counted_from_the_fetch_and_then_tried_again(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    okx = GappyVenue("okx", clock)
+    okx.gap = _hole(clock, 2)
+    lo = okx.gap[0] // CHUNK * CHUNK
+    gaps = GapMemory()
+
+    async def asked() -> list[object]:
+        okx.calls.clear()
+        await run_backfill([okx], repo, "BTC", days=3, clock=clock, tuning=TUNING, gaps=gaps)
+        return [call[2] for call in okx.called("fetch_klines_1m")]
+
+    assert lo in await asked()
+    clock.advance(DAY_MS - 1)
+    assert lo not in await asked()
+    clock.advance(1)
+    assert lo in await asked()
+    clock.advance(HOUR_MS)
+    assert lo not in await asked(), "重拉后仍不齐：重新计时"
+
+
+async def test_new_holes_in_a_known_gap_chunk_are_fetched_at_once(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    """记住的是「缺几根」：同一片又多缺了几根（不是源头的问题）就不能再等一天。"""
+    okx = GappyVenue("okx", clock)
+    okx.gap = _hole(clock, 2)
+    gaps = GapMemory()
+    await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=TUNING, gaps=gaps)
+    _dig(repo, okx.gap[-1] + 5 * MINUTE_MS, okx.gap[-1] + 6 * MINUTE_MS)
+    okx.calls.clear()
+    report = await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=TUNING, gaps=gaps)
+    assert (report.fetched, report.incomplete, report.deferred) == (1, 1, 0)
+
+
+async def test_the_chunk_holding_the_present_is_always_retried(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    okx = GappyVenue("okx", clock)
+    okx.gap = (floor_minute(clock.now_ms()) - MINUTE_MS,)  # 最近一根交易所还没给出来
+    gaps = GapMemory()
+    first = await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=TUNING, gaps=gaps)
+    assert (first.incomplete, first.deferred) == (0, 0)
+    okx.gap = ()
+    second = await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=TUNING, gaps=gaps)
+    assert (second.fetched, second.skipped, second.deferred) == (1, 4, 0)
+
+
+async def test_the_moving_left_edge_does_not_forget_a_known_gap(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    """最老那一片的左端跟着现在走：每小时窗口都变一点，但缺的还是同几根。"""
+    okx = GappyVenue("okx", clock)
+    end = floor_minute(clock.now_ms())
+    okx.gap = range(end - 20 * HOUR_MS, end - 20 * HOUR_MS + 3 * MINUTE_MS, MINUTE_MS)
+    tuning = Tuning(backfill_chunk_min=1440)
+    gaps = GapMemory()
+    await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=tuning, gaps=gaps)
+    clock.advance(HOUR_MS)
+    okx.calls.clear()
+    report = await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=tuning, gaps=gaps)
+    assert report.deferred == 1
+    assert [call[3] for call in okx.called("fetch_klines_1m")] == [floor_minute(clock.now_ms())]
+
+
+async def test_without_a_memory_every_run_tries_again(repo: MarketRepo, clock: ManualClock) -> None:
+    """手工执行的 `backfill` 命令就是要「现在再试一次」。"""
+    okx = GappyVenue("okx", clock)
+    okx.gap = _hole(clock, 2)
+    for _ in range(2):
+        report = await run_backfill([okx], repo, "BTC", days=1, clock=clock, tuning=TUNING)
+        assert (report.incomplete, report.deferred) == (1, 0)
+
+
 async def test_keeper_reruns_periodically_and_reports_unfinished_backfill_in_health(
     clock: ManualClock,
 ) -> None:
@@ -247,3 +404,75 @@ async def test_keeper_knows_when_its_first_pass_is_over(clock: ManualClock) -> N
     await keeper.run_once()
     seen.append(keeper.first_pass_done)
     assert seen == [False, True, True]
+
+
+# ---------------------------------------------------------------- 未平仓量历史接在 K 线之后
+async def test_oi_history_is_part_of_every_pass_and_shows_in_health(clock: ManualClock) -> None:
+    order: list[str] = []
+    failed: list[tuple[str, ...]] = [("bybit", "okx"), ()]
+
+    async def bars() -> BackfillReport:
+        order.append("bars")
+        return BackfillReport()
+
+    async def oi() -> tuple[str, ...]:
+        order.append("oi")
+        assert not keeper.first_pass_done or len(order) > 2, "两样都补完才算第一遍跑完"
+        return failed.pop(0)
+
+    keeper = BackfillKeeper(bars, clock, interval_s=1, oi_history=oi)
+    await keeper.run_once()
+    assert keeper.first_pass_done
+    (health,) = keeper.health()
+    assert health.error == "未平仓量历史没补上：bybit、okx，稍后自动重试"
+    await keeper.run_once()
+    assert keeper.health() == ()
+    assert order == ["bars", "oi", "bars", "oi"]
+
+
+async def test_oi_history_runs_even_when_the_bars_failed(clock: ManualClock) -> None:
+    async def bars() -> BackfillReport:
+        raise StorageError("boom")
+
+    async def oi() -> tuple[str, ...]:
+        return ("okx",)
+
+    keeper = BackfillKeeper(bars, clock, interval_s=1, oi_history=oi)
+    await keeper.run_once()
+    (health,) = keeper.health()
+    assert health.error == ("回补异常中止：StorageError；未平仓量历史没补上：okx，稍后自动重试")
+
+
+async def test_an_oi_history_crash_does_not_kill_the_keeper(clock: ManualClock) -> None:
+    async def bars() -> BackfillReport:
+        return BackfillReport()
+
+    async def oi() -> tuple[str, ...]:
+        raise RuntimeError("没料到")
+
+    keeper = BackfillKeeper(bars, clock, interval_s=1, oi_history=oi)
+    await keeper.run_once()
+    assert keeper.first_pass_done
+    (health,) = keeper.health()
+    assert health.error == "未平仓量历史回补异常中止：RuntimeError，稍后自动重试"
+
+
+async def test_an_interrupted_pass_skips_oi_history_and_keeps_the_last_verdict(
+    clock: ManualClock,
+) -> None:
+    reports = [BackfillReport(failed=1), BackfillReport(stopped=True)]
+    calls = 0
+
+    async def bars() -> BackfillReport:
+        return reports.pop(0)
+
+    async def oi() -> tuple[str, ...]:
+        nonlocal calls
+        calls += 1
+        return ()
+
+    keeper = BackfillKeeper(bars, clock, interval_s=1, oi_history=oi)
+    await keeper.run_once()
+    await keeper.run_once()
+    assert calls == 1, "正在停机：不再发起新的请求"
+    assert keeper.health(), "被打断的一遍说明不了什么，保留上一遍的结论"

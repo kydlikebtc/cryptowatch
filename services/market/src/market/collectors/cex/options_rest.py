@@ -27,10 +27,17 @@ class CexRestOptions:
         binance_*_weight_per_token: 一个限流令牌折合多少币安权重。限流器按「请求当量 / 秒」计
             （`Settings.limit_for("binance")`），请求消耗 = 权重 ÷ 该值；取值保证
             `rps × 60 × 该值` 不超过官方每分钟权重上限的一半（现货 6000、合约 2400）。
+        binance_oi_page: 币安持仓量历史每页点数（官方上限 500）。
+        binance_oi_history_ms: 币安持仓量历史只留 30 天，起点更早则整个请求被拒（-1130）；
+            这里少取 15 分钟，免得一边翻页一边越界。
         bybit_kline_page: Bybit K 线每页根数（官方上限 1000）。
+        bybit_oi_page: Bybit 持仓量历史每页点数（官方上限 200）。
         bybit_retryable_codes: Bybit HTTP 200 但需要稍后重试的业务码
             （10000 = 服务端超时，10006 = 触发频率限制，10016 = 服务内部错误）。
         okx_candle_page: OKX `history-candles` 每页根数（官方上限 100）。
+        okx_oi_page: OKX 持仓量历史每页点数（官方上限 100）。
+        okx_oi_settle_ms: OKX 持仓量历史的一行在周期结束后多久才算定稿（实测约滞后两分钟）。
+        okx_oi_cost: OKX 持仓量历史一次请求消耗的令牌数：该接口限 10 次 / 2 秒，比其它接口严一倍。
         okx_retryable_codes: OKX HTTP 200 但需要稍后重试的业务码（50011 = 限流）。
         coinbase_candle_page: Coinbase K 线每次请求的最大根数（官方上限 300，超出整个请求被拒）。
         coinbase_book_level: Coinbase 订单簿层级（2 = 按价位聚合的完整订单簿）。
@@ -53,9 +60,15 @@ class CexRestOptions:
     binance_spot_weight_per_token: float = 5.0
     binance_fapi_weight_per_token: float = 2.0
     binance_dapi_weight_per_token: float = 2.0
+    binance_oi_page: int = 500
+    binance_oi_history_ms: int = 30 * 86_400_000 - 900_000
     bybit_kline_page: int = 1000
+    bybit_oi_page: int = 200
     bybit_retryable_codes: tuple[str, ...] = ("10000", "10006", "10016")
     okx_candle_page: int = 100
+    okx_oi_page: int = 100
+    okx_oi_settle_ms: int = 180_000
+    okx_oi_cost: float = 2.0
     okx_retryable_codes: tuple[str, ...] = ("50011",)
     coinbase_candle_page: int = 300
     coinbase_book_level: int = 2
@@ -70,15 +83,20 @@ class CexRestOptions:
             "binance_spot_weight_per_token": self.binance_spot_weight_per_token,
             "binance_fapi_weight_per_token": self.binance_fapi_weight_per_token,
             "binance_dapi_weight_per_token": self.binance_dapi_weight_per_token,
+            "binance_oi_page": self.binance_oi_page,
+            "binance_oi_history_ms": self.binance_oi_history_ms,
             "bybit_kline_page": self.bybit_kline_page,
+            "bybit_oi_page": self.bybit_oi_page,
             "okx_candle_page": self.okx_candle_page,
+            "okx_oi_page": self.okx_oi_page,
+            "okx_oi_cost": self.okx_oi_cost,
             "coinbase_candle_page": self.coinbase_candle_page,
         }
         bad = sorted(name for name, value in positives.items() if value <= 0)
         if bad:
             raise ValueError(f"以下参数必须为正数: {', '.join(bad)}")
-        if self.kline_close_grace_ms < 0:
-            raise ValueError("kline_close_grace_ms 不能为负")
+        if min(self.kline_close_grace_ms, self.okx_oi_settle_ms) < 0:
+            raise ValueError("kline_close_grace_ms 与 okx_oi_settle_ms 不能为负")
 
 
 DEFAULT_REST_OPTIONS = CexRestOptions()

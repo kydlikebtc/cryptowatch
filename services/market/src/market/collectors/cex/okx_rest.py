@@ -1,12 +1,14 @@
 """OKX REST 采集器（V5，USDT 本位永续）。端点依据见 README_rest.md。
 
-能力：永续 1m K 线（不含主动买卖量）、OI（张数按面值折成币数量）、资金费率、
+能力：永续 1m K 线（不含主动买卖量）、OI（张数按面值折成币数量，含历史）、资金费率、
 标记价 / 指数价 / 最新价 / 现货价。
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Final
 
 from common.clock import Clock
@@ -19,8 +21,10 @@ from market.collectors.cex.common_rest import (
     to_float,
     to_int,
 )
+from market.collectors.cex.oi_history_rest import OiQuery
 from market.collectors.cex.options_rest import CexRestOptions
 from market.domain import Bar1m, FundingSnap, MarketKind, OiSnap, PriceSnap, Venue
+from market.ports_p5 import OI_PERIOD_MS, OiPeriod
 from netkit import (
     DEFAULT_GROUP,
     ExchangeApiError,
@@ -37,6 +41,8 @@ _INST_SWAP: Final = "SWAP"
 _BAR_1M: Final = "1m"
 _P_CANDLES: Final = "/api/v5/market/history-candles"
 _P_OI: Final = "/api/v5/public/open-interest"
+_P_OI_HISTORY: Final = "/api/v5/rubik/stat/contracts/open-interest-history"
+_OI_PERIOD: Final[Mapping[OiPeriod, str]] = MappingProxyType({"5m": "5m", "1h": "1H"})
 _P_FUNDING: Final = "/api/v5/public/funding-rate"
 _P_MARK: Final = "/api/v5/public/mark-price"
 _P_INDEX: Final = "/api/v5/market/index-tickers"
@@ -45,7 +51,7 @@ _P_INSTRUMENTS: Final = "/api/v5/public/instruments"
 
 
 class OkxRestCollector(RestBase):
-    """`Klines1mSource`（perp）+ `OiSource` + `FundingSource` + `PriceSource`。"""
+    """1m K 线（perp）、OI 及其历史、资金费率、价格五种能力协议。"""
 
     venue: Venue = "okx"
     kline_markets: frozenset[MarketKind] = frozenset({"perp"})
@@ -101,6 +107,27 @@ class OkxRestCollector(RestBase):
         self._log.debug("oi_fetched", symbol=symbol, oi_base=snap.oi_base, oi_usd=snap.oi_usd)
         return snap
 
+    async def fetch_oi_history(
+        self, symbol: str, start_ms: int, end_ms: int, period: OiPeriod
+    ) -> list[OiSnap]:
+        page, step_ms = self._opt.okx_oi_page, OI_PERIOD_MS[period]
+        final_before_ms = self._clock.now_ms() - self._opt.okx_oi_settle_ms
+
+        async def fetch_window(lower: int, upper: int) -> list[OiSnap]:
+            # 行的 ts 是周期起点、值是周期末；begin / end 按周期起点、都是开区间。
+            params: Params = {
+                "instId": self._swap(symbol),
+                "period": _OI_PERIOD[period],
+                "begin": lower - step_ms - 1,
+                "end": upper - step_ms,
+                "limit": page,
+            }
+            rows = await self._get(_P_OI_HISTORY, params, cost=self._opt.okx_oi_cost)
+            return op.parse_oi_history(rows, symbol, step_ms, final_before_ms)
+
+        query = OiQuery(start_ms, end_ms, period, page)
+        return await self._oi_history(symbol, query, fetch_window)
+
     async def fetch_funding(self, symbol: str) -> FundingSnap:
         rows = await self._get(_P_FUNDING, {"instId": self._swap(symbol)})
         return op.parse_funding(first_item(rows, _P_FUNDING), symbol)
@@ -147,13 +174,14 @@ class OkxRestCollector(RestBase):
         self._log.info("contract_face_loaded", inst_id=inst_id, face_base=face)
         return face
 
-    async def _get(self, path: str, params: Params) -> list[Any]:
+    async def _get(self, path: str, params: Params, *, cost: float = 1.0) -> list[Any]:
         """GET 并拆开统一外壳 `{code, msg, data}`，返回 `data` 数组。"""
         body = as_mapping(
             await self._http.get_json(
                 f"{self._opt.okx_url}{path}",
                 params,
                 group=DEFAULT_GROUP,
+                cost=cost,
                 check=self._check_retryable,
             ),
             path,

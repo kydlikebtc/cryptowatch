@@ -11,10 +11,18 @@ import pytest
 
 from contract import samples
 from market.config import Settings
+from market.domain import OiSnap
 from market.domain_p2 import LiqBucket
 from market.rules.structure_model import StructureRules
 from market.runtime import backfill, cli, compute, wiring
-from market.runtime.testing import FakeLiqStream, FakePriceStream, FakeTradeStream, ManualClock
+from market.runtime.testing import (
+    BASE_PRICE,
+    FakeLiqStream,
+    FakePerpVenue,
+    FakePriceStream,
+    FakeTradeStream,
+    ManualClock,
+)
 from market.runtime.tuning import Tuning, floor_minute
 from market.storage.repo import open_repo
 
@@ -167,6 +175,67 @@ async def test_run_holds_the_rebuild_until_the_first_backfill_pass_is_over(
     await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
     stop.set()
     assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+
+
+async def test_run_fills_oi_history_before_the_rebuild_and_remembers_exchange_gaps(
+    settings: Settings, fake_p2: FakeCalcs, venues: Venues, clock: ManualClock, relay: Relay,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """K 线、未平仓量历史都补完才准备 P2 的状态；每一遍都用同一份「源头就缺」的记忆。"""
+    monkeypatch.setattr(cli, "build_dispatcher", lambda *args: None)
+    release = asyncio.Event()
+    twice = asyncio.Event()
+    memories: list[object] = []
+    real_backfill = backfill.run_backfill
+
+    async def spy(*args: Any, **kwargs: Any) -> Any:
+        memories.append(kwargs["gaps"])
+        if len(memories) >= 2:
+            twice.set()
+        return await real_backfill(*args, **kwargs)
+
+    class WithHistory(FakePerpVenue):
+        async def fetch_oi_history(
+            self, symbol: str, start_ms: int, end_ms: int, period: str
+        ) -> list[OiSnap]:
+            await release.wait()
+            step = {"5m": 5 * MIN, "1h": 60 * MIN}[period]
+            first = -(-start_ms // step) * step
+            size = 1000.0
+            return [
+                OiSnap(self.venue, symbol, ts, size, size * BASE_PRICE)
+                for ts in range(first, end_ms, step)
+            ]
+
+    monkeypatch.setattr(cli, "run_backfill", spy)
+    bybit = WithHistory("bybit", clock)
+    rest = tuple(bybit if item.venue == "bybit" else item for item in venues.sources().rest)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(
+        cli.serve(
+            settings, forever=True, clock=clock, stop=stop,
+            sources=replace(venues.sources(), rest=rest),
+            tuning=replace(TUNING, backfill_interval_s=0.05),
+        )
+    )  # fmt: skip
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("market") >= 3), 20)
+    assert "range" not in relay.names()
+
+    release.set()
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    await asyncio.wait_for(twice.wait(), 20)
+    stop.set()
+    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert len({id(memory) for memory in memories}) == 1
+    reopened = open_repo(settings.db_url)
+    try:
+        seeded = [
+            snap for snap in reopened.oi_snaps("bybit", "BTC", 0, NOW_MS)
+            if snap.ts_ms % (5 * MIN) == 0
+        ]  # fmt: skip
+    finally:
+        reopened.close()
+    assert len(seeded) > 900
 
 
 async def test_serve_without_p2_behaves_exactly_as_before(

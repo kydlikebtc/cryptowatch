@@ -12,8 +12,9 @@ from typing import Any, Final
 
 from common.clock import Clock
 from common.logging import get_logger
+from market.collectors.cex.oi_history_rest import OiQuery, OiWindowFetch, fetch_oi_pages
 from market.collectors.cex.options_rest import CexRestOptions
-from market.domain import Bar1m, BookLevel, BookSnap, MarketKind, SourceHealth, Venue
+from market.domain import Bar1m, BookLevel, BookSnap, MarketKind, OiSnap, SourceHealth, Venue
 from netkit import CollectorError, HttpClient, ResponseFormatError
 
 __all__ = [
@@ -285,6 +286,22 @@ class RestBase:
             bars=len(bars),
         )
         return bars
+
+    async def _oi_history(
+        self, symbol: str, query: OiQuery, fetch_window: OiWindowFetch
+    ) -> list[OiSnap]:
+        """逐页拉取一段未平仓量历史并记一条摘要日志。"""
+        snaps, pages = await fetch_oi_pages(query, fetch_window)
+        self._log.info(
+            "oi_history_fetched",
+            symbol=symbol,
+            period=query.period,
+            start_ms=query.start_ms,
+            end_ms=query.end_ms,
+            pages=pages,
+            points=len(snaps),
+        )
+        return snaps
 
     async def _optional[T](self, part: str, pending: Awaitable[T]) -> T | None:
         """可缺的子项：失败记 warning 并返回 None，不影响同一快照里的其它字段。"""

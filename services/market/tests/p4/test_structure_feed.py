@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterator
 from dataclasses import replace
-from functools import partial
 
 import pytest
-from sqlalchemy import Connection
 
 from contract import samples
-from market.domain import Bar1m, MarketKind, OiSnap, Venue
 from market.p4.api import CycleCtx
-from market.p4.reader import MarketReader, ReaderParams
 from market.p4.storage import P4Store, open_p4_store
 from market.p4.structure_feed import CURSOR_KEY, StructureFeed, StructureTiming
 from market.rules.structure_model import StructureRules
@@ -23,15 +18,11 @@ from market.runtime.p2.states import P2States, init_states
 from market.runtime.p2.step import StepOutput, Stepper
 from market.storage.repo import MarketRepo, open_repo
 from quant.factors.spec import FactorValue
-from quant.series import Point
 
-from .helpers import DAY, HOUR, MIN, SYMBOL, T0, bars
+from .helpers import HOUR, MIN, SYMBOL, T0, bars
+from .structure_rig import END, SERIES, clear_p4, p2_points, reader, seed_waves
 
 SETTLE, WINDOW = 2 * MIN, 5 * MIN
-PARAMS = ReaderParams(0.9, 5 * MIN, 6 * HOUR)
-SERIES: tuple[tuple[Venue, MarketKind], ...] = (
-    ("binance", "perp"), ("binance", "spot"), ("bybit", "perp"), ("okx", "perp"),
-)  # fmt: skip
 H = T0 + 2 * HOUR
 RANGE = samples.build_range_block()
 
@@ -58,9 +49,8 @@ def run(
     feed: StructureFeed, repo: MarketRepo, store: P4Store, now_ms: int,
     out: StepOutput | None = None, *, no_step: bool = False,
 ) -> int:  # fmt: skip
-    reader = MarketReader(repo, store, SYMBOL, now_ms, PARAMS)
     current = None if no_step else out or step(now_ms)
-    return feed.run(CycleCtx(now_ms, {}, current), reader)
+    return feed.run(CycleCtx(now_ms, {}, current), reader(repo, store, now_ms))
 
 
 def grids(store: P4Store, metric: str = "p2.range4h.in_range") -> list[int]:
@@ -108,19 +98,41 @@ def test_a_failed_part_is_retried_until_the_panel_is_due(
     assert grids(store, "p2.div.active_dir") == []
 
 
-@pytest.mark.parametrize("missing", ["step", "bars"])
 def test_gives_up_when_the_window_closes(
-    feed: StructureFeed, repo: MarketRepo, store: P4Store, missing: str
+    feed: StructureFeed, repo: MarketRepo, store: P4Store
 ) -> None:
-    seed(repo, H if missing == "step" else H - MIN)
-    no_step = missing == "step"
-    assert run(feed, repo, store, H + SETTLE + WINDOW - 1, no_step=no_step) == 0
+    seed(repo, H - MIN)
+    assert run(feed, repo, store, H + SETTLE + WINDOW - 1) == 0
     assert store.kv_get(CURSOR_KEY) is None  # 还在等
-    assert run(feed, repo, store, H + SETTLE + WINDOW, no_step=no_step) == 0
+    assert run(feed, repo, store, H + SETTLE + WINDOW) == 0
     assert store.kv_get(CURSOR_KEY) == str(H)
     seed(repo, H)
     assert run(feed, repo, store, H + 10 * MIN) == 0  # 晚到的数据也不补写
     assert grids(store) == []
+
+
+def test_without_p2_it_waits_until_the_panel_is_stored(
+    feed: StructureFeed, repo: MarketRepo, store: P4Store
+) -> None:
+    """P2 还在恢复时面板也在等：提前放弃，恢复做完就没有这一格了。面板不等了才算放弃。"""
+    seed(repo, H)
+    assert run(feed, repo, store, H + 50 * MIN, no_step=True) == 0
+    assert store.kv_get(CURSOR_KEY) is None
+    value = FactorValue("F_x", 1, H, False, 1.0, None, 0.1, 1.0, 1, 0.0, None, H)
+    store.upsert_factor_values([value], "live")
+    assert run(feed, repo, store, H + 58 * MIN, no_step=True) == 0
+    assert store.kv_get(CURSOR_KEY) == str(H)
+    assert grids(store) == []
+
+
+def test_p2_back_too_late_without_a_restored_cell_leaves_a_hole(
+    feed: StructureFeed, repo: MarketRepo, store: P4Store
+) -> None:
+    """从零重建做完已过写入窗口：这一步不再是整点那一刻的结果，不拿它顶替。"""
+    seed(repo, H + 20 * MIN)
+    assert run(feed, repo, store, H + 20 * MIN, no_step=True) == 0
+    assert run(feed, repo, store, H + 21 * MIN) == 0
+    assert (store.kv_get(CURSOR_KEY), grids(store)) == (str(H), [])
 
 
 def test_never_writes_behind_a_stored_panel(
@@ -147,25 +159,6 @@ def test_restart_does_not_repeat_or_backfill(
 
 
 # ---------------------------------------------------------------- 真实计算器
-DAYS = 6
-END = T0 + DAYS * DAY
-
-
-def _wave_bars(venue: Venue, market: MarketKind) -> list[Bar1m]:
-    def price(i: int) -> float:
-        return 97_000 + 900 * math.sin(i / 700) + 320 * math.sin(i / 95) + 60 * math.sin(i / 23)
-
-    out = []
-    for i in range(DAYS * 1440 + 5):
-        opened, closed = price(i), price(i + 1)
-        vol, share = 20 + 6 * math.sin(i / 310), 0.6 if closed >= opened else 0.4
-        out.append(
-            Bar1m(venue, market, SYMBOL, T0 + i * MIN, opened, max(opened, closed) + 4,
-                  min(opened, closed) - 4, closed, vol, vol * share, vol * (1 - share))
-        )  # fmt: skip
-    return out
-
-
 class Rig:
     """真实步进器：状态从零推到某一刻，之后可以从同一份状态试走不同的下一步。"""
 
@@ -184,30 +177,15 @@ class Rig:
 @pytest.fixture(scope="module")
 def rig(structure_rules: StructureRules) -> Iterator[Rig]:
     repo = open_repo("sqlite://")
-    for venue, market in SERIES:
-        repo.upsert_bars_1m(_wave_bars(venue, market))
-    snaps = [
-        OiSnap(venue, SYMBOL, T0 + i * 5 * MIN, 50_000 + i, 1.0)
-        for venue in ("binance", "bybit", "okx") for i in range(DAYS * 288 + 1)
-    ]  # fmt: skip
-    repo.insert_oi(snaps)
+    seed_waves(repo)
     yield Rig(repo, structure_rules)
     repo.close()
-
-
-def _snapshot(store: P4Store) -> dict[str, tuple[Point, ...]]:
-    from quant.factors.metrics import METRICS
-
-    names = [spec.name for spec in METRICS if spec.name.startswith("p2.")]
-    return {name: found for name in names if (found := store.points(name, 0, 2**60))}
 
 
 def _live(rig: Rig, start_ms: int, stop_ms: int, *, down: range = range(0)) -> dict[str, object]:
     """从 `start_ms` 起每分钟一轮；`down` 里的时刻进程不在。返回写下的全部序列。"""
     store = open_p4_store(rig.repo, SYMBOL, start_ms)
-    clear = ("DELETE FROM p4_metric_points", "DELETE FROM p4_kv WHERE key != 'schema_version'")
-    for sql in clear:
-        rig.repo._db.write("test", partial(Connection.exec_driver_sql, statement=sql))
+    clear_p4(rig.repo)
     feed = StructureFeed(rig.repo, store, rig.rules, StructureTiming(SETTLE, WINDOW))
     states, _ = rig.go(rig.zero, start_ms)
     for now_ms in range(start_ms, stop_ms, MIN):
@@ -215,7 +193,7 @@ def _live(rig: Rig, start_ms: int, stop_ms: int, *, down: range = range(0)) -> d
             continue
         states, out = rig.go(states, now_ms + 20_000)
         run(feed, rig.repo, store, now_ms + 20_000, out)
-    return dict(_snapshot(store))
+    return dict(p2_points(store))
 
 
 def test_two_hours_live_write_exactly_one_row_per_hour(rig: Rig) -> None:

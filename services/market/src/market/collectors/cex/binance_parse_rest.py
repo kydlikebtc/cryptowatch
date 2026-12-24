@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -18,7 +18,7 @@ from market.collectors.cex.common_rest import (
     to_float,
     to_int,
 )
-from market.domain import Bar1m, BarHtf, HtfInterval, MarketKind
+from market.domain import Bar1m, BarHtf, HtfInterval, MarketKind, OiSnap
 from netkit import ResponseFormatError
 
 __all__ = [
@@ -26,10 +26,12 @@ __all__ = [
     "depth_weight",
     "funding_interval_h",
     "parse_coinm_contract_size",
+    "parse_coinm_oi_history",
     "parse_coinm_premium",
     "parse_depth_side",
     "parse_klines_1m",
     "parse_klines_htf",
+    "parse_oi_history",
     "parse_open_interest",
     "parse_premium_index",
     "parse_ticker_price",
@@ -128,6 +130,32 @@ def parse_open_interest(body: object, what: str) -> tuple[float, int | None]:
     if oi < 0:
         raise ResponseFormatError(f"{what}: openInterest 为负 {oi}")
     return oi, to_int(item.get("time"))
+
+
+def _oi_history_rows(body: object, what: str) -> Iterator[tuple[int, float, float]]:
+    """`openInterestHist` 的行 → (快照时刻, `sumOpenInterest`, `sumOpenInterestValue`)。"""
+    for row in as_list(body, what):
+        item = as_mapping(row, what)
+        yield (
+            need_int(item.get("timestamp"), f"{what} timestamp"),
+            need_positive(item.get("sumOpenInterest"), f"{what} sumOpenInterest"),
+            need_positive(item.get("sumOpenInterestValue"), f"{what} sumOpenInterestValue"),
+        )
+
+
+def parse_oi_history(body: object, symbol: str) -> list[OiSnap]:
+    """U 本位：两列分别是 base 币数量与美元；`timestamp` 就是快照时刻（与实时值逐点比对过）。"""
+    rows = _oi_history_rows(body, "binance openInterestHist")
+    return [OiSnap("binance", symbol, ts, base, usd) for ts, base, usd in rows]
+
+
+def parse_coinm_oi_history(body: object, symbol: str, size_usd: float) -> list[OiSnap]:
+    """币本位：两列分别是张数与折成的 base 币数量；美元 = 张数 × 面值，与实时同一个算法。"""
+    rows = _oi_history_rows(body, "binance dapi openInterestHist")
+    return [
+        OiSnap("binance_coinm", symbol, ts, base, contracts * size_usd)
+        for ts, contracts, base in rows
+    ]
 
 
 def parse_premium_index(body: object, what: str) -> PremiumIndex:

@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -9,10 +15,21 @@ from sqlalchemy import text
 
 from market.domain import Bar1m, OiSnap
 from market.storage import StorageError
+from market.storage import engine as engine_module
 from market.storage.engine import create_db_engine
 from market.storage.repo import MarketRepo, open_repo
 
 T0 = 1_797_674_400_000
+
+
+@pytest.fixture
+def rollback_db(tmp_path: Path) -> Path:
+    """表结构已是当前版本、但还不是 WAL 的库（从备份恢复出来的库就是这样）。"""
+    path = tmp_path / "market.db"
+    create_db_engine(f"sqlite:///{path}").dispose()
+    with closing(sqlite3.connect(path)) as raw:
+        assert raw.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+    return path
 
 
 def test_file_database_uses_wal_and_survives_reopen(tmp_path: Path) -> None:
@@ -57,3 +74,87 @@ def test_book_keep_must_allow_comparing_two_snapshots() -> None:
     with pytest.raises(ValueError, match="book_keep"):
         MarketRepo(engine, book_keep=1)
     engine.dispose()
+
+
+# ---------------------------------------------------------------- 切 WAL 时的争用
+def test_switching_to_wal_waits_for_a_short_lock(rollback_db: Path) -> None:
+    """两个进程同时切同一个库时，SQLite 会不等锁就报忙（这里把等锁时间设为 0 来稳定重现）。"""
+    with (
+        closing(
+            sqlite3.connect(rollback_db, isolation_level=None, check_same_thread=False)
+        ) as other,
+        closing(sqlite3.connect(rollback_db, timeout=0)) as conn,
+    ):
+        other.execute("BEGIN IMMEDIATE")
+        release = threading.Timer(0.2, other.execute, ("ROLLBACK",))
+        release.start()
+        engine_module._apply_file_pragmas(conn, None)
+        release.join()
+        assert conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+
+
+def test_switching_to_wal_gives_up_after_the_limit(
+    rollback_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_module, "_BUSY_TIMEOUT_MS", 100)
+    with (
+        closing(sqlite3.connect(rollback_db, isolation_level=None)) as other,
+        closing(sqlite3.connect(rollback_db, timeout=0)) as conn,
+    ):
+        other.execute("BEGIN IMMEDIATE")
+        started = time.monotonic()
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            engine_module._apply_file_pragmas(conn, None)
+        assert 0.1 <= time.monotonic() - started < 5
+        other.execute("ROLLBACK")
+
+
+def test_other_wal_errors_are_not_retried(tmp_path: Path) -> None:
+    """不是「忙」的错误（这里是文件根本不是数据库）立刻上抛，不白等。"""
+    broken = tmp_path / "broken.db"
+    broken.write_bytes(b"not a database" * 200)
+    started = time.monotonic()
+    with pytest.raises(StorageError, match="数据库初始化失败"):
+        create_db_engine(f"sqlite:///{broken}")
+    assert time.monotonic() - started < 2
+
+
+_OPENER = """
+import sys, time
+from pathlib import Path
+from market.storage.engine import create_db_engine
+url, gate, ready = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+ready.touch()
+while not gate.exists():
+    time.sleep(0.0005)
+create_db_engine(url).dispose()
+"""
+
+
+def test_processes_opening_a_non_wal_database_at_once(rollback_db: Path) -> None:
+    """服务刚起时手工又跑了一条命令：谁也不许因为切 WAL 报「database is locked」。"""
+    gate = rollback_db.with_name("gate")
+    flags = [rollback_db.with_name(f"p{n}") for n in range(3)]
+    procs = [
+        subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", _OPENER, f"sqlite:///{rollback_db}", str(gate), str(flag)],
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for flag in flags
+    ]
+    try:
+        deadline = time.monotonic() + 30
+        while not all(flag.exists() for flag in flags):
+            assert time.monotonic() < deadline, "子进程没有起来"
+            time.sleep(0.01)
+        gate.touch()
+        results = [(proc.communicate(timeout=30)[1], proc.returncode) for proc in procs]
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+    assert [code for _err, code in results] == [0, 0, 0], results
+    with closing(sqlite3.connect(rollback_db)) as raw:
+        assert raw.execute("PRAGMA journal_mode").fetchone() == ("wal",)

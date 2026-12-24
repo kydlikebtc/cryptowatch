@@ -1,4 +1,4 @@
-"""OKX V5 REST 响应的纯解析函数（history-candles、open-interest、funding-rate、价格类端点）。"""
+"""OKX V5 REST 响应的纯解析函数（history-candles、持仓量及其历史、funding-rate、价格类端点）。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from market.collectors.cex.common_rest import (
     need_positive,
     to_float,
 )
-from market.domain import Bar1m, FundingSnap
+from market.domain import Bar1m, FundingSnap, OiSnap
 from netkit import ResponseFormatError
 
 __all__ = [
@@ -23,6 +23,7 @@ __all__ = [
     "parse_candles_1m",
     "parse_funding",
     "parse_oi_base",
+    "parse_oi_history",
 ]
 
 # K 线数组的列：开盘时刻、开、高、低、收、vol（张）、volCcy（合约为 base 币数量）、
@@ -34,6 +35,11 @@ _C_CONFIRM: Final = 8
 _C_MIN_COLUMNS: Final = 9
 _CONFIRMED: Final = "1"
 _HOUR_MS: Final = 3_600_000
+# 持仓量历史的列：周期起点、张数、base 币数量、美元。
+_OI_START_MS: Final = 0
+_OI_CCY: Final = 2
+_OI_USD: Final = 3
+_OI_MIN_COLUMNS: Final = 4
 
 
 def parse_candles_1m(rows: Sequence[object], symbol: str) -> list[Bar1m]:
@@ -70,6 +76,28 @@ def parse_oi_base(item: Mapping[str, Any], face_base: float | None) -> float | N
     if contracts is None or contracts < 0 or face_base is None:
         return None
     return contracts * face_base
+
+
+def parse_oi_history(
+    rows: Sequence[object], symbol: str, step_ms: int, final_before_ms: int
+) -> list[OiSnap]:
+    """`open-interest-history`（降序）→ 快照。
+
+    行的时刻是周期**起点**，值却是周期**结束时**的（与实时值逐点比对过）：快照时刻 = 起点 + 周期。
+    晚于 `final_before_ms` 的还在变（进行中，或刚结束还没更新到位），不要。
+    """
+    what = "okx open-interest-history"
+    snaps: list[OiSnap] = []
+    for row in rows:
+        columns = as_list(row, what)
+        if len(columns) < _OI_MIN_COLUMNS:
+            raise ResponseFormatError(f"{what}: 每行至少 {_OI_MIN_COLUMNS} 列")
+        ts_ms = need_int(columns[_OI_START_MS], what) + step_ms
+        if ts_ms > final_before_ms:
+            continue
+        oi_base, oi_usd = (need_positive(columns[i], what) for i in (_OI_CCY, _OI_USD))
+        snaps.append(OiSnap("okx", symbol, ts_ms, oi_base, oi_usd))
+    return snaps
 
 
 def contract_face_base(item: Mapping[str, Any]) -> float:

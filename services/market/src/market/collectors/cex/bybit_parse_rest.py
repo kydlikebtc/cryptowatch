@@ -1,4 +1,4 @@
-"""Bybit V5 REST 响应的纯解析函数（`/v5/market/kline`、`/v5/market/tickers`）。"""
+"""Bybit V5 REST 响应的纯解析函数（kline、mark-price-kline、tickers、open-interest）。"""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from market.collectors.cex.common_rest import (
     build_bar_1m,
     first_item,
     need_float,
+    need_int,
     need_positive,
     to_float,
     to_int,
@@ -23,7 +24,10 @@ from netkit import ResponseFormatError
 __all__ = [
     "parse_funding",
     "parse_klines_1m",
+    "parse_mark_opens",
     "parse_oi",
+    "parse_oi_history",
+    "price_oi_history",
     "result_of",
     "ticker_item",
     "ticker_price",
@@ -36,6 +40,8 @@ _K_OPEN_MS: Final = 0
 _K_OHLC: Final = slice(1, 5)
 _K_VOLUME: Final = 5
 _K_MIN_COLUMNS: Final = 6
+_K_OPEN: Final = 1
+_MARK_MIN_COLUMNS: Final = 5  # 标记价 K 线没有成交量与成交额两列
 
 
 def parse_klines_1m(result: Mapping[str, Any], symbol: str) -> list[Bar1m]:
@@ -109,6 +115,59 @@ def parse_oi(item: Mapping[str, Any], symbol: str, ts_ms: int) -> OiSnap:
     if oi_base < 0 or oi_usd < 0:
         raise ResponseFormatError(f"bybit tickers: 持仓量为负 {oi_base} / {oi_usd}")
     return OiSnap("bybit", symbol, ts_ms, oi_base, oi_usd)
+
+
+def parse_oi_history(result: Mapping[str, Any], symbol: str) -> dict[int, float]:
+    """`open-interest` 的 `result.list` → {快照时刻: **单边**未平仓量（base 币）}。
+
+    取 `singleOpenInterest`；历史行缺它时用两侧之和 `openInterest` ÷ 2，整页只记一条日志。
+    """
+    what = "bybit open-interest"
+    sizes: dict[int, float] = {}
+    halved = 0
+    for row in as_list(result.get("list"), what):
+        item = as_mapping(row, what)
+        single = to_float(item.get("singleOpenInterest"))
+        if single is None or single <= 0:
+            both = need_positive(item.get("openInterest"), f"{what} openInterest")
+            single = both / OI_BOTH_SIDES
+            halved += 1
+        sizes[need_int(item.get("timestamp"), f"{what} timestamp")] = single
+    if halved:
+        _log.warning(
+            "oi_history_single_side_missing", symbol=symbol, rows=halved, of=len(sizes),
+            fallback="openInterest",
+        )  # fmt: skip
+    return sizes
+
+
+def parse_mark_opens(result: Mapping[str, Any]) -> dict[int, float]:
+    """`mark-price-kline` 的 `result.list` → {开盘时刻: 开盘价}，即该时刻的标记价。"""
+    what = "bybit mark-price-kline"
+    opens: dict[int, float] = {}
+    for row in as_list(result.get("list"), what):
+        columns = as_list(row, what)
+        if len(columns) < _MARK_MIN_COLUMNS:
+            raise ResponseFormatError(f"{what}: 每行至少 {_MARK_MIN_COLUMNS} 列")
+        opens[need_int(columns[_K_OPEN_MS], what)] = need_positive(columns[_K_OPEN], what)
+    return opens
+
+
+def price_oi_history(
+    sizes: Mapping[int, float], marks: Mapping[int, float], symbol: str
+) -> list[OiSnap]:
+    """币数量 × 同一时刻的标记价；没有标记价的时刻折不成美元，整点丢掉并记日志。"""
+    unpriced = [ts for ts in sizes if ts not in marks]
+    if unpriced:
+        _log.warning(
+            "oi_history_price_missing", symbol=symbol, points=len(unpriced), of=len(sizes),
+            first_ms=min(unpriced),
+        )  # fmt: skip
+    return [
+        OiSnap("bybit", symbol, ts, size, size * marks[ts])
+        for ts, size in sorted(sizes.items())
+        if ts in marks
+    ]
 
 
 def parse_funding(item: Mapping[str, Any], symbol: str, ts_ms: int) -> FundingSnap:

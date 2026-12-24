@@ -75,6 +75,11 @@ class P2Service:
         """事件的保留期，毫秒（哨兵规则 `engine.retention_days`）。"""
         return round(self.bootstrap.runner.cfg.engine.retention_days * _DAY_MS)
 
+    @property
+    def dvol_stale_ms(self) -> int:
+        """线上把多旧的 DVOL 点当作没有，毫秒。"""
+        return self.pipeline.frames.params.dvol_stale_ms
+
     # ------------------------------------------------------------ 推送
     def notify(self, events: Sequence[SentinelEvent]) -> None:
         """把新事件交给推送。只入队、不等待；推送那边抛什么都只记日志。"""

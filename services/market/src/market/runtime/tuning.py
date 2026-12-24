@@ -65,6 +65,16 @@ class Tuning:
         options_stale_cycles: 期权链快照超过多少个期权周期就不再出 options 块。
         backfill_chunk_min: 回补分片长度，分钟（也是断点续传的粒度）。
         backfill_max_failures: 单个序列连续失败多少个分片就放弃该序列（其余序列继续）。
+        backfill_gap_retry_h: 拉取成功但仍不齐（交易所自己就缺）的分片，隔多少小时才再试一次。
+        oi_seed_recent_h / oi_seed_days: 未平仓量历史回补的范围：最近多少小时按 5 分钟粒度、
+            更早直到多少天按 1 小时粒度。
+        oi_seed_near_s: 某个网格时刻前后这么多秒内已有快照，就不算断档。
+        oi_seed_margin_points: 拉断档时两头各多取几个点，好与实时快照比对口径。
+        oi_seed_max_dev_pct: 与时间最接近的实时快照相差超过这个百分比，这一家整批不写。
+        oi_seed_pair_s: 比对的两点相隔在这么多秒以内，对不上才断定是口径不同（之后按
+            `backfill_gap_retry_h` 歇着）；隔得更远可能只是持仓真的变了，下一遍再比。
+        oi_seed_publish_lag_min: 交易所发布历史点最多滞后多久；更新的点没拿到不算「没有」。
+            最近的实时快照比这还远就无从比对，也不写。
         stream_restart_s: 成交流 / 价格流迭代意外结束后隔多久重启。
         pending_buckets_max: 落库失败时最多在内存里留多少个成交流桶等待重试。
         error_chars: 写进健康与日志的错误文本最大长度。
@@ -104,6 +114,14 @@ class Tuning:
     options_stale_cycles: float = 3.0
     backfill_chunk_min: int = 1440
     backfill_max_failures: int = 3
+    backfill_gap_retry_h: float = 24.0
+    oi_seed_recent_h: float = 25.0
+    oi_seed_days: int = 31
+    oi_seed_near_s: float = 150.0
+    oi_seed_margin_points: int = 12
+    oi_seed_max_dev_pct: float = 1.0
+    oi_seed_pair_s: float = 120.0
+    oi_seed_publish_lag_min: float = 15.0
     stream_restart_s: float = 5.0
     pending_buckets_max: int = 1440
     error_chars: int = 200
@@ -129,8 +147,11 @@ class Tuning:
             raise ValueError("需要 0 < collect_budget_ratio ≤ cycle_budget_ratio")
         if not self.cycle_budget_ratio <= self.publish_budget_ratio <= 1:
             raise ValueError("需要 cycle_budget_ratio ≤ publish_budget_ratio ≤ 1")
-        if self.publish_min_budget_s <= 0 or self.backfill_interval_s <= 0:
-            raise ValueError("publish_min_budget_s 与 backfill_interval_s 必须为正")
+        seconds = (self.publish_min_budget_s, self.backfill_interval_s, self.backfill_gap_retry_h)
+        if min(seconds) <= 0:
+            raise ValueError(
+                "publish_min_budget_s、backfill_interval_s 与 backfill_gap_retry_h 必须为正"
+            )
         positives = (
             self.catchup_max_min,
             self.htf_atr_factor,
@@ -143,7 +164,21 @@ class Tuning:
             raise ValueError("Tuning 的整数参数必须为正")
         if self.book_prev_max_cycles <= 0 or self.spot_pair_max_skew_s <= 0:
             raise ValueError("book_prev_max_cycles 与 spot_pair_max_skew_s 必须为正")
+        self._check_oi_seed()
         self._check_p2()
+
+    def _check_oi_seed(self) -> None:
+        positives = (
+            self.oi_seed_recent_h,
+            self.oi_seed_days,
+            self.oi_seed_near_s,
+            self.oi_seed_margin_points,
+            self.oi_seed_max_dev_pct,
+            self.oi_seed_pair_s,
+            self.oi_seed_publish_lag_min,
+        )
+        if min(positives) <= 0:
+            raise ValueError("Tuning 的 oi_seed_* 参数必须为正")
 
     def _check_p2(self) -> None:
         if not 0 < self.p2_step_min <= _MIN_TIMEFRAME_MIN or _HOUR_MIN % self.p2_step_min:

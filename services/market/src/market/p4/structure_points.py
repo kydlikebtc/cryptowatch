@@ -21,15 +21,18 @@ from market.calc._levels import breakout_levels
 from market.domain import MarketKind, Venue
 from market.domain_p2 import Divergence, Trap
 from market.rules.structure_model import StructureRules
+from market.runtime.p2.frames import Frame
 from market.runtime.p2.step import StepOutput
 from quant.factors.metrics import BREAKOUT_NONE
-from quant.series import HOUR_MS, Point
+from quant.series import HOUR_MS, MINUTE_MS, Point
 
 __all__ = [
     "BOOSTER_IDS_FED",
     "GridInputs",
     "SeriesKey",
     "booster_series",
+    "fed_series",
+    "frame_inputs",
     "structure_points",
 ]
 
@@ -71,6 +74,34 @@ def booster_series(booster_id: BoosterId, rules: StructureRules) -> frozenset[Se
             return frozenset((venue, "perp") for venue in rules.wave.boosters.volume_venues)
         case _:
             return frozenset()
+
+
+def fed_series(rules: StructureRules) -> tuple[SeriesKey, ...]:
+    """写这些序列要用到的全部 1m 序列：主序列在前，其余按名字排。"""
+    primary: SeriesKey = (rules.primary.venue, rules.primary.market)
+    used = {key for booster in BOOSTER_IDS_FED for key in booster_series(booster, rules)}
+    return (primary, *sorted(used - {primary}))
+
+
+def frame_inputs(frame: Frame, rules: StructureRules, series: Iterable[SeriesKey]) -> GridInputs:
+    """从整点那一步的输入视图里取 `GridInputs`（长回放与停机补格用），口径同线上的读取器。
+
+    Args:
+        frame: `now_ms` 恰为整点的一帧。
+        series: `fed_series(rules)`，由调用方算好一次。
+    """
+    lagging = frozenset(
+        (venue, market)
+        for venue, market in series
+        if not (bars := frame.bars(venue, market, "1h")) or bars[-1].close_ms != frame.now_ms
+    )
+    tolerance_ms = round(rules.traps.oi_tolerance_min * MINUTE_MS)
+    oi: dict[Venue, float] = {}
+    for venue in rules.traps.venues:
+        snaps = frame.oi(venue)
+        if snaps and frame.now_ms - snaps[-1].ts_ms <= tolerance_ms:
+            oi[venue] = snaps[-1].oi_base
+    return GridInputs(frame.price, oi, lagging)
 
 
 def _boosters(wave: WaveInfo, grid: GridInputs, rules: StructureRules) -> dict[str, float]:

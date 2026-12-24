@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
@@ -22,9 +23,9 @@ __all__ = ["create_db_engine"]
 _log = get_logger(__name__)
 _MEMORY: Final = ":memory:"
 _BUSY_TIMEOUT_MS: Final = 5000
-_ENABLE_WAL: Final = "PRAGMA journal_mode=WAL"
+_WAL_RETRY_S: Final = 0.02
+_PRIMARY_CODE_MASK: Final = 0xFF
 _FILE_PRAGMAS: Final = (
-    _ENABLE_WAL,
     "PRAGMA synchronous=NORMAL",
     f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}",
 )
@@ -39,13 +40,36 @@ def _run_pragmas(dbapi_connection: object, pragmas: Sequence[str]) -> None:
         cursor.close()
 
 
+def _is_busy(exc: sqlite3.OperationalError) -> bool:
+    return exc.sqlite_errorcode & _PRIMARY_CODE_MASK == sqlite3.SQLITE_BUSY
+
+
+def _enable_wal(dbapi_connection: object) -> None:
+    """切到 WAL（写进文件头，长期有效）。
+
+    两个进程同时切同一个还不是 WAL 的库时，SQLite 为避免死锁会让其中一个立刻报忙，不理会忙等待；
+    所以在同样的时限内自己重试。
+    """
+    deadline = time.monotonic() + _BUSY_TIMEOUT_MS / 1000
+    while True:
+        try:
+            _run_pragmas(dbapi_connection, ("PRAGMA journal_mode=WAL",))
+            return
+        except sqlite3.OperationalError as exc:
+            if not _is_busy(exc) or time.monotonic() >= deadline:
+                raise
+            _log.debug("db_wal_switch_busy", retry_s=_WAL_RETRY_S)
+            time.sleep(_WAL_RETRY_S)
+
+
 def _apply_file_pragmas(dbapi_connection: object, _record: object) -> None:
+    _enable_wal(dbapi_connection)
     _run_pragmas(dbapi_connection, _FILE_PRAGMAS)
 
 
 def _apply_reader_pragmas(dbapi_connection: object, _record: object) -> None:
     """切到 WAL 要改文件头，只读的用途不做；库本来是 WAL 的话照样按 WAL 读。"""
-    _run_pragmas(dbapi_connection, [item for item in _FILE_PRAGMAS if item != _ENABLE_WAL])
+    _run_pragmas(dbapi_connection, _FILE_PRAGMAS)
 
 
 def _prepare_or_dispose(engine: Engine, *, require_write: bool) -> None:

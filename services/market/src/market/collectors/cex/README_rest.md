@@ -16,6 +16,7 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 |---|---|
 | `options_rest.py` | `CexRestOptions`：主机、报价币、分页大小、币安权重折算（都有默认值） |
 | `common_rest.py` | 数值解析、按窗口翻页的 1m K 线、订单簿截取、`RestBase` |
+| `oi_history_rest.py` | OI 历史：窗口对齐网格、按页切窗、去重（各所共用） |
 | `<venue>_rest.py` + `<venue>_parse_rest.py` | 采集器与纯解析函数 |
 | `factory_rest.py` | 组装：代理、超时、限流（`Settings.limit_for(venue)`）、重试、健康 |
 | `smoke_rest.py` | 冒烟脚本 |
@@ -42,6 +43,16 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
   - Bybit：ticker 的 `singleOpenInterest`（BTC）与 `singleOpenInterestValue`（美元）。同一条响应里的 `openInterest` /
     `openInterestValue` 是多空两侧之和，不直接用；单边字段缺失时才取它们 ÷ 2，并记 `oi_single_side_missing`（warning）日志。
   - OKX：`oiCcy`（BTC）与 `oiUsd`；缺 `oiCcy` 时用 `oi`（张）× `ctVal × ctMult`（面值，0.01 BTC / 张），缺 `oiUsd` 时 × 标记价。
+- **OI 历史**（`fetch_oi_history`，5 分钟 / 1 小时两档；币安、币安币本位、Bybit、OKX 实现，口径与上面的实时 OI 相同；
+  `ts_ms` 一律是**快照时刻**，落在整 5 分钟 / 整点上）：
+  - 币安 U 本位：`sumOpenInterest`（BTC）与 `sumOpenInterestValue`（美元），`timestamp` 就是快照时刻。只留 30 天，起点更早整个请求
+    HTTP 400（-1130），所以把起点收紧到 30 天减 15 分钟。
+  - 币安币本位：`sumOpenInterest`（张）× 面值 = 美元，`sumOpenInterestValue` 是折好的 BTC。**它的张数比实时 `openInterest` 高 2.6%–4.7%
+    且比例在漂**（见「未核实项」），运行时的 1% 比对会整批拒收。
+  - Bybit：`singleOpenInterest`（BTC）；缺它时用 `openInterest ÷ 2` 并记 `oi_history_single_side_missing`。接口不给美元值，
+    乘同一时刻的标记价（`mark-price-kline` 该时刻开盘那根的开盘价）；没有标记价的时刻丢掉。
+  - OKX：行是 `[周期起点, 张, 币, 美元]`，**值是周期结束时的**，所以快照时刻 = 起点 + 周期。进行中的行会变，刚结束的约两分钟后才更新到位，
+    结束不到 3 分钟的不要。只能取最近 1,440 条（5 分钟档 5 天、1 小时档 60 天）。
 - **费率**（`rate_pct` 为单期百分数）：
   - 币安：`premiumIndex.lastFundingRate`；间隔取 `fundingInfo.fundingIntervalHours`，未列出或端点失败时用默认 8 小时并记 `funding_interval_defaulted` 日志。
   - Bybit：ticker 的 `fundingRate` 与 `fundingIntervalHour`。
@@ -52,7 +63,7 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 - **错误**：全部抛 `netkit.CollectorError` 子类。HTTP 4xx → `HttpStatusError`；Bybit `retCode != 0` / OKX `code != "0"` →
   `ExchangeApiError`；结构不符 → `ResponseFormatError`。Bybit `10006`、OKX `50011`（限流）会按退避重试。
 - **限流**：`Settings.limit_for(venue)` 的 rps / burst / 并发。币安按权重计：一次请求消耗 `权重 ÷ weight_per_token` 个令牌
-  （现货 5、U 本位 2、币本位 2），默认 rps 下每分钟最多用掉官方权重上限的一半。
+  （现货 5、U 本位 2、币本位 2），默认 rps 下每分钟最多用掉官方权重上限的一半。OKX 的 OI 历史限额比其它接口严一倍，一次算 2 个令牌。
 
 ## 端点核实表（2026-12-19 对照官方文档，并各录制了一份真实响应）
 
@@ -70,13 +81,18 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 | 币安 `GET /fapi/v1/premiumIndex` | `symbol` | 1 | `markPrice` `indexPrice` `lastFundingRate` `nextFundingTime` `time` |
 | 币安 `GET /fapi/v1/fundingInfo` | 无 | 0；与 `fundingRate` 共享 500 次 / 5 分钟 / IP | 只列出调整过上下限或间隔的合约 |
 | 币安 `GET /fapi/v2/ticker/price` | `symbol` | 见未核实项 | `price` `time` |
+| 币安 `GET fapi.binance.com/futures/data/openInterestHist` | `symbol` `period` `startTime` `endTime` `limit`（≤500） | 0；1000 次 / 5 分钟 / IP | 两端含；升序；只留近 1 个月（2026-12-24 核对） |
+| 币安 `GET dapi.binance.com/futures/data/openInterestHist` | `pair` `contractType=PERPETUAL` `period` `startTime` `endTime` `limit`（≤500） | 1 | 同上；`sumOpenInterest` 单位张，`sumOpenInterestValue` 单位 base 币（2026-12-24 核对） |
 | 币安 `GET dapi.binance.com/dapi/v1/openInterest` | `symbol` | 1 | `openInterest` `contractType` `time` |
 | 币安 `GET /dapi/v1/premiumIndex` | `symbol` 或 `pair` | 10 | 返回数组 |
 | 币安 `GET /dapi/v1/exchangeInfo` | 无 | 1 | `symbols[].contractSize`；`rateLimits` 里权重上限 2400 / 分钟 |
 | Bybit `GET api.bybit.com/v5/market/kline` | `category=linear` `symbol` `interval=1` `start` `end` `limit`（≤1000） | IP 600 次 / 5 秒 | 降序；线性合约 `volume` 为 base 币 |
 | Bybit `GET /v5/market/tickers` | `category` `symbol` | 同上 | 线性：`markPrice` `indexPrice` `lastPrice` `singleOpenInterest` `singleOpenInterestValue`（单边）`openInterest` `openInterestValue`（两侧之和，只作后备）`fundingRate` `nextFundingTime` `fundingIntervalHour` |
+| Bybit `GET /v5/market/open-interest` | `category=linear` `symbol` `intervalTime=5min/1h` `startTime` `endTime` `limit`（≤200） | 同上 | 两端含；降序；`openInterest`（两侧之和）`singleOpenInterest`（单边）`timestamp`（2026-12-24 核对） |
+| Bybit `GET /v5/market/mark-price-kline` | `category=linear` `symbol` `interval=5/60` `start` `end` `limit`（≤1000） | 同上 | 降序；`[开盘时刻, 开, 高, 低, 收]`；只用来给 OI 历史折美元 |
 | OKX `GET www.okx.com/api/v5/market/history-candles` | `instId` `bar=1m` `after` `before` `limit`（≤100） | 20 次 / 2 秒（IP） | 降序；`[ts,o,h,l,c,vol,volCcy,volCcyQuote,confirm]`，合约 `volCcy` 为 base 币 |
 | OKX `GET /api/v5/public/open-interest` | `instType=SWAP` `instId` | 20 次 / 2 秒（IP + instId） | `oi`（张）`oiCcy`（币）`oiUsd` |
+| OKX `GET /api/v5/rubik/stat/contracts/open-interest-history` | `instId` `period=5m/1H` `begin` `end` `limit`（≤100） | 10 次 / 2 秒（IP + instId） | 降序；`begin` / `end` 都是开区间，按周期起点 |
 | OKX `GET /api/v5/public/funding-rate` | `instId` | 10 次 / 2 秒（IP + instId） | 间隔按 `nextFundingTime − fundingTime` |
 | OKX `GET /api/v5/public/mark-price` | `instType=SWAP` `instId` | 10 次 / 2 秒（IP + instId） | `markPx` |
 | OKX `GET /api/v5/market/index-tickers` | `instId=BTC-USDT` | 20 次 / 2 秒（IP） | `idxPx` |
@@ -92,6 +108,9 @@ bars = await collectors[0].fetch_klines_1m("perp", "BTC", start_ms, end_ms)
 - 币安 `openInterest` 的单位：U 本位文档没写（实测 ≈ base 币数量）；币本位文档只写 "Open interest"，按相邻的持仓统计端点
   （`sumOpenInterest` 单位 cont）与实测判断为张数。`contractSize` 文档没写单位，按币安合约规格（BTCUSD 每张 100 美元）理解；
   实测换算结果 15.6k BTC / 7.3 亿美元，量级合理。
+- OI 历史的时刻语义文档写得含糊或没写，按实测：2026-12-24 用本机连续几天的实时快照逐点比对，币安 U 本位最大差 0.16%（191 个点）、
+  Bybit 0.18%（165 个点）、OKX 按「起点 + 周期」0.31%（208 个点，平均 0.013%），换成别的偏移都明显更差。
+- 币安币本位 OI 历史为什么比实时值高 2.6%–4.7%：文档没解释。差额不是固定倍数也不是固定张数，也对不上各季度合约的持仓，所以不做「修正」。
 - 币安 `fundingInfo` 未列出合约时的默认间隔（8 小时）文档没写，已做成参数；录制当天 BTCUSDT 在列表里。
 - 币安 `lastFundingRate` 文档没说明是「上一期已结算」还是「本期预测」，按当前费率使用。
 - 币安 `openInterest` 与 OKX `oi` / `oiCcy` 是单边还是双边：文档没写。按实时数据判断为单边：把各合约的持仓量折成最小下单单位，

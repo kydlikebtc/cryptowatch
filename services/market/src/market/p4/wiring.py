@@ -26,6 +26,7 @@ from market.p4.recorder import Recorder
 from market.p4.scheduler import SourceScheduler, Timing
 from market.p4.storage import P4Store, open_p4_store
 from market.p4.structure_feed import StructureFeed, StructureTiming
+from market.p4.structure_fill import GridBox
 from market.ports import KlinesHtfSource
 from market.rules import MarketRules
 from market.rules.structure_model import StructureRules
@@ -116,7 +117,8 @@ def _build(inputs: P4Inputs, structure: StructureRules) -> P4Runtime:
         settle_ms=settings.p4_panel_settle_s * _MS_PER_S,
         window_ms=feeds.structure.write_window_s * _MS_PER_S,
     )
-    structure_feed = StructureFeed(store, p4, structure, timing)
+    grid_box = GridBox(structure)
+    structure_feed = StructureFeed(store, p4, structure, timing, grid_box)
 
     def make_deps(now_ms: int) -> P4Deps:
         reader = MarketReader(store, p4, settings.symbol, now_ms, params)
@@ -144,6 +146,7 @@ def _build(inputs: P4Inputs, structure: StructureRules) -> P4Runtime:
         jobs=jobs,
         make_deps=make_deps,
         macro_watch=MacroWatch(p4),
+        grid_box=grid_box,
     )
 
 

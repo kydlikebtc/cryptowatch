@@ -6,6 +6,8 @@
 交回给调用方照常外推，其余标成 backfilled。补算先在上次推进到的时刻重建一份基线快照（不跑哨兵、
 不推进状态：K 线冻在各计算器已处理到的位置），再从它之后逐步推进，所以重启本身不会让任何事件
 重发，上次运行时晚到的 K 线也不会被悄悄吞掉。同步、较慢，在工作线程里跑。
+
+补算走过的每个整点还会把那一步交给 `on_hour`（P4 用它补写停机期间缺的结构序列）；从零重建不交。
 """
 
 from __future__ import annotations
@@ -16,22 +18,29 @@ from typing import Final, Literal
 
 from common.logging import get_logger
 from contract import SentinelEvent
+from market.domain_p2 import TIMEFRAME_MS
 from market.ports import Store
 from market.runtime.p2.events import StoreEventLog
+from market.runtime.p2.frames import Frame
 from market.runtime.p2.frozen import freeze
 from market.runtime.p2.history import History, HistoryParams, load_history
 from market.runtime.p2.runner import Runner, step_times, walk
 from market.runtime.p2.snapshot import NO_EXTRAS
 from market.runtime.p2.states import Meta, P2States, init_states, load_meta, load_states
+from market.runtime.p2.step import StepOutput
 from market.runtime.tuning import HOUR_MS, MINUTE_MS, Tuning
 from market.sentinel.types import Snapshot
 
-__all__ = ["Bootstrap", "Restored", "history_params"]
+__all__ = ["Bootstrap", "HourListener", "Restored", "history_params"]
 
 _log = get_logger(__name__)
 _FOREVER_MS: Final = 2**62
 _PROGRESS_STEPS: Final = 1000
 _DAY_MS: Final = 86_400_000
+_SHORTEST_TF_MS: Final = min(TIMEFRAME_MS.values())
+
+HourListener = Callable[[Frame, StepOutput], None]
+"""收下停机补算在整点上的一步：当时看得到的输入与计算结果。在补算线程里调用。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,11 +99,15 @@ def history_params(now_ms: int, tuning: Tuning) -> HistoryParams:
 
 @dataclass(frozen=True, slots=True)
 class Bootstrap:
-    """状态的准备器。`runner` 必须是它独占的（与线上那一个分开，助推因子缓存互不干扰）。"""
+    """状态的准备器。`runner` 必须是它独占的（与线上那一个分开，助推因子缓存互不干扰）。
+
+    `on_hour` 收下停机补算走过的每个整点，按时间升序；恢复中途失败重来时同一个整点会再给一次。
+    """
 
     runner: Runner
     store: Store
     tuning: Tuning
+    on_hour: HourListener | None = None
 
     def _saved(self, fresh: bool) -> tuple[P2States, Meta] | None:
         """库里可用的状态及其来历；`fresh=True`、状态不完整或没有来历记录时为 None。"""
@@ -136,6 +149,35 @@ class Bootstrap:
         )
         return base.states, base.snapshot
 
+    def _report_hour(self, history: History, out: StepOutput) -> None:
+        """这一步落在整点上就交给 `on_hour`；对方抛什么都不影响恢复。"""
+        if self.on_hour is None or out.now_ms % HOUR_MS:
+            return
+        try:
+            self.on_hour(history.frame(out.now_ms), out)
+        except Exception as exc:
+            _log.exception("p2_hour_listener_failed", at_ms=out.now_ms, error=type(exc).__name__)
+
+    def _report_last_hour(self, history: History, start: _Start, log: StoreEventLog) -> None:
+        """上次停在整点后不久：那一格可能还没来得及写，另算一份交出去，补算用的状态不动。
+
+        只在状态里还没有「收盘在整点之后」的 K 线时才算得准，所以限最短周期（15 分钟）以内。
+        用另一个 `Runner`：助推因子缓存也不许受影响。算出错只少补这一格，不影响恢复。
+        """
+        grid_ms = start.stepped_ms // HOUR_MS * HOUR_MS
+        if self.on_hour is None or start.stepped_ms - grid_ms >= _SHORTEST_TF_MS:
+            return
+        own = self.runner
+        try:
+            side = Runner(own.calcs, own.rules, own.cfg, own.symbol).run(
+                start.states, history.frame(grid_ms), NO_EXTRAS, None, log,
+                isolate=True, eager_profile=False, sentinels=False,
+            )  # fmt: skip
+        except Exception as exc:
+            _log.exception("p2_last_hour_failed", at_ms=grid_ms, error=type(exc).__name__)
+            return
+        self._report_hour(history, side.out)
+
     def _advance(
         self, history: History, start: _Start, now_ms: int, log: StoreEventLog,
         should_stop: Callable[[], bool],
@@ -152,6 +194,8 @@ class Bootstrap:
                 return None
             states, prev, stepped_ms = result.states, result.next_prev, result.out.now_ms
             steps += 1
+            if start.mode == "catchup":
+                self._report_hour(history, result.out)
             failed.update(result.failed)
             events.extend(e for e in result.events if e.ts_ms >= start.fresh_since_ms)
             if steps % _PROGRESS_STEPS == 0:
@@ -200,6 +244,8 @@ class Bootstrap:
         retention_ms = round(runner.cfg.engine.retention_days * _DAY_MS)
         start, log = self._start(history, saved, first_ms, now_ms, retention_ms)
         _log.info("p2_restore_started", mode=start.mode, from_ms=start.from_ms, to_ms=now_ms)
+        if start.mode == "catchup":
+            self._report_last_hour(history, start, log)
         walked = self._advance(history, start, now_ms, log, should_stop)
         if walked is None:
             return None
