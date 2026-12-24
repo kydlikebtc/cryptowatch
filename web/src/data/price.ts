@@ -115,6 +115,25 @@ export function priceFreshness(state: PriceState, nowMs: number, limits: PriceLi
   return "live";
 }
 
+export interface StallWindow {
+  readonly nowMs: number;
+  /** 从哪一刻开始盯的。更早收到的价不拿来算：变旧是因为页面之前没在收，不是行情停了。 */
+  readonly sinceMs: number;
+  /** 超过这么久没更新才算断。 */
+  readonly limitMs: number;
+}
+
+/**
+ * 实时价从哪一刻起就没再更新；没超过时限为 null。
+ * 与 priceFreshness 一样两条都看（收到的时刻、行情时刻），但时限宽松得多：用来判断到价提醒还靠不靠得住。
+ */
+export function priceStalledSince(state: PriceState, { nowMs, sinceMs, limitMs }: StallWindow): number | null {
+  const { tick, receivedAtMs } = state;
+  const heard = tick !== null && receivedAtMs !== null && receivedAtMs >= sinceMs;
+  const lastMs = heard ? Math.min(receivedAtMs, tick.ts_ms) : sinceMs;
+  return nowMs - lastMs > limitMs ? lastMs : null;
+}
+
 export interface PriceFeedOptions {
   readonly store: PriceStore;
   readonly symbol: string;

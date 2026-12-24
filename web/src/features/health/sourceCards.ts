@@ -113,6 +113,9 @@ export function sourceInfo(side: SourceSide, source: string): SourceInfo | null 
 
 export type HealthBySide = Readonly<Record<SourceSide, readonly DataHealth[]>>;
 
+/** 每一侧的健康记录是哪一刻生成的（信封的 generated_ms）；那一侧还没有数据时为 null。 */
+export type GeneratedBySide = Readonly<Record<SourceSide, number | null>>;
+
 /** 上报了却没登记在映射表里的来源，写成「哪一侧:来源名」。 */
 export function unmappedSources(health: HealthBySide): readonly string[] {
   return SIDES.flatMap((side) =>
@@ -133,27 +136,30 @@ export interface DownLimits {
 }
 
 /**
- * 失败、且距上次成功已超过时限。从未成功过的不判（服务刚启动时每个来源都是这样），由顶部告警条说明。
+ * 失败、且到生成快照的那一刻，距上次成功已超过时限。从未成功过的不判（服务刚启动时每个来源都是这样），由顶部告警条说明。
+ * 不能拿页面时钟算：last_ok_ms 不会在快照生成之后再变，块停更、或回放抽稀过的快照时，一次瞬时失败会被算成断了很久。
  * 隔一阵才取一次的来源，失败那一刻距上次成功本来就已经有一轮那么久，所以时限要加上错过的轮数：
  * 否则失败一次就标上、下一次成功又消失。
  */
-function isDown(health: DataHealth, everyMs: number, nowMs: number, limits: DownLimits): boolean {
+function isDown(health: DataHealth, everyMs: number, generatedMs: number, limits: DownLimits): boolean {
   if (health.ok || health.last_ok_ms === null) return false;
-  return nowMs - health.last_ok_ms > limits.sourceDownMs + everyMs * limits.sourceMissedRounds;
+  return generatedMs - health.last_ok_ms > limits.sourceDownMs + everyMs * limits.sourceMissedRounds;
 }
 
-/** 这张卡用到的数据源里，此刻断开的那些。 */
+/** 这张卡用到的数据源里断开的那些：每一侧按自己那一块的生成时刻判断。 */
 export function downSourcesFor(
   card: CardId,
   health: HealthBySide,
-  nowMs: number,
+  generatedMs: GeneratedBySide,
   limits: DownLimits,
 ): readonly DownSource[] {
   const byLabel = new Map<string, readonly DataHealth[]>();
   for (const side of SIDES) {
+    const atMs = generatedMs[side];
+    if (atMs === null) continue;
     for (const row of health[side]) {
       const info = sourceInfo(side, row.source);
-      if (info === null || !info.cards.includes(card) || !isDown(row, info.everyMs ?? 0, nowMs, limits)) continue;
+      if (info === null || !info.cards.includes(card) || !isDown(row, info.everyMs ?? 0, atMs, limits)) continue;
       byLabel.set(info.label, [...(byLabel.get(info.label) ?? []), row]);
     }
   }

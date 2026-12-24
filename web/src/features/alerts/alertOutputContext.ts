@@ -32,6 +32,10 @@ export interface AlertOutputApi {
   readonly notify: AlertSwitch;
   /** 开关没能打开、或被自动关掉时给用户的说明；没有为 null。 */
   readonly message: string | null;
+  /** 同一条说明的短句，顶栏用；和 message 同时有、同时没有。 */
+  readonly messageBrief: string | null;
+  /** 用户看过了，收起说明。 */
+  readonly clearMessage: () => void;
   /** 提示音开着却出不了声的原因（可直接展示）；能响或开关关着为 null。 */
   readonly soundBlocked: string | null;
   /** 发出一次提醒。引用始终不变，可以放心写进 effect 的依赖。 */

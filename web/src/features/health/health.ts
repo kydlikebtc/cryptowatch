@@ -70,14 +70,16 @@ function ageAlert(
   };
 }
 
-export function describeSource(source: DataHealth, nowMs: number): string {
+/** atMs：「上次成功 X 前」从哪一刻往回算。 */
+export function describeSource(source: DataHealth, atMs: number): string {
   const error = source.error ?? "无错误信息";
   const lastOk =
-    source.last_ok_ms === null ? "从未成功" : `上次成功 ${fmtAge(nowMs - source.last_ok_ms)}`;
+    source.last_ok_ms === null ? "从未成功" : `上次成功 ${fmtAge(atMs - source.last_ok_ms)}`;
   return `${source.source}：${error}（${lastOk}）`;
 }
 
-function sourceAlert(core: CoreEnvelope, nowMs: number): HealthAlert | null {
+/** 时长从系统状态块的生成时刻往回算，不用页面时钟（理由同 terminalAlerts.ts 的 sourceAlert）。 */
+function sourceAlert(core: CoreEnvelope): HealthAlert | null {
   const failing = failingSources(core.payload);
   if (failing.length === 0) return null;
   return {
@@ -85,7 +87,7 @@ function sourceAlert(core: CoreEnvelope, nowMs: number): HealthAlert | null {
     kind: "source",
     level: "warn",
     title: `数据源异常（${failing.length}/${core.payload.data_health.length}）`,
-    detail: failing.map((source) => describeSource(source, nowMs)).join("；"),
+    detail: failing.map((source) => describeSource(source, core.generated_ms)).join("；"),
   };
 }
 
@@ -114,7 +116,7 @@ export function buildHealthAlerts(input: HealthInput, factors: HealthFactors): r
   const alerts: readonly (HealthAlert | null)[] = [
     ageOf(squeeze, "squeeze"),
     ageOf(core, "core"),
-    core ? sourceAlert(core, nowMs) : null,
+    core ? sourceAlert(core) : null,
     ...notices,
   ];
   return sortAlerts(alerts.filter((alert): alert is HealthAlert => alert !== null));

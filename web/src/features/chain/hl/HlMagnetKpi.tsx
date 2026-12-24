@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { HlPositionsBlock, LiqMagnet } from "../../../contract/index.ts";
+import { confirmedMsOf } from "../../../data/blockStore.ts";
 import { fmtAge, fmtPct, fmtUsdM } from "../../../lib/format.ts";
 import { fmtLevel, fmtSigned } from "../../../lib/formatMarket.ts";
 import { useReplaying } from "../../replay/replayContext.ts";
@@ -56,7 +57,7 @@ function AgeTag({ view }: { readonly view: BlockView<"hl_positions"> }) {
     return <span className="ptag">实测</span>;
   }
   const text = level === "stale" ? "数据过期" : "数据延迟";
-  const age = fmtAge(nowMs - state.envelope.generated_ms);
+  const age = fmtAge(nowMs - (confirmedMsOf(state) ?? state.envelope.generated_ms));
   return (
     <span className={level === "stale" ? "ptag ptag--bad" : "ptag ptag--delayed"} role="status" title={`最后更新于 ${age}`}>
       {text}

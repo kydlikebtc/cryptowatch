@@ -95,6 +95,19 @@ describe("全站哨兵提醒", () => {
     expect(api.shown).toHaveLength(1);
   });
 
+  it("权限被浏览器收回后来了事件：弹不出来，顶栏说明原因；点掉后消失", async () => {
+    const { api, services } = await openSqueeze();
+    api.setPermission("denied");
+    serverAdds(services, "sentinels", [freshEvent(1)]);
+    await pull(services, "sentinels");
+    expect(api.shown).toHaveLength(0);
+    const top = within(screen.getByRole("banner"));
+    expect(top.queryByRole("button", { name: "提醒开" })).toBeNull();
+    expect(top.getByRole("status")).toHaveTextContent("通知已关：没有权限");
+    await userEvent.click(top.getByRole("button", { name: "收起这句说明" }));
+    expect(top.queryByText("通知已关：没有权限")).toBeNull();
+  });
+
   it("静音期间发生的事件，恢复提醒后不补；之后的照常", async () => {
     const { api, services } = await openSqueeze();
     await userEvent.click(screen.getByRole("button", { name: "提醒开" }));
@@ -134,6 +147,30 @@ describe("全站哨兵提醒", () => {
     serverAdds(services, "sentinels", [freshEvent(2), freshEvent(1)]);
     await pull(services, "sentinels");
     expect(api.shown.map((note) => note.title)).toEqual(["注意 · 新事件 2"]);
+  });
+
+  it("从妖币页进回放：横幅里写明回放时不提醒", async () => {
+    renderReplay({ route: "/squeeze" });
+    await screen.findByRole("heading", { name: "妖币雷达" });
+    await userEvent.click(screen.getByRole("button", { name: "回放" }));
+    expect(await screen.findByRole("region", { name: "历史回放" })).toHaveTextContent(
+      "回放时不提醒，回到实时后按你的设置恢复",
+    );
+  });
+
+  it("进回放时权限已经没了：回放里开关本来就停着，不说「开关已关闭」；回到实时再说", async () => {
+    storePrefs({ sentinelNotify: true });
+    const api = stubNotification({ permission: "granted" });
+    renderReplay({ route: "/terminal" });
+    await screen.findByRole("region", { name: "哨兵" });
+    api.setPermission("denied");
+    await userEvent.click(screen.getByRole("button", { name: "回放" }));
+    await screen.findByRole("region", { name: "历史回放" });
+    await within(await screen.findByRole("region", { name: "哨兵" })).findAllByTestId("sentinel-item");
+    expect(screen.queryByText(/开关已关闭/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "回到实时" }));
+    expect(await screen.findByText(/开关已关闭/)).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("status")).toHaveTextContent("通知已关：没有权限");
   });
 
   it("从终端页的回放直接去妖币页：刚才提醒过的事件不会再响一遍", async () => {

@@ -40,7 +40,7 @@ export function PriceAlertDrawer({ onClose }: { readonly onClose: () => void }) 
       <div className="palert">
         <p>
           价格碰到或越过你设的价位时提醒一次，然后自动停用。<strong>{PAGE_ONLY_TEXT}</strong>
-          ：关掉页面、退出登录、电脑休眠或手机锁屏后不会提醒。
+          ：关掉页面、退出登录、电脑休眠或手机锁屏后，以及历史回放时，都不会提醒。
         </p>
         <PriceAlertForm />
         <Outlets />

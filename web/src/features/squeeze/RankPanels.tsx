@@ -73,7 +73,7 @@ export function RankPanels({ block }: { readonly block: SqueezeBlock }) {
   });
   return (
     <div className="pair">
-      <Panel title={`48h OI 暴增 Top${oiSurgeTopN}`} meta="按 48 小时持仓增幅">
+      <Panel title={`48h OI 暴增 Top${oiSurgeTopN}`} meta="按 48 小时持仓增幅" resetKey={block}>
         {surge.length === 0 ? (
           <StateView kind="empty" title="暂无 OI 正增长的标的" />
         ) : (
@@ -88,7 +88,11 @@ export function RankPanels({ block }: { readonly block: SqueezeBlock }) {
           />
         )}
       </Panel>
-      <Panel title={`逼空火药桶 Top${powderKegTopN}`} meta={`负费率且总分 ≥ ${block.rules.list_min_score}`}>
+      <Panel
+        title={`逼空火药桶 Top${powderKegTopN}`}
+        meta={`负费率且总分 ≥ ${block.rules.list_min_score}`}
+        resetKey={block}
+      >
         {kegs.length === 0 ? (
           <StateView kind="empty" title="暂无负费率的高分标的" />
         ) : (

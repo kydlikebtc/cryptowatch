@@ -50,6 +50,32 @@ describe("现货卡 · 同一时段现货对合约", () => {
     expect(rows()[0]).not.toHaveTextContent("两边");
   });
 
+  /** 这一行两边都没有数。 */
+  const emptied = (row: FlowWindow): FlowWindow => ({
+    ...row,
+    end_ms: null,
+    spot_net_btc: null,
+    spot_vol_btc: null,
+    perp_net_btc: null,
+    perp_vol_btc: null,
+  });
+
+  it("近 1 小时还没攒够、后两行有数：表头仍写截止时刻", async () => {
+    const [first, ...rest] = derivatives.payload.flow_windows;
+    await renderTerminal(withPayload({ flow_windows: [emptied(first!), ...rest] }));
+    expect(within(panel("现货主动净买卖")).getByRole("columnheader", { name: /^截至 \d\d:\d\d$/ })).toBeInTheDocument();
+    expect(rows()[0]).toHaveTextContent("积累中");
+  });
+
+  it("三行全空：不画表格，只说这一刻算不出；停更时不说成还在积累，也不许诺会恢复", async () => {
+    await renderTerminal(withPayload({ flow_windows: derivatives.payload.flow_windows.map(emptied) }));
+    const card = within(panel("现货主动净买卖"));
+    const section = card.getByRole("heading", { name: "同一时段：现货对合约" }).parentElement!;
+    expect(section).toHaveTextContent("币安现货或合约的分钟数据停更或还不够，这一刻算不出");
+    expect(section).not.toHaveTextContent(/积累中|恢复|自动/);
+    expect(card.queryByRole("table")).not.toBeInTheDocument();
+  });
+
   it("旧快照没有这一项：整段不出现，其余内容照常", async () => {
     await renderTerminal({ derivatives: parseEnvelope("derivatives", rawLegacyFixture("derivatives-1.0")) });
     const card = panel("现货主动净买卖");

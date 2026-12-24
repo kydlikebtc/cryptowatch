@@ -12,6 +12,8 @@ export interface PriceAlertsApi {
   readonly saved: boolean;
   /** 现在不能设的原因（可直接展示）；正常为 null。历史回放期间价格是历史的，不判断也不让设。 */
   readonly locked: string | null;
+  /** 从哪一刻开始盯实时价的：判断「很久没收到价」从它算起（见 priceStalledSince）。 */
+  readonly watchedSinceMs: number;
   /** note 是价位的来历（梯度图条目的名字）。同一价位触发过的那条会被顶替。 */
   readonly add: (target: number, note?: string | null) => AddOutcome;
   readonly remove: (id: string) => void;

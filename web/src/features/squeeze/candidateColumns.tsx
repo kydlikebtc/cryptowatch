@@ -24,7 +24,7 @@ export const CANDIDATE_COLUMNS: readonly CandidateColumn[] = [
   {
     key: "stage_code",
     label: "阶段",
-    hint: "按规则判定的阶段，以及在这个阶段停留了多久；没写时长的，是没有进入时刻的记录",
+    hint: "按规则判定的阶段，以及停留了多久（从雷达看到它算起，入围深扫之前的不算）；没写时长的，是没有进入时刻的记录",
     align: "left",
     render: (c) => <StageCell c={c} />,
   },

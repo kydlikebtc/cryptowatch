@@ -1,10 +1,11 @@
 import { useState } from "react";
 
 import { useNow } from "../../app/hooks.ts";
+import { IsolatedCards } from "../../components/IsolatedCards.tsx";
 import { Panel } from "../../components/Panel.tsx";
 import { Tabs } from "../../components/Tabs.tsx";
 import { APP_CONFIG } from "../../config.ts";
-import type { SqueezeEnvelope } from "../../contract/index.ts";
+import type { SqueezeBlock, SqueezeEnvelope } from "../../contract/index.ts";
 import { fmtAge, fmtTime } from "../../lib/format.ts";
 import { ReplayEntry } from "../replay/ReplayEntry.tsx";
 import { CandidateBoard } from "./CandidateBoard.tsx";
@@ -65,30 +66,42 @@ function PageHeader({ envelope }: { readonly envelope: SqueezeEnvelope }) {
   );
 }
 
-/** 妖币页的全部分区（数据已就绪时）。 */
-export function SqueezeView({ envelope }: { readonly envelope: SqueezeEnvelope }) {
+/** 「复盘与规则」：两个标签页。单独成一个组件，读数据才在外层的错误边界之内。 */
+function ReviewPanel({ block }: { readonly block: SqueezeBlock }) {
   const [tab, setTab] = useState<TabKey>("signals");
+  return (
+    <Panel title="复盘与规则" className="panel--tabs" resetKey={block}>
+      <Tabs<TabKey>
+        label="复盘与规则"
+        active={tab}
+        onChange={setTab}
+        items={[
+          { key: "signals", label: "信号归因", badge: String(block.signals.length) },
+          { key: "rules", label: "6 因子逻辑" },
+        ]}
+      >
+        {tab === "signals" ? <SignalsTab block={block} /> : <RulesTab rules={block.rules} />}
+      </Tabs>
+    </Panel>
+  );
+}
+
+/**
+ * 妖币页的全部分区（数据已就绪时）。一个分区出错只影响它自己，来了新数据自动再试：
+ * IsolatedCards 接标题栏与 KPI 条里的错；内容区的错由各 Panel 自己接住，外层看不到，所以两处都要给 resetKey。
+ */
+export function SqueezeView({ envelope }: { readonly envelope: SqueezeEnvelope }) {
   const block = envelope.payload;
   return (
     <div className="page">
       <PageHeader envelope={envelope} />
-      <KpiStrip block={block} />
-      <CandidateBoard block={block} />
-      <DualPanel rows={block.dual} />
-      <RankPanels block={block} />
-      <Panel title="复盘与规则" className="panel--tabs">
-        <Tabs<TabKey>
-          label="复盘与规则"
-          active={tab}
-          onChange={setTab}
-          items={[
-            { key: "signals", label: "信号归因", badge: String(block.signals.length) },
-            { key: "rules", label: "6 因子逻辑" },
-          ]}
-        >
-          {tab === "signals" ? <SignalsTab block={block} /> : <RulesTab rules={block.rules} />}
-        </Tabs>
-      </Panel>
+      <IsolatedCards resetKey={block}>
+        <KpiStrip block={block} />
+        <CandidateBoard block={block} />
+        <DualPanel block={block} />
+        <RankPanels block={block} />
+        <ReviewPanel block={block} />
+      </IsolatedCards>
     </div>
   );
 }

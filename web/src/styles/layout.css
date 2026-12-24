@@ -82,12 +82,20 @@
   border-bottom-color: var(--accent);
 }
 
+/*
+ * 放不下时自己横向滚动：不盖住右边的按钮，也不把整页撑宽。
+ * position 不能去掉：里面只给读屏的文字是绝对定位的，没有它就裁不住，照样把整页撑宽。
+ */
 .topbar__status {
+  position: relative;
   display: flex;
   align-items: center;
+  align-self: stretch;
   gap: 1rem;
   margin-left: auto;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   font-size: 0.88rem;
   white-space: nowrap;
 }
@@ -118,6 +126,15 @@
 }
 .live--warn .live__dot {
   background: var(--warn);
+}
+.alert-status,
+.alert-status__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.alert-status__note {
+  gap: 0;
 }
 
 .sub {
@@ -289,8 +306,6 @@
     margin: 0 calc(var(--pad) * -1);
     padding: 0.35rem var(--pad);
     border-top: 1px solid var(--line);
-    overflow-x: auto;
-    scrollbar-width: none;
   }
   .footer__note {
     display: none;

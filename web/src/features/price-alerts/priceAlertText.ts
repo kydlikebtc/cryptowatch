@@ -49,6 +49,11 @@ function spanText(ms: number): string {
   return `${Math.floor(ms / DAY)} 天`;
 }
 
+/** 实时价断了这么久时，对等着的到价提醒意味着什么。 */
+export function priceStalledText(ms: number): string {
+  return `实时价已经 ${spanText(ms)}没有更新，恢复之前到价不会提醒。`;
+}
+
 /** 不是当场发现的要注明：越过的时刻其实更早。当场发现的为 null。 */
 export function foundText(found: Found): string | null {
   if (found.kind === "live") return null;

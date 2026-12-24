@@ -47,7 +47,16 @@ describe("buildHealthAlerts", () => {
     expect(source!.title).toContain("数据源异常");
     expect(source!.detail).toContain("okx.rubik");
     expect(source!.detail).toContain("HTTP 429");
-    expect(source!.detail).toContain("上次成功 26 分钟前");
+    expect(source!.detail).toContain("上次成功 25 分钟前");
+  });
+
+  it("「上次成功」按系统状态块的生成时刻算：回放抽稀过的快照，5 秒前的失败不说成 50 分钟前", () => {
+    const failed = { source: "okx.rest", ok: false, last_ok_ms: T0 - 5_000, latency_ms: null, error: "连接超时" };
+    const thinned = { ...core, payload: { ...core.payload, data_health: [failed] } };
+    const nowMs = T0 + 50 * 60_000;
+    const confirmedMs = { squeeze: nowMs - 30_000, core: nowMs - 30_000 };
+    const alerts = buildHealthAlerts({ squeeze, core: thinned, nowMs, confirmedMs }, FACTORS);
+    expect(alerts.find((a) => a.kind === "source")!.detail).toBe("okx.rest：连接超时（上次成功 刚刚）");
   });
 
   it("超过 1.5 倍 cadence 显示数据延迟", () => {

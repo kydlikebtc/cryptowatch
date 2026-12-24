@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { usePrefs } from "../../app/prefsContext.ts";
 import { useServices } from "../../app/servicesContext.ts";
+import { usePageBackground } from "../../app/usePageBackground.ts";
 import { APP_CONFIG } from "../../config.ts";
 import type { PriceTick } from "../../contract/index.ts";
 import { createLogger } from "../../lib/logger.ts";
@@ -59,9 +60,24 @@ function useKeepPrice(needed: boolean): void {
   useEffect(() => (needed ? priceFeed.retain() : undefined), [needed, priceFeed]);
 }
 
+/**
+ * 从哪一刻开始盯实时价的。退出历史回放（时钟换了）、从休眠里醒来都重新算：
+ * 那段时间是页面没在收价，新价马上就到，不能说成停价。
+ */
+function useWatchedSince(): number {
+  const { nowMs, priceStore } = useServices();
+  const { wakes } = usePageBackground();
+  const [mark, setMark] = useState(() => ({ nowMs, wakes, sinceMs: priceStore.getState().receivedAtMs ?? nowMs() }));
+  if (mark.nowMs === nowMs && mark.wakes === wakes) return mark.sinceMs;
+  const fresh = { nowMs, wakes, sinceMs: nowMs() };
+  setMark(fresh);
+  return fresh.sinceMs;
+}
+
 function useApi(store: PriceAlertStore, locked: string | null): PriceAlertsApi {
   const { priceStore } = useServices();
   const { alerts, saved } = useSyncExternalStore(store.subscribe, store.getState);
+  const watchedSinceMs = useWatchedSince();
   return useMemo(() => {
     const change = (event: string, next: (current: readonly PriceAlert[]) => readonly PriceAlert[]): void => {
       const current = store.refresh();
@@ -73,6 +89,7 @@ function useApi(store: PriceAlertStore, locked: string | null): PriceAlertsApi {
       alerts,
       saved,
       locked,
+      watchedSinceMs,
       add: (target, note = null) => {
         if (locked !== null) return "locked";
         const { tick } = priceStore.getState();
@@ -92,7 +109,7 @@ function useApi(store: PriceAlertStore, locked: string | null): PriceAlertsApi {
         change("price_alert.seen", markSeen);
       },
     };
-  }, [alerts, locked, priceStore, saved, store]);
+  }, [alerts, locked, priceStore, saved, store, watchedSinceMs]);
 }
 
 /**

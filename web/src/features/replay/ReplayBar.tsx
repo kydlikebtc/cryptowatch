@@ -2,6 +2,7 @@ import "./replay.css";
 
 import { useState, useSyncExternalStore } from "react";
 
+import { usePrefs } from "../../app/prefsContext.ts";
 import type { ReplaySource } from "../../data/replaySource.ts";
 import type { ReplayApi } from "./replayContext.ts";
 import { DEFAULT_STEP_MS, STEPS, neighbour, sliderRange } from "./replayGrid.ts";
@@ -94,12 +95,13 @@ export interface ReplayBarProps {
   readonly fetchIndexFn?: FetchIndexFn | undefined;
 }
 
-/** 回放期间固定在页面最上方：说清楚看的是哪个时刻、是什么口径，并提供移动与退出。 */
+/** 回放期间固定在页面最上方：说清楚看的是哪个时刻、是什么口径、提醒停着，并提供移动与退出。 */
 export function ReplayBar({ atMs, api, source, fetchIndexFn }: ReplayBarProps) {
   const store = source.blockStore;
   const ready = useSyncExternalStore(source.started.subscribe, source.started.getState);
   const { bounds, notice } = useHistoryIndex(ready, fetchIndexFn);
   const zoneNote = localTimeNote(atMs);
+  const { alertsLocked } = usePrefs();
   return (
     <section className="replay" aria-label="历史回放">
       <div className="replay__head">
@@ -116,6 +118,7 @@ export function ReplayBar({ atMs, api, source, fetchIndexFn }: ReplayBarProps) {
         <SnapshotStatus store={store} />
         {notice === null ? null : <span className="replay__failed">{notice}</span>}
         {zoneNote === null ? null : <span>{zoneNote}</span>}
+        {alertsLocked === null ? null : <span>{alertsLocked}</span>}
         <OlderContent store={store} atMs={atMs} />
         <SnapshotDetails store={store} />
       </div>

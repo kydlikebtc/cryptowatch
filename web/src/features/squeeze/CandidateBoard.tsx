@@ -70,6 +70,7 @@ export function CandidateBoard({ block }: { readonly block: SqueezeBlock }) {
       className="panel--flush panel--board"
       meta={<CountMeta shown={rows.length} total={total} />}
       actions={isFilterActive(applied) && rows.length > 0 ? reset : null}
+      resetKey={block}
     >
       <FilterBar filter={filter} onChange={setFilter} block={block} hitsKnown={hitsKnown} />
       {total === 0 ? (

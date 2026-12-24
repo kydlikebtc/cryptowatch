@@ -3,7 +3,7 @@ import { ExtLink } from "../../components/ExtLink.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import { Panel } from "../../components/Panel.tsx";
 import { StateView } from "../../components/StateView.tsx";
-import type { CandidateBrief, DualRow } from "../../contract/index.ts";
+import type { CandidateBrief, DualRow, SqueezeBlock } from "../../contract/index.ts";
 import { fmtFunding, fmtPct, fmtUsdM, toneOf } from "../../lib/format.ts";
 
 function BriefCells({ brief }: { readonly brief: CandidateBrief }) {
@@ -100,13 +100,18 @@ function DualTable({ rows }: { readonly rows: readonly DualRow[] }) {
 }
 
 /** 双所比对：两所都入围的标的，按标签优先级排列。 */
-export function DualPanel({ rows }: { readonly rows: readonly DualRow[] }) {
-  const sorted = rows
+export function DualPanel({ block }: { readonly block: SqueezeBlock }) {
+  const sorted = block.dual
     .map((row, index) => ({ row, index }))
     .sort((a, b) => b.row.cross_prio - a.row.cross_prio || a.index - b.index)
     .map(({ row }) => row);
   return (
-    <Panel title="双所比对" className="panel--flush" meta={<span className="num">{rows.length} 个标的</span>}>
+    <Panel
+      title="双所比对"
+      className="panel--flush"
+      meta={<span className="num">{sorted.length} 个标的</span>}
+      resetKey={block}
+    >
       {sorted.length === 0 ? (
         <StateView kind="empty" title="本轮没有两所同时入围的标的" />
       ) : (

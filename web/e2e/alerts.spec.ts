@@ -158,6 +158,30 @@ test("窄屏（375px）：顶栏的提醒状态与说明不撑出横向滚动", 
   await logout(page);
 });
 
+test("窄屏（375px）：通知权限没了、声音也还没解锁，顶栏两句都写，不撑出横向滚动，能点掉", async ({ page, context }, testInfo) => {
+  const prefs = JSON.stringify({ theme: "light", scale: 4, sentinelSound: true, sentinelNotify: true });
+  await context.addInitScript({
+    content: `localStorage.setItem("cd.prefs.v1", ${JSON.stringify(prefs)});
+window.Notification.permission = "denied";`,
+  });
+  await context.addInitScript({ content: UNTOUCHED_SCRIPT });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openTerminal(page, code);
+  await page.goto("/squeeze");
+  const top = page.getByRole("banner");
+  const note = top.getByText("通知已关：没有权限");
+  const close = top.getByRole("button", { name: "收起这句说明" });
+  await expect(note).toBeInViewport({ ratio: 1 });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await expect(top.getByText("点一下页面后才能出声")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("topbar-no-permission.png") });
+  const overflow = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
+  expect(await page.evaluate<number>(overflow)).toBeLessThanOrEqual(0);
+  await close.click();
+  await expect(note).toHaveCount(0);
+  await logout(page);
+});
+
 test("页面在后台满一分钟后不再取卡片数据，回来立刻恢复", async ({ page }) => {
   const requested: string[] = [];
   page.on("request", (request) => {

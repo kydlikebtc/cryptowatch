@@ -25,7 +25,7 @@ describe("总榜 · 在当前阶段停留多久", () => {
     show();
     const lumo = rowOf("LUMO", "币安");
     const stay = within(lumo).getByText("已 27 小时");
-    expect(stay.getAttribute("title")).toMatch(/^\d\d-\d\d \d\d:\d\d 起处于「潜伏蓄势」$/);
+    expect(stay.getAttribute("title")).toMatch(/^雷达自 \d\d-\d\d \d\d:\d\d 起看到它处于「潜伏蓄势」$/);
     expect(rowOf("ZEPH", "OKX")).toHaveTextContent("已 1 小时");
     expect(rowOf("VANTA", "币安")).toHaveTextContent("已 2 天");
   });

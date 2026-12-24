@@ -4,7 +4,7 @@ import type { PriceTick } from "../contract/index.ts";
 import { rawPriceTick } from "../test/fixtures.ts";
 import { jsonResponse, queuedFetch } from "../test/http.ts";
 import { ApiError, UnauthorizedError } from "./http.ts";
-import { createPriceFeed, createPriceStore, fetchPrice, priceFreshness } from "./price.ts";
+import { createPriceFeed, createPriceStore, fetchPrice, priceFreshness, priceStalledSince } from "./price.ts";
 import type { FetchPriceResult } from "./price.ts";
 
 const TICK: PriceTick = { symbol: "BTC", price: 97_412.5, ts_ms: 1_000_000 };
@@ -96,6 +96,29 @@ describe("priceFreshness", () => {
     expect(priceFreshness(state, 1_020_000, limits)).toBe("delayed");
     // 行情时刻的判断留出校时误差：只旧 12 秒时不误报。
     expect(priceFreshness({ tick: TICK, receivedAtMs: 1_012_000 }, 1_012_000, limits)).toBe("live");
+  });
+});
+
+describe("priceStalledSince", () => {
+  const LIMIT = 300_000;
+  const at = (nowMs: number, sinceMs = 0) => ({ nowMs, sinceMs, limitMs: LIMIT });
+  const state = (receivedAtMs: number, tsMs = receivedAtMs) => ({ tick: { ...TICK, ts_ms: tsMs }, receivedAtMs });
+
+  it("超过时限才算断，返回最后一次更新的时刻", () => {
+    expect(priceStalledSince(state(1_000_000), at(1_000_000 + LIMIT))).toBeNull();
+    expect(priceStalledSince(state(1_000_000), at(1_000_001 + LIMIT))).toBe(1_000_000);
+  });
+
+  it("刚收到但行情时刻本身早就旧了（兜底接口返回的陈旧缓存）：也算断", () => {
+    expect(priceStalledSince(state(2_000_000, 1_000_000), at(2_000_000))).toBe(1_000_000);
+  });
+
+  it("从没收到过、或手上的价是 sinceMs 之前的：从 sinceMs 算起", () => {
+    const none = { tick: null, receivedAtMs: null };
+    for (const held of [none, state(1_000_000)]) {
+      expect(priceStalledSince(held, at(5_000_000 + LIMIT, 5_000_000))).toBeNull();
+      expect(priceStalledSince(held, at(5_000_001 + LIMIT, 5_000_000))).toBe(5_000_000);
+    }
   });
 });
 

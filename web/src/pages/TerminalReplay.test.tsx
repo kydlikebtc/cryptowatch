@@ -39,9 +39,15 @@ interface SetupOptions {
   readonly missing?: readonly BlockName[];
   /** 归档里的内容比正在看的时刻早多久；当时一直在正常确认。 */
   readonly contentAgeMs?: number;
+  /** 这些块到正在看的时刻已经多久没有再被确认；不给的块当时一直在正常确认。 */
+  readonly silentMs?: { readonly [N in BlockName]?: number };
 }
 
-function snapshotAt(name: BlockName, atMs: number, contentAgeMs: number): FetchSnapshotResult<BlockName> {
+function snapshotAt(
+  name: BlockName,
+  atMs: number,
+  { contentAgeMs = 30_000, silentMs = {} }: SetupOptions,
+): FetchSnapshotResult<BlockName> {
   const base: EnvelopeByBlock[BlockName] = blockFixture(name);
   const generatedMs = atMs - contentAgeMs;
   const score = blockFixture("score").payload;
@@ -50,16 +56,16 @@ function snapshotAt(name: BlockName, atMs: number, contentAgeMs: number): FetchS
   return {
     status: "ok",
     envelope: { ...base, payload, generated_ms: generatedMs } as EnvelopeByBlock[BlockName],
-    snapshot: { generatedMs, lastSeenMs: atMs - 30_000 },
+    snapshot: { generatedMs, lastSeenMs: atMs - (silentMs[name] ?? 30_000) },
   };
 }
 
 function setup(route: string, options: SetupOptions = {}) {
-  const { missing = [], contentAgeMs = 30_000 } = options;
+  const { missing = [] } = options;
   const services = fakeServices();
   const fetchSnapshotFn = vi.fn((name: BlockName, atMs: number) =>
     Promise.resolve(
-      missing.includes(name) ? { status: "no_snapshot" as const } : snapshotAt(name, atMs, contentAgeMs),
+      missing.includes(name) ? { status: "no_snapshot" as const } : snapshotAt(name, atMs, options),
     ),
   );
   const fetchIndexFn = () => Promise.resolve(INDEX);
@@ -167,6 +173,21 @@ describe("终端页 · 历史回放", () => {
     expect(panel("资金费率").querySelector(".fresh__time")).toHaveAttribute("title", "生成于 4 分钟前");
     expect(screen.queryByText(/数据过期|数据延迟/)).not.toBeInTheDocument();
     expect(await banner()).toHaveTextContent("的内容生成于更早的时刻");
+  });
+
+  it("内容早、当时又真停更了：标记、说明与悬停都从最后确认的时刻算，同一件事只有一个数", async () => {
+    setup(`/terminal?at=${AT}`, {
+      contentAgeMs: 50 * MIN,
+      silentMs: { hl_positions: 5 * MIN, chain_ladder: 5 * MIN },
+    });
+    await waitFor(() => {
+      expect(panel("价格梯度图")).toHaveTextContent("链上侧数据过期（最后更新于 5 分钟前）");
+    });
+    const ladderTag = within(panel("价格梯度图")).getByText("数据过期");
+    expect(ladderTag).toHaveAttribute("title", expect.stringContaining("最后更新于 5 分钟前"));
+    const magnet = within(screen.getByRole("group", { name: "HL 清算磁力" })).getByText("数据过期");
+    expect(magnet).toHaveAttribute("title", "最后更新于 5 分钟前");
+    expect(screen.getByTestId("health-banner")).toHaveTextContent("HL 持仓层（5 分钟前）");
   });
 
   it("顶栏写明实时已暂停，不说成断线；回到实时恢复原来的状态", async () => {

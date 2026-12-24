@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../data/http.ts";
 import { parseEnvelope } from "../contract/index.ts";
 import { rawLegacyFixture, squeezeFixture } from "../test/fixtures.ts";
 import { fakeServices, renderWithApp } from "../test/render.tsx";
 import { AT, MIN, banner, go, renderReplay, snapshotOf } from "../test/replay.tsx";
+import { trapped } from "../test/trapped.ts";
 import { SqueezePage } from "./SqueezePage.tsx";
 
 const fixture = squeezeFixture();
@@ -279,6 +280,39 @@ describe("妖币页 · 标签页", () => {
     });
     await user.keyboard("{ArrowLeft}");
     expect(screen.getByRole("tab", { name: "信号归因" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("妖币页 · 一个分区出错不连累别的", () => {
+  const { candidates, dual, signals } = fixture.payload;
+  const REGIONS = ["关键指标", "筛选总榜", "双所比对", "48h OI 暴增 Top18", "逼空火药桶 Top20", "复盘与规则"];
+  const BROKEN = "这张卡显示出错了";
+  /** 哪些分区照常：找不到、或内容换成了出错提示的都不算。 */
+  const working = () =>
+    REGIONS.filter((name) => screen.queryByRole("region", { name })?.textContent.includes(BROKEN) === false);
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  // 前两种在画出标题栏之前就出错，由外层接住；后三种错在内容区，由 Panel 自己接住，标题还在。
+  it.each([
+    ["候选的 trigger_hits", { candidates: [trapped(candidates[0]!, "trigger_hits"), ...candidates.slice(1)] }, ["筛选总榜"]],
+    ["双所的 cross_prio", { dual: [trapped(dual[0]!, "cross_prio"), ...dual.slice(1)] }, ["关键指标", "双所比对"]],
+    ["双所的 cross_tag", { dual: [trapped(dual[0]!, "cross_tag"), ...dual.slice(1)] }, ["双所比对"]],
+    ["候选的 inst_id", { candidates: [trapped(candidates[0]!, "inst_id"), ...candidates.slice(1)] }, ["筛选总榜", "48h OI 暴增 Top18", "逼空火药桶 Top20"]],
+    ["信号的 price", { signals: [trapped(signals[0]!, "price"), ...signals.slice(1)] }, ["复盘与规则"]],
+  ])("%s 读不了：其他分区照常，来了好数据自动恢复", async (_, part, down) => {
+    const services = fakeServices({ squeeze: { ...fixture, payload: { ...fixture.payload, ...part } } });
+    renderWithApp(<SqueezePage />, { services, route: "/squeeze" });
+    expect(await screen.findAllByText(BROKEN)).toHaveLength(down.length);
+    expect(working()).toEqual(REGIONS.filter((name) => !down.includes(name)));
+    services.replies.squeeze = { status: "ok", envelope: fixture, etag: '"next"' };
+    await act(async () => {
+      await services.blockStore.refresh("squeeze");
+    });
+    expect(screen.queryByText(BROKEN)).not.toBeInTheDocument();
+    expect(working()).toEqual(REGIONS);
   });
 });
 

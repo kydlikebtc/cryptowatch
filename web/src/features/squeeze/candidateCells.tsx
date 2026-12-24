@@ -12,7 +12,7 @@ export function StageCell({ c }: { readonly c: SqueezeCandidate }) {
     <>
       <StageBadge code={c.stage_code} label={c.stage_label} />
       {stay === null ? null : (
-        <span className="stay" title={`${fmtDateTime(c.stage_entered_ms)} 起处于「${c.stage_label}」`}>
+        <span className="stay" title={`雷达自 ${fmtDateTime(c.stage_entered_ms)} 起看到它处于「${c.stage_label}」`}>
           {stay}
         </span>
       )}

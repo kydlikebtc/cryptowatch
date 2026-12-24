@@ -63,6 +63,7 @@ function setup(children: React.ReactNode = <AlertStatus />) {
   return { ...view, all, latest, emit };
 }
 
+const storedPrefs = (): unknown => JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "null");
 const sound = () => screen.getByRole("switch", { name: "提示音" });
 const notify = () => screen.getByRole("switch", { name: "通知" });
 
@@ -229,6 +230,77 @@ describe("提醒输出 · 权限中途被收回", () => {
   });
 });
 
+describe("提醒输出 · 打开页面时就没有权限", () => {
+  it("偏好开着、权限却是 default：开关关上、偏好也写成关，只说没有权限，不说「弹窗被关掉」", () => {
+    savePrefs({ sentinelNotify: true });
+    const api = stubNotification({ permission: "default" });
+    setup();
+    expect(notify()).toHaveAttribute("aria-checked", "false");
+    expect(storedPrefs()).toMatchObject({ sentinelNotify: false });
+    expect(screen.getByTestId("message")).toHaveTextContent("浏览器没有授予通知权限，开关已关闭");
+    expect(screen.getByTestId("message")).not.toHaveTextContent("弹窗");
+    expect(api.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it("浏览器根本没有通知接口：不报错；真要弹时关上开关并说明", () => {
+    savePrefs({ sentinelNotify: true });
+    const { emit } = setup();
+    expect(notify()).toHaveAttribute("aria-checked", "false");
+    expect(emit(BOTH)).toEqual({ played: false, shown: 0 });
+    expect(storedPrefs()).toMatchObject({ sentinelNotify: false });
+    expect(screen.getByTestId("message")).toHaveTextContent("不支持网页通知");
+  });
+
+  it("偏好本来就关着：没有权限也不说什么", () => {
+    stubNotification({ permission: "denied" });
+    setup();
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+  });
+});
+
+describe("提醒输出 · 别的标签页动了通知开关", () => {
+  const changedElsewhere = (prefs: Record<string, unknown>): void => {
+    savePrefs(prefs);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: PREFS_KEY }));
+    });
+  };
+
+  it("那边发现权限没了、关掉了开关：这里也说明；那边重新授权打开后，说明收掉", () => {
+    savePrefs({ sentinelNotify: true });
+    const api = stubNotification({ permission: "granted" });
+    setup();
+    api.setPermission("denied");
+    changedElsewhere({ sentinelNotify: false });
+    expect(screen.getByTestId("message")).toHaveTextContent("浏览器没有授予通知权限");
+    api.setPermission("granted");
+    changedElsewhere({ sentinelNotify: true });
+    expect(notify()).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+  });
+
+  it("那边刚授权打开、这里的权限晚一步才跟上：不把开关又关回去，权限到了照常弹", () => {
+    savePrefs({ sentinelNotify: false });
+    const api = stubNotification({ permission: "default" });
+    const { emit } = setup();
+    changedElsewhere({ sentinelNotify: true });
+    expect(storedPrefs()).toMatchObject({ sentinelNotify: true });
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+    api.setPermission("granted");
+    expect(emit(BOTH).shown).toBe(BOTH.notifications.length);
+    expect(storedPrefs()).toMatchObject({ sentinelNotify: true });
+  });
+
+  it("权限还在、是用户在那边关的：这里跟着关，不说什么", () => {
+    savePrefs({ sentinelNotify: true });
+    stubNotification({ permission: "granted" });
+    setup();
+    changedElsewhere({ sentinelNotify: false });
+    expect(notify()).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+  });
+});
+
 describe("顶栏 · 提醒状态", () => {
   it("都关着时不占地方；开着时显示「提醒开」，点一下全部静音，再点恢复原来开着的", async () => {
     stubAudioContext();
@@ -250,18 +322,44 @@ describe("顶栏 · 提醒状态", () => {
     expect(screen.getByRole("button", { name: "提醒开" }).parentElement).toHaveTextContent("点一下页面后才能出声");
   });
 
+  it("静音后点恢复、权限已被拒：按钮旁边说明；点掉后消失", async () => {
+    savePrefs({ sentinelNotify: true });
+    const api = stubNotification({ permission: "granted" });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "提醒开" }));
+    api.setPermission("denied");
+    await userEvent.click(screen.getByRole("button", { name: "提醒已关" }));
+    const brief = screen.getByText("通知已关：没有权限");
+    // 顶栏只放短句，全文在悬停提示里：终端页的哨兵卡另有全文，两处文字不能一样。
+    expect(brief).toHaveAttribute("title", screen.getByTestId("message").textContent);
+    expect(brief).not.toHaveTextContent("浏览器没有授予通知权限");
+    expect(screen.getByRole("button", { name: "提醒已关" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "收起这句说明" }));
+    expect(screen.queryByText("通知已关：没有权限")).toBeNull();
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
+  });
+
+  function Locked() {
+    const api = usePrefs();
+    return (
+      <PrefsContext value={{ ...api, alertsLocked: "回放时不提醒" }}>
+        <AlertStatus />
+      </PrefsContext>
+    );
+  }
+
   it("历史回放期间不显示：那时本来就不提醒", () => {
     savePrefs({ sentinelSound: true });
     stubAudioContext();
-    function Locked() {
-      const api = usePrefs();
-      return (
-        <PrefsContext value={{ ...api, alertsLocked: "回放时不提醒" }}>
-          <AlertStatus />
-        </PrefsContext>
-      );
-    }
     setup(<Locked />);
     expect(screen.queryByRole("button", { name: /提醒/ })).toBeNull();
+  });
+
+  it("历史回放期间说明也不显示", () => {
+    savePrefs({ sentinelNotify: true });
+    stubNotification({ permission: "denied" });
+    setup(<Locked />);
+    expect(screen.getByTestId("message")).not.toBeEmptyDOMElement();
+    expect(screen.queryByText(/^通知已关/)).toBeNull();
   });
 });

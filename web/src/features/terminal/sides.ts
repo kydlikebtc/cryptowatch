@@ -1,5 +1,6 @@
 import { fmtAge } from "../../lib/format.ts";
 import type { TerminalBlockName } from "../../contract/index.ts";
+import { confirmedMsOf } from "../../data/blockStore.ts";
 import type { BlockView } from "./blockMeta.ts";
 
 /**
@@ -66,7 +67,7 @@ export function sideNotices(views: SideViews, staleHint: string, replaying: bool
     if (isPending(view)) return [];
     if (view.state.envelope === null) return [missingNotice(side, view, replaying)];
     if (side !== stale) return [];
-    const age = fmtAge(view.nowMs - view.state.envelope.generated_ms);
+    const age = fmtAge(view.nowMs - (confirmedMsOf(view.state) ?? view.state.envelope.generated_ms));
     return [{ side, text: `${SIDE_TEXT[side]}数据过期（最后更新于 ${age}），${staleHint}`, retry: false }];
   });
 }

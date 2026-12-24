@@ -120,6 +120,23 @@ describe("buildTerminalAlerts", () => {
     expect(alert!.detail).toBe("bybit.ws：连接中断，正在重连（第 2 次）（上次成功 3 分钟前）");
   });
 
+  it("「上次成功」按那一块的生成时刻算：回放抽稀过的快照，5 秒前的失败不说成 50 分钟前", () => {
+    const nowMs = T0 + 50 * 60_000;
+    const failed = (name: "market" | "hl_positions", source: string, agoMs: number): Partial<AnyState> => {
+      const base = blockFixture(name);
+      const row = { source, ok: false, last_ok_ms: T0 - agoMs, latency_ms: null, error: "连接超时" };
+      const envelope = { ...base, payload: { ...base.payload, data_health: [row] } } as AnyState["envelope"];
+      return { envelope, confirmedMs: nowMs - 30_000 };
+    };
+    const blocks = states({
+      market: failed("market", "binance.rest", 5_000),
+      hl_positions: failed("hl_positions", "okx.v5", 7 * 60_000),
+    });
+    const input = { states: blocks, nowMs, replaying: true };
+    const details = buildTerminalAlerts(input, FACTORS).filter((a) => a.kind === "source").map((a) => a.detail);
+    expect(details).toEqual(["binance.rest：连接超时（上次成功 刚刚）", "okx.v5：连接超时（上次成功 7 分钟前）"]);
+  });
+
   it("块还没加载（idle）时什么都不报", () => {
     const idle = Object.fromEntries(TERMINAL_BLOCK_NAMES.map((name) => [name, IDLE]));
     expect(alertsOf(states(idle))).toEqual([]);

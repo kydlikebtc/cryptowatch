@@ -1,7 +1,7 @@
 import { PAGES } from "../../app/pageScope.ts";
 import type { HealthFactors } from "../../config.ts";
 import { TERMINAL_BLOCK_NAMES } from "../../contract/index.ts";
-import type { BlockName, DataHealth } from "../../contract/index.ts";
+import type { BlockName, DataHealth, TerminalBlockName } from "../../contract/index.ts";
 import { confirmedMsOf } from "../../data/blockStore.ts";
 import type { BlockState, BlocksState } from "../../data/blockStore.ts";
 import { fmtAge } from "../../lib/format.ts";
@@ -21,7 +21,7 @@ export interface TerminalHealthInput {
   readonly replaying?: boolean;
 }
 
-interface Entry {
+export interface Entry {
   readonly label: string;
   readonly state: BlockState<BlockName>;
 }
@@ -29,19 +29,23 @@ interface Entry {
 const PAGE = PAGES.terminal.label;
 const SEP = "、";
 
+export function entryOf(name: TerminalBlockName, state: BlockState<BlockName>): Entry {
+  return { label: TERMINAL_BLOCK_LABEL[name], state };
+}
+
 function entriesOf(states: BlocksState): readonly Entry[] {
-  return TERMINAL_BLOCK_NAMES.map((name) => ({ label: TERMINAL_BLOCK_LABEL[name], state: states[name] }));
+  return TERMINAL_BLOCK_NAMES.map((name) => entryOf(name, states[name]));
 }
 
 /** 刚回到页面、旧数据还在对账（loading）的块先不判断年龄。 */
-function levelOf(entry: Entry, nowMs: number, factors: HealthFactors): AgeLevel | null {
+export function levelOf(entry: Entry, nowMs: number, factors: HealthFactors): AgeLevel | null {
   const { envelope, status } = entry.state;
   const confirmedMs = confirmedMsOf(entry.state);
   if (envelope === null || confirmedMs === null || status === "loading") return null;
   return ageLevel(confirmedMs, envelope.cadence_s, nowMs, factors);
 }
 
-function agedList(entries: readonly Entry[], nowMs: number): string {
+export function agedList(entries: readonly Entry[], nowMs: number): string {
   return entries
     .map((entry) => `${entry.label}（${fmtAge(nowMs - (confirmedMsOf(entry.state) ?? nowMs))}）`)
     .join(SEP);
@@ -72,15 +76,19 @@ function ageAlerts(entries: readonly Entry[], nowMs: number, factors: HealthFact
   return alerts;
 }
 
-/** 读取失败的块按原因合并：同一个原因只说一遍。 */
-function refreshAlerts(entries: readonly Entry[]): readonly HealthAlert[] {
+/** 读取失败的块按原因合并：同一个原因只说一遍。没有失败的为空串。 */
+export function reasonList(entries: readonly Entry[]): string {
   const byReason = new Map<string, string[]>();
   for (const entry of entries) {
     if (entry.state.error === null) continue;
     byReason.set(entry.state.error, [...(byReason.get(entry.state.error) ?? []), entry.label]);
   }
-  if (byReason.size === 0) return [];
-  const detail = [...byReason].map(([reason, labels]) => `${labels.join(SEP)}：${reason}`).join("；");
+  return [...byReason].map(([reason, labels]) => `${labels.join(SEP)}：${reason}`).join("；");
+}
+
+function refreshAlerts(entries: readonly Entry[]): readonly HealthAlert[] {
+  const detail = reasonList(entries);
+  if (detail === "") return [];
   return [{ id: "terminal:refresh", kind: "refresh", level: "warn", title: `${PAGE} · 读取失败`, detail }];
 }
 
@@ -100,8 +108,19 @@ function missingAlerts(entries: readonly Entry[]): readonly HealthAlert[] {
   ];
 }
 
-/** 一个服务自己上报的数据源健康，合成一条。 */
-function sourceAlert(id: string, name: string, sources: readonly DataHealth[], nowMs: number): readonly HealthAlert[] {
+/** 带数据源健康的信封（market 与 hl_positions）。 */
+interface HealthEnvelope {
+  readonly generated_ms: number;
+  readonly payload: { readonly data_health: readonly DataHealth[] };
+}
+
+/**
+ * 一个服务自己上报的数据源健康，合成一条。「上次成功 X 前」从信封的生成时刻往回算，不用页面时钟：
+ * 那之后有没有成功过，这份快照并不知道；回放抽稀过的快照会把几秒前的失败说成几十分钟前。
+ */
+function sourceAlert(id: string, name: string, envelope: HealthEnvelope | null): readonly HealthAlert[] {
+  if (envelope === null) return [];
+  const sources = envelope.payload.data_health;
   const failing = sources.filter((source) => !source.ok);
   if (failing.length === 0) return [];
   return [
@@ -110,18 +129,16 @@ function sourceAlert(id: string, name: string, sources: readonly DataHealth[], n
       kind: "source",
       level: "warn",
       title: `${name}数据源异常（${failing.length}/${sources.length}）`,
-      detail: failing.map((source) => describeSource(source, nowMs)).join("；"),
+      detail: failing.map((source) => describeSource(source, envelope.generated_ms)).join("；"),
     },
   ];
 }
 
 /** 行情服务在 market 块里上报，链上服务在 hl_positions 块里上报。 */
-function sourceAlerts(states: BlocksState, nowMs: number): readonly HealthAlert[] {
-  const market = states.market.envelope?.payload.data_health ?? [];
-  const chain = states.hl_positions.envelope?.payload.data_health ?? [];
+function sourceAlerts(states: BlocksState): readonly HealthAlert[] {
   return [
-    ...sourceAlert("terminal:source", "行情", market, nowMs),
-    ...sourceAlert("terminal:source:chain", "链上", chain, nowMs),
+    ...sourceAlert("terminal:source", "行情", states.market.envelope),
+    ...sourceAlert("terminal:source:chain", "链上", states.hl_positions.envelope),
   ];
 }
 
@@ -131,7 +148,7 @@ export function buildTerminalAlerts(input: TerminalHealthInput, factors: HealthF
   return sortAlerts([
     ...ageAlerts(entries, input.nowMs, factors),
     ...refreshAlerts(entries),
-    ...sourceAlerts(input.states, input.nowMs),
+    ...sourceAlerts(input.states),
     ...(input.replaying === true ? [] : missingAlerts(entries)),
   ]);
 }

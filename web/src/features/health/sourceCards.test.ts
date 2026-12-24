@@ -6,6 +6,8 @@ import { blockFixture } from "../../test/fixtures.ts";
 import { downSourcesFor, sourceInfo, sourceTagText } from "./sourceCards.ts";
 
 const NOW = 1_797_674_400_000;
+/** 两侧的块都在这一刻生成。 */
+const AT = { market: NOW, chain: NOW };
 const LIMITS = APP_CONFIG.health;
 const { sourceDownMs } = LIMITS;
 const MINUTE = 60_000;
@@ -52,15 +54,29 @@ describe("数据源 → 卡片的映射", () => {
 describe("downSourcesFor", () => {
   it("只标用到这个数据源的卡片", () => {
     const health = { market: [down("bybit.rest"), ok("okx.rest")], chain: [] };
-    expect(labels(downSourcesFor("funding", health, NOW, LIMITS))).toEqual(["Bybit"]);
-    expect(labels(downSourcesFor("basis", health, NOW, LIMITS))).toEqual(["Bybit"]);
-    expect(downSourcesFor("spot", health, NOW, LIMITS)).toEqual([]);
-    expect(downSourcesFor("options", health, NOW, LIMITS)).toEqual([]);
+    expect(labels(downSourcesFor("funding", health, AT, LIMITS))).toEqual(["Bybit"]);
+    expect(labels(downSourcesFor("basis", health, AT, LIMITS))).toEqual(["Bybit"]);
+    expect(downSourcesFor("spot", health, AT, LIMITS)).toEqual([]);
+    expect(downSourcesFor("options", health, AT, LIMITS)).toEqual([]);
   });
 
   it("失败但距上次成功还不到时限：不标，免得一次失败就闪", () => {
     const health = { market: [down("bybit.rest", sourceDownMs)], chain: [] };
-    expect(downSourcesFor("funding", health, NOW, LIMITS)).toEqual([]);
+    expect(downSourcesFor("funding", health, AT, LIMITS)).toEqual([]);
+  });
+
+  it("两侧各按自己那一块的生成时刻算：一侧停更时，另一侧照常判断", () => {
+    const health = { market: [down("bybit.rest", MINUTE)], chain: [down("hyperliquid.info", MINUTE)] };
+    const later = NOW + sourceDownMs;
+    const flagged = (at: { readonly market: number; readonly chain: number }) =>
+      (["funding", "hlPositions"] as const).map((card) => labels(downSourcesFor(card, health, at, LIMITS)));
+    expect(flagged(AT)).toEqual([[], []]);
+    expect(flagged({ market: NOW, chain: later })).toEqual([[], ["Hyperliquid"]]);
+    expect(flagged({ market: later, chain: NOW })).toEqual([["Bybit"], []]);
+  });
+
+  it("那一侧还没有数据：没有东西可标", () => {
+    expect(downSourcesFor("funding", { market: [], chain: [] }, { market: null, chain: null }, LIMITS)).toEqual([]);
   });
 
   it.each([
@@ -74,40 +90,40 @@ describe("downSourcesFor", () => {
     const at = (agoMs: number) => ({ market: [], chain: [], [side]: [down(source, agoMs)] });
     const missedOne = everyMin * MINUTE + sourceDownMs;
     const missedTwo = 2 * everyMin * MINUTE + sourceDownMs;
-    expect(downSourcesFor(card, at(missedOne + 1), NOW, LIMITS)).toEqual([]);
-    expect(downSourcesFor(card, at(missedTwo), NOW, LIMITS)).toEqual([]);
-    expect(downSourcesFor(card, at(missedTwo + 1), NOW, LIMITS)).toHaveLength(1);
+    expect(downSourcesFor(card, at(missedOne + 1), AT, LIMITS)).toEqual([]);
+    expect(downSourcesFor(card, at(missedTwo), AT, LIMITS)).toEqual([]);
+    expect(downSourcesFor(card, at(missedTwo + 1), AT, LIMITS)).toHaveLength(1);
   });
 
   it("Coinbase 断开标到 KPI 条（CB 溢价）；合成三所成交量的卡片都标 Bybit", () => {
     const cb = { market: [down("coinbase.rest")], chain: [] };
-    expect(labels(downSourcesFor("kpi", cb, NOW, LIMITS))).toEqual(["Coinbase"]);
+    expect(labels(downSourcesFor("kpi", cb, AT, LIMITS))).toEqual(["Coinbase"]);
     const bybit = { market: [down("bybit.rest")], chain: [] };
     for (const card of ["wave", "range", "structure"] as const) {
-      expect(labels(downSourcesFor(card, bybit, NOW, LIMITS))).toEqual(["Bybit"]);
+      expect(labels(downSourcesFor(card, bybit, AT, LIMITS))).toEqual(["Bybit"]);
     }
   });
 
   it("三所 OI 任一家断开：主战区全景图的 OI 合计与四象限跟着停住，标到全景图上", () => {
     for (const source of ["binance.futures_data", "bybit.v5", "okx.v5"]) {
       const health = { market: [], chain: [down(source, 4 * sourceDownMs)] };
-      expect(downSourcesFor("panorama", health, NOW, LIMITS)).toHaveLength(1);
+      expect(downSourcesFor("panorama", health, AT, LIMITS)).toHaveLength(1);
     }
   });
 
   it("从未成功过的不标：服务刚启动时每个来源都是这样，由顶部告警条说明", () => {
     const health = { market: [down("bybit.rest", null)], chain: [] };
-    expect(downSourcesFor("funding", health, NOW, LIMITS)).toEqual([]);
+    expect(downSourcesFor("funding", health, AT, LIMITS)).toEqual([]);
   });
 
   it("状态正常但很久没有新数据（每小时才取一次的来源）：不标", () => {
     const slow = { ...ok("defillama.rest"), last_ok_ms: NOW - 3_000_000 };
-    expect(downSourcesFor("macro", { market: [slow], chain: [] }, NOW, LIMITS)).toEqual([]);
+    expect(downSourcesFor("macro", { market: [slow], chain: [] }, AT, LIMITS)).toEqual([]);
   });
 
   it("同一家的两个接口都断了只写一次名字，明细两条都在", () => {
     const health = { market: [down("bybit.rest"), down("bybit.ws")], chain: [] };
-    const [row, ...rest] = downSourcesFor("oi", health, NOW, LIMITS);
+    const [row, ...rest] = downSourcesFor("oi", health, AT, LIMITS);
     expect(rest).toEqual([]);
     expect(row?.label).toBe("Bybit");
     expect(row?.sources.map((source) => source.source)).toEqual(["bybit.rest", "bybit.ws"]);
@@ -115,13 +131,13 @@ describe("downSourcesFor", () => {
 
   it("链上侧的数据源标到链上卡片；两侧同名的来源各算各的", () => {
     const health = { market: [], chain: [down("binance.futures_data", 4 * sourceDownMs), down("hyperliquid.info")] };
-    expect(labels(downSourcesFor("cexTilt", health, NOW, LIMITS))).toEqual(["币安"]);
-    expect(labels(downSourcesFor("hlPositions", health, NOW, LIMITS))).toEqual(["Hyperliquid"]);
-    expect(downSourcesFor("oi", health, NOW, LIMITS)).toEqual([]);
+    expect(labels(downSourcesFor("cexTilt", health, AT, LIMITS))).toEqual(["币安"]);
+    expect(labels(downSourcesFor("hlPositions", health, AT, LIMITS))).toEqual(["Hyperliquid"]);
+    expect(downSourcesFor("oi", health, AT, LIMITS)).toEqual([]);
   });
 
   it("映射表里没有的新来源不影响卡片", () => {
-    expect(downSourcesFor("oi", { market: [down("somewhere.new")], chain: [] }, NOW, LIMITS)).toEqual([]);
+    expect(downSourcesFor("oi", { market: [down("somewhere.new")], chain: [] }, AT, LIMITS)).toEqual([]);
   });
 });
 
