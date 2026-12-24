@@ -14,7 +14,7 @@ import pytest
 
 from contract import build_envelope, dump_envelope, parse_core_envelope
 from relay.blocks import BlockStoreError, StoredBlock
-from relay.hooks import BlockNotifier, BlockObserver, IngestStats
+from relay.hooks import BlockNotifier, BlockObserver
 from relay.ingest import create_ingest_app
 from relay.runtime import Runtime, build_runtime
 from relay.testing import (
@@ -61,6 +61,14 @@ async def _client(runtime: Runtime) -> AsyncIterator[tuple[httpx.AsyncClient, Bl
         yield client, app.state.block_notifier
 
 
+def _accepted(runtime: Runtime) -> dict[str, int]:
+    return dict(runtime.ingest_stats.summary(runtime.clock.now_ms()).accepted)
+
+
+def _rejected(runtime: Runtime) -> dict[tuple[int, str], int]:
+    return dict(runtime.ingest_stats.summary(runtime.clock.now_ms()).rejected)
+
+
 async def _settled(notifier: BlockNotifier) -> bool:
     return await asyncio.to_thread(notifier.wait_idle, WAIT_S)
 
@@ -87,7 +95,8 @@ def stuck() -> Iterator[Stuck]:
 
 def test_runtime_defaults(runtime: Runtime) -> None:
     assert runtime.observers == ()
-    assert runtime.ingest_stats == IngestStats()
+    empty = runtime.ingest_stats.summary(runtime.clock.now_ms())
+    assert (empty.accepted, empty.rejected) == ((), ())
     assert isinstance(hash(runtime), int)  # 加了可变计数之后仍可哈希
 
 
@@ -145,8 +154,8 @@ async def test_storage_failure_is_not_announced(
         assert (await push_block(client, clock, "core")).status_code == 500
         assert await _settled(notifier)
     assert seen.blocks == []
-    assert dict(runtime.ingest_stats.rejected) == {(500, "storage_failed"): 1}
-    assert not runtime.ingest_stats.accepted
+    assert _rejected(runtime) == {(500, "storage_failed"): 1}
+    assert _accepted(runtime) == {}
 
 
 async def test_stuck_observer_never_delays_responses(
@@ -226,14 +235,16 @@ async def test_responses_are_identical_with_and_without_observers(
     assert (tmp_path / "hostile/blocks/core.json").read_bytes() == (
         tmp_path / "plain/blocks/core.json"
     ).read_bytes()
-    assert hostile_runtime.ingest_stats == plain_runtime.ingest_stats
+    assert _accepted(hostile_runtime) == _accepted(plain_runtime)
+    assert _rejected(hostile_runtime) == _rejected(plain_runtime)
 
 
 async def test_counters(make_settings: SettingsFactory, tmp_path: Path) -> None:
     _, runtime = await _run_variant(make_settings, tmp_path / "count", ())
-    # 按请求计：原样重发也是一次被接受的写入；实时价不是块，不进 accepted。
-    assert dict(runtime.ingest_stats.accepted) == {"core": 3}
-    assert dict(runtime.ingest_stats.rejected) == {
+    # 按请求计：原样重发也是一次被接受的写入；
+    # 实时价记在 price 名下，这样比例的分子分母是同一批请求。
+    assert _accepted(runtime) == {"core": 3, "price": 1}
+    assert _rejected(runtime) == {
         (409, "replayed"): 1,
         (401, "bad_signature"): 1,
         (422, "invalid_envelope"): 1,
@@ -255,7 +266,7 @@ async def test_unhandled_error_is_counted_as_internal(
         resp = await push_block(client, clock, "core")
     assert (resp.status_code, resp.json()) == (500, {"error": "internal"})
     assert "strict-transport-security" in resp.headers
-    assert dict(runtime.ingest_stats.rejected) == {(500, "internal"): 1}
+    assert _rejected(runtime) == {(500, "internal"): 1}
 
 
 async def test_ip_not_allowed_is_counted(
@@ -265,6 +276,6 @@ async def test_ip_not_allowed_is_counted(
     try:
         async with _client(runtime) as (client, _notifier):
             assert (await push_block(client, clock, "core")).status_code == 403
-        assert dict(runtime.ingest_stats.rejected) == {(403, "ip_not_allowed"): 1}
+        assert _rejected(runtime) == {(403, "ip_not_allowed"): 1}
     finally:
         runtime.close()

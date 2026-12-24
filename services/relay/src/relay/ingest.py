@@ -10,7 +10,8 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import time
+from typing import Any, Final
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -32,6 +33,7 @@ from relay.priceingest import PRICE_PATH, ingest_price
 from relay.runtime import Runtime, get_default_runtime
 
 _log = get_logger(__name__)
+_MS: Final = 1000
 
 
 def _parse(name: str, body: bytes, peer: str) -> BlockEnvelope[Any]:
@@ -47,8 +49,10 @@ def _parse(name: str, body: bytes, peer: str) -> BlockEnvelope[Any]:
         raise ApiError(422, "invalid_envelope") from exc
 
 
-async def _store_and_broadcast(runtime: Runtime, block: StoredBlock, signature: str) -> bool:
-    """落盘 + 广播；内容与生成时刻都没变（发布器重试）时什么都不做。返回是否有变化。
+async def _store_and_broadcast(runtime: Runtime, block: StoredBlock, signature: str) -> int | None:
+    """落盘 + 广播，返回送达了多少个订阅者。
+
+    内容与生成时刻都没变（发布器重试）时什么都不做，返回 None。
 
     Raises:
         ApiError: 409 replayed——这个签名已经被接受过，而它现在会改变当前的块（旧请求被重放）。
@@ -59,7 +63,7 @@ async def _store_and_broadcast(runtime: Runtime, block: StoredBlock, signature: 
         and current.content_hash == block.content_hash
         and current.generated_ms == block.generated_ms
     ):
-        return False
+        return None
     now_ms = runtime.clock.now_ms()
     if runtime.replay_guard.seen(signature, now_ms):
         _log.warning(
@@ -82,11 +86,12 @@ async def _store_and_broadcast(runtime: Runtime, block: StoredBlock, signature: 
     except BlockStoreError as exc:
         raise ApiError(500, "storage_failed") from exc
     runtime.replay_guard.remember(signature, now_ms)
-    runtime.broadcaster.publish(BlockEvent(block.name, block.content_hash, block.generated_ms))
-    return True
+    event = BlockEvent(block.name, block.content_hash, block.generated_ms)
+    return runtime.broadcaster.publish(event)
 
 
 async def ingest_block(name: str, request: Request) -> JSONResponse:
+    started = time.perf_counter()
     runtime: Runtime = request.app.state.runtime
     peer = check_source_ip(request, runtime, name)
     if name not in BLOCK_SPECS:
@@ -96,19 +101,21 @@ async def ingest_block(name: str, request: Request) -> JSONResponse:
     signature = check_signature(request, runtime, name, body, peer)
     envelope = _parse(name, body, peer)
     block = StoredBlock.from_envelope(envelope, runtime.clock.now_ms())
-    changed = await _store_and_broadcast(runtime, block, signature)
-    runtime.ingest_stats.accepted[name] += 1
-    if changed:
+    delivered = await _store_and_broadcast(runtime, block, signature)
+    runtime.ingest_stats.accept(name, runtime.clock.now_ms())
+    if delivered is not None:
         notifier: BlockNotifier = request.app.state.block_notifier
         notifier.notify(block)
+    # 一次收块只留这一条：落盘与广播各自的明细是 debug，成功的请求也不打访问日志。
     _log.info(
         "ingest_accepted",
         block=name,
-        peer=peer,
         content_hash=block.content_hash,
         generated_ms=block.generated_ms,
-        body_bytes=len(body),
-        changed=changed,
+        bytes=len(body),
+        changed=delivered is not None,
+        delivered=delivered or 0,
+        elapsed_ms=round((time.perf_counter() - started) * _MS, 1),
     )
     return JSONResponse({"ok": True, "block": name, "content_hash": block.content_hash})
 
@@ -125,7 +132,9 @@ def create_ingest_app(runtime: Runtime) -> FastAPI:
     install_middleware(
         app, hsts_max_age_s=runtime.settings.hsts_max_age_s, csp=runtime.settings.csp
     )
-    app.add_middleware(RejectionCounterMiddleware, stats=runtime.ingest_stats)  # 最外层
+    app.add_middleware(  # 最外层
+        RejectionCounterMiddleware, stats=runtime.ingest_stats, clock=runtime.clock
+    )
     app.add_api_route("/ingest/blocks/{name}", ingest_block, methods=["POST"])
     app.add_api_route(PRICE_PATH, ingest_price, methods=["POST"])
     app.add_api_route("/healthz", healthz, methods=["GET"])

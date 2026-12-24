@@ -11,6 +11,7 @@
 - 0：第一版的库（没有版本号），也可能是全新的空库。
 - 1：订阅码、会话、登录审计三张表，作为基线。
 - 2：`login_audit` 加 `session_id`（这次登录建的会话）与 `evicted`（这次登录挤下线几台）。
+- 3：`login_audit` 加（结果, 时刻, 来源）索引，供登录限速查近期成功登录过的来源。
 
 以后改表结构：在 `MIGRATIONS` 末尾加一步，并同步改 `relay.tables`，新列放在类的最后（新库与升级
 上来的库列顺序才一致）。管理后台的两张表平时由 `relay.admin.store` 自己建，要改它们也在这里加一步：
@@ -67,9 +68,17 @@ def _add_login_evictions(conn: Connection) -> None:
     add_columns(conn, "login_audit", columns)
 
 
+def _index_recent_logins(conn: Connection) -> None:
+    """与 `relay.tables` 里的定义一致；刚建出来的表已经带着它。"""
+    conn.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS ix_login_audit_result_at_ip ON login_audit (result, at, ip)"
+    )
+
+
 MIGRATIONS: Final[tuple[Migration, ...]] = (
     Migration(1, "base_tables", _create_missing_tables),
     Migration(2, "login_audit_evictions", _add_login_evictions),
+    Migration(3, "login_audit_recent_logins", _index_recent_logins),
 )
 SCHEMA_VERSION: Final = MIGRATIONS[-1].version
 """当前代码对应的表结构版本。"""

@@ -13,12 +13,13 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import create_engine
 
 from relay import db as db_module
 from relay.admin.store import AdminStore
 from relay.config import Settings
 from relay.db import Database, DatabaseError
-from relay.migrate import MIGRATIONS, SCHEMA_VERSION
+from relay.migrate import MIGRATIONS, SCHEMA_VERSION, migrate
 from relay.models import LoginResult
 from relay.public import create_public_app
 from relay.runtime import build_runtime
@@ -60,7 +61,7 @@ def old(tmp_path: Path) -> Iterator[Path]:
 def test_new_database_gets_the_current_version(tmp_path: Path) -> None:
     path = tmp_path / "nested" / "relay.db"
     Database(url_of(path)).close()
-    assert version_of(path) == SCHEMA_VERSION == 2
+    assert version_of(path) == SCHEMA_VERSION == 3
     assert [step.version for step in MIGRATIONS] == list(range(1, SCHEMA_VERSION + 1))
 
 
@@ -96,6 +97,45 @@ def test_upgraded_and_new_databases_are_identical(old: Path, tmp_path: Path) -> 
     Database(url_of(old)).close()
     Database(url_of(fresh)).close()
     assert schema_of(old) == schema_of(fresh)
+
+
+def _upgrade_only_to(path: Path, version: int) -> None:
+    """停在较早的某个版本，相当于上一个发行版留下的库。"""
+    engine = create_engine(url_of(path))
+    steps = tuple(step for step in MIGRATIONS if step.version <= version)
+    migrate(engine, steps)
+    engine.dispose()
+    # 补建缺的表时用的是当前的定义；上一版没有这个索引，去掉才是它当时的样子。
+    run_script(path, "DROP INDEX IF EXISTS ix_login_audit_result_at_ip")
+
+
+def test_version_two_gets_the_index_and_nothing_else(old: Path, tmp_path: Path) -> None:
+    _upgrade_only_to(old, 2)
+    run_script(old, "UPDATE login_audit SET session_id = 3, evicted = 2 WHERE id = 1")
+    assert version_of(old) == 2
+    fresh = tmp_path / "fresh.db"
+    Database(url_of(fresh)).close()
+    assert schema_of(old) != schema_of(fresh)
+    Database(url_of(old)).close()
+    assert version_of(old) == SCHEMA_VERSION
+    assert schema_of(old) == schema_of(fresh)
+    assert rows_of(old) == OLD_ROWS
+    with closing(sqlite3.connect(old)) as raw:
+        kept = raw.execute("SELECT session_id, evicted FROM login_audit WHERE id = 1").fetchone()
+    assert kept == (3, 2)
+
+
+def test_looking_up_recent_logins_never_touches_the_failed_ones(old: Path) -> None:
+    """被刷登录时失败的行可能上百万：按来源找成功登录必须只走索引，不碰表。"""
+    Database(url_of(old)).close()
+    with closing(sqlite3.connect(old)) as raw:
+        plan = raw.execute(
+            "EXPLAIN QUERY PLAN SELECT ip, at FROM login_audit"
+            " WHERE result = 'success' AND at >= 0 ORDER BY at DESC LIMIT 10"
+        ).fetchall()
+    assert [row[-1] for row in plan] == [
+        "SEARCH login_audit USING COVERING INDEX ix_login_audit_result_at_ip (result=? AND at>?)"
+    ]
 
 
 def test_admin_tables_are_left_alone(old: Path) -> None:

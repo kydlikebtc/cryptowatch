@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import socket
 from pathlib import Path
 
@@ -160,6 +161,35 @@ def test_serve_command_runs_both_servers(monkeypatch: pytest.MonkeyPatch, tmp_pa
     monkeypatch.setattr(serve, "run_servers", fake_run)
     assert cli.main(["serve"], out=io.StringIO()) == 0
     assert seen == [2]
+
+
+@pytest.mark.parametrize(
+    ("value", "printed"),
+    [(None, False), ("false", False), ("true", True)],
+    ids=["不设", "关", "开"],
+)
+def test_the_switch_brings_successful_pushes_back_to_the_access_log(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str | None, printed: bool
+) -> None:
+    _serve_env(monkeypatch, tmp_path)
+    if value is None:
+        monkeypatch.delenv("RELAY_INGEST_ACCESS_LOG", raising=False)
+    else:
+        monkeypatch.setenv("RELAY_INGEST_ACCESS_LOG", value)
+    access = logging.getLogger("uvicorn.access")
+    kept: list[bool] = []
+
+    async def fake_run(_servers: list[object]) -> None:
+        for status in (200, 401):
+            args = ("127.0.0.1:5", "POST", "/ingest/price", "1.1", status)
+            record = access.makeRecord(
+                access.name, logging.INFO, "", 0, "%s %s %s %s %d", args, None
+            )
+            kept.append(bool(access.filter(record)))
+
+    monkeypatch.setattr(serve, "run_servers", fake_run)
+    assert cli.main(["serve"], out=io.StringIO()) == 0
+    assert kept == [printed, True], "失败的不受开关影响"
 
 
 def test_serve_command_without_secrets_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:

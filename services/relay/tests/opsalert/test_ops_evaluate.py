@@ -184,6 +184,20 @@ def test_login_rules_and_their_lines() -> None:
     assert "203.0.113.0/24（31 次）" in brute
 
 
+def test_full_login_quota_says_who_can_still_get_in() -> None:
+    def lines(logins: LoginState) -> str:
+        return " ".join(_found(snapshot(logins=logins))["ops_login_global_limited"].lines)
+
+    strangers_only = lines(LoginState(global_limited=12))
+    assert "12 次" in strangers_only
+    assert "仍能登录" in strangers_only
+    assert "谁都" not in strangers_only
+    everyone = lines(LoginState(global_limited=12, reserved_limited=3))
+    assert "15 次" in everyone
+    assert "3 次" in everyone
+    assert "谁都登录不进来" in everyone
+
+
 @pytest.mark.parametrize(
     ("logins", "hit"),
     [
@@ -191,6 +205,9 @@ def test_login_rules_and_their_lines() -> None:
         (LoginState(invalid_codes=30), True),
         (LoginState(limited_sources=5), True),
         (LoginState(admin_invalid=4), False),
+        (LoginState(), False),
+        (LoginState(global_limited=1), True),
+        (LoginState(reserved_limited=1), True),
     ],
 )
 def test_login_thresholds(logins: LoginState, hit: bool) -> None:
@@ -267,11 +284,26 @@ def test_backup_rule_is_off_without_a_status_path() -> None:
 @pytest.mark.parametrize(
     ("free_gib", "total_gib", "severity"),
     [
+        # 百分比与绝对值同时越线才算：大硬盘剩得少，也还够用很久
+        (129.1, 1858.2, None),
+        (60, 1000, None),
+        (30, 1000, None),
+        (29.9, 1000, "warn"),
         (11, 100, None),
+        (10, 100, None),
         (9.9, 100, "warn"),
+        # 小硬盘：百分比还过得去，绝对值已经不够
+        (3, 40, "warn"),
+        (5, 20, None),
         (4.9, 20, "warn"),
+        (2, 4, "warn"),
+        (1.9, 4, "alert"),
+        # 严重档：低于 5% 且不足 15 GB，或直接不足 2 GB
         (4.9, 100, "alert"),
-        (60, 1000, "warn"),
+        (5, 100, "warn"),
+        (15, 1000, "warn"),
+        (14.9, 1000, "alert"),
+        (0, 40, "alert"),
         (0, 0, None),
     ],
 )

@@ -1,6 +1,6 @@
-"""进程内的滚动计数：用户端请求、登录异常。只在内存里，重启清零；不记订阅码与 IP。
+"""进程内的滚动计数：用户端请求、写入口、登录异常。只在内存里，重启清零；不记订阅码与 IP。
 
-计数是旁路：出了任何错都只记日志，不影响公开口与登录（规格 08 第 5.2 节）。
+计数是旁路：出了任何错都只记日志，不影响公开口、写入口与登录（规格 08 第 5.2 节）。
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ from common.logging import get_logger
 __all__ = [
     "ROUTE_STATIC",
     "ROUTE_UNMATCHED",
+    "IngestStats",
+    "IngestSummary",
     "LoginEvent",
     "LoginStats",
     "RequestCount",
@@ -176,6 +178,49 @@ class RequestStatsMiddleware:
         await self._app(scope, receive, counting_send)
 
 
+# ---------------------------------------------------------------- 写入口
+
+
+@dataclass(frozen=True, slots=True)
+class IngestSummary:
+    since_ms: int
+    """从哪一刻算起：不会早于进程启动。"""
+    window_min: int
+    accepted: tuple[tuple[str, int], ...]
+    """（块名, 次数）；实时价记在 `price` 名下。原样重发也算一次。"""
+    rejected: tuple[tuple[tuple[int, str], int], ...]
+    """（（状态码, 错误码）, 次数）：写入口应用的全部 4xx / 5xx 响应。"""
+
+
+class IngestStats:
+    """写入口接受与拒绝的次数，保留最近 60 分钟。
+
+    块与实时价都计，两边才是同一批请求，算出来的拒绝比例才有意义。
+    """
+
+    def __init__(self, *, started_ms: int) -> None:
+        self._started_ms = started_ms
+        self._accepted: _GuardedCounter[str] = _GuardedCounter("ingest_accepted")
+        self._rejected: _GuardedCounter[tuple[int, str]] = _GuardedCounter("ingest_rejected")
+
+    def accept(self, name: str, now_ms: int) -> None:
+        """绝不抛异常。"""
+        self._accepted.add(name, now_ms)
+
+    def reject(self, status: int, error: str, now_ms: int) -> None:
+        """绝不抛异常。"""
+        self._rejected.add((status, error), now_ms)
+
+    def summary(self, now_ms: int) -> IngestSummary:
+        accepted, rejected = self._accepted.cells, self._rejected.cells
+        return IngestSummary(
+            since_ms=max(self._started_ms, accepted.window_start(now_ms)),
+            window_min=WINDOW_MIN,
+            accepted=tuple(sorted(accepted.totals(now_ms).items())),
+            rejected=tuple(sorted(rejected.totals(now_ms).items())),
+        )
+
+
 # ---------------------------------------------------------------- 登录异常
 
 
@@ -183,7 +228,8 @@ class LoginEvent(StrEnum):
     """审计表里查不出、或只在日志里有的登录异常。"""
 
     RATE_LIMITED_IP = "rate_limited_ip"
-    RATE_LIMITED_GLOBAL = "rate_limited_global"  # 这时所有人都登录不了
+    RATE_LIMITED_GLOBAL = "rate_limited_global"  # 全局名额用满，来源近期又没有登录过
+    RATE_LIMITED_RESERVED = "rate_limited_reserved"  # 近期登录过的来源，预留名额也用完了
     CLIENT_IP_LOST = "client_ip_lost"  # 代理没有透传真实来源；每个这样的请求记一次
     ADMIN_INVALID_TOKEN = "admin_invalid_token"  # noqa: S105  事件名，不是口令
     ADMIN_RATE_LIMITED = "admin_rate_limited"

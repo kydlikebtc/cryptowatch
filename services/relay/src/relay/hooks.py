@@ -1,4 +1,4 @@
-"""写入口留给归档与管理后台的旁路：块被接受后的通知、写入口计数（P4 规格 1.5）。
+"""写入口留给归档与管理后台的旁路：块被接受后的通知、拒绝计数（P4 规格 1.5）。
 
 两个模块各给一个装配入口，由收尾接线（R2）调用，本文件只定接口：
 
@@ -23,17 +23,18 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections import Counter, deque
+from collections import deque
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from typing import Final, Protocol
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from common.clock import Clock
 from common.logging import get_logger
 from relay.blocks import StoredBlock
+from relay.counters import IngestStats
 
-__all__ = ["BlockNotifier", "BlockObserver", "IngestStats", "RejectionCounterMiddleware"]
+__all__ = ["BlockNotifier", "BlockObserver", "RejectionCounterMiddleware"]
 
 _log = get_logger(__name__)
 
@@ -53,19 +54,6 @@ class BlockObserver(Protocol):
 
         违反约定也不影响写入响应（见 `BlockNotifier`），但会拖慢其他观察者，积压过多时丢通知。
         """
-
-
-@dataclass
-class IngestStats:
-    """进程内计数，重启清零。
-
-    只在事件循环线程里累加；别的线程要遍历时先 `dict(...)` 复制一份。
-    `accepted` 只数块（不含实时价），原样重发也算一次；
-    `rejected` 数写入口应用的全部 4xx / 5xx 响应（含实时价）。
-    """
-
-    accepted: Counter[str] = field(default_factory=Counter)  # 按块名
-    rejected: Counter[tuple[int, str]] = field(default_factory=Counter)  # 按（状态码, 错误码）
 
 
 class BlockNotifier:
@@ -170,14 +158,15 @@ def _error_code(body: bytes) -> str:
 
 
 class RejectionCounterMiddleware:
-    """按响应的状态码与错误码累计拒绝次数；响应原样转发。
+    """按响应的状态码与错误码记拒绝次数；响应原样转发。
 
     放在最外层，这样兜底的 500 `internal` 与框架给的 404 / 405 也数得到。
     """
 
-    def __init__(self, app: ASGIApp, *, stats: IngestStats) -> None:
+    def __init__(self, app: ASGIApp, *, stats: IngestStats, clock: Clock) -> None:
         self._app = app
         self._stats = stats
+        self._clock = clock
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -193,7 +182,7 @@ class RejectionCounterMiddleware:
             elif message["type"] == "http.response.body" and status >= _FIRST_ERROR_STATUS:
                 body += message.get("body", b"")
                 if not message.get("more_body", False):
-                    self._stats.rejected[(status, _error_code(body))] += 1
+                    self._stats.reject(status, _error_code(body), self._clock.now_ms())
             await send(message)
 
         await self._app(scope, receive, counting_send)

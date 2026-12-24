@@ -68,7 +68,8 @@ def network_key(ip: str) -> str:
     return str(ipaddress.ip_network((addr, _IPV4_NETWORK_PREFIX), strict=False))
 
 
-def _is_ip(value: str) -> bool:
+def is_ip(value: str) -> bool:
+    """是不是一个合法的 IP 地址。"""
     try:
         ipaddress.ip_address(value)
     except ValueError:
@@ -90,7 +91,7 @@ def resolve_client_ip(
         return peer
     client = peer
     for hop in reversed([part.strip() for part in forwarded_for.split(",") if part.strip()]):
-        if not _is_ip(hop):
+        if not is_ip(hop):
             break
         client = hop
         if not ip_in_networks(hop, trusted):

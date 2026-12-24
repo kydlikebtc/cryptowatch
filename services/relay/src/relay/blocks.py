@@ -109,7 +109,7 @@ class BlockStore:
                 _log.exception("block_persist_failed", block=block.name, path=str(path))
                 raise BlockStoreError(f"块 {block.name!r} 落盘失败: {exc}") from exc
             self._blocks = MappingProxyType({**self._blocks, block.name: block})
-        _log.info(
+        _log.debug(  # 正常收块由写入口合成一条 `ingest_accepted`
             "block_stored",
             block=block.name,
             content_hash=block.content_hash,

@@ -114,6 +114,7 @@ def test_login_counts_merge_sources_into_networks(
     stats, now_ms = runtime.login_stats, clock.now_ms()
     for event, times in {
         LoginEvent.RATE_LIMITED_GLOBAL: 4,
+        LoginEvent.RATE_LIMITED_RESERVED: 2,
         LoginEvent.CLIENT_IP_LOST: 3,
         LoginEvent.ADMIN_INVALID_TOKEN: 2,
         LoginEvent.ADMIN_RATE_LIMITED: 1,
@@ -124,7 +125,7 @@ def test_login_counts_merge_sources_into_networks(
     assert logins is not None
     assert (logins.invalid_codes, logins.limited_sources) == (5, 2)
     assert logins.networks == (("203.0.113.0/24", 6), ("2001:db8:1::/48", 2))
-    assert (logins.global_limited, logins.ip_lost) == (4, 3)
+    assert (logins.global_limited, logins.reserved_limited, logins.ip_lost) == (4, 2, 3)
     assert (logins.admin_invalid, logins.admin_limited) == (2, 1)
 
 

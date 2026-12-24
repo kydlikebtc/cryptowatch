@@ -134,6 +134,7 @@ class FactsReader:
         limited = {rate_key(f.ip) for f in failed if f.result is LoginResult.RATE_LIMITED}
         return LoginState(
             global_limited=count(LoginEvent.RATE_LIMITED_GLOBAL, "ops_login_global_limited"),
+            reserved_limited=count(LoginEvent.RATE_LIMITED_RESERVED, "ops_login_global_limited"),
             invalid_codes=sum(f.count for f in failed if f.result is LoginResult.INVALID_CODE),
             limited_sources=len(limited),
             networks=tuple(sorted(networks.items(), key=lambda item: (-item[1], item[0]))),

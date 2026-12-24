@@ -135,6 +135,7 @@ async def ingest_price(request: Request) -> JSONResponse:
     now_ms = runtime.clock.now_ms()
     _check_not_future(tick, runtime, now_ms, peer)
     changed = _apply(runtime, tick, signature, now_ms, peer)
+    runtime.ingest_stats.accept(PRICE_BLOCK, now_ms)
     _log_summary(runtime, tick, now_ms)
     return JSONResponse(
         {"ok": True, "block": PRICE_BLOCK, "symbol": tick.symbol, "changed": changed}

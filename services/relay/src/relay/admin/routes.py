@@ -25,7 +25,7 @@ from relay.admin.payloads import (
     parse_body,
     query_int,
 )
-from relay.admin.stats import health_view, read_loop_counters
+from relay.admin.stats import health_view
 from relay.admin.versions import versions_view
 from relay.httpkit import ApiError, read_body_limited
 from relay.opsalert.view import ops_view
@@ -252,11 +252,11 @@ def admin_audit(request: Request) -> JSONResponse:
 
 async def health(request: Request) -> JSONResponse:
     context = context_of(request)
-    counters = read_loop_counters(context.runtime)  # 必须在事件循环线程里读
+    streams = context.runtime.broadcaster.subscriber_count  # 必须在事件循环线程里读
 
     def view() -> dict[str, Any]:
         runtime = context.runtime
-        body = health_view(runtime, context.facts, context.archive.get(), counters)
+        body = health_view(runtime, context.facts, context.archive.get(), streams)
         ops = ops_view(context.ops, runtime.ops_status, context.settings, body["now_ms"])
         return {**body, "ops": ops}
 

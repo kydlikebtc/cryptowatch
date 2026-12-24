@@ -1,5 +1,5 @@
 {
-  "rule_version": "ops-alerts-v1",
+  "rule_version": "ops-alerts-v2",
   "engine": {
     "max_per_round": 40,
     "max_per_hour": 40,
@@ -129,8 +129,11 @@
       "notify": true,
       "params": {
         "warn_pct": 10,
+        "warn_pct_gb": 30,
         "warn_gb": 5,
         "alert_pct": 5,
+        "alert_pct_gb": 15,
+        "alert_gb": 2,
         "clear_s": 600,
         "remind_h": 6
       }

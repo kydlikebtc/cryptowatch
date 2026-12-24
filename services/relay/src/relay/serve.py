@@ -30,6 +30,7 @@ from fastapi import APIRouter, FastAPI
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from common.logging import get_logger
+from relay.accesslog import quiet_ingest_access
 from relay.admin import build as build_admin
 from relay.archive import ArchiveHandle
 from relay.archive import build as build_archive
@@ -241,7 +242,8 @@ def serve(runtime: Runtime) -> None:
     """
     with assemble(runtime) as servers:
         _log_starting(runtime, servers)
-        with _stop_on_signals(servers) as received:
+        quiet = quiet_ingest_access(enabled=not runtime.settings.ingest_access_log)
+        with _stop_on_signals(servers) as received, quiet:
             asyncio.run(run_servers(servers))
         _log.info("serve_cleaning_up", signals=[s.name for s in received])
     _log.info("serve_stopped")

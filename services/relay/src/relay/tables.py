@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String, text
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -42,6 +42,8 @@ class SessionRow(Base):
 
 class AuditRow(Base):
     __tablename__ = "login_audit"
+    # 按来源找近期成功的登录（`relay.knownnets`）：被刷登录时失败的行可能上百万，不能扫过去。
+    __table_args__ = (Index("ix_login_audit_result_at_ip", "result", "at", "ip"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     code_id: Mapped[int | None] = mapped_column(

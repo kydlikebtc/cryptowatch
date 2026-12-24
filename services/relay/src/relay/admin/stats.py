@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any, Final
 
 from contract import BLOCK_SPECS
@@ -12,26 +11,9 @@ from relay.admin.facts import SCHEMA_KEY, FactsCache
 from relay.blocks import StoredBlock
 from relay.runtime import Runtime
 
-__all__ = ["LoopCounters", "health_view", "read_loop_counters"]
+__all__ = ["health_view"]
 
 _MS: Final = 1000
-
-
-@dataclass(frozen=True, slots=True)
-class LoopCounters:
-    """只能在事件循环线程里读的计数（广播器与写入口计数都由那个线程改）。"""
-
-    streams: int
-    accepted: Mapping[str, int]
-    rejected: Mapping[tuple[int, str], int]
-
-
-def read_loop_counters(runtime: Runtime) -> LoopCounters:
-    return LoopCounters(
-        streams=runtime.broadcaster.subscriber_count,
-        accepted=dict(runtime.ingest_stats.accepted),
-        rejected=dict(runtime.ingest_stats.rejected),
-    )
 
 
 def _missing_row(name: str) -> dict[str, Any]:
@@ -88,10 +70,27 @@ def _requests(runtime: Runtime, now_ms: int) -> dict[str, Any]:
     }
 
 
+def _ingest(runtime: Runtime, now_ms: int) -> dict[str, Any]:
+    summary = runtime.ingest_stats.summary(now_ms)
+    return {
+        "window_min": summary.window_min,
+        "since_ms": summary.since_ms,
+        "accepted": [{"block": name, "count": count} for name, count in summary.accepted],
+        "rejected": [
+            {"status": status, "error": error, "count": count}
+            for (status, error), count in summary.rejected
+        ],
+    }
+
+
 def health_view(
-    runtime: Runtime, facts: FactsCache, archive: ArchiveStats, counters: LoopCounters
+    runtime: Runtime, facts: FactsCache, archive: ArchiveStats, streams: int
 ) -> dict[str, Any]:
-    """`received_ms` 对重启时从磁盘恢复的块来说是重启时刻，不是当初收到的时刻。"""
+    """`received_ms` 对重启时从磁盘恢复的块来说是重启时刻，不是当初收到的时刻。
+
+    Args:
+        streams: 当前的 SSE 连接数。广播器只能在事件循环线程里读，所以由调用方读好传进来。
+    """
     now_ms = runtime.clock.now_ms()
     blocks = {block.name: block for block in runtime.blocks.snapshot()}
     rows = [
@@ -102,16 +101,8 @@ def health_view(
         "now_ms": now_ms,
         "blocks": rows,
         "sources": _source_rows(blocks, facts),
-        "sse": {"streams": counters.streams, "max_streams": runtime.settings.sse_max_subscribers},
-        "ingest": {
-            "accepted": [
-                {"block": name, "count": count} for name, count in sorted(counters.accepted.items())
-            ],
-            "rejected": [
-                {"status": status, "error": error, "count": count}
-                for (status, error), count in sorted(counters.rejected.items())
-            ],
-        },
+        "sse": {"streams": streams, "max_streams": runtime.settings.sse_max_subscribers},
+        "ingest": _ingest(runtime, now_ms),
         "requests": _requests(runtime, now_ms),
         "archive": archive.to_json(),
     }

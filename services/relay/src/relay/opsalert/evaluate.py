@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from contract import Severity
+from relay.knownnets import KNOWN_DAYS
 from relay.opsalert.model import (
     BackupState,
     BackupStatus,
@@ -184,13 +185,19 @@ def _window(rule: RuleCfg) -> str:
 def _login_global_limited(snap: Snapshot, cfg: EngineCfg) -> _Ruling | None:
     if snap.logins is None:
         return None
-    rule, count = cfg.rule("ops_login_global_limited"), snap.logins.global_limited
+    rule, known = cfg.rule("ops_login_global_limited"), snap.logins.reserved_limited
+    count = snap.logins.global_limited + known
     if count < rule.param("min_count"):
         return _Ruling()
+    who = (
+        f"其中 {known} 次来自近 {KNOWN_DAYS} 天登录过的网段：预留名额也用完了，这期间谁都登录不进来"
+        if known
+        else f"近 {KNOWN_DAYS} 天登录过的网段走预留名额，仍能登录；新来源要等名额空出来"
+    )
     return _single(
         "ops_login_global_limited",
         rule,
-        f"{_window(rule)}因全局名额用完拒绝了 {count} 次登录，这期间谁都登录不进来",
+        f"{_window(rule)}因全局名额用完拒绝了 {count} 次登录。{who}",
         "已经登录的用户不受影响。来源见管理后台的登录审计",
     )
 
@@ -305,10 +312,21 @@ def _backup(snap: Snapshot, cfg: EngineCfg) -> _Ruling | None:
 def _disk_severity(disk: DiskState, rule: RuleCfg) -> Severity | None:
     if disk.total_bytes <= 0:
         return None  # 有的文件系统不报告容量
-    if disk.free_pct < rule.param("alert_pct"):
+    if _is_low(disk, rule, "alert"):
         return "alert"
-    low = disk.free_pct < rule.param("warn_pct") or disk.free_bytes < rule.param("warn_gb") * _GIB
-    return rule.severity if low else None
+    return rule.severity if _is_low(disk, rule, "warn") else None
+
+
+def _is_low(disk: DiskState, rule: RuleCfg, level: str) -> bool:
+    """百分比与绝对值同时越线，或绝对值低过底线。
+
+    只看百分比，大硬盘会一直误报（1.8 TB 剩 7% 还够用很久）；只看绝对值，小硬盘报得太晚。
+    """
+    free_gb = disk.free_bytes / _GIB
+    if free_gb < rule.param(f"{level}_gb"):
+        return True
+    is_small_share = disk.free_pct < rule.param(f"{level}_pct")
+    return is_small_share and free_gb < rule.param(f"{level}_pct_gb")
 
 
 def _disk_low(snap: Snapshot, cfg: EngineCfg) -> _Ruling | None:

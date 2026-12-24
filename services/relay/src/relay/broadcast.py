@@ -166,7 +166,7 @@ class Broadcaster:
             del self._subs[sub_id]
         if dropped:
             _log.warning("sse_slow_subscribers_dropped", subscriber_ids=dropped, block=event.name)
-        _log.info(
+        _log.debug(  # 正常收块由写入口合成一条 `ingest_accepted`
             "block_broadcast",
             block=event.name,
             content_hash=event.content_hash,

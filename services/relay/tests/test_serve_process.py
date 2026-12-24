@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import socket
@@ -21,7 +22,7 @@ import httpx
 import pytest
 
 from relay.serve import SHUTDOWN_GRACE_S
-from relay.testing import INGEST_SECRET, PEPPER, fixture_bytes, signed_headers
+from relay.testing import INGEST_SECRET, PEPPER, fixture_bytes, price_body, signed_headers
 
 HOST = "127.0.0.1"
 PORTS = range(20_000, 20_100)
@@ -146,3 +147,25 @@ def test_sigterm_with_an_open_stream_still_finishes_the_archive(stack: Stack) ->
     assert log.index("serve_stopped") > order[-1]
     assert log.count("response_cut_at_shutdown") == 1
     assert "Traceback" not in log
+
+
+def test_access_log_keeps_every_failure_but_no_successful_push(stack: Stack) -> None:
+    """公开口与写入口共用一个访问日志器：安静的只能是写入口的成功请求。"""
+    public, ingest, _admin = stack.bases
+    now_ms = int(time.time() * 1000)
+    core, price = fixture_bytes("core"), price_body(ts_ms=now_ms)
+    pushes = (("/ingest/blocks/core", "core", core), ("/ingest/price", "price", price))
+    with httpx.Client(trust_env=False, timeout=10) as client:
+        for path, block, body in pushes:
+            good = signed_headers(block, body, now_ms)
+            bad = signed_headers(block, body, now_ms, secret="wrong")
+            assert client.post(f"{ingest}{path}", content=body, headers=good).status_code == 200
+            assert client.post(f"{ingest}{path}", content=body, headers=bad).status_code == 401
+        assert client.get(f"{public}/api/me").status_code == 401
+    events = [json.loads(line)["event"] for line in stack.log_file.read_text().splitlines()]
+    requests = [event.split('"', 1)[1] for event in events if "HTTP/1.1" in event]
+    pushed = [line for line in requests if line.startswith("POST")]
+    assert pushed == [f'POST {path} HTTP/1.1" 401' for path, _block, _body in pushes]
+    assert 'GET /api/me HTTP/1.1" 401' in requests
+    assert events.count("ingest_accepted") == 1
+    assert not {"block_stored", "block_broadcast"} & set(events)

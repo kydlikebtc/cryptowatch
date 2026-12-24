@@ -89,7 +89,7 @@ describe("数据健康", () => {
     installServer({ [HEALTH]: () => jsonResponse(empty) });
     renderAdmin("/health");
     expect(await screen.findByText("没有块上报数据源")).toBeInTheDocument();
-    expect(screen.getByText("本次启动以来还没有收到推送")).toBeInTheDocument();
+    expect(screen.getByText("最近 60 分钟没有收到推送")).toBeInTheDocument();
     expect(screen.getByText("这段时间没有用户端请求")).toBeInTheDocument();
   });
 

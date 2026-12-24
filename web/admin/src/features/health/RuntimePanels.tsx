@@ -1,6 +1,6 @@
 import { Panel } from "../../../../src/components/Panel.tsx";
 import { StateView } from "../../../../src/components/StateView.tsx";
-import { DASH, fmtInt } from "../../../../src/lib/format.ts";
+import { DASH, fmtInt, fmtPct } from "../../../../src/lib/format.ts";
 import type { Archive, ArchiveState, Health } from "../../api/schemas.ts";
 import { DataTable } from "../../components/DataTable.tsx";
 import type { Column } from "../../components/DataTable.tsx";
@@ -17,27 +17,55 @@ export function StreamsPanel({ sse }: Pick<Health, "sse">) {
   );
 }
 
+const INGEST_WINDOW = "最近 60 分钟";
+/** 实时价不是数据块，中继把它记在这个名字下。 */
+const PRICE_NAME = "price";
+/** 两位小数能显示的最小份额（%）。 */
+const MIN_SHOWN_PCT = 0.01;
+
 interface CountRow {
   readonly kind: string;
   readonly name: string;
   readonly count: number;
+  readonly share: string;
+}
+
+function sumOf(rows: readonly { readonly count: number }[]): number {
+  return rows.reduce((total, { count }) => total + count, 0);
+}
+
+/** 占比：极少数的拒绝不能四舍五入成 0%，其余的也不能凑成 100%。 */
+function shareText(count: number, total: number): string {
+  const pct = (count / total) * 100;
+  if (count > 0 && pct < MIN_SHOWN_PCT) return `<${MIN_SHOWN_PCT}%`;
+  if (count < total && pct > 100 - MIN_SHOWN_PCT) return `>${100 - MIN_SHOWN_PCT}%`;
+  return fmtPct(pct, { signed: false });
 }
 
 const COUNT_COLUMNS: readonly Column<CountRow>[] = [
   { header: "结果", render: (row) => row.kind },
   { header: "块 / 原因", render: (row) => <span className="num">{row.name}</span> },
   { header: "次数", align: "right", render: (row) => <span className="num">{fmtInt(row.count)}</span> },
+  { header: "占比", align: "right", render: (row) => <span className="num">{row.share}</span> },
 ];
 
 export function IngestPanel({ ingest }: Pick<Health, "ingest">) {
+  const accepted = sumOf(ingest.accepted);
+  const rejected = sumOf(ingest.rejected);
+  const total = accepted + rejected;
   const rows: readonly CountRow[] = [
     ...ingest.rejected.map(({ status, error, count }) => ({ kind: `拒绝 ${status}`, name: error, count })),
-    ...ingest.accepted.map(({ block, count }) => ({ kind: "接受", name: block, count })),
-  ];
+    ...ingest.accepted.map(({ block, count }) => ({
+      kind: "接受",
+      name: block === PRICE_NAME ? "实时价" : block,
+      count,
+    })),
+  ].map((row) => ({ ...row, share: shareText(row.count, total) }));
+  const totals = `：接受 ${fmtInt(accepted)}，拒绝 ${fmtInt(rejected)}（${shareText(rejected, total)}）`;
   return (
-    <Panel title="写入口计数" meta="本次启动以来">
-      {rows.length === 0 ? (
-        <StateView kind="empty" title="本次启动以来还没有收到推送" />
+    <Panel title="写入口计数" meta={`${INGEST_WINDOW}（重启清零）${total === 0 ? "" : totals}`}>
+      {total === 0 ? (
+        <StateView kind="empty" title={`${INGEST_WINDOW}没有收到推送`} />
       ) : (
         <DataTable
           caption="写入口计数"

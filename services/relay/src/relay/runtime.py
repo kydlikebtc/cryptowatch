@@ -12,9 +12,9 @@ from relay.auth import AuthService
 from relay.blocks import BlockStore
 from relay.broadcast import Broadcaster
 from relay.config import Settings, load_settings
-from relay.counters import LoginStats, RequestStats
+from relay.counters import IngestStats, LoginStats, RequestStats
 from relay.db import Database
-from relay.hooks import BlockObserver, IngestStats
+from relay.hooks import BlockObserver
 from relay.netutil import Network, parse_networks
 from relay.opsalert.status import OpsStatus
 from relay.prices import PriceBoard
@@ -41,9 +41,9 @@ class Runtime:
     # 可变计数不参与比较与哈希。
     request_stats: RequestStats = field(compare=False)
     login_stats: LoginStats = field(compare=False)
+    ingest_stats: IngestStats = field(compare=False)
     # 块被接受后的旁路通知（归档、规则版本记录）；装配约定见 `relay.hooks`。
     observers: tuple[BlockObserver, ...] = ()
-    ingest_stats: IngestStats = field(default_factory=IngestStats, compare=False)
     # 运维告警的后台线程写、管理后台读。
     ops_status: OpsStatus = field(default_factory=OpsStatus, compare=False)
 
@@ -75,6 +75,7 @@ def build_runtime(settings: Settings, clock: Clock | None = None) -> Runtime:
     limiter = LoginRateLimiter(
         ip_limit=settings.login_ip_limit,
         global_limit=settings.login_global_limit,
+        reserved_limit=settings.login_reserved_limit,
         window_s=settings.login_window_s,
     )
     login_stats = LoginStats()
@@ -107,6 +108,7 @@ def build_runtime(settings: Settings, clock: Clock | None = None) -> Runtime:
         ),
         request_stats=RequestStats(started_ms=started_ms),
         login_stats=login_stats,
+        ingest_stats=IngestStats(started_ms=started_ms),
     )
     _log_ready(settings, loaded)
     return runtime

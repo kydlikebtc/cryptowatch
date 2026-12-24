@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -13,13 +14,19 @@ from relay.counters import LoginEvent, LoginStats
 from relay.credentials import hash_code, hash_token, new_session_token
 from relay.db import Database
 from relay.eviction import pick_session_to_evict
+from relay.knownnets import KnownNetworks
 from relay.models import CodeStatus, LoginResult, Session, SubscriptionCode
-from relay.ratelimit import LoginRateLimiter, rate_key
+from relay.ratelimit import LoginRateLimiter, RateDecision, rate_key
 from relay.repository import Repository
 
 _log = get_logger(__name__)
 _MS: Final = 1000
 _DAY_MS: Final = 86_400_000
+_LIMITED_EVENTS: Final[Mapping[str | None, LoginEvent]] = {
+    "ip": LoginEvent.RATE_LIMITED_IP,
+    "global": LoginEvent.RATE_LIMITED_GLOBAL,
+    "reserved": LoginEvent.RATE_LIMITED_RESERVED,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +87,7 @@ class AuthService:
         self._clock = clock
         self._limiter = limiter
         self._stats = stats
+        self._known = KnownNetworks(db)
         self._audit_gate = RateLimitedAuditGate(
             window_ms=settings.login_window_s * _MS, max_keys=settings.audit_rate_limited_max_ips
         )
@@ -94,13 +102,9 @@ class AuthService:
         """
         now_ms = self._clock.now_ms()
         self._prune_audit_if_due(now_ms)
-        decision = self._limiter.check_and_record(ip, now_ms)
+        decision = self._admit(ip, now_ms)
         if not decision.allowed:
-            limited_all = decision.scope == "global"
-            self._stats.record(
-                LoginEvent.RATE_LIMITED_GLOBAL if limited_all else LoginEvent.RATE_LIMITED_IP,
-                now_ms,
-            )
+            self._stats.record(_LIMITED_EVENTS[decision.scope], now_ms)
             gate = self._audit_gate.check(rate_key(ip), now_ms)
             if gate.write:
                 self._audit(None, ip, user_agent, LoginResult.RATE_LIMITED, now_ms)
@@ -115,6 +119,20 @@ class AuthService:
             return LoginOutcome(LoginResult.RATE_LIMITED, retry_after_s=decision.retry_after_s)
 
         return self._verify_and_open(self._hash_or_none(raw_code), ip, user_agent, now_ms)
+
+    def _admit(self, ip: str, now_ms: int) -> RateDecision:
+        """过限速。只有因全局名额被拒时才去认来源，平时登录不多查一次库。"""
+        decision = self._limiter.check_and_record(ip, now_ms)
+        if decision.scope != "global" or not self._known.contains(ip, now_ms):
+            return decision
+        retried = self._limiter.check_and_record(ip, now_ms, known=True)
+        if retried.reserved:
+            _log.info(
+                "login_reserved_slot_used",
+                reserved_limit=self._settings.login_reserved_limit,
+                global_limit=self._settings.login_global_limit,
+            )
+        return retried
 
     def _verify_and_open(
         self, code_hash: str | None, ip: str, user_agent: str, now_ms: int
@@ -150,6 +168,7 @@ class AuthService:
                 "login_rejected", ip=ip, result=verdict.result.value, code_id=verdict.code_id
             )
             return LoginOutcome(verdict.result)
+        self._known.remember(ip, now_ms)
         self._log_login_ok(verdict.code, opened, ip)
         return LoginOutcome(LoginResult.SUCCESS, token=opened.token)
 

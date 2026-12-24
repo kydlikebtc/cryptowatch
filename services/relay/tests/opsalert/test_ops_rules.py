@@ -11,6 +11,12 @@ from relay.config import ConfigError
 from relay.opsalert import rules
 from relay.opsalert.rules import OPS_RULES, load_ops_rules
 
+_DISK = {
+    "warn_pct": 10, "warn_pct_gb": 30, "warn_gb": 5,
+    "alert_pct": 5, "alert_pct_gb": 15, "alert_gb": 2,
+    "clear_s": 600, "remind_h": 6,
+}  # fmt: skip
+
 
 def _raw() -> dict[str, Any]:
     parsed: dict[str, Any] = json.loads(rules.read_packaged())
@@ -28,7 +34,9 @@ def test_packaged_values_match_the_spec() -> None:
     backup = cfg.rule("ops_backup")
     assert (backup.param("max_age_h"), backup.param("first_h")) == (26, 48)
     disk = cfg.rule("ops_disk_low")
-    assert (disk.param("warn_pct"), disk.param("warn_gb"), disk.param("alert_pct")) == (10, 5, 5)
+    assert [disk.param(f"warn_{key}") for key in ("pct", "pct_gb", "gb")] == [10, 30, 5]
+    assert [disk.param(f"alert_{key}") for key in ("pct", "pct_gb", "gb")] == [5, 15, 2]
+    assert cfg.rule_version == "ops-alerts-v2", "改了阈值就要换版本"
 
 
 def test_exactly_the_rules_of_the_spec() -> None:
@@ -61,8 +69,11 @@ def test_every_message_can_leave_the_process() -> None:
     [
         ("ops_block_stale", "params", {"min_age_s": 180, "cadence_x": 3, "clear_s": 60}),
         ("ops_block_stale", "cooldown_s", 60),
-        ("ops_disk_low", "params", {"warn_pct": 5, "warn_gb": 5, "alert_pct": 10,
-                                    "clear_s": 0, "remind_h": 6}),
+        ("ops_disk_low", "params", {**_DISK, "alert_pct": 10}),
+        ("ops_disk_low", "params", {**_DISK, "alert_pct_gb": 30}),
+        ("ops_disk_low", "params", {**_DISK, "alert_gb": 5}),
+        ("ops_disk_low", "params", {**_DISK, "warn_gb": 31}),
+        ("ops_disk_low", "params", {**_DISK, "alert_gb": 16, "warn_gb": 20}),
         ("ops_login_bruteforce", "params", {"window_min": 90, "min_invalid": 30,
                                             "min_limited_sources": 5, "clear_s": 0,
                                             "remind_h": 6}),

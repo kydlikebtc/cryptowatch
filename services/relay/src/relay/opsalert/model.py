@@ -49,6 +49,9 @@ class LoginState:
     """各登录规则在自己的时间窗里的次数。来源 IP 只有归并后的网段与次数。"""
 
     global_limited: int = 0
+    """全局名额用满、来源近期又没有登录过而被拒的次数。"""
+    reserved_limited: int = 0
+    """来源近期登录过、但预留名额也用完而被拒的次数。"""
     invalid_codes: int = 0
     limited_sources: int = 0
     networks: tuple[tuple[str, int], ...] = ()

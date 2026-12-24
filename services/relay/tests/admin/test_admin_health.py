@@ -20,7 +20,7 @@ from relay.archive.store import ArchiveStore
 from relay.blocks import StoredBlock
 from relay.broadcast import Broadcaster
 from relay.runtime import Runtime, build_runtime
-from relay.testing import MutableClock, SettingsFactory, fixture_bytes, push_block
+from relay.testing import MutableClock, SettingsFactory, fixture_bytes, push_block, push_price
 
 HEALTH = "/admin/api/health"
 
@@ -92,6 +92,7 @@ async def test_ingest_counters_and_streams(
 ) -> None:
     await push_block(ingest_client, clock, "core")
     await push_block(ingest_client, clock, "core")
+    await push_price(ingest_client, clock)
     await ingest_client.post("/ingest/blocks/core", content=b"{}")
     await ingest_client.post("/ingest/blocks/nope", content=b"{}")
     await ingest_client.post("/ingest/blocks/core", content=b"{}")
@@ -100,13 +101,34 @@ async def test_ingest_counters_and_streams(
     health = (await admin.get(HEALTH)).json()
     assert health["sse"] == {"streams": 1, "max_streams": runtime.settings.sse_max_subscribers}
     assert health["ingest"] == {
-        "accepted": [{"block": "core", "count": 2}],
+        "window_min": 60,
+        "since_ms": clock.now_ms(),
+        "accepted": [{"block": "core", "count": 2}, {"block": "price", "count": 1}],
         "rejected": [
             {"status": 401, "error": "bad_signature", "count": 2},
             {"status": 404, "error": "unknown_block", "count": 1},
         ],
     }
     runtime.broadcaster.unsubscribe(subscription)
+
+
+async def test_ingest_counters_only_cover_the_last_hour(
+    admin: httpx.AsyncClient, ingest_client: httpx.AsyncClient, clock: MutableClock
+) -> None:
+    started_ms = clock.now_ms()
+    await push_block(ingest_client, clock, "core")
+    await ingest_client.post("/ingest/blocks/core", content=b"{}")
+    clock.advance(s=59 * 60)
+    await push_block(ingest_client, clock, "market")
+    ingest = (await admin.get(HEALTH)).json()["ingest"]
+    assert ingest["since_ms"] == started_ms
+    assert [row["block"] for row in ingest["accepted"]] == ["core", "market"]
+    assert len(ingest["rejected"]) == 1
+    clock.advance(s=60)
+    ingest = (await admin.get(HEALTH)).json()["ingest"]
+    assert ingest["since_ms"] > started_ms
+    assert ingest["accepted"] == [{"block": "market", "count": 1}]
+    assert ingest["rejected"] == []
 
 
 async def test_user_requests_are_summed_up_per_route(

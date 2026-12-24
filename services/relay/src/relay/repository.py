@@ -227,6 +227,19 @@ class Repository:
             if owner is not None
         )
 
+    def recent_login_sources(self, since_ms: int, limit: int) -> tuple[tuple[str, int], ...]:
+        """区间内成功登录的（来源 IP, 时刻），新的在前，最多 `limit` 条。
+
+        验码通过就算，不看会话有没有建成：手里有有效的码就够了。只走覆盖索引，不碰失败的行。
+        """
+        stmt = (
+            select(AuditRow.ip, AuditRow.at)
+            .where(AuditRow.result == LoginResult.SUCCESS.value, AuditRow.at >= since_ms)
+            .order_by(AuditRow.at.desc())
+            .limit(limit)
+        )
+        return tuple((ip, int(at)) for ip, at in self._s.execute(stmt))
+
     def failed_logins(self, since_ms: int) -> tuple[FailedLogins, ...]:
         """区间内「订阅码无效」与「被限速」的次数，按来源 IP 与结果归并。
 

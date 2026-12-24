@@ -12,7 +12,9 @@ from starlette.types import Message, Receive, Scope, Send
 
 from relay import hooks
 from relay.blocks import StoredBlock
-from relay.hooks import BlockNotifier, IngestStats, RejectionCounterMiddleware
+from relay.counters import IngestStats
+from relay.hooks import BlockNotifier, RejectionCounterMiddleware
+from relay.testing import START_MS, MutableClock
 
 WAIT_S = 5
 
@@ -168,7 +170,8 @@ async def _run(
     async def receive() -> Message:  # pragma: no cover - 不会被读
         return {"type": "http.disconnect"}
 
-    await RejectionCounterMiddleware(inner, stats=stats)({"type": scope_type}, receive, send)
+    app = RejectionCounterMiddleware(inner, stats=stats, clock=MutableClock())
+    await app({"type": scope_type}, receive, send)
     return sent
 
 
@@ -200,18 +203,18 @@ def _response(status: int, *chunks: bytes) -> list[Message]:
 async def test_counts_rejections_and_forwards_untouched(
     status: int, chunks: tuple[bytes, ...], expected: dict[tuple[int, str], int]
 ) -> None:
-    stats = IngestStats()
+    stats = IngestStats(started_ms=0)
     messages = _response(status, *chunks)
     assert await _run(stats, messages) == messages
-    assert dict(stats.rejected) == expected
-    assert not stats.accepted
+    assert dict(stats.summary(START_MS).rejected) == expected
+    assert not stats.summary(START_MS).accepted
 
 
 async def test_non_http_scopes_pass_through() -> None:
-    stats = IngestStats()
+    stats = IngestStats(started_ms=0)
     messages: list[Message] = [{"type": "lifespan.startup.complete"}]
     assert await _run(stats, messages, "lifespan") == messages
-    assert not stats.rejected
+    assert not stats.summary(START_MS).rejected
 
 
 async def test_exceptions_from_the_app_are_not_swallowed() -> None:
@@ -223,4 +226,6 @@ async def test_exceptions_from_the_app_are_not_swallowed() -> None:
 
     noop: Callable[..., Any] = unused
     with pytest.raises(RuntimeError, match="上层处理"):
-        await RejectionCounterMiddleware(broken, stats=IngestStats())({"type": "http"}, noop, noop)
+        await RejectionCounterMiddleware(
+            broken, stats=IngestStats(started_ms=0), clock=MutableClock()
+        )({"type": "http"}, noop, noop)
