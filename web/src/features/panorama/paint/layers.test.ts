@@ -11,6 +11,7 @@ import {
   drawHatchedBars,
   drawHeat,
   drawLane,
+  drawLiveCandle,
   drawSolidBars,
 } from "./layers.ts";
 import type { Palette } from "./palette.ts";
@@ -145,5 +146,28 @@ describe("时间泳道", () => {
     expect(of("clip")).toHaveLength(0);
     drawLane(ctx, { ...empty, gaps: [{ ...box, width: 8 }] }, box, palette, "INFO");
     expect(of("clip")).toHaveLength(1);
+  });
+});
+
+describe("未收盘的 K 线", () => {
+  const mark = { cx: 10.5, x: 8, width: 5, highY: 2, lowY: 30, bodyY: 10, bodyH: 8, up: true };
+
+  it("虚线描边、半透明实体，与已收盘的分得开；画完恢复画笔", () => {
+    const { ctx, of } = fakeContext();
+    drawLiveCandle(ctx, mark, palette, false);
+    expect(of("setLineDash").map((call) => call.args[0])).toEqual([[2, 2], []]);
+    expect(of("fillRect")[0]).toMatchObject({ args: [8, 10, 5, 8], fill: "UP", alpha: 0.3 });
+    expect(of("strokeRect")[0]!.args).toEqual([8.5, 10, 4, 8]);
+    expect(ctx.globalAlpha).toBe(1);
+  });
+
+  it("颜色规则与已收盘的相同；太窄时不描实体边", () => {
+    const down = fakeContext();
+    drawLiveCandle(down.ctx, { ...mark, up: false, width: 2 }, palette, false);
+    expect(down.of("fillRect")[0]!.fill).toBe("DOWN");
+    expect(down.of("strokeRect")).toHaveLength(0);
+    const neutral = fakeContext();
+    drawLiveCandle(neutral.ctx, mark, palette, true);
+    expect(neutral.of("fillRect")[0]!.fill).toBe("TEXT");
   });
 });

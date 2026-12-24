@@ -176,6 +176,43 @@
   stroke-width: 1.5;
 }
 
+/* 加仓均价：多空沿用涨跌色；实测，用实线 */
+.pano-entry--long {
+  --tone: var(--up);
+}
+.pano-entry--short {
+  --tone: var(--down);
+}
+.pano-entry__line {
+  stroke: var(--tone);
+  stroke-width: 1.5;
+}
+.pano-entry .pano-lbl {
+  fill: var(--tone);
+}
+
+/* 动态箱体框：当前的实线、已破位的上一个虚线 */
+.pano-box--4h {
+  --tone: var(--text-2);
+}
+.pano-box--1h {
+  --tone: var(--info);
+}
+.pano-box__fill {
+  fill: var(--tone);
+  opacity: 0.1;
+}
+.pano-box--broken .pano-box__fill {
+  opacity: 0.05;
+}
+.pano-box__edge {
+  stroke: var(--tone);
+  stroke-width: 1;
+}
+.pano-box--broken .pano-box__edge {
+  stroke-dasharray: 5 4;
+}
+
 .pano-price {
   --tone: var(--accent);
 }

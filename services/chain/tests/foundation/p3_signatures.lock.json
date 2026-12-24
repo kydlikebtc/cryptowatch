@@ -15,11 +15,17 @@
    "venue_batches"
   ],
   "chain.calc.hl": [
+   "EMPTY_LEDGER",
+   "FLOW_WINDOWS_H",
+   "GroupFlows",
+   "GroupLedger",
    "HlBlockInputs",
+   "LedgerLimits",
    "LiqSuspect",
    "Move",
    "MoverIdentity",
    "MovesState",
+   "NO_FLOWS",
    "build_agg_sample",
    "build_cost_bands",
    "build_coverage",
@@ -33,15 +39,18 @@
    "confirm_moves",
    "detect_suspect",
    "diff_position",
+   "group_flow",
    "initial_moves_state",
    "net_upnl_pct",
    "split_fresh",
+   "step_ledger",
    "step_moves",
    "to_liq_event",
    "to_position_cur",
    "to_smart_events",
    "tracked_trades",
-   "update_cohorts"
+   "update_cohorts",
+   "window_known"
   ],
   "chain.calc.liq_est": [
    "Bucket5m",
@@ -60,6 +69,7 @@
    "step_liq_est"
   ],
   "chain.calc.panorama": [
+   "EntryFill",
    "PanoramaInputs",
    "build_panorama_block"
   ],
@@ -107,6 +117,8 @@
    "MmrTier",
    "MoveAction",
    "OiPoint",
+   "PollGap",
+   "PositionEdge",
    "PositionSide",
    "RatioKind",
    "RatioPoint",
@@ -236,7 +248,8 @@
    "aggregate_hours": "(venue: 'CexVenue', bars: 'Sequence[MktBar1m]', oi: 'Sequence[OiPoint]', taker: 'Sequence[TakerPoint]', *, start_ms: 'int', end_ms: 'int', rules: 'CexRules') -> 'tuple[CexHour, ...]'"
   },
   "chain.calc.cex.tilt": {
-   "build_tilt": "(ratios: 'Mapping[tuple[CexVenue, RatioKind], Sequence[RatioPoint]]', *, venues: 'Sequence[CexVenue]', now_ms: 'int', rules: 'CexRules') -> 'CexTilt'"
+   "build_tilt": "(ratios: 'Mapping[tuple[CexVenue, RatioKind], Sequence[RatioPoint]]', *, venues: 'Sequence[CexVenue]', now_ms: 'int', rules: 'CexRules') -> 'CexTilt'",
+   "live_tilt": "(ratios: 'Mapping[tuple[CexVenue, RatioKind], Sequence[RatioPoint]]', *, venues: 'Sequence[CexVenue]', now_ms: 'int', rules: 'CexRules', max_periods: 'int | None') -> 'CexTilt'"
   },
   "chain.calc.cex.types": {
    "Batch": {
@@ -273,7 +286,8 @@
      "atr_seed: tuple[float, ...]",
      "deltas: tuple[HourDelta, ...]",
      "lots: tuple[Lot, ...]",
-     "batches: tuple[Batch, ...]"
+     "batches: tuple[Batch, ...]",
+     "signals: tuple[Signal, ...] = ()"
     ],
     "methods": {}
    },
@@ -285,7 +299,9 @@
      "venues: tuple[CexVenue, ...]",
      "states: Mapping[CexVenue, BatchState]",
      "ratios: Mapping[tuple[CexVenue, RatioKind], tuple[RatioPoint, ...]]",
-     "hl_cost_bands: tuple[CostBand, ...] | None"
+     "hl_cost_bands: tuple[CostBand, ...] | None",
+     "max_lag_h: int | None = None",
+     "tilt_max_periods: int | None = None"
     ],
     "methods": {}
    },
@@ -345,6 +361,13 @@
     ],
     "methods": {}
    },
+   "Signal": {
+    "fields": [
+     "open_ms: int",
+     "side: PositionSide"
+    ],
+    "methods": {}
+   },
    "VenueReplay": {
     "fields": [
      "venue: CexVenue",
@@ -368,12 +391,14 @@
   },
   "chain.calc.hl.cost_bands": {
    "build_cost_bands": "(fresh: 'Sequence[TrackedPosition]', price: 'float', cohorts: 'Sequence[HlCohortRow]', changes: 'Sequence[HlPositionChange]', *, now_ms: 'int', rules: 'HlCalcRules') -> 'tuple[CostBand, ...]'",
+   "cost_bands_with_history": "(fresh: 'Sequence[TrackedPosition]', price: 'float', cohorts: 'Sequence[HlCohortRow]', changes: 'Sequence[HlPositionChange]', *, last_known: 'Mapping[str, HlPosition | None]', max_unknown_pct: 'float | None', now_ms: 'int', rules: 'HlCalcRules') -> 'tuple[CostBand, ...]'",
    "update_cohorts": "(open_row: 'HlCohortRow | None', cur: 'HlPositionCur', band_width_usd: 'float') -> 'tuple[HlCohortRow, ...]'"
   },
   "chain.calc.hl.coverage": {
    "build_agg_sample": "(fresh: 'Sequence[TrackedPosition]', ctx: 'HlCtx | None', *, symbol: 'str', now_ms: 'int') -> 'HlAggSample'",
    "build_coverage": "(fresh: 'Sequence[TrackedPosition]', stale: 'Sequence[TrackedPosition]', ctx: 'HlCtx | None', *, hot_n: 'int', universe_n: 'int', was_ok: 'bool', rules: 'HlCalcRules') -> 'HlCoverage'",
-   "split_fresh": "(positions: 'Sequence[TrackedPosition]', now_ms: 'int', freshness: 'FreshnessRules') -> 'tuple[tuple[TrackedPosition, ...], tuple[TrackedPosition, ...]]'"
+   "split_fresh": "(positions: 'Sequence[TrackedPosition]', now_ms: 'int', freshness: 'FreshnessRules') -> 'tuple[tuple[TrackedPosition, ...], tuple[TrackedPosition, ...]]'",
+   "stale_share_pct": "(fresh: 'Sequence[TrackedPosition]', stale: 'Sequence[TrackedPosition]') -> 'float | None'"
   },
   "chain.calc.hl.liq_map": {
    "build_liq_map": "(fresh: 'Sequence[TrackedPosition]', price: 'float', coverage_pct: 'float | None', rules: 'HlCalcRules') -> 'LiqMap'",
@@ -416,7 +441,11 @@
      "smart_events: tuple[SmartEvent, ...]",
      "liq_events: tuple[HlLiqEventRow, ...]",
      "attributions: tuple[str, ...]",
-     "health: tuple[SourceHealth, ...]"
+     "health: tuple[SourceHealth, ...]",
+     "cohort_last: tuple[HlPositionCur, ...] = ()",
+     "cohort_max_age_h: float = 0.0",
+     "cohort_max_unknown_pct: float | None = None",
+     "group_flows: GroupFlows = GroupFlows(h1=None, h24=None)"
     ],
     "methods": {}
    },
@@ -442,7 +471,8 @@
      "confirmed: bool = False",
      "leverage: float | None = None",
      "entry_px: float | None = None",
-     "liq_px: float | None = None"
+     "liq_px: float | None = None",
+     "last_tid: int = 0"
     ],
     "methods": {}
    },
@@ -458,7 +488,8 @@
     "fields": [
      "rule_version: str",
      "cursor_ms: int",
-     "moves: tuple[Move, ...]"
+     "moves: tuple[Move, ...]",
+     "cursor_keys: tuple[tuple[int, str], ...] = ()"
     ],
     "methods": {}
    }
@@ -527,7 +558,8 @@
      "half_life_h: float | None",
      "taker_clip: tuple[float, float] | None",
      "noise_oi_pct: float | None",
-     "reasons: tuple[str, ...]"
+     "reasons: tuple[str, ...]",
+     "profile_discounts: tuple[tuple[LiqProfileId, tuple[tuple[CexVenue, float], ...]], ...] = ()"
     ],
     "methods": {}
    },
@@ -541,7 +573,8 @@
      "mmr: Mapping[CexVenue, float]",
      "liq_minutes: tuple[LiqMinute, ...] | None",
      "liq_orders: tuple[LiqOrder, ...]",
-     "calibration: CalibrationResult | None"
+     "calibration: CalibrationResult | None",
+     "lagging: tuple[CexVenue, ...] = ()"
     ],
     "methods": {}
    },
@@ -549,7 +582,29 @@
     "fields": [
      "rule_version: str",
      "cursor_ms: int",
-     "swept: tuple[SweptLot, ...]"
+     "swept: tuple[SweptLot, ...]",
+     "books: tuple[LotBook, ...] = ()",
+     "tracks: tuple[OiTrack, ...] = ()"
+    ],
+    "methods": {}
+   },
+   "LotBook": {
+    "fields": [
+     "profile: LiqProfileId",
+     "venue: CexVenue",
+     "side: PositionSide",
+     "lev: float",
+     "scale: float",
+     "total_usd: float",
+     "cells: tuple[tuple[int, int, float, float], ...]"
+    ],
+    "methods": {}
+   },
+   "OiTrack": {
+    "fields": [
+     "profile: LiqProfileId",
+     "venue: CexVenue",
+     "counts: tuple[tuple[int, int], ...]"
     ],
     "methods": {}
    },
@@ -560,13 +615,37 @@
      "side: PositionSide",
      "profile: LiqProfileId",
      "model_usd: float",
-     "rel: float"
+     "rel: float",
+     "strength: BandStrength | None = None",
+     "parts: tuple[SweptPart, ...] = ()"
+    ],
+    "methods": {}
+   },
+   "SweptPart": {
+    "fields": [
+     "venue: CexVenue",
+     "lev: float",
+     "unit_usd: float"
     ],
     "methods": {}
    }
   },
   "chain.calc.panorama.block": {
-   "build_panorama_block": "(inputs: 'PanoramaInputs', rules: 'PanoramaRules') -> 'PanoramaBlock'"
+   "ViewParts": {
+    "fields": [
+     "grid: Grid",
+     "candles: tuple[Candle, ...]",
+     "lanes: PanoramaLanes",
+     "venues_used: tuple[str, ...]",
+     "unknown_pct: float | None",
+     "cells: Mapping[str, tuple[RawCell, ...]]",
+     "live_candle: Candle | None = None",
+     "hl_entry: HlEntryStats | None = None"
+    ],
+    "methods": {}
+   },
+   "build_panorama_block": "(inputs: 'PanoramaInputs', rules: 'PanoramaRules') -> 'PanoramaBlock'",
+   "fit_to_budget": "(views: 'Sequence[ViewParts]', inputs: 'PanoramaInputs', rules: 'PanoramaRules') -> 'PanoramaBlock'"
   },
   "chain.calc.panorama.types": {
    "PanoramaInputs": {
@@ -579,7 +658,11 @@
      "tracked_trades: tuple[HlTrackedTrade, ...] | None",
      "liq_minutes: tuple[LiqMinute, ...] | None",
      "big_cells: tuple[BigTradeCell, ...]",
-     "big_since_ms: int | None"
+     "big_since_ms: int | None",
+     "net_max_lag_ms: int = 600000",
+     "net_min_cover_pct: float = 90.0",
+     "entries: tuple[EntryFill, ...] | None = None",
+     "hl_mark_px: float | None = None"
     ],
     "methods": {}
    }
@@ -630,7 +713,8 @@
    "default_registry": "() -> 'Registry[ChainSnapshot, ChainDataKind]'"
   },
   "chain.storage": {
-   "open_store": "(db_url: 'str') -> 'ChainStore'"
+   "open_store": "(db_url: 'str') -> 'ChainStore'",
+   "open_store_for_reading": "(db_url: 'str') -> 'ChainStore'"
   },
   "chain.universe.budget": {
    "WeightBudget": {
@@ -656,14 +740,17 @@
    "TradeDiscovery": {
     "methods": {
      "__init__": "(self, rules: 'ProbeRules') -> 'None'",
+     "forget": "(self, address: 'str') -> 'None'",
      "observe": "(self, trade: 'HlTrade', known: 'Container[str]') -> 'tuple[str, ...]'"
     }
    }
   },
   "chain.universe.plan": {
    "assign_tiers": "(addresses: 'Sequence[HlAddress]', now_ms: 'int', rules: 'HlUniverseRules') -> 'tuple[HlAddress, ...]'",
+   "is_forced_hot": "(row: 'HlAddress') -> 'bool'",
    "plan": "(now_ms: 'int', addresses: 'Sequence[HlAddress]', budget_state: 'BudgetState', queues: 'QueueState', rules: 'HlUniverseRules') -> 'list[Task]'",
-   "select_census": "(rows: 'Iterable[HlLeaderRow]', now_ms: 'int', rules: 'HlUniverseRules') -> 'tuple[HlAddress, ...]'"
+   "select_census": "(rows: 'Iterable[HlLeaderRow]', now_ms: 'int', rules: 'HlUniverseRules') -> 'tuple[HlAddress, ...]'",
+   "select_stream_addresses": "(rows: 'Iterable[HlAddress]', limit: 'int') -> 'tuple[str, ...]'"
   },
   "chain.universe.runner": {
    "UniverseRunner": {
@@ -2002,7 +2089,8 @@
    },
    "HlFootprintRules": {
     "fields": [
-     "min_pos_usd"
+     "min_pos_usd",
+     "entry_min_addresses"
     ],
     "methods": {}
    },

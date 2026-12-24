@@ -6,9 +6,11 @@ import type {
   LiqProfileId,
   PanoramaBlock,
   PanoramaView,
+  RangeBlock,
 } from "../../../contract/index.ts";
 import type { BlockStatus } from "../../../data/blockStore.ts";
 import { fmtDateTime, fmtUsdM } from "../../../lib/format.ts";
+import { fmtLevel } from "../../../lib/formatMarket.ts";
 import { NO_PRICE_TEXT } from "../../chain/liqest/liqEstModel.ts";
 import type { AgeLevel } from "../../health/health.ts";
 import { venueName } from "../../terminal/venues.ts";
@@ -30,6 +32,7 @@ export interface Overlays {
   readonly cex: Overlay<CexPositionsBlock>;
   readonly ladder: Overlay<LadderBlock>;
   readonly chainLadder: Overlay<LadderBlock>;
+  readonly range: Overlay<RangeBlock>;
 }
 
 export interface SourceNote {
@@ -100,6 +103,7 @@ export function sourceNotes(overlays: Overlays): readonly SourceNote[] {
     note({ id: "cex", name: "CEX 估算批次", basis: "inferred" }, overlays.cex, cexIssue),
     note({ id: "ladder", name: "结构条目", basis: null }, overlays.ladder),
     note({ id: "chainLadder", name: "链上条目", basis: null }, overlays.chainLadder),
+    note({ id: "range", name: "动态箱体", basis: "measured" }, overlays.range),
   ];
 }
 
@@ -152,13 +156,22 @@ export function cardNote(block: PanoramaBlock): string {
   const hl = views.find((view) => view.hl !== null)?.hl ?? null;
   const big = views.find((view) => view.big !== null)?.big ?? null;
   const net = views.find((view) => view.net !== null)?.net ?? null;
+  const hasLive = views.some((view) => view.live_candle !== null);
+  const refPx = views.find((view) => view.hl_entry !== null)?.hl_entry?.ref_px ?? null;
   const parts = [
-    `K 线来自 ${block.primary_venue}，只含已走完的列。`,
+    hasLive
+      ? `K 线来自 ${block.primary_venue}；最右侧虚线的一根还没收盘，收盘与高低点随实时价更新，其余各层只含已走完的列。`
+      : `K 线来自 ${block.primary_venue}，只含已走完的列。`,
     `主动净量由 ${net === null ? "公开成交" : net.venues_used.join("、")} 的主动买卖推断，在每分钟的高低价之间等额摊分；四象限足迹由三所持仓量变化推断。`,
     hl === null
       ? "HL 大户足迹为被追踪地址的实测成交。"
       : `HL 大户足迹为被追踪地址的实测成交，只计仓位名义额不小于 ${fmtUsdM(hl.min_pos_usd / 1e6)} 的地址。`,
   ];
+  if (refPx !== null) {
+    parts.push(
+      `HL 加仓均价按加仓量加权，只算当前视图时间窗内的加仓，不扣之后的减仓；被套金额是加仓价处在亏损一侧的那部分，按 HL 标记价 ${fmtLevel(refPx)} 折算。`,
+    );
+  }
   if (big !== null) {
     const tiers = big.tiers_usd.map((usd) => fmtUsdM(usd / 1e6)).join(" / ");
     parts.push(

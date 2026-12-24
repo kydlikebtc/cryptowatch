@@ -4,7 +4,9 @@ import { PANORAMA_VIEW_IDS } from "../../../contract/index.ts";
 import type { LiqEstBlock, PanoramaView, PanoramaViewId } from "../../../contract/index.ts";
 import { PANORAMA_CONFIG } from "../config.ts";
 import { isDefaultViewport, rebaseViewport } from "../geometry/viewport.ts";
+import { latestPrice } from "../model/candles.ts";
 import type { HeatKind } from "../model/heat.ts";
+import type { RangeBoxMode } from "../model/rangeBox.ts";
 import type { StructureCategory } from "../model/structures.ts";
 import { VIEW_NAME, windowText } from "../model/summary.ts";
 import { toggleCategory, toggleLayer } from "../prefs.ts";
@@ -70,9 +72,17 @@ const LAYER_OPTIONS: readonly { readonly key: LayerKey; readonly label: string }
   { key: "lines", label: "结构线" },
   { key: "markers", label: "已发生" },
   { key: "price", label: "现价线" },
+  { key: "entry", label: "加仓均价" },
   { key: "liq", label: "清算带" },
   { key: "pos", label: "持仓带" },
   { key: "lanes", label: "时间泳道" },
+];
+
+const RANGE_BOX_OPTIONS: readonly Option<RangeBoxMode>[] = [
+  { value: "1h", label: "1H", title: "1 小时动态箱体" },
+  { value: "4h", label: "4H", title: "4 小时动态箱体" },
+  { value: "both", label: "双", title: "1 小时与 4 小时动态箱体都画" },
+  { value: "off", label: "关" },
 ];
 
 interface ToggleProps {
@@ -99,7 +109,7 @@ function ZoomButtons({ stage, view }: ZoomProps) {
   const { controller, viewport: store } = stage;
   const viewport = rebaseViewport(useSyncExternalStore(store.subscribe, store.getState), view);
   const { stepFactor } = PANORAMA_CONFIG.zoom;
-  const close = view.candles.at(-1)?.[4] ?? null;
+  const latest = latestPrice(view);
   return (
     <div className="pano-group" role="group" aria-label="缩放与价格范围">
       <button type="button" className="btn btn--mini" aria-label="放大时间轴" onClick={() => { controller.zoom(stepFactor); }}>
@@ -112,9 +122,9 @@ function ZoomButtons({ stage, view }: ZoomProps) {
         type="button"
         className="btn btn--mini btn--toggle"
         aria-pressed={viewport.price === null}
-        disabled={close === null}
+        disabled={latest === null}
         title="价格轴随可见 K 线的高低点自动调整"
-        onClick={() => { controller.priceRange(close ?? 0, null); }}
+        onClick={() => { controller.priceRange(latest ?? 0, null); }}
       >
         价格自适应
       </button>
@@ -123,9 +133,9 @@ function ZoomButtons({ stage, view }: ZoomProps) {
           key={pct}
           type="button"
           className="btn btn--mini"
-          disabled={close === null}
-          title={`价格轴固定为最新收盘价上下 ${pct}%`}
-          onClick={() => { controller.priceRange(close ?? 0, pct); }}
+          disabled={latest === null}
+          title={`价格轴固定为最近一根 K 线的价格上下 ${pct}%`}
+          onClick={() => { controller.priceRange(latest ?? 0, pct); }}
         >
           ±{pct}%
         </button>
@@ -199,6 +209,13 @@ export function Toolbar({ stage, view, prefs, update, categories, liqEst }: Tool
             <Toggle key={key} on={prefs.layers[key]} label={label} onToggle={() => { update((current) => toggleLayer(current, key)); }} />
           ))}
         </div>
+        <span className="pano-row__name">箱体框</span>
+        <Segmented
+          legend="箱体框"
+          options={RANGE_BOX_OPTIONS}
+          value={prefs.rangeBox}
+          onChange={(rangeBox) => { update((current) => ({ ...current, rangeBox })); }}
+        />
         {prefs.layers.liq && profiles.length > 0 ? (
           <>
             <span className="pano-row__name">估算窗口</span>

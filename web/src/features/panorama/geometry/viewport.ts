@@ -11,6 +11,7 @@ export interface Viewport {
   readonly viewId: PanoramaViewId;
   readonly startMs: number;
   readonly colMs: number;
+  /** 时间轴的列数，见 `axisCols`。 */
   readonly cols: number;
   /** 可见列范围 [x0, x1)。 */
   readonly x0: number;
@@ -19,16 +20,21 @@ export interface Viewport {
   readonly price: Span | null;
 }
 
-type ViewGrid = Pick<PanoramaView, "id" | "start_ms" | "col_ms" | "cols">;
+type ViewGrid = Pick<PanoramaView, "id" | "start_ms" | "col_ms" | "cols" | "live_candle">;
+
+/** 时间轴的列数：已走完的 `cols` 列，有未收盘的 K 线时右边再多一列给它。 */
+export function axisCols(view: Pick<PanoramaView, "cols" | "live_candle">): number {
+  return view.cols + (view.live_candle === null ? 0 : 1);
+}
 
 export function initialViewport(view: ViewGrid): Viewport {
   return {
     viewId: view.id,
     startMs: view.start_ms,
     colMs: view.col_ms,
-    cols: view.cols,
+    cols: axisCols(view),
     x0: 0,
-    x1: view.cols,
+    x1: axisCols(view),
     price: null,
   };
 }
@@ -37,8 +43,13 @@ export function windowOf(vp: Viewport): Span {
   return { lo: vp.x0, hi: vp.x1 };
 }
 
+/** 时间轴已经缩到头：全部列都在视野里。 */
+export function isFullyZoomedOut(vp: Viewport): boolean {
+  return vp.x0 === 0 && vp.x1 === vp.cols;
+}
+
 export function isDefaultViewport(vp: Viewport): boolean {
-  return vp.price === null && vp.x0 === 0 && vp.x1 === vp.cols;
+  return vp.price === null && isFullyZoomedOut(vp);
 }
 
 /** 把窗口移进 [0, cols]，宽度不变。 */
@@ -89,11 +100,16 @@ export function stretchPrice(vp: Viewport, current: Span, factor: number, anchor
   return { ...vp, price: sanePrice({ lo, hi }, binUsd) };
 }
 
-/** 上下平移价格轴。只在手动模式下有意义：自适应时范围跟着 K 线走。 */
+/** 上下平移价格轴。只在手动模式下有意义：自适应时范围跟着 K 线走，要先用 `pinPrice` 转成手动。 */
 export function panPrice(vp: Viewport, deltaPrice: number): Viewport {
   if (vp.price === null || deltaPrice === 0) return vp;
   const lo = Math.max(0, vp.price.lo + deltaPrice);
   return { ...vp, price: { lo, hi: lo + (vp.price.hi - vp.price.lo) } };
+}
+
+/** 自适应转手动：价格轴停在当前实际画出的范围，画面不跳。已经是手动的原样返回。 */
+export function pinPrice(vp: Viewport, current: Span): Viewport {
+  return vp.price === null ? { ...vp, price: current } : vp;
 }
 
 /** 以 center 为中心、上下各 pct% 的固定价格范围。 */
@@ -105,25 +121,36 @@ export function presetPrice(vp: Viewport, center: number, pct: number): Viewport
 /**
  * 把旧视口对到新一轮数据上：换了视图就复位；同一视图里原来贴着最新一列的继续贴着，
  * 正在看历史的停在原来的时刻（网格右移后落到更小的列号），移出数据范围的部分收回来。
+ * 未收盘的那一列会在跨过列边界后消失、一两分钟后再出现，列数差一不算换了网格。
  */
 export function rebaseViewport(vp: Viewport | null, view: ViewGrid): Viewport {
   if (vp === null) return initialViewport(view);
-  if (vp.viewId !== view.id || vp.cols !== view.cols || vp.colMs !== view.col_ms) return initialViewport(view);
-  if (vp.startMs === view.start_ms) return vp;
-  const moved = { ...vp, startMs: view.start_ms };
-  if (vp.x1 >= vp.cols) return moved;
+  const cols = axisCols(view);
+  if (vp.viewId !== view.id || vp.colMs !== view.col_ms || Math.abs(vp.cols - cols) > 1) return initialViewport(view);
+  if (vp.startMs === view.start_ms && vp.cols === cols) return vp;
+  const moved = { ...vp, startMs: view.start_ms, cols };
+  if (isFullyZoomedOut(vp)) return { ...moved, x1: cols };
+  if (vp.x1 >= vp.cols) {
+    const width = Math.min(vp.x1 - vp.x0, cols);
+    return fit(moved, cols - width, width);
+  }
   const shift = (view.start_ms - vp.startMs) / view.col_ms;
   return fit(moved, vp.x0 - shift, vp.x1 - vp.x0);
 }
 
-type PriceView = Pick<PanoramaView, "candles" | "start_ms" | "col_ms" | "bin_usd">;
+type PriceView = Pick<PanoramaView, "candles" | "live_candle" | "start_ms" | "col_ms" | "bin_usd">;
 
-/** 可见列里 K 线的高低点；窗口里没有 K 线则取整个视图的，整个视图都没有则为 null。 */
+/**
+ * 可见列里 K 线的高低点，含快照里未收盘的那一根；窗口里没有 K 线则取整个视图的，
+ * 一根已收盘的都没有则为 null。实时价冲出范围不会撑开价格轴：撑开就要整图重绘，等下一份快照再调整。
+ */
 function candleRange(view: PriceView, window: Span): Span | null {
+  if (view.candles.length === 0) return null;
+  const candles = view.live_candle === null ? view.candles : [...view.candles, view.live_candle];
   const rangeOf = (from: number, to: number): Span | null => {
     let lo = Number.POSITIVE_INFINITY;
     let hi = Number.NEGATIVE_INFINITY;
-    for (const [openMs, , high, low] of view.candles) {
+    for (const [openMs, , high, low] of candles) {
       const col = (openMs - view.start_ms) / view.col_ms;
       if (col + 1 <= from || col >= to) continue;
       lo = Math.min(lo, low);

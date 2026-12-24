@@ -2,6 +2,7 @@ import { useLivePrice } from "../../../app/hooks.ts";
 import type { PanoramaView } from "../../../contract/index.ts";
 import { fmtLevel } from "../../../lib/formatMarket.ts";
 import { priceToY } from "../geometry/scale.ts";
+import { latestPrice } from "../model/candles.ts";
 import type { Scene } from "./useScene.ts";
 
 /** 标签框高度的一半。 */
@@ -14,12 +15,12 @@ export interface PriceLineProps {
 
 /**
  * 现价线：随实时价移动，单独订阅价格，不带动画布重绘。
- * 没有实时价时退回最后一根 K 线的收盘价并标「收盘」；现价在视野外时只在轴上标出方向。
+ * 没有实时价时退回快照里最近一根 K 线的价格（未收盘的那根优先）；现价在视野外时只在轴上标出方向。
  */
 export function PriceLine({ scene, view }: PriceLineProps) {
   const live = useLivePrice();
   const { layout, domain } = scene;
-  const price = live.price ?? view.candles.at(-1)?.[4] ?? null;
+  const price = live.price ?? latestPrice(view);
   if (price === null || domain === null) return null;
   const { main, axis } = layout;
   const outside = price > domain.hi ? "↑" : price < domain.lo ? "↓" : null;
@@ -33,7 +34,7 @@ export function PriceLine({ scene, view }: PriceLineProps) {
       <text className="pano-price__text" x={axis.x + 5} y={y} dominantBaseline="central">
         {outside}
         {fmtLevel(price)}
-        <title>{live.price === null ? "最后一根 K 线的收盘价（还没有实时价）" : live.freshness === "live" ? "实时现价" : "现价（延迟）"}</title>
+        <title>{live.price === null ? "最近一根 K 线的价格（还没有实时价）" : live.freshness === "live" ? "实时现价" : "现价（延迟）"}</title>
       </text>
     </g>
   );

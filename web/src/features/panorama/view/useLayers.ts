@@ -27,7 +27,7 @@ import type { LayerPaint } from "../paint/surface.ts";
 import type { PanoramaPrefs } from "../prefs.ts";
 import type { Scene } from "./useScene.ts";
 
-type CanvasRef = RefObject<HTMLCanvasElement | null>;
+export type CanvasRef = RefObject<HTMLCanvasElement | null>;
 
 /**
  * 各图层的重绘。每层各自依赖自己的输入：换了数据、视口、主题才重画那一层。
@@ -36,9 +36,10 @@ type CanvasRef = RefObject<HTMLCanvasElement | null>;
 
 const NO_OFFSET_REGION = { x: 0, y: 0, width: 0, height: 0 };
 
-function usePaint(ref: CanvasRef, dpr: number, layer: LayerPaint): void {
+/** 图层变了才落笔；layer 为 null 表示这一层现在没有东西可画。 */
+export function usePaint(ref: CanvasRef, dpr: number, layer: LayerPaint | null): void {
   useLayoutEffect(() => {
-    paintLayer(ref.current, dpr, layer);
+    if (layer !== null) paintLayer(ref.current, dpr, layer);
   }, [ref, dpr, layer]);
 }
 

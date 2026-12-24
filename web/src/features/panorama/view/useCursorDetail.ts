@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { PanoramaView } from "../../../contract/index.ts";
+import type { Candle, PanoramaView } from "../../../contract/index.ts";
 import { hitMarks } from "../model/cursor.ts";
 import type { Cursor } from "../model/cursor.ts";
 import { describeCursor } from "../model/describe.ts";
@@ -16,6 +16,8 @@ export interface CursorDataProps {
   readonly stage: StageHandle;
   readonly scene: Scene;
   readonly view: PanoramaView;
+  /** 快照时刻。 */
+  readonly asOfMs: number;
   readonly heat: DrawnHeat;
   readonly overlays: Overlays;
   readonly prefs: PanoramaPrefs;
@@ -23,8 +25,8 @@ export interface CursorDataProps {
   readonly markers: readonly PlacedMarker[];
 }
 
-/** 光标处的明细；没有光标或没有价格轴时为空。 */
-export function useCursorDetail(props: CursorDataProps): { cursor: Cursor | null; sections: readonly DetailSection[] } {
+/** 光标处的明细；没有光标或没有价格轴时为空。live 为未收盘的那一根，叠不叠实时价由调用方定。 */
+export function useCursorDetail(props: CursorDataProps, live: Candle | null): { cursor: Cursor | null; sections: readonly DetailSection[] } {
   const { stage, scene, view, heat, overlays, prefs, lines, markers } = props;
   const cursor = useSyncExternalStore(stage.cursor.subscribe, stage.cursor.getState);
   const { domain } = scene;
@@ -40,6 +42,7 @@ export function useCursorDetail(props: CursorDataProps): { cursor: Cursor | null
     liqEst: overlays.liqEst.payload,
     liqProfile: prefs.liqProfile,
     cex: overlays.cex.payload,
+    live,
   });
   return { cursor, sections };
 }

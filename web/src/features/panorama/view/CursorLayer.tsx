@@ -13,6 +13,7 @@ import { detailText } from "../model/describe.ts";
 import type { DetailSection } from "../model/describe.ts";
 import { useCursorDetail } from "./useCursorDetail.ts";
 import type { CursorDataProps } from "./useCursorDetail.ts";
+import { useLiveCandle } from "./useLiveCandle.ts";
 
 /** 价格标签底框高度的一半。 */
 const LABEL_HALF_H = 9;
@@ -84,9 +85,9 @@ function DetailSections({ sections }: { readonly sections: readonly DetailSectio
 
 /** 十字光标与明细框。单独订阅光标，移动时画布与其余 SVG 都不重绘。 */
 export function CursorLayer(props: CursorDataProps) {
-  const { scene, view } = props;
+  const { scene, stage, view, asOfMs } = props;
   const { layout, window, domain } = scene;
-  const { cursor, sections } = useCursorDetail(props);
+  const { cursor, sections } = useCursorDetail(props, useLiveCandle(stage, view, asOfMs));
   const cross = useMemo(
     () => (cursor === null || domain === null ? null : crosshairOf(cursor, layout, window, domain)),
     [cursor, domain, layout, window],
@@ -107,9 +108,9 @@ export function CursorLayer(props: CursorDataProps) {
   );
 }
 
-/** 键盘移动光标时给读屏播报明细；鼠标移动不播，避免刷屏。 */
+/** 键盘移动光标时给读屏播报明细；鼠标移动不播，未收盘的列也只念快照里的数，不跟着实时价反复播。 */
 export function CursorAnnouncer(props: CursorDataProps) {
-  const { cursor, sections } = useCursorDetail(props);
+  const { cursor, sections } = useCursorDetail(props, props.view.live_candle);
   return (
     <p className="sr-only" aria-live="polite" data-testid="pano-live">
       {cursor?.source === "keyboard" ? detailText(sections) : ""}

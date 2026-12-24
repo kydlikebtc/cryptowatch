@@ -8,14 +8,16 @@ import type { Store } from "../../../lib/store.ts";
 import { PANORAMA_CONFIG } from "../config.ts";
 import { HEAT_BASIS, HEAT_NAME } from "../model/describe.ts";
 import type { Basis } from "../model/describe.ts";
+import { ENTRY_BASIS, entryText } from "../model/entry.ts";
 import type { DrawnHeat, HeatModel } from "../model/heat.ts";
 import { liqEstText, netSourceText, sourceNotes } from "../model/notes.ts";
 import type { Overlays, SourceNote } from "../model/notes.ts";
+import { rangeBoxText } from "../model/rangeBox.ts";
 import type { PanoramaPrefs } from "../prefs.ts";
 
 /** 图例：实测与推断 / 模型分两组；叠加数据不可用时在对应条目后写明原因。 */
 
-type Swatch = "up" | "down" | "up-hollow" | "down-hollow" | "bubble" | "solid" | "hatch" | "dashed" | "line" | "line-est" | "mark";
+type Swatch = "up" | "down" | "up-hollow" | "down-hollow" | "bubble" | "solid" | "hatch" | "dashed" | "line" | "line-est" | "mark" | "live" | "entry" | "box";
 
 function Key({ kind }: { readonly kind: Swatch }) {
   return <span className={`pano-swatch pano-swatch--${kind}`} aria-hidden="true" />;
@@ -77,7 +79,56 @@ function structureIssue(ladder: string | null, chain: string | null): string | n
   return parts.length === 0 ? null : parts.join("；");
 }
 
+function structureEntries(ladder: string | null, chain: string | null): readonly Entry[] {
+  return [
+    {
+      id: "ladder",
+      basis: "measured",
+      issue: structureIssue(ladder, chain),
+      body: <><Key kind="line" /> 结构线，<Key kind="mark" /> 已发生（▲ 偏多 ▼ 偏空 ◆ 无方向）</>,
+    },
+    {
+      id: "chainLadder",
+      basis: "inferred",
+      issue: chain,
+      body: <><Key kind="line-est" /> 虚线 / 空心标记 = 模型或公开聚合推算的条目</>,
+    },
+  ];
+}
+
 type EntryInput = Omit<LegendProps, "drawn">;
+
+/** 画在主画布上、与价格直接有关的几项。 */
+function priceEntries(
+  { view, overlays, prefs }: Pick<EntryInput, "view" | "overlays" | "prefs">,
+  rangeIssue: string | null,
+): readonly (Entry | null)[] {
+  const { layers } = prefs;
+  return [
+    layers.candles && view.live_candle !== null
+      ? {
+          id: "live",
+          basis: "measured",
+          body: <><Key kind="live" /> <b>未收盘的 K 线</b> 最右侧一根，随实时价更新；热图与泳道不含这一列</>,
+        }
+      : null,
+    layers.entry
+      ? {
+          id: "entry",
+          basis: "measured",
+          body: <><Key kind="entry" /> <b>HL 加仓均价</b> {ENTRY_BASIS}；{entryText(view.hl_entry)}</>,
+        }
+      : null,
+    prefs.rangeBox === "off"
+      ? null
+      : {
+          id: "range",
+          basis: "measured",
+          issue: rangeIssue,
+          body: <><Key kind="box" /> <b>动态箱体</b> {rangeBoxText(overlays.range.payload, prefs.rangeBox)}</>,
+        },
+  ];
+}
 
 function entriesOf({ heat, view, overlays, prefs }: EntryInput, notes: ReadonlyMap<string, SourceNote>): readonly Entry[] {
   const { layers } = prefs;
@@ -86,6 +137,7 @@ function entriesOf({ heat, view, overlays, prefs }: EntryInput, notes: ReadonlyM
     heat.kind === null
       ? null
       : { id: "heat", basis: HEAT_BASIS[heat.kind], body: <><b>{HEAT_NAME[heat.kind]}</b> {heatBody(heat, view)}</> },
+    ...priceEntries({ view, overlays, prefs }, issue("range")),
     layers.liq || layers.pos
       ? {
           id: "hl",
@@ -110,22 +162,7 @@ function entriesOf({ heat, view, overlays, prefs }: EntryInput, notes: ReadonlyM
           body: <><Key kind="dashed" /> <b>CEX 批次成本区</b> 从左到右为币安、Bybit、OKX，颜色越实置信度越高</>,
         }
       : null,
-    layers.lines || layers.markers
-      ? {
-          id: "ladder",
-          basis: "measured",
-          issue: structureIssue(issue("ladder"), issue("chainLadder")),
-          body: <><Key kind="line" /> 结构线，<Key kind="mark" /> 已发生（▲ 偏多 ▼ 偏空 ◆ 无方向）</>,
-        }
-      : null,
-    layers.lines || layers.markers
-      ? {
-          id: "chainLadder",
-          basis: "inferred",
-          issue: issue("chainLadder"),
-          body: <><Key kind="line-est" /> 虚线 / 空心标记 = 模型或公开聚合推算的条目</>,
-        }
-      : null,
+    ...(layers.lines || layers.markers ? structureEntries(issue("ladder"), issue("chainLadder")) : []),
   ];
   return entries.filter((entry): entry is Entry => entry !== null);
 }

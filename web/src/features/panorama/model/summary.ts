@@ -1,8 +1,9 @@
-import type { PanoramaView, PanoramaViewId } from "../../../contract/index.ts";
+import type { Candle, PanoramaView, PanoramaViewId } from "../../../contract/index.ts";
 import { DASH, fmtDateTime, fmtPct, fmtPrice, fmtUsdM } from "../../../lib/format.ts";
 import { fmtBtc, fmtLevel } from "../../../lib/formatMarket.ts";
 import { colToMs } from "../geometry/viewport.ts";
 import { candleAt } from "./candles.ts";
+import { ENTRY_BASIS, entryText } from "./entry.ts";
 import { HEAT_BASIS, HEAT_NAME, columnLabel } from "./describe.ts";
 import { heatCells } from "./heat.ts";
 import type { HeatCell, HeatKind } from "./heat.ts";
@@ -54,6 +55,17 @@ function priceText(view: PanoramaView): string {
   return `开 ${fmtPrice(first[1])}，收 ${fmtPrice(last[4])}（${change}），最高 ${fmtPrice(high)}，最低 ${fmtPrice(low)}。`;
 }
 
+/** 未收盘的那一列按快照说，不跟着实时价每秒改一遍。 */
+function liveText({ live_candle: live }: PanoramaView): string {
+  if (live === null) return "";
+  const [openMs, open, high, low, close] = live;
+  return `${fmtDateTime(openMs)} 起的一列还没收盘：开 ${fmtPrice(open)}，最新 ${fmtPrice(close)}，最高 ${fmtPrice(high)}，最低 ${fmtPrice(low)}。`;
+}
+
+function entrySummary({ hl_entry: entry }: PanoramaView): string {
+  return entry === null ? "" : `HL 加仓（${ENTRY_BASIS}）：${entryText(entry)}。`;
+}
+
 function oiText(series: Series): string {
   const known = series.filter((value): value is number => value !== null);
   const first = known[0];
@@ -101,7 +113,9 @@ export function summarize(symbol: string, venue: string, view: PanoramaView, kin
     `${symbol} ${VIEW_NAME[view.id]}全景：${fmtDateTime(view.start_ms)} 至 ${fmtDateTime(end)}，`,
     `每列 ${columnWidthText(view.col_ms)}，价格桶 ${fmtLevel(view.bin_usd)} 美元，K 线来自 ${venue}。`,
     priceText(view),
+    liveText(view),
     flowText(view),
+    entrySummary(view),
     heatText(view, kind),
   ].join("");
 }
@@ -124,18 +138,25 @@ export const TABLE_COLUMNS = [
   "空头强平",
 ] as const;
 
-/** 逐列数据，最新在前。缺的一律显示「—」。 */
+function priceCells(candle: Candle | null): readonly string[] {
+  return candle === null ? [DASH, DASH, DASH, DASH] : candle.slice(1, 5).map((value) => fmtPrice(value));
+}
+
+function liveRow({ live_candle: live }: PanoramaView): readonly TableRow[] {
+  if (live === null) return [];
+  return [{ key: live[0], cells: [`${fmtDateTime(live[0])}（未收盘）`, ...priceCells(live), DASH, DASH, DASH, DASH] }];
+}
+
+/** 逐列数据，最新在前；还没收盘的那一列按快照放在最前。缺的一律显示「—」。 */
 export function tableRows(view: PanoramaView): readonly TableRow[] {
   const { lanes } = view;
-  return Array.from({ length: view.cols }, (_, index) => {
+  const settled = Array.from({ length: view.cols }, (_, index) => {
     const col = view.cols - 1 - index;
-    const candle = candleAt(view, col);
-    const prices = candle === null ? [DASH, DASH, DASH, DASH] : candle.slice(1, 5).map((value) => fmtPrice(value));
     return {
       key: colToMs(col, view),
       cells: [
         fmtDateTime(colToMs(col, view)),
-        ...prices,
+        ...priceCells(candleAt(view, col)),
         fmtBtc(lanes.cvd_btc[col], { signed: true }),
         fmtBtc(lanes.oi_btc[col]),
         fmtUsdM(lanes.liq_long_usd_m[col]),
@@ -143,4 +164,5 @@ export function tableRows(view: PanoramaView): readonly TableRow[] {
       ],
     };
   });
+  return [...liveRow(view), ...settled];
 }

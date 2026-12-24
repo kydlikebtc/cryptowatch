@@ -1,4 +1,4 @@
-"""主场所 K 线：1 分钟条按视图的列聚合。"""
+"""主场所 K 线：1 分钟条按视图的列聚合；已走完的列与正在走的那一列分开给。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from chain.domain import MktBar1m
 from common.logging import get_logger
 from contract.panorama import Candle
 
-__all__ = ["build_candles"]
+__all__ = ["build_candles", "build_live_candle"]
 
 _log = get_logger(__name__)
 
@@ -43,3 +43,21 @@ def build_candles(series: Series, grid: Grid) -> tuple[Candle, ...]:
         _log.debug("panorama_candles_incomplete", view=grid.id, series=series.key,
                    missing=grid.cols - len(out), partial=partial)  # fmt: skip
     return tuple(out)
+
+
+def build_live_candle(series: Series, grid: Grid, now_ms: int, max_lag_ms: int) -> Candle | None:
+    """右边界那一列（还没收盘）的 K 线，由其中已收盘的分钟条合成；`open_ms` 恒为网格右边界。
+
+    以下情况为 None：列宽就是 1 分钟（没有更细的条可合）；这一列还没有分钟条收盘；序列的最后一根
+    落后 `now_ms` 超过 `max_lag_ms`——行情断了，旧数据不能当成「当前」。
+    """
+    if grid.col_ms <= MINUTE_MS:
+        return None
+    bars = series.between(grid.end_ms, grid.end_ms + grid.col_ms)
+    if not bars:
+        return None
+    if now_ms - series.closed_ms > max_lag_ms:
+        _log.info("panorama_live_candle_stale", view=grid.id, series=series.key,
+                  closed_ms=series.closed_ms, now_ms=now_ms, max_lag_ms=max_lag_ms)  # fmt: skip
+        return None
+    return _fold(grid.end_ms, list(bars))

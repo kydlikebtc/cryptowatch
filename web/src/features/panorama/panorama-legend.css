@@ -69,6 +69,23 @@
 .pano-swatch--line-est {
   border-top-style: dashed;
 }
+.pano-swatch--live {
+  width: 0.5rem;
+  height: 0.8rem;
+  background: color-mix(in srgb, var(--text-2) 30%, transparent);
+  border: 1px dashed var(--text-2);
+}
+.pano-swatch--entry {
+  width: 1.5rem;
+  height: 0.3rem;
+  border-top: 2px solid var(--up);
+  border-bottom: 2px solid var(--down);
+  vertical-align: 0.12rem;
+}
+.pano-swatch--box {
+  background: color-mix(in srgb, var(--text-2) 10%, transparent);
+  border: 1px solid var(--text-2);
+}
 .pano-swatch--mark {
   width: 0.5rem;
   height: 0.5rem;

@@ -9,10 +9,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from chain.calc.panorama import PanoramaInputs, build_panorama_block
-from chain.domain import BigTradeCell, CexVenue, HlTrackedTrade, LiqMinute, MktBar1m, OiPoint
+from chain.domain import BigTradeCell, CexVenue, LiqMinute, MktBar1m, OiPoint
 from chain.errors import MarketDbError
 from chain.ports import ChainStore, MarketReader
 from chain.rules import PanoramaRules
+from chain.runtime.hl_entries import MinuteTrades, by_minute, compact_entries
 from chain.runtime.hl_footprint import compact_trades
 from chain.runtime.market_view import market_ready, oi_window, read_bars
 from chain.runtime.tailcache import TailCache
@@ -40,7 +41,7 @@ def series_keys(rules: PanoramaRules, venues: tuple[CexVenue, ...]) -> tuple[str
 
 @dataclass(slots=True)
 class PanoramaPart:
-    """全景图的输入缓存与组装。`hl_enabled` 为 False 时 `hl` 层为 null。"""
+    """全景图的输入缓存与组装。`hl_enabled` 为 False 时 `hl` 层与 `hl_entry` 为 null。"""
 
     symbol: str
     venues: tuple[CexVenue, ...]
@@ -52,7 +53,7 @@ class PanoramaPart:
     _bars: dict[str, TailCache[MktBar1m]] = field(init=False)
     _liqs: TailCache[LiqMinute] = field(init=False)
     _cells: TailCache[BigTradeCell] = field(init=False)
-    _trades: TailCache[HlTrackedTrade] = field(init=False)
+    _trades: TailCache[MinuteTrades] = field(init=False)
     _oi: dict[CexVenue, TailCache[OiPoint]] = field(init=False)
     _big_since_ms: int | None = None
 
@@ -75,7 +76,7 @@ class PanoramaPart:
             lambda cell: cell.open_ms, tail_ms=tail, reload_ms=reload_ms, name="big_cells",
         )  # fmt: skip
         self._trades = TailCache(
-            self._load_trades, lambda trade: trade.ts_ms, tail_ms=tail, reload_ms=None,
+            self._load_trades, lambda minute: minute.ts_ms, tail_ms=tail, reload_ms=None,
             name="hl_trades",
         )  # fmt: skip
         self._oi = {
@@ -87,8 +88,11 @@ class PanoramaPart:
             for venue in self.venues
         }  # fmt: skip
 
-    def build(self, now_ms: int) -> PanoramaBlock:
+    def build(self, now_ms: int, hl_mark_px: float | None = None) -> PanoramaBlock:
         """组装整个块。
+
+        Args:
+            hl_mark_px: 本轮的 HL 标记价，加仓统计的参考价；没有新鲜的为 None，该统计为 null。
 
         Raises:
             chain.errors.StorageError: 读本服务的库失败。
@@ -98,6 +102,7 @@ class PanoramaPart:
         ready = market_ready(self.market, self.symbol)
         if self._big_since_ms is None:
             self._big_since_ms = self.store.first_big_trade_ms(self.symbol)
+        minutes = self._trades.window(start_ms, end_ms) if self.hl_enabled else None
         return build_panorama_block(
             PanoramaInputs(
                 symbol=self.symbol,
@@ -105,12 +110,16 @@ class PanoramaPart:
                 bars=self._load_bars(start_ms, end_ms),
                 oi={v: cache.window(start_ms, now_ms + 1) for v, cache in self._oi.items()},
                 venues=self.venues,
-                tracked_trades=(self._trades.window(start_ms, end_ms) if self.hl_enabled else None),
+                tracked_trades=(
+                    None if minutes is None else tuple(t for m in minutes for t in m.footprint)
+                ),
                 liq_minutes=self._load_liqs(start_ms, end_ms) if ready else None,
                 big_cells=self._cells.window(start_ms, end_ms),
                 big_since_ms=self._big_since_ms,
                 net_max_lag_ms=self.tuning.net_max_lag_min * MINUTE_MS,
                 net_min_cover_pct=self.tuning.net_min_cover_pct,
+                entries=None if minutes is None else tuple(f for m in minutes for f in m.entries),
+                hl_mark_px=hl_mark_px,
             ),
             self.rules,
         )
@@ -147,16 +156,18 @@ class PanoramaPart:
             raise MarketDbError("行情库现在读不到（强平桶）")
         return rows
 
-    def _load_trades(self, start_ms: int, end_ms: int) -> tuple[HlTrackedTrade, ...]:
-        """分段读、随读随合并成最细的格子：7 天的被追踪成交有几百万笔，逐笔留着放不下。
+    def _load_trades(self, start_ms: int, end_ms: int) -> tuple[MinuteTrades, ...]:
+        """分段读，随读随合并成足迹的最细格子与加仓明细。
 
-        `start_ms`、`end_ms` 都是整分钟，所以每一格都是完整的，尾部重读时不会重复计入。
+        7 天的被追踪成交有几百万笔，逐笔留着放不下。`start_ms`、`end_ms` 都是整分钟，
+        所以每一格都是完整的，尾部重读时不会重复计入。
         """
-        kept: list[HlTrackedTrade] = []
+        kept: list[MinuteTrades] = []
         for lo in range(start_ms, end_ms, _TRADES_CHUNK_MS):
             rows = self.store.tracked_trades(self.symbol, lo, min(end_ms, lo + _TRADES_CHUNK_MS))
-            kept += compact_trades(
+            marks = compact_trades(
                 rows, self.symbol, min_pos_usd=self.rules.hl.min_pos_usd,
                 bin_usd=self.rules.big.store_bin_usd,
             )  # fmt: skip
+            kept += by_minute(marks, compact_entries(rows))
         return tuple(kept)

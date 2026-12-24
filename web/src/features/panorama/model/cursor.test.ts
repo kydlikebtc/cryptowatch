@@ -9,6 +9,8 @@ import { collectStructures, placeLines, placeMarkers } from "./structures.ts";
 const view = blockFixture("panorama").payload.views[3]!;
 const layout = computeLayout({ width: 1200, scale: 1, show: { liq: true, pos: true, lanes: true } });
 const GEO: CursorGeometry = { layout, window: { lo: 0, hi: 48 }, domain: { lo: 96_000, hi: 99_000 } };
+/** 看全图：连未收盘的那一列一起。 */
+const WIDE: CursorGeometry = { ...GEO, window: { lo: 0, hi: 49 } };
 const { main } = layout;
 
 describe("换数据之后的光标", () => {
@@ -32,6 +34,22 @@ describe("换数据之后的光标", () => {
   });
 });
 
+describe("未收盘的那一列上的光标", () => {
+  const at = (col: number): Cursor => ({ region: "main", col, price: 97_000, source: "keyboard" });
+
+  it("指针能指到它；没有这一列时归到最后一根已收盘的", () => {
+    const x = main.x + (main.width * 48.5) / 49;
+    expect(cursorAt(x, main.y + 5, WIDE, view)).toMatchObject({ region: "main", col: 48 });
+    expect(cursorAt(x, main.y + 5, WIDE, { ...view, live_candle: null })!.col).toBe(47);
+  });
+
+  it("收盘后跟着变成最后一根已收盘的；这一列没了就收起", () => {
+    const next = { ...view, start_ms: view.start_ms + view.col_ms };
+    expect(rebaseCursor(at(48), view, next)).toEqual(at(47));
+    expect(rebaseCursor(at(48), view, { ...view, live_candle: null })).toBeNull();
+  });
+});
+
 describe("指针 → 光标", () => {
   it("主画布给出列与价格", () => {
     const cursor = cursorAt(main.x + main.width * 0.5, main.y + main.height / 2, GEO, view)!;
@@ -51,12 +69,20 @@ describe("指针 → 光标", () => {
 
 describe("键盘移动", () => {
   it("第一次出现在最新一列、价格中间；每次一列 / 一个价格桶", () => {
-    const first = moveCursor(null, "left", GEO, view);
-    expect(first).toEqual({ region: "main", col: 47, price: 97_625, source: "keyboard" });
-    expect(moveCursor(first, "left", GEO, view).col).toBe(46);
-    expect(moveCursor(first, "right", GEO, view).col).toBe(47);
+    const first = moveCursor(null, "left", WIDE, view);
+    // 夹具的 24 小时视图有未收盘的那一列，排在 48 列之后。
+    expect(first).toEqual({ region: "main", col: 48, price: 97_625, source: "keyboard" });
+    expect(moveCursor(first, "left", WIDE, view).col).toBe(47);
+    expect(moveCursor(first, "right", WIDE, view).col).toBe(48);
     expect(moveCursor(first, "up", GEO, view).price).toBe(97_875);
     expect(moveCursor(first, "down", GEO, view).price).toBe(97_375);
+  });
+
+  it("没有未收盘那一列时，最新一列是最后一根已收盘的", () => {
+    const closed = { ...view, live_candle: null };
+    const first = moveCursor(null, "left", GEO, closed);
+    expect(first.col).toBe(47);
+    expect(moveCursor(first, "right", GEO, closed).col).toBe(47);
   });
 
   it("到边界就停；从时间泳道上接手时补上价格", () => {

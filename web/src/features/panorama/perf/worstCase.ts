@@ -7,7 +7,7 @@ import type { BlockName, EnvelopeByBlock, LadderBlock, PanoramaView } from "../.
  * 生成是确定性的，两次测量用的是同一份数据；产物仍要过 zod 校验。
  */
 
-export const OVERLAY_BLOCKS = ["hl_positions", "liq_est", "cex_positions", "ladder", "chain_ladder"] as const;
+export const OVERLAY_BLOCKS = ["hl_positions", "liq_est", "cex_positions", "ladder", "chain_ladder", "range"] as const;
 export const PERF_BLOCKS = ["panorama", ...OVERLAY_BLOCKS] as const;
 export type PerfBlock = (typeof PERF_BLOCKS)[number];
 export type RawEnvelopes = Readonly<Record<PerfBlock, unknown>>;
@@ -119,6 +119,7 @@ function worstOverlays(raw: RawEnvelopes): Omit<PerfEnvelopes, "panorama"> {
     cex_positions: parseEnvelope("cex_positions", raw.cex_positions),
     ladder: { ...ladder, payload: worstLadder(ladder.payload, ladder.generated_ms, 11) },
     chain_ladder: { ...chain, payload: worstLadder(chain.payload, chain.generated_ms, 13) },
+    range: parseEnvelope("range", raw.range),
   };
 }
 

@@ -5,6 +5,7 @@ import chainLadder from "../../../../../tests/fixtures/contract/chain_ladder.env
 import hlPositions from "../../../../../tests/fixtures/contract/hl_positions.envelope.json";
 import ladder from "../../../../../tests/fixtures/contract/ladder.envelope.json";
 import liqEst from "../../../../../tests/fixtures/contract/liq_est.envelope.json";
+import range from "../../../../../tests/fixtures/contract/range.envelope.json";
 import panorama from "../../../../../tests/fixtures/contract/panorama.envelope.json";
 import { applyPrefs, loadPrefs } from "../../../lib/prefs.ts";
 import { mountPerfPage } from "./mount.tsx";
@@ -25,5 +26,6 @@ await mountPerfPage({
     cex_positions: cexPositions,
     ladder,
     chain_ladder: chainLadder,
+    range,
   },
 });

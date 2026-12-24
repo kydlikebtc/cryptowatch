@@ -42,6 +42,8 @@ export interface DetailInput {
   readonly liqEst: LiqEstBlock | null;
   readonly liqProfile: LiqProfileId;
   readonly cex: CexPositionsBlock | null;
+  /** 未收盘的那一根，已叠上实时价；没有为 null。 */
+  readonly live: Candle | null;
 }
 
 export const HEAT_NAME: Readonly<Record<HeatKind, string>> = {
@@ -73,13 +75,22 @@ function candleRows(candle: Candle | null): DetailSection["rows"] {
   ];
 }
 
-/** 一列覆盖的时间段："12-17 08:00 – 08:30"。 */
-export function columnLabel(view: PanoramaView, col: number): string {
-  const start = colToMs(col, view);
-  return `${fmtDateTime(start)} – ${fmtTime(start + view.col_ms)}`;
+/** 右边界外、还没收盘的那一列。 */
+function isLiveCol(view: PanoramaView, col: number): boolean {
+  return col >= view.cols;
 }
 
+/** 一列覆盖的时间段："12-17 08:00 – 08:30"；还没走完的写明未收盘。 */
+export function columnLabel(view: PanoramaView, col: number): string {
+  const start = colToMs(col, view);
+  return `${fmtDateTime(start)} – ${fmtTime(start + view.col_ms)}${isLiveCol(view, col) ? "（未收盘）" : ""}`;
+}
+
+/** 未收盘的列只有 K 线：热图与泳道要等这一列走完，不能写成「没有量」。 */
+const LIVE_ONLY_CANDLE: DetailSection["rows"] = [["其余各层", "等这一列走完才有"]];
+
 function laneRows(view: PanoramaView, col: number): DetailSection["rows"] {
+  if (isLiveCol(view, col)) return LIVE_ONLY_CANDLE;
   const { lanes } = view;
   const bound = lanes.liq_lower_bound === true ? "≥ " : "";
   const liq = (value: number | null | undefined): string => {
@@ -248,9 +259,11 @@ export function describeCursor(input: DetailInput): readonly DetailSection[] {
   if (col === null) return [];
   const time: DetailSection = { title: columnLabel(view, col), basis: null, rows: laneRows(view, col) };
   if (region !== "main" || price === null) return [time];
+  const running = isLiveCol(view, col);
+  const rows = candleRows(running ? input.live : candleAt(view, col));
   return present([
-    { title: columnLabel(view, col), basis: null, rows: candleRows(candleAt(view, col)) },
-    heatSection(input, col, price),
+    { title: columnLabel(view, col), basis: null, rows: running ? [...rows, ...LIVE_ONLY_CANDLE] : rows },
+    running ? null : heatSection(input, col, price),
     hits.marker === null ? null : structureSection(hits.marker),
     hits.line === null ? null : structureSection(hits.line),
   ]);

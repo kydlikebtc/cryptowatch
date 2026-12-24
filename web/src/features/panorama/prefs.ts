@@ -4,11 +4,12 @@ import { LiqProfileIdSchema, PanoramaViewIdSchema } from "../../contract/index.t
 import { createLogger } from "../../lib/logger.ts";
 import type { PrefsStorage } from "../../lib/prefs.ts";
 import { PANORAMA_CONFIG } from "./config.ts";
+import { RANGE_BOX_MODES } from "./model/rangeBox.ts";
 
 const log = createLogger("panorama.prefs");
 
 /** 图层开关。热图四选一（可关），其余各自独立开关。 */
-export const LAYER_KEYS = ["candles", "lines", "markers", "price", "liq", "pos", "lanes"] as const;
+export const LAYER_KEYS = ["candles", "lines", "markers", "price", "entry", "liq", "pos", "lanes"] as const;
 export type LayerKey = (typeof LAYER_KEYS)[number];
 
 const Layers = z.object({
@@ -16,6 +17,7 @@ const Layers = z.object({
   lines: z.boolean().catch(true),
   markers: z.boolean().catch(true),
   price: z.boolean().catch(true),
+  entry: z.boolean().catch(true),
   liq: z.boolean().catch(true),
   pos: z.boolean().catch(true),
   lanes: z.boolean().catch(true),
@@ -30,6 +32,8 @@ const PanoramaPrefsSchema = z.object({
   offCats: z.array(z.string()).catch([]),
   /** 右侧斜纹条画哪一档清算估算参数。 */
   liqProfile: LiqProfileIdSchema.catch("major"),
+  /** 动态箱体框画哪个周期。 */
+  rangeBox: z.enum(RANGE_BOX_MODES).catch("off"),
 });
 export type PanoramaPrefs = Readonly<z.infer<typeof PanoramaPrefsSchema>>;
 

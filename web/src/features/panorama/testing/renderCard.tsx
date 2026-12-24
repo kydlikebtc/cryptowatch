@@ -8,7 +8,7 @@ import { PanoramaCard } from "../PanoramaCard.tsx";
 
 /** 只在测试里用：把全景图用到的块先拉好，再渲染卡片。 */
 
-const BLOCKS: readonly BlockName[] = ["panorama", "hl_positions", "liq_est", "cex_positions", "ladder", "chain_ladder"];
+const BLOCKS: readonly BlockName[] = ["panorama", "hl_positions", "liq_est", "cex_positions", "ladder", "chain_ladder", "range"];
 
 export interface CardOptions extends FakeOptions {
   /** 预先存好的本机偏好（只写要改的字段）。 */

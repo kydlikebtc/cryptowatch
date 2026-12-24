@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from chain.calc.panorama.entries import EntryFill
 from chain.domain import BigTradeCell, HlTrackedTrade, LiqMinute, MktBar1m, OiPoint
 from contract import CexVenue
 
@@ -27,6 +28,8 @@ class PanoramaInputs:
         big_since_ms: 大额成交采集上线后的第一分钟；没有数据为 None（`big` 层为 null）。
         net_max_lag_ms: 净量的某条序列比最新的那条落后超过它就算停更，整条不参与。
         net_min_cover_pct: 每条参与序列在一列里至少要有这么多比例的分钟，否则该列净量为 null。
+        entries: 被追踪地址的加仓，按时刻升序；HL 停用为 None（`hl_entry` 为 null）。
+        hl_mark_px: 发布时刻的 HL 标记价；取不到新鲜的为 None（`hl_entry` 为 null）。
     """
 
     symbol: str
@@ -40,3 +43,5 @@ class PanoramaInputs:
     big_since_ms: int | None
     net_max_lag_ms: int = 600_000
     net_min_cover_pct: float = 90.0
+    entries: tuple[EntryFill, ...] | None = None
+    hl_mark_px: float | None = None

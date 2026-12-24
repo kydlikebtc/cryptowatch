@@ -1,7 +1,7 @@
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 
 import { useServices } from "../../app/servicesContext.ts";
-import type { PanoramaBlock, PanoramaView, TerminalBlockName } from "../../contract/index.ts";
+import type { PanoramaBlock, PanoramaView, PanoramaViewId, TerminalBlockName } from "../../contract/index.ts";
 import { BlockPanel } from "../terminal/BlockPanel.tsx";
 import { useBlockView } from "../terminal/blockMeta.ts";
 import type { BlockView } from "../terminal/blockMeta.ts";
@@ -30,11 +30,14 @@ import "./panorama-legend.css";
 function usePanoramaPrefs(): { readonly prefs: PanoramaPrefs; readonly update: UpdatePrefs } {
   const { storage } = useServices();
   const [prefs, setPrefs] = useState(() => loadPanoramaPrefs(storage));
-  const update: UpdatePrefs = (change) => {
-    const next = change(prefs);
-    setPrefs(next);
-    savePanoramaPrefs(storage, next);
-  };
+  const update = useCallback<UpdatePrefs>(
+    (change) => {
+      const next = change(prefs);
+      setPrefs(next);
+      savePanoramaPrefs(storage, next);
+    },
+    [prefs, storage],
+  );
   return { prefs, update };
 }
 
@@ -50,6 +53,7 @@ function useOverlays(): Overlays {
     cex: overlayOf(useBlockView("cex_positions")),
     ladder: overlayOf(useBlockView("ladder")),
     chainLadder: overlayOf(useBlockView("chain_ladder")),
+    range: overlayOf(useBlockView("range")),
   };
 }
 
@@ -77,7 +81,7 @@ function StageHost(props: StageProps) {
 }
 
 const KEY_HELP =
-  "键盘：方向键移动光标，Shift 加左右方向键平移，加号减号缩放，0 复位，Esc 收起光标。鼠标：滚轮缩放，拖动平移，在价格轴上拖动拉伸，双击复位。";
+  "键盘：方向键移动光标，Shift 加左右方向键平移，加号减号缩放，0 复位，Esc 收起光标。鼠标：滚轮缩放，缩到头后再连滚三下换到更长的周期，拖动平移，在价格轴上拖动拉伸，双击复位。";
 
 /** 操作说明与数据表开关；表展开才渲染。 */
 function Footer({ view }: { readonly view: PanoramaView }) {
@@ -108,7 +112,13 @@ function PanoramaBody({ block, view }: { readonly block: PanoramaBlock; readonly
   const overlays = useOverlays();
   const structures = useStructures(overlays);
   const heat = useHeat(shown, prefs.heat);
-  const stage = useStage();
+  const widen = useCallback(
+    (viewId: PanoramaViewId) => {
+      update((current) => ({ ...current, viewId }));
+    },
+    [update],
+  );
+  const stage = useStage(widen);
   const summaryId = useId();
   const summary = useMemo(
     () => summarize(block.symbol, block.primary_venue, shown, prefs.heat),
@@ -126,6 +136,7 @@ function PanoramaBody({ block, view }: { readonly block: PanoramaBlock; readonly
       />
       <StageHost
         view={shown}
+        asOfMs={block.as_of_ms}
         heat={heat}
         structures={structures}
         overlays={overlays}

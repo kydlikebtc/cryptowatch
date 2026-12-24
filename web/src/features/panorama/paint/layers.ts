@@ -104,6 +104,29 @@ export function drawCandles(ctx: Ctx, marks: readonly CandleMark[], palette: Pal
   }
 }
 
+/** 未收盘的实体淡到什么程度：与已收盘的实心 / 空心都不一样。 */
+const LIVE_FILL = 0.3;
+
+/** 还没收盘的那一根：虚线描边、半透明实体，颜色规则与已收盘的相同。 */
+export function drawLiveCandle(ctx: Ctx, mark: CandleMark, palette: Palette, neutral: boolean): void {
+  const color = neutral ? palette.text : mark.up ? palette.up : palette.down;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.setLineDash([2, 2]);
+  ctx.beginPath();
+  ctx.moveTo(mark.cx, mark.highY);
+  ctx.lineTo(mark.cx, mark.bodyY);
+  ctx.moveTo(mark.cx, mark.bodyY + mark.bodyH);
+  ctx.lineTo(mark.cx, mark.lowY);
+  ctx.stroke();
+  ctx.globalAlpha = LIVE_FILL;
+  ctx.fillRect(mark.x, mark.bodyY, mark.width, mark.bodyH);
+  ctx.globalAlpha = 1;
+  if (mark.width >= 3) ctx.strokeRect(mark.x + 0.5, mark.bodyY, mark.width - 1, mark.bodyH);
+  ctx.setLineDash([]);
+}
+
 /** 在若干矩形的并集里画斜纹：一次裁剪、一次描边，与矩形数量无关。 */
 function hatch(ctx: Ctx, rects: readonly Rect[], area: Rect, color: string, gap: number): void {
   if (rects.length === 0) return;

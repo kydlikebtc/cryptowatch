@@ -5,10 +5,13 @@ import { blockFixture } from "../../test/fixtures.ts";
 import { createStageController, wheelFactor, wheelPixels } from "./controller.ts";
 import type { StageController } from "./controller.ts";
 import { computeLayout } from "./geometry/layout.ts";
+import { initialViewport, priceDomain } from "./geometry/viewport.ts";
 import type { Viewport } from "./geometry/viewport.ts";
 import type { Cursor } from "./model/cursor.ts";
 
-const views = blockFixture("panorama").payload.views;
+const samples = blockFixture("panorama").payload.views;
+/** 没有未收盘那一列的视图（刚跨过列边界，或旧快照）。 */
+const views = samples.map((row) => ({ ...row, live_candle: null }));
 const view = views[3]!;
 const layout = computeLayout({ width: 1200, scale: 1, show: { liq: true, pos: true, lanes: true } });
 const { main, axis } = layout;
@@ -44,7 +47,7 @@ beforeEach(() => {
 });
 
 const wheel = (patch: Partial<Parameters<StageController["wheel"]>[0]>) =>
-  controller.wheel({ ...MID, deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ...patch });
+  controller.wheel({ ...MID, deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, atMs: 0, isPageScroll: false, ...patch });
 
 function span(): number {
   const vp = stage.viewport.getState()!;
@@ -179,6 +182,33 @@ describe("指针", () => {
     controller.pointerUp(2);
     controller.pointerUp(1);
   });
+
+  it("手势被浏览器收走（触屏滑过图去滚页面）：退回按下之前，不留下手动的价格轴", () => {
+    controller.zoom(2);
+    stage.flush();
+    const before = stage.viewport.getState();
+    controller.pointerDown(1, MID.x, MID.y);
+    controller.pointerMove(1, MID.x + 3, MID.y - 25);
+    stage.flush();
+    expect(stage.viewport.getState()?.price).not.toBeNull();
+    controller.pointerCancel(1);
+    stage.flush();
+    expect(stage.viewport.getState()).toEqual(before);
+    // 收走之后再来的移动只移光标
+    controller.pointerMove(1, MID.x, MID.y - 80);
+    stage.flush();
+    expect(stage.viewport.getState()).toEqual(before);
+  });
+
+  it("捏合后松开一指，剩下的那指接着横拖：价格轴不转手动、不跳", () => {
+    controller.pointerDown(1, MID.x - 50, MID.y - 60);
+    controller.pointerDown(2, MID.x + 50, MID.y + 60);
+    controller.pointerMove(2, MID.x + 80, MID.y + 60);
+    controller.pointerUp(1);
+    controller.pointerMove(2, MID.x + 70, MID.y + 62);
+    stage.flush();
+    expect(stage.viewport.getState()?.price).toBeNull();
+  });
 });
 
 describe("键盘", () => {
@@ -275,5 +305,113 @@ describe("按钮", () => {
     controller.zoom(1);
     stage.flush();
     expect(stage.viewport.getState()).toMatchObject({ viewId: "7d", x0: 0, x1: 84 });
+  });
+});
+
+describe("缩到头再连滚，换到更长的周期", () => {
+  const out = (atMs: number, patch: Partial<Parameters<StageController["wheel"]>[0]> = {}) => wheel({ deltaY: 100, atMs, ...patch });
+  let switched: string[] = [];
+  beforeEach(() => {
+    switched = [];
+    controller.setWiden((id) => switched.push(id));
+  });
+
+  it("连滚三次换一档，这几次页面都不动", () => {
+    expect([out(0), out(100)]).toEqual([true, true]);
+    expect(switched).toEqual([]);
+    expect(out(200)).toBe(true);
+    expect(switched).toEqual(["72h"]);
+    expect(stage.frames).toHaveLength(0);
+  });
+
+  it("还没缩到头的那几次不算", () => {
+    wheel({ deltaY: -200 });
+    stage.flush();
+    for (const at of [0, 100, 200]) out(at);
+    stage.flush();
+    expect(span()).toBe(48);
+    out(300);
+    const early = [...switched];
+    for (const at of [400, 500, 600]) out(at);
+    expect([early, switched]).toEqual([[], ["72h"]]);
+  });
+
+  it.each<[string, () => void]>([
+    ["往里滚", () => { wheel({ deltaY: -1, atMs: 150 }); wheel({ deltaY: 1, atMs: 160 }); }],
+    ["按键", () => { controller.key("Escape", false); }],
+    ["按下拖动", () => { controller.pointerDown(1, MID.x, MID.y); controller.pointerUp(1); }],
+    ["按钮缩放", () => { controller.zoom(1 / 1.3); }],
+  ])("中间%s就重新数", (_name, interrupt) => {
+    out(0);
+    out(100);
+    interrupt();
+    stage.flush();
+    out(200);
+    expect(switched).toEqual([]);
+  });
+
+  it("横滚、Shift + 滚轮、在价格轴上滚都不算", () => {
+    for (const at of [0, 100, 200, 300]) {
+      out(at, { deltaX: 200 });
+      out(at, { shiftKey: true });
+      out(at, { x: axis.x + 5 });
+    }
+    expect(switched).toEqual([]);
+  });
+
+  it("滚整页时经过图上：不换周期，页面照常滚", () => {
+    for (const at of [0, 100, 200, 300]) expect(out(at, { isPageScroll: true })).toBe(false);
+    expect(switched).toEqual([]);
+  });
+
+  it("已经是 7 天：没有更长的，交还给页面", () => {
+    controller.setGeometry({ layout, view: views[5]! });
+    for (const at of [0, 100, 200, 300]) expect(out(at)).toBe(false);
+    expect(switched).toEqual([]);
+  });
+});
+
+describe("自适应价格轴下的拖动", () => {
+  const drag = (...moves: readonly (readonly [number, number])[]) => {
+    controller.pointerDown(1, MID.x, MID.y);
+    for (const [dx, dy] of moves) controller.pointerMove(1, MID.x + dx, MID.y + dy);
+    controller.pointerUp(1);
+    stage.flush();
+  };
+  const auto = priceDomain(initialViewport(view), view)!;
+
+  it("第一次上下拖：以当前范围转手动，再按拖过的距离平移，按住的价位跟着手指走", () => {
+    drag([0, 5], [0, 30], [0, 42]);
+    const { price } = stage.viewport.getState()!;
+    const shift = (42 / main.height) * (auto.hi - auto.lo);
+    expect(price!.hi - price!.lo).toBeCloseTo(auto.hi - auto.lo, 6);
+    expect(price!.lo).toBeCloseTo(auto.lo + shift, 6);
+  });
+
+  it("刚好拖满 8 像素才转，差一点不转", () => {
+    drag([0, 7]);
+    expect(stage.viewport.getState()?.price ?? null).toBeNull();
+    drag([0, 8]);
+    expect(stage.viewport.getState()!.price).not.toBeNull();
+  });
+
+  it("左右平移时手抖不会锁住价格轴", () => {
+    wheel({ deltaY: -400 });
+    stage.flush();
+    const before = stage.viewport.getState()!;
+    drag([40, 6], [90, 20]);
+    const after = stage.viewport.getState()!;
+    expect(after.price).toBeNull();
+    expect(after.x0).toBeLessThan(before.x0);
+  });
+});
+
+describe("带未收盘那一列的视图", () => {
+  it("看全图时包含它，滚到头也以它为界", () => {
+    controller.setGeometry({ layout, view: samples[3]! });
+    wheel({ deltaY: -400 });
+    wheel({ deltaY: 400 });
+    stage.flush();
+    expect(stage.viewport.getState()).toMatchObject({ x0: 0, x1: 49 });
   });
 });

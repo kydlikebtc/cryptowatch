@@ -11,6 +11,18 @@ describe("全景图偏好", () => {
     expect(loadPanoramaPrefs(storageWith(null))).toBe(DEFAULT_PANORAMA_PREFS);
     expect(DEFAULT_PANORAMA_PREFS).toMatchObject({ viewId: "24h", heat: "net", liqProfile: "major", offCats: [] });
     expect(Object.values(DEFAULT_PANORAMA_PREFS.layers).every(Boolean)).toBe(true);
+    expect(DEFAULT_PANORAMA_PREFS.rangeBox).toBe("off");
+  });
+
+  it("之前存下的偏好没有新增的两项：按默认补上，其余照旧", () => {
+    const raw = JSON.stringify({ viewId: "7d", heat: null, layers: { candles: true, lines: false }, offCats: ["options"], liqProfile: "major" });
+    expect(loadPanoramaPrefs(storageWith(raw))).toMatchObject({
+      viewId: "7d",
+      heat: null,
+      rangeBox: "off",
+      layers: { lines: false, entry: true },
+    });
+    expect(loadPanoramaPrefs(storageWith(JSON.stringify({ rangeBox: "2h" }))).rangeBox).toBe("off");
   });
 
   it("存取往返", () => {

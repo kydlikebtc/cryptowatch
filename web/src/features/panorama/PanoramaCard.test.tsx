@@ -64,7 +64,7 @@ describe("视图与图层", () => {
     expect(legend("推断 / 模型")).toHaveTextContent(/四象限足迹.*方向不明未入图/);
     await user.click(screen.getByRole("radio", { name: "大额成交" }));
     expect(legend("实测 / 已发生")).toHaveTextContent("三档 $100K / $500K / $1.0M 起");
-    await user.click(screen.getByRole("radio", { name: "关" }));
+    await user.click(within(screen.getByRole("group", { name: "足迹热图" })).getByRole("radio", { name: "关" }));
     expect(stored()["heat"]).toBeNull();
     expect(screen.getByTestId("pano-svg")).not.toHaveTextContent("主动净量（推断）");
   });
@@ -82,7 +82,7 @@ describe("视图与图层", () => {
     const svg = screen.getByTestId("pano-svg");
     expect(screen.getAllByTestId("pano-line").length).toBeGreaterThan(0);
     expect(screen.getAllByTestId("pano-marker").length).toBeGreaterThan(0);
-    for (const name of ["结构线", "已发生", "现价线", "清算带", "持仓带", "时间泳道"]) {
+    for (const name of ["K 线", "结构线", "已发生", "现价线", "加仓均价", "清算带", "持仓带", "时间泳道"]) {
       await user.click(button(name));
       expect(button(name)).toHaveAttribute("aria-pressed", "false");
     }
@@ -206,7 +206,9 @@ describe("缩放与光标", () => {
     await renderCard();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     await user.click(button("数据表"));
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(48 + 1);
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    expect(rows).toHaveLength(1 + 1 + 48);
+    expect(rows[1]).toHaveTextContent(/（未收盘）97,412\.5/);
   });
 });
 

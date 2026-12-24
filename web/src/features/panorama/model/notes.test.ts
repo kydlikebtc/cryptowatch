@@ -19,6 +19,7 @@ const ALL: Overlays = {
   cex: ok(allOk),
   ladder: ok(blockFixture("ladder").payload),
   chainLadder: ok(blockFixture("chain_ladder").payload),
+  range: ok(blockFixture("range").payload),
 };
 function issues(patch: Partial<Overlays>): Readonly<Record<string, string | null>> {
   return Object.fromEntries(sourceNotes({ ...ALL, ...patch }).map((note) => [note.id, note.issue]));

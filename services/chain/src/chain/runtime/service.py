@@ -135,7 +135,9 @@ class Service:
         return block
 
     async def _panorama(self, now_ms: int) -> FrozenModel:
-        return await asyncio.to_thread(self.parts.panorama.build, now_ms)
+        hl, _, _ = self._latest(now_ms)
+        mark = None if hl is None else hl.price
+        return await asyncio.to_thread(self.parts.panorama.build, now_ms, mark)
 
     async def _ladder(self, now_ms: int) -> LadderBlock | None:
         hl, cex, liq_est = self._latest(now_ms)

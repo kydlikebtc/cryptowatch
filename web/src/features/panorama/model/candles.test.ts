@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Candle } from "../../../contract/index.ts";
 import { blockFixture } from "../../../test/fixtures.ts";
-import { candleAt, candleMarks, mergeCandles } from "./candles.ts";
+import { candleAt, candleMarks, latestPrice, liveMark, mergeCandles } from "./candles.ts";
 
 const view = blockFixture("panorama").payload.views[3]!;
 const RECT = { x: 0, y: 0, width: 480, height: 400 };
@@ -45,5 +45,31 @@ describe("K 线几何", () => {
   it("按列取 K 线，缺列为 null", () => {
     expect(candleAt(view, 5)).toBe(view.candles[5]);
     expect(candleAt({ ...view, candles: view.candles.filter((_, index) => index !== 5) }, 5)).toBeNull();
+  });
+});
+
+describe("未收盘的那一根", () => {
+  const live = view.live_candle!;
+  const full = { window: { lo: 0, hi: 49 }, domain: DOMAIN, rect: { ...RECT, width: 490 } };
+
+  it("独占右边界外的一列；重绘范围比这一列各窄一像素，碰不到旁边的 K 线", () => {
+    const placed = liveMark(live, view, full)!;
+    expect(placed.region).toEqual({ x: 481, y: 0, width: 8, height: 400 });
+    expect(placed.mark.x).toBeGreaterThanOrEqual(placed.region.x);
+    expect(placed.mark.x + placed.mark.width).toBeLessThanOrEqual(489);
+    const last = candleMarks(view, full).at(-1)!;
+    expect(last.x + last.width).toBeLessThanOrEqual(480);
+  });
+
+  it("窗口只看历史时不画；列很窄时整列都用上", () => {
+    expect(liveMark(live, view, { ...full, window: { lo: 0, hi: 48 } })).toBeNull();
+    const narrow = liveMark(live, view, { ...full, rect: { ...RECT, width: 98 } })!;
+    expect(narrow.region).toMatchObject({ x: 96, width: 2 });
+  });
+
+  it("最近的价格先取它，没有就取最后一根的收盘价", () => {
+    expect(latestPrice(view)).toBe(live[4]);
+    expect(latestPrice({ ...view, live_candle: null })).toBe(view.candles.at(-1)![4]);
+    expect(latestPrice({ candles: [], live_candle: null })).toBeNull();
   });
 });

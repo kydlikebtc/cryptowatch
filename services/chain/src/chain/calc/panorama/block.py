@@ -6,8 +6,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from chain.calc.panorama.candles import build_candles
+from chain.calc.panorama.candles import build_candles, build_live_candle
 from chain.calc.panorama.cells import RawCell, cap_cells, fit_cap, top_cells
+from chain.calc.panorama.entries import build_entry_stats
 from chain.calc.panorama.footprints import build_big, build_hl
 from chain.calc.panorama.grid import MINUTE_MS, Grid, build_grid
 from chain.calc.panorama.lanes import build_liq_lanes
@@ -23,6 +24,7 @@ from contract.base import FrozenModel
 from contract.panorama import (
     BigLayer,
     Candle,
+    HlEntryStats,
     HlLayer,
     NetLayer,
     PanoramaLanes,
@@ -58,6 +60,8 @@ class ViewParts:
     venues_used: tuple[str, ...]
     unknown_pct: float | None
     cells: Mapping[str, tuple[RawCell, ...]]
+    live_candle: Candle | None = None
+    hl_entry: HlEntryStats | None = None
 
 
 def _load_sources(inputs: PanoramaInputs, rules: PanoramaRules) -> _Sources:
@@ -115,6 +119,16 @@ def _build_parts(
         venues_used=net.venues_used,
         unknown_pct=None if quad is None else quad.unknown_pct,
         cells=capped,
+        live_candle=build_live_candle(sources.primary, grid, inputs.now_ms, inputs.net_max_lag_ms),
+        hl_entry=_entry_stats(grid, inputs, rules),
+    )
+
+
+def _entry_stats(grid: Grid, inputs: PanoramaInputs, rules: PanoramaRules) -> HlEntryStats | None:
+    if inputs.entries is None or inputs.hl_mark_px is None:
+        return None
+    return build_entry_stats(
+        inputs.entries, grid, inputs.hl_mark_px, rules.hl.entry_min_addresses, rules.sig_digits
     )
 
 
@@ -160,6 +174,8 @@ def _assemble(
                 bin_usd=parts.grid.bin_usd,
                 candles=parts.candles,
                 lanes=parts.lanes,
+                live_candle=parts.live_candle,
+                hl_entry=parts.hl_entry,
                 **_layer_models(parts, inputs, rules, cap),
             )
             for parts in views
@@ -203,6 +219,10 @@ def build_panorama_block(inputs: PanoramaInputs, rules: PanoramaRules) -> Panora
       新方向的加。
     - `big`：视图窗口早于 `big_since_ms` 时照常给已有的部分，`since_ms` 告诉前端从哪里开始有数据；
       整个窗口都早于它则为 null。
+    - `live_candle`：右边界那一列里已收盘的分钟条合成的一根，其余各层都不含这一列；行情落后超过
+      `net_max_lag_ms` 时为 null，不拿旧数据当「当前」。
+    - `hl_entry`：窗口内被追踪地址的加仓，不扣之后的减仓；户数不足 `hl.entry_min_addresses`
+      的一侧为 null。
     - 每层超过 `max_cells` 时丢弃绝对值（各分量绝对值之和）最小的，并记日志（丢了几个）。
       之后整块仍超过 `max_bytes` 时，各层一起再降低上限直到放得下，同样记日志。
     - 数值保留 `sig_digits` 位有效数字；舍入后全为 0 的单元不输出。

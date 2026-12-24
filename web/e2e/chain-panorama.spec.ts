@@ -17,6 +17,7 @@ interface ViewFixture {
   readonly id: string;
   readonly cols: number;
   readonly quad: unknown;
+  readonly live_candle: unknown;
 }
 interface HlFixture {
   readonly payload: {
@@ -150,7 +151,7 @@ test("全景图：六个视图都能切换，图名、摘要与数据表跟着�
     const name = VIEW_NAME[view.id] ?? view.id;
     await expect(chart).toHaveAccessibleName(`主战区全景图，${name}`);
     await expect(pano.getByTestId("pano-summary")).toContainText(`${name}全景`);
-    await expect(rows).toHaveCount(view.cols);
+    await expect(rows).toHaveCount(view.cols + (view.live_candle === null ? 0 : 1));
     expect(await paintedPixels(page, FRONT)).toBeGreaterThan(0);
   }
   await logout(page);

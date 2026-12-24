@@ -224,6 +224,8 @@ BAD_VALUES = [
     ("panorama_v1.json", "views.0.col_min", 7, "1440"),
     ("panorama_v1.json", "views.0.bin_usd", 100, "bin_usd"),
     ("panorama_v1.json", "views.0.id", "4h", "views"),
+    ("panorama_v1.json", "hl.entry_min_addresses", 0, "entry_min_addresses"),
+    ("panorama_v1.json", "hl.entry_min_addresses", _DELETE, "entry_min_addresses"),
     ("panorama_v1.json", "big.tiers_usd", [5e5, 1e5, 1e6], "升序"),
     ("panorama_v1.json", "big.store_bin_usd", 30, "整除"),
     ("chain_ladder_v1.json", "priority.hl_liq", [70, 82], "从高到低"),

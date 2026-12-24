@@ -30,6 +30,7 @@ function input(cursor: Partial<Cursor>, patch: Partial<DetailInput> = {}): Detai
     liqEst,
     liqProfile: "major",
     cex,
+    live: view.live_candle,
     ...patch,
   };
 }
@@ -192,11 +193,22 @@ describe("文字替代", () => {
   });
 
   it("数据表最新在前，缺列显示「—」", () => {
-    const rows = tableRows({ ...view, candles: view.candles.slice(0, -1) });
+    const rows = tableRows({ ...view, live_candle: null, candles: view.candles.slice(0, -1) });
     expect(rows).toHaveLength(view.cols);
     expect(rows[0]!.key).toBeGreaterThan(rows[1]!.key);
     expect(rows[0]!.cells).toHaveLength(TABLE_COLUMNS.length);
     expect(rows[0]!.cells.slice(1, 5)).toEqual(["—", "—", "—", "—"]);
     expect(rows[1]!.cells[1]).not.toBe("—");
+  });
+
+  it("未收盘的那一根排在最前并注明；热图与泳道不外推，写「—」", () => {
+    const rows = tableRows(view);
+    expect(rows).toHaveLength(view.cols + 1);
+    const [live] = rows;
+    expect(live!.key).toBe(view.live_candle![0]);
+    expect(live!.cells).toHaveLength(TABLE_COLUMNS.length);
+    expect(live!.cells[0]).toContain("（未收盘）");
+    expect(live!.cells.slice(1, 5)).toEqual(["97,412.50", "97,419.00", "97,403.50", "97,412.50"]);
+    expect(new Set(live!.cells.slice(6))).toEqual(new Set(["—"]));
   });
 });

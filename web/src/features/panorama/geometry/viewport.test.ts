@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import { blockFixture } from "../../../test/fixtures.ts";
 import {
   autoPriceDomain,
+  axisCols,
   colToMs,
   initialViewport,
   isDefaultViewport,
   msToCol,
   panPrice,
   panTime,
+  pinPrice,
   presetPrice,
   priceDomain,
   rebaseViewport,
@@ -18,7 +20,9 @@ import {
   zoomTime,
 } from "./viewport.ts";
 
-const views = blockFixture("panorama").payload.views;
+const samples = blockFixture("panorama").payload.views;
+/** 没有未收盘那一列的视图（刚跨过列边界，或旧快照）。 */
+const views = samples.map((row) => ({ ...row, live_candle: null }));
 const view = views[3]!;
 const base = initialViewport(view);
 
@@ -99,7 +103,7 @@ describe("价格轴", () => {
     const narrow = stretchPrice(base, current, 1e6, 97_000, 250).price!;
     expect(narrow.hi - narrow.lo).toBeCloseTo(125, 6);
     const wide = stretchPrice(base, current, 1e-6, 97_000, 250).price!;
-    expect(wide.hi - wide.lo).toBeCloseTo(97_000 * 0.6, 3);
+    expect(wide.hi - wide.lo).toBeCloseTo(97_000 * 0.8, 3);
     expect(stretchPrice(base, current, Number.NaN, 97_000, 250)).toBe(base);
   });
 
@@ -111,6 +115,19 @@ describe("价格轴", () => {
     expect(panPrice(manual, 0)).toBe(manual);
     expect(panPrice(manual, -1e9).price!.lo).toBe(0);
     expect(priceDomain(manual, view)).toEqual(manual.price);
+  });
+
+  it("转手动时停在当前范围，画面不跳；已经是手动的不动", () => {
+    const current = priceDomain(base, view)!;
+    const pinned = pinPrice(base, current);
+    expect(priceDomain(pinned, view)).toEqual(current);
+    expect(pinPrice(pinned, { lo: 1, hi: 2 })).toBe(pinned);
+  });
+
+  it("最宽的预设再往里拉伸不会先跳一下", () => {
+    const wide = presetPrice(base, 100_000, 35).price!;
+    const next = stretchPrice(base, wide, 1.01, 100_000, 250).price!;
+    expect(next.hi - next.lo).toBeCloseTo(70_000 / 1.01, 3);
   });
 });
 
@@ -142,5 +159,43 @@ describe("新一轮数据到来", () => {
 
   it("时刻与列互逆", () => {
     expect(msToCol(colToMs(7.5, view), view)).toBe(7.5);
+  });
+});
+
+describe("未收盘的那一列", () => {
+  const live = samples[3]!;
+  const start = initialViewport(live);
+  const next = { ...live, start_ms: live.start_ms + live.col_ms };
+
+  it("有这一根时右边多一列，没有就不多", () => {
+    expect([axisCols(live), axisCols(view), axisCols(samples[0]!)]).toEqual([49, 48, 60]);
+    expect(windowOf(start)).toEqual({ lo: 0, hi: 49 });
+    expect(isDefaultViewport(start)).toBe(true);
+    expect(colToMs(48, live)).toBe(live.live_candle![0]);
+  });
+
+  it("自适应价格范围包住它；只看历史时不受它影响", () => {
+    const spiky = { ...live, live_candle: [live.live_candle![0], 97_000, 120_000, 96_000, 97_000, 1] as [number, number, number, number, number, number] };
+    expect(autoPriceDomain(spiky, windowOf(start))!.hi).toBeGreaterThan(120_000);
+    expect(autoPriceDomain(spiky, { lo: 0, hi: 48 })!.hi).toBeLessThan(120_000);
+    expect(autoPriceDomain({ ...spiky, candles: [] }, windowOf(start))).toBeNull();
+  });
+
+  it("跨过列边界：消失再出现，看全图的仍看全图，贴着右边的仍贴着，看历史的不动", () => {
+    const gone = { ...next, live_candle: null };
+    const back = { ...next, live_candle: live.live_candle };
+    expect(windowOf(rebaseViewport(start, gone))).toEqual({ lo: 0, hi: 48 });
+    expect(windowOf(rebaseViewport(rebaseViewport(start, gone), back))).toEqual({ lo: 0, hi: 49 });
+    const manual = presetPrice(start, 97_000, 5);
+    expect(rebaseViewport(manual, gone)).toMatchObject({ x0: 0, x1: 48, price: manual.price });
+
+    const right = { ...start, x0: 37, x1: 49 };
+    expect(windowOf(rebaseViewport(right, gone))).toEqual({ lo: 36, hi: 48 });
+    expect(windowOf(rebaseViewport(rebaseViewport(right, gone), back))).toEqual({ lo: 37, hi: 49 });
+    // 几乎看全图时，少一列也放得下
+    expect(windowOf(rebaseViewport({ ...start, x0: 0.5, x1: 49 }, gone))).toEqual({ lo: 0, hi: 48 });
+
+    const past = { ...start, x0: 10, x1: 22 };
+    expect(windowOf(rebaseViewport(past, gone))).toEqual({ lo: 9, hi: 21 });
   });
 });

@@ -56,6 +56,7 @@ class HlFootprintRules(RuleModel):
     """被追踪大户足迹。"""
 
     min_pos_usd: Pos = Field(description="成交前或成交后名义额不小于它的地址才计入")
+    entry_min_addresses: PosInt = Field(description="加仓均价每侧至少要有的户数，不够不给")
 
 
 class BigRules(RuleModel):
