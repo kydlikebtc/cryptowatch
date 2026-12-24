@@ -67,3 +67,7 @@ class LoginAuditEntry:
     user_agent: str
     result: LoginResult
     at: int
+    session_id: int | None = None
+    """登录成功时新建的会话；没有登录成功，或库升级之前的行，为 None。"""
+    evicted: int = 0
+    """这次登录挤下线的设备数。"""

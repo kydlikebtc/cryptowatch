@@ -1,6 +1,9 @@
-"""ORM 表定义（规格 4.4）：runs、candidates（每轮最新）、signals、signal_outcomes。
+"""ORM 表定义（规格 4.4）：runs、candidates（每轮最新）、signals、signal_outcomes、stage_spells。
 
 `signal_give_ups` 是内部簿记表（哪些窗口已放弃回填），不进契约。
+
+改这里的结构要同时在 `squeeze.storage.migrate` 加一步；新列一律放在类的最后，并且可空或带数据库端
+默认值。
 """
 
 from __future__ import annotations
@@ -59,6 +62,8 @@ class SignalRow(Base):
     price: Mapped[float]
     triggered_ms: Mapped[int]
     snapshot_json: Mapped[str]
+    prev_stage_code: Mapped[str | None]
+    """由哪个阶段进入；首次出现，或库升级之前的行，为 None。"""
 
 
 class OutcomeRow(Base):
@@ -84,3 +89,15 @@ class GiveUpRow(Base):
     signal_id: Mapped[int] = mapped_column(ForeignKey("signals.id"), index=True)
     window_h: Mapped[int]
     at_ms: Mapped[int]
+
+
+class StageSpellRow(Base):
+    """每个合约最近一次所处的阶段：进入时刻与最近一次见到的时刻（UTC 毫秒）。"""
+
+    __tablename__ = "stage_spells"
+
+    exchange: Mapped[str] = mapped_column(primary_key=True)
+    inst_id: Mapped[str] = mapped_column(primary_key=True)
+    stage_code: Mapped[str]
+    entered_ms: Mapped[int]
+    last_seen_ms: Mapped[int]

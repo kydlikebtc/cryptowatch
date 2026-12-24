@@ -1,8 +1,11 @@
-"""表定义（规格 5.3）。时间列是 UTC 毫秒整数。"""
+"""表定义（规格 5.3）。时间列是 UTC 毫秒整数。
+
+改这里的结构要同时在 `relay.migrate` 加一步；新列一律放在类的最后，并且可空或带数据库端默认值。
+"""
 
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, ForeignKey, Integer, String, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -48,3 +51,9 @@ class AuditRow(Base):
     user_agent: Mapped[str] = mapped_column(String(300), nullable=False)
     result: Mapped[str] = mapped_column(String(16), nullable=False)
     at: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    # 这次登录建的会话。会话删掉后编号留着，所以不设外键。
+    session_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 这次登录挤下线几台。默认值也放在数据库端：旧版本的写入语句不带这一列。
+    evicted: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )

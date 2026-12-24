@@ -47,6 +47,8 @@ def _audit(row: AuditRow) -> LoginAuditEntry:
         user_agent=row.user_agent,
         result=LoginResult(row.result),
         at=row.at,
+        session_id=row.session_id,
+        evicted=row.evicted,
     )
 
 

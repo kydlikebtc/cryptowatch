@@ -57,7 +57,14 @@ def test_engine_creates_tables_and_parent_dir(tmp_path: Path) -> None:
     engine = create_db_engine(f"sqlite:///{tmp_path / 'a' / 'b' / 'x.db'}")
     tables = set(inspect(engine).get_table_names())
     engine.dispose()
-    assert tables == {"runs", "candidates", "signals", "signal_outcomes", "signal_give_ups"}
+    assert tables == {
+        "runs",
+        "candidates",
+        "signals",
+        "signal_outcomes",
+        "signal_give_ups",
+        "stage_spells",
+    }
     assert (tmp_path / "a" / "b" / "x.db").exists()
 
 
