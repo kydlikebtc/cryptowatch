@@ -9,16 +9,19 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from sqlalchemy import delete
 
 from contract import ScoreBlock
 from market.config import Settings
 from market.p4.api import NOTHING, CycleCtx, P4Deps
+from market.p4.models import FactorValueRow, p4_table
+from market.p4.panel_job import load_factors
 from market.p4.reader import MarketReader, ReaderParams
 from market.p4.scorer_job import ScorerJob, build_job
 from market.p4.storage import P4Store, ScoreRecord
 from market.runtime.p2.step import StepOutput
 from market.storage.repo import MarketRepo
-from quant.factors.spec import FactorSpec, FactorValue, load_factor_set
+from quant.factors.spec import FactorSet, FactorSpec, FactorValue, load_factor_set
 from quant.rules import read_rules
 from quant.scorer.model import load_scorer
 from quant.series import OFFICIAL_STEP_MS, is_official
@@ -27,10 +30,17 @@ from .helpers import DAY, HOUR, MIN, SYMBOL, T0
 
 PARAMS = ReaderParams(own_min_coverage=0.9, basis_step_ms=5 * MIN, stable_delay_ms=6 * HOUR)
 FACTORS = load_factor_set()
+"""线上评分绑定的因子集。"""
+PANEL = load_factors(None)
+"""面板算的因子集：含有上面那一套的全部因子。"""
 LIVE = load_scorer("scorer_v0_1", FACTORS)
 SETTLE = 2 * MIN
 EIGHT, NINE, NOON = T0 + 8 * HOUR, T0 + 9 * HOUR, T0 + 12 * HOUR
 TRAINED = "scorer_v9_0"
+RULE_FILES = (
+    "factors_v1.json", "factors_v2.json", "scorer_v0_1.json", "evidence_v1.json",
+    "outcomes_v1.json",
+)  # fmt: skip
 
 type Reading = float | str | None
 """一个因子在测试行里的取值：数值 = norm，文本 = 类别，None = 缺数据。"""
@@ -57,10 +67,18 @@ def _value(spec: FactorSpec, reading: Reading, ts_ms: int) -> FactorValue:
     )  # fmt: skip
 
 
-def put_panel(store: P4Store, ts_ms: int, readings: Mapping[str, Reading]) -> None:
-    """一格完整的面板；没提到的因子一律缺数据。"""
-    values = [_value(spec, readings.get(spec.id), ts_ms) for spec in FACTORS.factors]
+def put_panel(
+    store: P4Store, ts_ms: int, readings: Mapping[str, Reading], factors: FactorSet = PANEL
+) -> None:
+    """一格完整的面板；没提到的因子一律缺数据。已经落过库的格不会被它改写。"""
+    values = [_value(spec, readings.get(spec.id), ts_ms) for spec in factors.factors]
     store.upsert_factor_values(values, "live")
+
+
+def forget_panel(store: P4Store, ts_ms: int) -> None:
+    """把一格的面板从库里抹掉；线上不会有这种事，只用来造「重算结果不同」的场面。"""
+    table = p4_table(FactorValueRow)
+    store._db.write("test", lambda conn: conn.execute(delete(table).where(table.c.ts_ms == ts_ms)))
 
 
 def trained_rules(**changes: Any) -> dict[str, Any]:
@@ -81,8 +99,8 @@ def trained_rules(**changes: Any) -> dict[str, Any]:
 
 
 def write_rules(folder: Path, *extra: Mapping[str, Any]) -> Path:
-    """一个完整的规则目录：因子集、先验等权版，加上 `extra` 里的各版评分规则。"""
-    for name in ("factors_v1.json", "scorer_v0_1.json"):
+    """一个完整的规则目录：`RULE_FILES` 加上 `extra` 里的各版评分规则。"""
+    for name in RULE_FILES:
         (folder / name).write_text(json.dumps(read_rules(name)), encoding="utf-8")
     for rules in extra:
         path = folder / f"{rules['scorer_version']}.json"
@@ -154,6 +172,7 @@ class ScorerRig:
 
 
 __all__ = [
-    "EIGHT", "FACTORS", "LIVE", "NINE", "NOON", "SETTLE", "TRAINED", "Reading", "ScorerRig",
-    "bullish", "logged", "put_panel", "trained_rules", "write_rules",
+    "EIGHT", "FACTORS", "LIVE", "NINE", "NOON", "PANEL", "RULE_FILES", "SETTLE", "TRAINED",
+    "Reading", "ScorerRig", "bullish", "forget_panel", "logged", "put_panel", "trained_rules",
+    "write_rules",
 ]  # fmt: skip

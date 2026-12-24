@@ -15,6 +15,7 @@ from common.logging import get_logger
 from market.config import Settings
 from market.p4 import outcomes_job, panel_job, scorer_job, suspect_job
 from market.p4.api import P4Deps, P4Job, P4Source, SourceDeps
+from market.p4.chain_points import open_chain_points
 from market.p4.collectors.lsratio import LsRatioDeps, build_lsratio_sources
 from market.p4.feeds import FeedsRules, load_feeds_rules
 from market.p4.hooks import P4Runtime
@@ -119,9 +120,10 @@ def _build(inputs: P4Inputs, structure: StructureRules) -> P4Runtime:
     )
     grid_box = GridBox(structure)
     structure_feed = StructureFeed(store, p4, structure, timing, grid_box)
+    chain = _guarded("chain_points", lambda: open_chain_points(settings.chain_db_url))
 
     def make_deps(now_ms: int) -> P4Deps:
-        reader = MarketReader(store, p4, settings.symbol, now_ms, params)
+        reader = MarketReader(store, p4, settings.symbol, now_ms, params, chain)
         return P4Deps(p4, reader, settings.p4_rules_dir, settings, store)
 
     sources = _sources(inputs, p4, feeds)
@@ -136,6 +138,7 @@ def _build(inputs: P4Inputs, structure: StructureRules) -> P4Runtime:
         feeds_version=feeds.rule_version,
         sources=[source.name for source in sources],
         jobs=[job.name for job in jobs],
+        chain_points=chain is not None,
     )
     return P4Runtime(
         scheduler=SourceScheduler(sources, schedule),

@@ -192,7 +192,19 @@ const BASELINE: readonly (readonly [string, Render<BaselineRow>])[] = [
   ["平均涨跌幅", (b) => plain(fmtPct(b.avg_abs_ret_pct, { signed: false }))],
 ];
 
-/** 同期无条件基准：不看任何信号，同样的窗口平均下来怎样。只取线上那段的，回放样本另有自己的基准。 */
-export function baselineTable(block: SentinelStatsBlock, period: StatsPeriod): readonly StatsLine[] {
-  return lines(BASELINE, block.baseline.filter((row) => row.period === period && row.source === "live"), block.windows_h);
+function baselineOf(block: SentinelStatsBlock, period: StatsPeriod, source: StatsSource): readonly BaselineRow[] {
+  return block.baseline.filter((row) => row.period === period && row.source === source);
+}
+
+/** 这个周期有没有某个来源的基准；没有回放样本的周期、旧快照与链上侧都没有回放的。 */
+export function hasBaseline(block: SentinelStatsBlock, period: StatsPeriod, source: StatsSource): boolean {
+  return baselineOf(block, period, source).length > 0;
+}
+
+/**
+ * 同期无条件基准：不看任何信号，同样的窗口平均下来怎样。
+ * 线上与回放发生在两段不同的历史里，各有各的基准，绝不混在一张表里。
+ */
+export function baselineTable(block: SentinelStatsBlock, period: StatsPeriod, source: StatsSource): readonly StatsLine[] {
+  return lines(BASELINE, baselineOf(block, period, source), block.windows_h);
 }

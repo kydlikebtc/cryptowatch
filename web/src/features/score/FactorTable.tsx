@@ -1,5 +1,6 @@
 import type { FactorRow } from "../../contract/index.ts";
 import { fmtDateTime } from "../../lib/format.ts";
+import { factorEvidence } from "./evidenceModel.ts";
 import {
   FAMILY_TEXT,
   LAYER_TEXT,
@@ -15,6 +16,8 @@ export interface FactorTableProps {
   /** 读屏用的表名。 */
   readonly label: string;
   readonly rows: readonly FactorRow[];
+  /** 这份快照带有长历史检验的结论；旧快照没有。 */
+  readonly tested: boolean;
 }
 
 const COLUMNS = [
@@ -24,9 +27,11 @@ const COLUMNS = [
   { name: "标准化", title: "换算到 −1 到 1；取不到时写原因" },
   { name: "得分 / 权重", title: "正为偏多、负为偏空，绝对值不超过权重" },
   { name: "基线样本", title: "标准化用了多少个历史正式格；括号里是其中由长历史回灌的占比" },
+  { name: "长历史检验", title: "用几年的历史看这个因子与之后收益有没有关系；小字是下结论的那个窗口", left: true },
 ] as const;
 
-function Row({ row }: { readonly row: FactorRow }) {
+function Row({ row, tested }: { readonly row: FactorRow; readonly tested: boolean }) {
+  const evidence = factorEvidence(row, tested);
   const seen = row.as_of_ms === null ? "没有可用的输入" : `最新输入 ${fmtDateTime(row.as_of_ms)}`;
   const covered = row.coverage === null ? "" : ` · 窗口覆盖 ${shareText(row.coverage)}`;
   const missing = row.reason === null ? "" : " tone-na";
@@ -48,12 +53,16 @@ function Row({ row }: { readonly row: FactorRow }) {
       <td className={`tbl__td tbl__td--right num${missing}`}>{normText(row)}</td>
       <td className={`tbl__td tbl__td--right num tone-${pointsTone(row)}`}>{pointsText(row)}</td>
       <td className="tbl__td tbl__td--right num">{baselineText(row)}</td>
+      <td className="tbl__td tbl__td--left" title={evidence.title}>
+        {evidence.text}
+        {evidence.sub === null ? null : <span className="scorecard__sub num">{evidence.sub}</span>}
+      </td>
     </tr>
   );
 }
 
 /** 因子表：每个因子一行，顺序同规则文件。 */
-export function FactorTable({ label, rows }: FactorTableProps) {
+export function FactorTable({ label, rows, tested }: FactorTableProps) {
   return (
     <div className="tblwrap">
       <table className="tbl tbl--compact" aria-label={label}>
@@ -73,7 +82,7 @@ export function FactorTable({ label, rows }: FactorTableProps) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <Row key={row.id} row={row} />
+            <Row key={row.id} row={row} tested={tested} />
           ))}
         </tbody>
       </table>

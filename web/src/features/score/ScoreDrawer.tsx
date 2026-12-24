@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 
 import { Drawer } from "../../components/Drawer.tsx";
 import { Num } from "../../components/Num.tsx";
-import type { ScoreBlock, ScoreView, TopFactor } from "../../contract/index.ts";
+import type { ScoreBlock, ScoreView, ShadowTrack, TopFactor } from "../../contract/index.ts";
 import { fmtDate, fmtDateTime, fmtInt, toneOf } from "../../lib/format.ts";
 import { fmtSigned } from "../../lib/formatMarket.ts";
 import { FactorTable } from "./FactorTable.tsx";
 import { ScoreHistory } from "./ScoreHistory.tsx";
+import { ShadowTrackTable } from "./ShadowTrackTable.tsx";
+import { evidenceLegend, hasEvidence, scorerEvidenceText } from "./evidenceModel.ts";
 import { bandTone, icText, sampleText, scoreText, shareText, splitFactors, statusText } from "./scoreModel.ts";
 
 interface SectionProps {
@@ -67,15 +69,16 @@ function About({ block }: { readonly block: ScoreBlock }) {
       </Fact>
       <Fact name="版本">
         <span className="num">
-          {live.scorer_version} · {live.config_hash} · {block.factor_set_version}
+          {live.scorer_version} · {live.config_hash} · 因子表 {block.factor_set_version}
         </span>
       </Fact>
       <Fact name="上线">
         {fmtInt(disclosure.live_days)} 天（自 {fmtDate(disclosure.live_since_ms)}）
       </Fact>
-      <Fact name="权重依据的样本">{sampleText(disclosure.sample) ?? "没有回测样本，权重是预设的"}</Fact>
-      <Fact name="检验过的假设">
-        {disclosure.hypotheses_tested === null ? "没有做过回测" : `${fmtInt(disclosure.hypotheses_tested)} 个`}
+      <Fact name="长历史检验">{scorerEvidenceText(live.evidence)}</Fact>
+      <Fact name="权重依据的样本">{sampleText(disclosure.sample) ?? "没有：权重是预设的，不是从历史里挑出来的"}</Fact>
+      <Fact name="定权时试过的假设">
+        {disclosure.hypotheses_tested === null ? "没有：权重不是试出来的" : `${fmtInt(disclosure.hypotheses_tested)} 个`}
       </Fact>
       <Fact name="留出集">
         {disclosure.holdout_checked ? "已核对" : "未核对"}
@@ -104,10 +107,10 @@ function TopList({ top }: { readonly top: readonly TopFactor[] }) {
   );
 }
 
-function Shadow({ view }: { readonly view: ScoreView }) {
+function Shadow({ view, track }: { readonly view: ScoreView; readonly track: ShadowTrack | null }) {
   return (
     <Section title="影子版本">
-      <p className="scorecard__hint">与线上版本用同一行因子各算一遍，只用来核对新版本，不影响线上分数。</p>
+      <p className="scorecard__hint">与线上版本从同一张因子表里各取各的因子、各算一遍，只用来核对新版本，不影响线上分数。</p>
       <dl className="scorecard__facts">
         <Fact name="状态">{statusText(view, null)}</Fact>
         <Fact name="正式值">
@@ -121,7 +124,9 @@ function Shadow({ view }: { readonly view: ScoreView }) {
             {view.scorer_version} · {view.config_hash}
           </span>
         </Fact>
+        <Fact name="长历史检验">{scorerEvidenceText(view.evidence)}</Fact>
       </dl>
+      {track === null ? <p className="tone-na">这份快照没有与线上版本的对照。</p> : <ShadowTrackTable track={track} />}
     </Section>
   );
 }
@@ -134,6 +139,7 @@ export interface ScoreDrawerProps {
 /** 「口径与局限」抽屉：披露句放在最前面，后面是版本与依据、曲线、贡献、因子表与影子版本。 */
 export function ScoreDrawer({ block, onClose }: ScoreDrawerProps) {
   const { scored, watch } = splitFactors(block.factors);
+  const tested = hasEvidence(block);
   return (
     <Drawer title="综合评分：口径与局限" meta={block.live.scorer_version} onClose={onClose}>
       <div className="scorecard">
@@ -148,18 +154,19 @@ export function ScoreDrawer({ block, onClose }: ScoreDrawerProps) {
           <About block={block} />
         </Section>
         <Section title="近 30 日正式分数">
-          <ScoreHistory history={block.history} range={block.range_30d} />
+          <ScoreHistory history={block.history} replayed={block.replayed} range={block.range_30d} />
         </Section>
         <Section title="贡献最大的因子">
           <TopList top={block.live.top} />
         </Section>
         <Section title={`计分因子（${scored.length}）`}>
-          <FactorTable label="计分因子" rows={scored} />
+          {tested ? <p className="scorecard__hint">{evidenceLegend(block)}</p> : null}
+          <FactorTable label="计分因子" rows={scored} tested={tested} />
         </Section>
         <Section title={`只观察、不计分（${watch.length}）`}>
-          <FactorTable label="只观察、不计分" rows={watch} />
+          <FactorTable label="只观察、不计分" rows={watch} tested={tested} />
         </Section>
-        {block.shadow === null ? null : <Shadow view={block.shadow} />}
+        {block.shadow === null ? null : <Shadow view={block.shadow} track={block.shadow_track} />}
       </div>
     </Drawer>
   );

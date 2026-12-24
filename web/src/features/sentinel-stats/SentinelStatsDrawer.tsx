@@ -2,11 +2,11 @@ import { useId, useState } from "react";
 
 import { Drawer } from "../../components/Drawer.tsx";
 import { STATS_PERIODS } from "../../contract/index.ts";
-import type { StatsPeriod, StatsRow, StatsSource } from "../../contract/index.ts";
+import type { SentinelStatsBlock, StatsPeriod, StatsRow, StatsSource } from "../../contract/index.ts";
 import { fmtAge } from "../../lib/format.ts";
 import { dirText } from "../terminal/dir.ts";
 import { SEVERITY_TEXT } from "../terminal/sentinels/sentinelModel.ts";
-import { PERIOD_LABEL, SAMPLE_GATES, ageText, baselineTable, defaultPeriod, statsTable } from "./statsModel.ts";
+import { PERIOD_LABEL, SAMPLE_GATES, ageText, baselineTable, defaultPeriod, hasBaseline, statsTable } from "./statsModel.ts";
 import type { StatsKey } from "./statsModel.ts";
 import { StatsTable } from "./StatsTable.tsx";
 import type { RuleStatsView } from "./useRuleStats.ts";
@@ -56,7 +56,7 @@ interface SourceColumnProps {
   readonly windows: readonly number[];
 }
 
-/** 有顺向收益却没有基准差：这段时间没有可比的基准（回放样本常见）。 */
+/** 有顺向收益却没有基准差：这段时间没有可比的基准（旧快照，或早先导入、没带基准的回放样本）。 */
 function lacksBaseline(row: StatsRow | null): boolean {
   return row?.by_window.some((w) => w.avg_ret_pct !== null && w.edge_pct === null) ?? false;
 }
@@ -97,7 +97,7 @@ function Method({ directional, windows, ruleVersion }: MethodProps) {
   const text = [
     `历史统计：这条规则过去触发之后的 ${windows.join(" / ")} 小时里价格走了多少，只说明过去。`,
     directional
-      ? "「顺向」指价格朝事件提示的方向走；顺向占比下面的小字是 95% 区间，按互不重叠的次数计算，次数越少区间越宽。相对同期基准 = 平均顺向收益减去同一时期不看任何信号的平均收益（按方向折算）。"
+      ? "「顺向」指价格朝事件提示的方向走；顺向占比下面的小字是 95% 区间，按互不重叠的次数计算，次数越少区间越宽。相对同期基准 = 平均顺向收益减去同一时期不看任何信号的平均收益（按方向折算）；线上与回放各减自己那段历史的。"
       : "这类事件没有方向，不统计顺向占比与顺向收益，只看幅度。",
     "从触发后第一根完整的 15 分钟 K 线算起，窗口走完才计入，数据不全的不计入；",
     `已回填不满 ${SAMPLE_GATES.minN} 次只显示次数，不满 ${SAMPLE_GATES.okN} 次记「低置信」。`,
@@ -107,6 +107,36 @@ function Method({ directional, windows, ruleVersion }: MethodProps) {
   return <p className="panel__note">{text}</p>;
 }
 
+const BASELINES: Readonly<Record<StatsSource, { readonly title: string; readonly note: string }>> = {
+  live: {
+    title: "同期基准",
+    note: "线上有事件以来每 4 小时取一个时点，不看任何信号，同样的窗口平均下来的表现。",
+  },
+  replay: {
+    title: "回放同期基准",
+    note: "回放样本那段历史里每 4 小时取一个时点，算法相同；只和「回放」一栏比，不与线上的混在一起。",
+  },
+};
+
+interface BaselineProps {
+  readonly block: SentinelStatsBlock;
+  readonly period: StatsPeriod;
+  readonly source: StatsSource;
+}
+
+function Baseline({ block, period, source }: BaselineProps) {
+  const { title, note } = BASELINES[source];
+  return (
+    <section className="shealth__base">
+      <h3 className="shealth__title">
+        {title} · {PERIOD_LABEL[period]}
+      </h3>
+      <p className="shealth__note">{note}</p>
+      <StatsTable label={title} windows={block.windows_h} lines={baselineTable(block, period, source)} />
+    </section>
+  );
+}
+
 export interface SentinelStatsDrawerProps {
   readonly event: StatsKey;
   readonly view: RuleStatsView;
@@ -114,7 +144,7 @@ export interface SentinelStatsDrawerProps {
   readonly onClose: () => void;
 }
 
-/** 「哨兵体检」抽屉：一条规则过去触发之后的完整统计，线上与回放分两栏，下面是同期基准。 */
+/** 「哨兵体检」抽屉：一条规则过去触发之后的完整统计，线上与回放分两栏，下面是各自的同期基准。 */
 export function SentinelStatsDrawer({ event, view, nowMs, onClose }: SentinelStatsDrawerProps) {
   const { block, stats, level, generatedMs } = view;
   const [period, setPeriod] = useState<StatsPeriod>(() => defaultPeriod(stats));
@@ -144,11 +174,8 @@ export function SentinelStatsDrawer({ event, view, nowMs, onClose }: SentinelSta
             />
           ))}
         </div>
-        <section className="shealth__base">
-          <h3 className="shealth__title">同期基准 · {PERIOD_LABEL[period]}</h3>
-          <p className="shealth__note">线上有事件以来每 4 小时取一个时点，不看任何信号，同样的窗口平均下来的表现。</p>
-          <StatsTable label="同期基准" windows={block.windows_h} lines={baselineTable(block, period)} />
-        </section>
+        <Baseline block={block} period={period} source="live" />
+        {hasBaseline(block, period, "replay") ? <Baseline block={block} period={period} source="replay" /> : null}
         <Method directional={event.dir !== 0} windows={block.windows_h} ruleVersion={block.rule_version} />
       </div>
     </Drawer>

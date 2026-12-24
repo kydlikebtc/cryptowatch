@@ -14,7 +14,15 @@ from market.domain import Bar1m, MarketKind, Venue
 from market.p4 import panel_job
 from market.p4.api import NOTHING, CycleCtx, P4Deps
 from market.p4.owed_slots import owed_slots
-from market.p4.panel_job import PanelJob, PanelTiming, build_job, stored_row
+from market.p4.panel_job import (
+    PANEL_FACTOR_SET,
+    PanelJob,
+    PanelTiming,
+    build_job,
+    load_factors,
+    row_of,
+    stored_row,
+)
 from market.p4.reader import MarketReader, ReaderParams
 from market.p4.storage import P4Store, open_p4_store
 from market.p4.structure_feed import CURSOR_KEY
@@ -22,7 +30,7 @@ from market.runtime.p2.step import StepOutput
 from market.storage.repo import MarketRepo, open_repo
 from quant.asof import AsOf
 from quant.factors.panel import build_row
-from quant.factors.spec import FactorSet, FactorValue, load_factor_set
+from quant.factors.spec import FactorSet, FactorValue, load_factor_set, load_factor_set_version
 from quant.rules import RulesError
 
 from .helpers import DAY, HOUR, MIN, SYMBOL, T0, bar, point
@@ -32,7 +40,9 @@ SETTLE = 2 * MIN
 PATIENCE = 58
 TIMING = PanelTiming(settle_ms=SETTLE, deadline_ms=58 * MIN, patience=PATIENCE)
 PARAMS = ReaderParams(own_min_coverage=0.9, basis_step_ms=5 * MIN, stable_delay_ms=6 * HOUR)
-FACTORS = load_factor_set()
+FACTORS = load_factors(None)
+OLD = load_factor_set()
+"""换版之前面板算的那一套。"""
 START = T0 - 3 * DAY
 LONG_AGO = T0 - 32 * DAY
 """够 30 天 z 值窗口的历史。"""
@@ -387,6 +397,51 @@ def test_an_incomplete_row_is_computed_again(repo: MarketRepo, store: P4Store) -
     row = stored_row(store, bumped, NINE)
     assert row is not None
     assert row.values[0].version == FACTORS.factors[0].version + 1
+
+
+# ---------------------------------------------------------------- 换因子集
+def test_switching_the_factor_set_keeps_every_stored_value(
+    repo: MarketRepo, store: P4Store, caplog: pytest.LogCaptureFixture
+) -> None:
+    """同一个整点里换到新因子集：当前这一格只补新因子，已经落库的逐值不变，哪怕输入事后被修订过。"""
+    seed(repo, store, start_ms=TWO_WEEKS, series=ALL)
+    fed(store, NINE)
+    run(PanelJob(OLD, TIMING), repo, store, NINE + SETTLE)
+    before = {ts: store.factor_row(ts) for ts in (EIGHT, NINE)}
+    assert readings(before[EIGHT]) >= 10
+    repo.upsert_bars_1m(wavy(NINE - DAY, NINE, scale=1.5, series=ALL))
+    with caplog.at_level("INFO", logger="market.p4.panel_job"):
+        run(PanelJob(FACTORS, TIMING), repo, store, NINE + 20 * MIN)
+    old_ids, new_ids = set(OLD.ids), set(FACTORS.ids) - set(OLD.ids)
+    for ts, was in before.items():
+        now = store.factor_row(ts)
+        assert tuple(value for value in now if value.factor_id in old_ids) == was
+        assert {value.factor_id for value in now} - old_ids == new_ids
+        assert stored_row(store, OLD, ts) is not None
+        assert stored_row(store, FACTORS, ts) is not None
+    fields = logged(caplog, "panel_stored")
+    assert (fields["factors"], fields["written"]) == (len(FACTORS.factors), len(new_ids))
+    assert store.factor_row(NINE - 5 * HOUR) == ()  # 更早的格不补算
+
+
+def test_the_panel_set_contains_every_factor_the_packaged_scorers_use() -> None:
+    assert load_factors(None).factor_set_version == PANEL_FACTOR_SET
+    for version in ("factors-v1", "factors-v2"):
+        bound = {(s.id, s.version) for s in load_factor_set_version(version).factors}
+        assert bound <= {(s.id, s.version) for s in FACTORS.factors}
+
+
+def test_a_row_can_be_cut_to_the_factors_that_are_needed(repo: MarketRepo, store: P4Store) -> None:
+    fed(store, EIGHT)
+    run(PanelJob(OLD, TIMING), repo, store, EIGHT + SETTLE)
+    found = store.factor_row(EIGHT)
+    assert row_of(SYMBOL, EIGHT, found, FACTORS) is None
+    some = OLD.ids[3:1:-1]
+    cut = row_of(SYMBOL, EIGHT, found, FACTORS, needed=some)
+    assert cut is not None
+    assert [value.factor_id for value in cut.values] == list(OLD.ids[2:4])  # 顺序照规则文件
+    assert (cut.factor_set_version, cut.official) == (PANEL_FACTOR_SET, True)
+    assert row_of(SYMBOL, EIGHT, found, FACTORS, needed=("P_hl_magnet",)) is None
 
 
 def test_stored_row_has_the_shape_of_a_fresh_one(repo: MarketRepo, store: P4Store) -> None:

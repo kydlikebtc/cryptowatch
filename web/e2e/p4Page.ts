@@ -13,3 +13,14 @@ export async function expectNoSideScroll(page: Page): Promise<void> {
   const root = "document.documentElement";
   expect(await page.evaluate<number>(`${root}.scrollWidth - ${root}.clientWidth`)).toBeLessThanOrEqual(0);
 }
+
+/** 抽屉里的内容没有被撑宽：抽屉自己会裁掉溢出的部分，只看整页的滚动条看不出来。 */
+export async function expectInside(content: Locator, width: number): Promise<void> {
+  const box = await content.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+  const overflow = await content.evaluate(
+    (node: { readonly scrollWidth: number; readonly clientWidth: number }) => node.scrollWidth - node.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}

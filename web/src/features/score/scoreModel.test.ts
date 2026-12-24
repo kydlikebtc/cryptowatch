@@ -11,6 +11,7 @@ import {
   pointsText,
   rawText,
   scoreText,
+  spanOf,
   splitFactors,
   statusText,
 } from "./scoreModel.ts";
@@ -32,8 +33,9 @@ describe("分数与状态文案", () => {
     expect(scoreText(null)).toBe("数据不足");
   });
 
-  it("先验等权版写明未经回测", () => {
-    expect(statusText(prior, block.disclosure)).toBe("实验评分 · 先验等权 · 未经回测");
+  it("先验等权版写明长历史检验的结论；没有结论写未知", () => {
+    expect(statusText(prior, block.disclosure)).toBe("实验评分 · 先验等权 · 长历史检验不显著");
+    expect(statusText({ ...prior, evidence: null }, block.disclosure)).toBe("实验评分 · 先验等权 · 长历史检验未知");
   });
 
   it("回测定权版写出训练区间与留出集结果", () => {
@@ -157,6 +159,16 @@ describe("近 30 日曲线", () => {
       { x: 30, y: 10 },
       { x: 100, y: 20 },
     ]);
+  });
+
+  it("两条曲线共用一根横轴：各画各的一段，中间不相连", () => {
+    const [past, live] = [[at(0, 0), at(1, 0)], [at(3, 0), at(4, 100)]];
+    const axis = spanOf(live, past);
+    expect(axis).toEqual({ fromMs: 0, toMs: 4 * STEP_MS });
+    expect(historyChart(past, box, axis)?.lines).toEqual(["M0,20 L25,20"]);
+    expect(historyChart(live, box, axis)?.lines).toEqual(["M75,20 L100,0"]);
+    expect(spanOf([], live)).toEqual({ fromMs: 3 * STEP_MS, toMs: 4 * STEP_MS });
+    expect(spanOf([], [])).toBeNull();
   });
 
   it("只有一个点画在右端；没有点返回 null", () => {

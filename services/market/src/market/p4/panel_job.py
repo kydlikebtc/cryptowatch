@@ -12,13 +12,17 @@
 也有个头：正式格等满 `patience` 轮，预览等到这个整点结束前两轮，那时缺什么就如实记缺什么。
 
 落库的行就是基线与评分的依据。已经完整落库的格不重算：事后修订的 K 线不许改写当时的读数。
+
+**算哪一版因子集**：固定算 `PANEL_FACTOR_SET`。它含有评分在用的每一版因子集的全部因子，线上与影子
+评分各从这张表里拼自己绑定的那一行（见 `scorer_job`）。换到新一版的那一刻，当前这一格会重算一遍，但
+只有库里还没有的（因子, 版本）写得进去：线上算过的格由 `upsert_factor_values` 保证不被改写。
 """
 
 from __future__ import annotations
 
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -31,20 +35,24 @@ from market.p4.storage import P4Store
 from market.p4.structure_feed import CURSOR_KEY
 from quant.asof import AsOf
 from quant.factors.panel import PanelRow, build_row
-from quant.factors.spec import DEFAULT_FACTORS_FILE, FactorSet, load_factor_set
+from quant.factors.spec import FactorSet, FactorValue, load_factor_set_version
 from quant.series import HOUR_MS, OFFICIAL_STEP_MS, is_official, official_grid
 
 __all__ = [
+    "PANEL_FACTOR_SET",
     "PanelJob",
     "PanelTiming",
     "build_job",
     "hour_grid",
     "load_factors",
     "official_of",
+    "row_of",
     "stored_row",
 ]
 
 _log = get_logger(__name__)
+PANEL_FACTOR_SET: Final = "factors-v2"
+"""面板算的因子集版本；也是页面因子表、基线回灌与面板导出用的版本。"""
 _MS_PER_S: Final = 1000
 _SPARE_CYCLES: Final = 2
 """整点结束前留几轮：一轮用来算，一轮以防这一轮失败。"""
@@ -76,26 +84,39 @@ def official_of(grid_ms: int) -> int:
 
 
 def load_factors(rules_dir: Path | None) -> FactorSet:
-    """读因子集；面板与评分必须用同一份。`rules_dir` 为 None 用包内文件。
+    """读面板用的因子集 `PANEL_FACTOR_SET`。`rules_dir` 为 None 用包内文件。
 
     Raises:
         RulesError: 读不到或内容有误。
     """
-    return load_factor_set(None if rules_dir is None else rules_dir / DEFAULT_FACTORS_FILE)
+    return load_factor_set_version(PANEL_FACTOR_SET, rules_dir=rules_dir)
+
+
+def row_of(
+    symbol: str,
+    ts_ms: int,
+    found: Sequence[FactorValue],
+    factors: FactorSet,
+    *,
+    needed: Collection[str] | None = None,
+) -> PanelRow | None:
+    """从一格已落库的取值里拼出某一版因子集的面板行；缺一个就返回 None：残缺的行不能拿去打分。
+
+    Args:
+        found: 这一格上的全部取值，可以来自几个版本的因子集。
+        needed: 只要求这些因子在，拼出来的行也只含它们；None 表示要求整套。
+    """
+    wanted = [spec for spec in factors.factors if needed is None or spec.id in needed]
+    by_key = {(value.factor_id, value.version): value for value in found}
+    values = tuple(by_key[key] for spec in wanted if (key := (spec.id, spec.version)) in by_key)
+    if len(values) < len(wanted):
+        return None
+    return PanelRow(symbol, ts_ms, is_official(ts_ms), factors.factor_set_version, values)
 
 
 def stored_row(store: P4Store, factors: FactorSet, ts_ms: int) -> PanelRow | None:
-    """从库里拼回一格的面板，与当时 `build_row` 的结果逐值相同。
-
-    因子集里有一个因子（按 id + 版本）没落库就返回 None：残缺的行不能拿去打分。
-    """
-    found = {(value.factor_id, value.version): value for value in store.factor_row(ts_ms)}
-    values = tuple(
-        found[key] for spec in factors.factors if (key := (spec.id, spec.version)) in found
-    )
-    if len(values) < len(factors.factors):
-        return None
-    return PanelRow(store.symbol, ts_ms, is_official(ts_ms), factors.factor_set_version, values)
+    """从库里拼回一格的面板，与当时 `build_row` 的结果逐值相同；没有完整落库返回 None。"""
+    return row_of(store.symbol, ts_ms, store.factor_row(ts_ms), factors)
 
 
 class PanelJob:

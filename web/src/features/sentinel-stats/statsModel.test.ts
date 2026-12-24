@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { StatsRow, WindowStats } from "../../contract/index.ts";
 import { blockFixture } from "../../test/fixtures.ts";
-import { ageText, badgeView, baselineTable, defaultPeriod, fmtInterval, fmtShare, statsFor, statsTable } from "./statsModel.ts";
+import { ageText, badgeView, baselineTable, defaultPeriod, fmtInterval, fmtShare, hasBaseline, statsFor, statsTable } from "./statsModel.ts";
 import type { RuleStats, StatsKey } from "./statsModel.ts";
 
 const block = blockFixture("sentinel_stats").payload;
@@ -159,18 +159,25 @@ describe("按窗口的表", () => {
 
 describe("基准表", () => {
   it("按周期取，样本数为 0 时三个数字是占位符", () => {
-    const lines = baselineTable(block, "30d");
+    const lines = baselineTable(block, "30d", "live");
     expect(lines.map((line) => line.label)).toEqual(["时点数", "上涨占比", "平均收益", "平均涨跌幅"]);
     expect(lines[0]!.cells.map((c) => c.text)).toEqual(["180", "180", "174", "162"]);
     expect(lines[1]!.cells[2]!.text).toBe("54%");
     const blank = { up_share_pct: null, avg_ret_pct: null, avg_abs_ret_pct: null };
     const none = { source: "live", period: "30d", n: 0, ...blank } as const;
     const empty = { ...block, baseline: block.windows_h.map((window_h) => ({ ...none, window_h })) };
-    expect(baselineTable(empty, "30d").map((line) => line.cells[0]!.text)).toEqual(["0", "—", "—", "—"]);
+    expect(baselineTable(empty, "30d", "live").map((line) => line.cells[0]!.text)).toEqual(["0", "—", "—", "—"]);
   });
 
-  it("块里另有回放那段历史的基准时，只取线上的，不混在一起", () => {
-    expect(new Set(block.baseline.filter((row) => row.period === "all").map((row) => row.source)).size).toBe(2);
-    expect(baselineTable(block, "all")[0]!.cells.map((c) => c.text)).toEqual(["378", "378", "372", "360"]);
+  it("线上与回放各取各的，不混在一起", () => {
+    const counts = (source: "live" | "replay") => baselineTable(block, "all", source)[0]!.cells.map((c) => c.text);
+    expect(counts("live")).toEqual(["378", "378", "372", "360"]);
+    expect(counts("replay")).toEqual(["4,386", "4,386", "4,380", "4,368"]);
+  });
+
+  it("没有回放样本的周期就没有回放基准，不拿线上的顶替", () => {
+    expect(hasBaseline(block, "all", "replay")).toBe(true);
+    expect(hasBaseline(block, "30d", "replay")).toBe(false);
+    expect(baselineTable(block, "30d", "replay")[0]!.cells.map((c) => c.text)).toEqual(["—", "—", "—", "—"]);
   });
 });

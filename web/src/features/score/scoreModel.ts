@@ -2,6 +2,7 @@ import type { Disclosure, FactorReason, FactorRow, ScoreBand, ScorePoint, ScoreV
 import { DASH, fmtDate, fmtInt, fmtPct, fmtRatio, toneOf } from "../../lib/format.ts";
 import type { Tone } from "../../lib/format.ts";
 import { ACCUMULATING, fmtBtc, fmtSigned } from "../../lib/formatMarket.ts";
+import { evidenceStatus } from "./evidenceModel.ts";
 import type { ChartBox } from "../terminal/chart.ts";
 import { VOL_TAG_TEXT } from "../terminal/range/rangeModel.ts";
 import { PHASE_LABEL } from "../terminal/wave/waveModel.ts";
@@ -45,12 +46,13 @@ export function spanText(fromMs: number, toMs: number): string {
 }
 
 /**
- * 版本与状态（规格 12.3）：「实验评分 · 先验等权 · 未经回测」，或写出训练区间与留出集结果。
+ * 版本与状态（规格 12.3）：「实验评分 · 先验等权 · 长历史检验不显著」，或写出训练区间与留出集结果。
+ * 定过权的版本不在这里写检验结论：那是样本内的数字，单拎出来像是证明，只在抽屉里连同说明一起给。
  * 影子版本的留出集数字不随块下发，`disclosure` 传 null，这一段就不写。
  */
 export function statusText(view: ScoreView, disclosure: Disclosure | null): string {
   const head = view.status === "calibrated" ? "回测定权" : "实验评分";
-  if (view.trained === null) return `${head} · 先验等权 · 未经回测`;
+  if (view.trained === null) return `${head} · 先验等权 · ${evidenceStatus(view.evidence)}`;
   const parts = [head, `训练区间 ${spanText(view.trained.from_ms, view.trained.to_ms)}`];
   if (disclosure !== null) {
     const { ic } = disclosure;
@@ -235,17 +237,35 @@ function segments(history: readonly ScorePoint[]): readonly (readonly ScorePoint
   }, []);
 }
 
-/** 横轴按时间，纵轴固定 −100…100（不随数据缩放，免得小波动看着像大波动）；没有点返回 null。 */
-export function historyChart(history: readonly ScorePoint[], box: ChartBox): HistoryChart | null {
-  const first = history[0];
+export interface TimeSpan {
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+/** 几条曲线合起来的首末时刻（各自按时间升序）；一个点都没有返回 null。 */
+export function spanOf(...lines: readonly (readonly ScorePoint[])[]): TimeSpan | null {
+  const ends = lines.flatMap((line) => [line[0], line[line.length - 1]]).flatMap((point) => (point === undefined ? [] : [point.ts_ms]));
+  return ends.length === 0 ? null : { fromMs: Math.min(...ends), toMs: Math.max(...ends) };
+}
+
+/**
+ * 横轴按时间，纵轴固定 −100…100（不随数据缩放，免得小波动看着像大波动）；没有点返回 null。
+ *
+ * @param span 横轴的首末时刻；两条曲线画在同一张图上时传合起来的，默认是这条曲线自己的。
+ */
+export function historyChart(
+  history: readonly ScorePoint[],
+  box: ChartBox,
+  span: TimeSpan | null = spanOf(history),
+): HistoryChart | null {
   const latest = history[history.length - 1];
-  if (first === undefined || latest === undefined) return null;
-  const span = latest.ts_ms - first.ts_ms;
+  if (latest === undefined || span === null) return null;
+  const length = span.toMs - span.fromMs;
   const innerW = box.width - box.padX * 2;
   const innerH = box.height - box.padY * 2;
   const yOf = (score: number): number => round(box.padY + ((SCORE_MAX - score) / (2 * SCORE_MAX)) * innerH);
   const place = (point: ScorePoint): ChartPoint => ({
-    x: round(box.padX + (span === 0 ? 1 : (point.ts_ms - first.ts_ms) / span) * innerW),
+    x: round(box.padX + (length === 0 ? 1 : (point.ts_ms - span.fromMs) / length) * innerW),
     y: yOf(point.score),
   });
   const parts = segments(history).map((part) => part.map(place));

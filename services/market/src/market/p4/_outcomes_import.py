@@ -8,6 +8,12 @@
 
 「现在」取导出区间的终点：窗口还没走完的事件不算；同一份输入导入两次，结果逐条相同。
 先全部算完再动库，在一个事务里用这一批整份替换上一批——新旧规则版本的样本不混放，写到一半失败时旧的还在。
+
+**留出集的封条**：开发区终点（`dev_end_ms`，2025-07-31）之后的历史一次都不许看，而页面上的统计人人看得到。
+所以汇总里没有这个标记的旧文件、或内容越过了终点的文件，整份拒收，不是挑出能用的收下；没越过的，也只收
+触发 + 窗口不晚于终点的样本，收益算到留出集里去的同样不收。
+
+**基准**：同一段历史、同一份 K 线，把全部正式格也算一遍，先于样本存好（见 `outcomes_replay`）。
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ import argparse
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -24,6 +31,7 @@ from common.logging import get_logger
 from market.config import Settings
 from market.p4._exchange_io import ExchangeFileError, load_export, read_checked
 from market.p4.outcomes_baseline import MARKET, VENUE
+from market.p4.outcomes_replay import measure, save_replay_baseline
 from market.p4.storage import P4Store, open_p4_store
 from market.storage.repo import open_repo
 from quant.exchange import (
@@ -43,12 +51,13 @@ from quant.outcomes import (
     fill,
     load_outcome_rules,
 )
-from quant.series import Bar
+from quant.series import HOUR_MS, Bar
 
 __all__ = ["ReplayImport", "import_outcomes", "run_outcomes_import_command"]
 
 _log = get_logger(__name__)
 _TF: Final = "15m"
+_MS_PER_S: Final = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +68,7 @@ class ReplayImport:
         events / excluded: 文件里的事件数 / 其中按类别不统计的。
         rows: 写入的（事件，窗口）行数。
         replaced: 被这一批替换掉的旧行数。
-        skipped: 没有回填的（事件，窗口）数，按原因。
+        skipped: 没有回填的（事件，窗口）数，按原因；`past_dev_end` 是窗口越过开发区终点的。
     """
 
     events: int
@@ -93,6 +102,31 @@ def _read_events(path: Path, symbol: str) -> tuple[ReplaySummary, tuple[OutcomeE
     return summary, events
 
 
+def _sealed_end(name: str, summary: ReplaySummary, events: Sequence[OutcomeEvent]) -> int:
+    """开发区终点；没有登记、或内容越过了它就拒收。
+
+    Raises:
+        ExchangeFileError: 见模块说明「留出集的封条」。
+    """
+    end_ms = summary.dev_end_ms
+    if end_ms is None:
+        raise ExchangeFileError(
+            f"{name} 的汇总里没有开发区终点（dev_end_ms），看不出是否混进了留出集；"
+            "请重新导出并回放：research export bars → market.p4 long-replay"
+        )
+    late = sum(event.ts_ms > end_ms for event in events)
+    if summary.past_dev_end or late:
+        raise ExchangeFileError(
+            f"{name} 越过了开发区终点 {_day(end_ms)}（回放到 {_day(summary.to_ms)}，"
+            f"其后的事件 {late} 条），整份拒收；请把导出截止到开发区终点再回放"
+        )
+    return end_ms
+
+
+def _day(ts_ms: int) -> str:
+    return datetime.fromtimestamp(ts_ms / _MS_PER_S, UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def _is_label_series(entry: SeriesFile) -> bool:
     return (entry.venue, entry.market, entry.tf) == (VENUE, MARKET, _TF)
 
@@ -112,13 +146,21 @@ def _read_bars(directory: Path, summary: ReplaySummary) -> tuple[Manifest, tuple
 
 
 def _filled(
-    events: Sequence[OutcomeEvent], bars: Sequence[Bar], now_ms: int, rules: OutcomeRules
-) -> tuple[list[tuple[OutcomeEvent, Outcome]], Counter[str]]:
-    """逐（事件，窗口）回填；回放事件没有 1 分钟条可补触发价，缺价格就是算不出。"""
+    events: Sequence[OutcomeEvent], bars: Sequence[Bar], now_ms: int, end_ms: int,
+    rules: OutcomeRules,
+) -> tuple[list[tuple[OutcomeEvent, Outcome]], Counter[str]]:  # fmt: skip
+    """逐（事件，窗口）回填；回放事件没有 1 分钟条可补触发价，缺价格就是算不出。
+
+    Args:
+        end_ms: 开发区终点；窗口越过它的不算，记作 `past_dev_end`。
+    """
     items: list[tuple[OutcomeEvent, Outcome]] = []
     skipped: Counter[str] = Counter()
     for event in events:
         for window_h in rules.windows_h:
+            if event.ts_ms + window_h * HOUR_MS > end_ms:
+                skipped["past_dev_end"] += 1
+                continue
             got = fill(event, window_h, bars, now_ms, rules, first_open_after=None)
             if got.outcome is not None:
                 items.append((event, got.outcome))
@@ -128,21 +170,25 @@ def _filled(
 
 
 def import_outcomes(
-    store: P4Store, rules: OutcomeRules, events_file: Path, bars_dir: Path
+    store: P4Store, rules: OutcomeRules, events_file: Path, bars_dir: Path, *, now_ms: int
 ) -> ReplayImport:
     """核对、回填并整份替换库里的回放样本。
 
     Raises:
-        ExchangeFileError: 文件不完整、不是同一份导出、标的不符，或一个窗口都没算出来。
-            以上都发生在写库之前。
+        ExchangeFileError: 文件不完整、不是同一份导出、标的不符、越过开发区终点，
+            或一个窗口都没算出来。以上都发生在写库之前。
         StorageError: 写库失败，旧样本原样保留；重跑即可。
     """
     summary, events = _read_events(events_file, store.symbol)
+    end_ms = _sealed_end(events_file.name, summary, events)
     manifest, bars = _read_bars(bars_dir, summary)
     wanted = [event for event in events if event.cat not in rules.exclude_cats]
-    items, skipped = _filled(wanted, bars, manifest.to_ms, rules)
+    items, skipped = _filled(wanted, bars, manifest.to_ms, end_ms, rules)
     if not items:
         raise ExchangeFileError(f"{events_file.name} 里没有一个窗口能回填: {dict(skipped)}")
+    span = (min(event.ts_ms for event, _ in items), min(end_ms, manifest.to_ms))
+    baseline = measure(bars, span, rules, summary.data_hash)
+    save_replay_baseline(store, [outcome for _, outcome in items], baseline, now_ms)
     replaced, rows = store.replace_replay_outcomes(items)
     found = ReplayImport(
         events=len(events), excluded=len(events) - len(wanted), rows=rows, replaced=replaced,
@@ -151,8 +197,9 @@ def import_outcomes(
     _log.info(
         "replay_outcomes_imported", file=events_file.name, data_hash=summary.data_hash,
         rule_versions=summary.rule_versions, outcomes_version=rules.rule_version,
-        from_ms=summary.from_ms, to_ms=summary.to_ms, events=found.events,
+        from_ms=summary.from_ms, to_ms=summary.to_ms, dev_end_ms=end_ms, events=found.events,
         excluded=found.excluded, rows=found.rows, replaced=found.replaced, skipped=found.skipped,
+        baseline_n={f"{h}h": sums.n for h, sums in baseline.windows.items()},
     )  # fmt: skip
     return found
 
@@ -164,6 +211,6 @@ def run_outcomes_import_command(settings: Settings, clock: Clock, args: argparse
     repo = open_repo(settings.db_url)
     try:
         store = open_p4_store(repo, settings.symbol, clock.now_ms())
-        import_outcomes(store, rules, args.events, args.bars)
+        import_outcomes(store, rules, args.events, args.bars, now_ms=clock.now_ms())
     finally:
         repo.close()

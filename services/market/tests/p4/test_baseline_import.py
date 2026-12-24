@@ -31,7 +31,8 @@ from quant.series import official_grid
 
 from . import test_panel_job as panel
 from .helpers import DAY, HOUR, SYMBOL, T0
-from .scorer_rig import FACTORS, logged
+from .scorer_rig import PANEL as FACTORS
+from .scorer_rig import logged
 
 VERSION = FACTORS.factor_set_version
 SPECS = FACTORS.by_id()

@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-import { expectNoSideScroll, scoreCard } from "./p4Page.ts";
+import { expectInside, expectNoSideScroll, scoreCard } from "./p4Page.ts";
 import { p4BaseUrl, publishP4, startP4Stack } from "./p4Stack.ts";
 import { FIXTURES_DIR } from "./stack.ts";
 import type { Stack } from "./stack.ts";
@@ -68,13 +68,14 @@ test("P4 的块一推来页面就显示：评分卡与口径、四个疑似拐�
 
   // 事件流通知后自动拉取，不用刷新页面。
   await expect(scoreCard(page)).toContainText("+38");
-  await expect(scoreCard(page)).toContainText("实验评分 · 先验等权 · 未经回测");
+  await expect(scoreCard(page)).toContainText("实验评分 · 先验等权 · 长历史检验不显著");
   await scoreCard(page).getByRole("button", { name: "口径与局限" }).click();
   const drawer = page.getByRole("dialog", { name: "综合评分：口径与局限" });
   for (const note of SCORE.payload.disclosure.notes) await expect(drawer).toContainText(note);
-  // 计分的与只观察的各一张表，都有一行表头。
-  await expect(drawer.getByRole("table")).toHaveCount(2);
-  await expect(drawer.getByRole("table").getByRole("row")).toHaveCount(SCORE.payload.factors.length + 2);
+  // 计分的与只观察的各一张因子表，都有一行表头；再加一张线上与影子的对照。
+  await expect(drawer.getByRole("table")).toHaveCount(3);
+  await expect(drawer.getByRole("table", { name: /计分/ }).getByRole("row")).toHaveCount(SCORE.payload.factors.length + 2);
+  await expect(drawer.getByRole("table", { name: "线上与影子对照" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("score-drawer.png") });
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
@@ -129,6 +130,23 @@ test("窄屏（375px）：评分卡、疑似拐点与两个抽屉都不撑出横
   await expect(page.getByRole("dialog", { name: "综合评分：口径与局限" })).toBeVisible();
   await expectNoSideScroll(page);
   await page.screenshot({ path: testInfo.outputPath("score-drawer-375.png") });
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: NARROW_VIEWPORT.height });
+    await expectNoSideScroll(page);
+    await expectInside(page.getByRole("dialog", { name: "综合评分：口径与局限" }).locator(".scorecard"), width);
+  }
+  await page.keyboard.press("Escape");
+
+  // 体检抽屉切到「全部」时有四张表：线上、回放、两份基准，也不能撑宽。
+  await card(page, "哨兵").getByRole("button", { name: /近 30 日 n=12 · 样本不足/ }).first().click();
+  const stats = page.getByRole("dialog", { name: "哨兵体检" });
+  await stats.getByText("全部", { exact: true }).click();
+  await expect(stats.getByRole("table", { name: "回放同期基准" })).toBeVisible();
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: NARROW_VIEWPORT.height });
+    await expectNoSideScroll(page);
+    await expectInside(stats.locator(".shealth"), width);
+  }
   await page.keyboard.press("Escape");
   await logout(page);
 });

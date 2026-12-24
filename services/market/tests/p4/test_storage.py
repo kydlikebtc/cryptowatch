@@ -139,7 +139,7 @@ def factor(
 def test_factor_values_round_trip_and_rerun_is_idempotent(store: P4Store) -> None:
     row = [factor(T0), factor(T0, None, fid="P_y")]
     assert store.upsert_factor_values(row, "live") == 2
-    assert store.upsert_factor_values(row, "live") == 2
+    assert store.upsert_factor_values(row, "live") == 0
     assert store.factor_row(T0) == tuple(row)
     assert store.factor_row(T0 + HOUR) == ()
     assert store.latest_factor_ts() == T0
@@ -151,6 +151,15 @@ def test_a_factor_row_is_sorted_no_matter_the_order_it_was_written_in(store: P4S
     store.upsert_factor_values(mixed, "live")
     found = [(value.factor_id, value.version) for value in store.factor_row(T0)]
     assert found == [("F_x", 1), ("F_x", 2), ("P_y", 1)]
+
+
+def test_a_live_cell_is_never_rewritten_not_even_by_a_live_one(store: P4Store) -> None:
+    """因子集换版后同一格要补新因子：新的写得进去，已经落库的逐值不变，缺值的格也算落过库。"""
+    before = [factor(T0, 1.0), factor(T0, None, fid="P_y")]
+    store.upsert_factor_values(before, "live")
+    again = [factor(T0, 9.0), factor(T0, 2.0, fid="P_y"), factor(T0, 3.0, fid="P_z")]
+    assert store.upsert_factor_values(again, "live") == 1
+    assert store.factor_row(T0) == (*before, factor(T0, 3.0, fid="P_z"))
 
 
 def test_seed_never_overwrites_a_live_cell(store: P4Store) -> None:

@@ -86,8 +86,9 @@ class PanelRepo:
     def upsert_factor_values(self, values: Sequence[FactorValue], origin: Origin) -> int:
         """写入面板单元，返回实际写入（新增或改写）的行数。
 
-        线上值优先：`origin="live"` 覆盖同一格的任何旧值（同样的输入重算结果相同，所以幂等）；
-        `seed` / `replay` 只填空格或改写同样不是 live 的行，绝不覆盖线上算过的格。
+        线上算过的格谁也不改写，包括线上自己：因子集换版时一格要补上新因子，已经用来打过分的那些
+        取值必须原样留着（事后重算可能用到修订过的 K 线、多出来的基线样本，逐值未必相同）。
+        `seed` / `replay` 的旧值可以被改写，`live` 覆盖它们。
 
         Raises:
             ValueError: `official` 与 `ts_ms` 对不上。
@@ -102,7 +103,7 @@ class PanelRepo:
         stmt = insert.on_conflict_do_update(
             index_elements=[c.name for c in _F.primary_key],
             set_={c.name: insert.excluded[c.name] for c in _F.columns if not c.primary_key},
-            where=None if origin == _LIVE else _F.c.origin != _LIVE,
+            where=_F.c.origin != _LIVE,
         )
 
         def run(conn: Connection) -> int:

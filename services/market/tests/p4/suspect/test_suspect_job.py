@@ -15,6 +15,7 @@ from market.config import Settings
 from market.p4.api import NOTHING, P4Job
 from market.p4.hooks import _checked
 from market.p4.owed_slots import OWED_KEY
+from market.p4.panel_job import PANEL_FACTOR_SET
 from market.p4.storage import P4Store, open_p4_store
 from market.p4.suspect_book import open_book
 from market.p4.suspect_job import SuspectJob, build_job
@@ -22,7 +23,7 @@ from market.p4.suspect_rules import SUSPECT_FILE, load_config
 from market.p4.suspect_state import STATE_KEY, SuspectState
 from market.p4.suspect_truth import PIVOTS_KEY, Truth, read_truth
 from market.storage.repo import open_repo
-from quant.factors.spec import DEFAULT_FACTORS_FILE
+from quant.factors.spec import factors_filename
 from quant.pivots.models import DEFAULT_PIVOTS_FILE, load_pivot_rules
 from quant.pivots.truth import PivotRow
 from quant.rules import RulesError, read_rules
@@ -55,9 +56,9 @@ def rules_dir(path: Path, **pivots: object) -> Path:
     """一份外部规则目录；`pivots` 覆盖疑似拐点规则的顶层字段。"""
     task = resources.files("market.p4").joinpath("rules", SUSPECT_FILE)
     (path / SUSPECT_FILE).write_text(task.read_text("utf-8"), "utf-8")
-    factors = resources.files("quant.rules").joinpath(DEFAULT_FACTORS_FILE)
-    with resources.as_file(factors) as source:
-        shutil.copy(source, path / DEFAULT_FACTORS_FILE)
+    name = factors_filename(PANEL_FACTOR_SET)
+    with resources.as_file(resources.files("quant.rules").joinpath(name)) as source:
+        shutil.copy(source, path / name)
     data = {**read_rules(DEFAULT_PIVOTS_FILE), **pivots}
     (path / DEFAULT_PIVOTS_FILE).write_text(json.dumps(data, ensure_ascii=False), "utf-8")
     return path

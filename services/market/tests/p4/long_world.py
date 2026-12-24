@@ -133,8 +133,13 @@ def _entry(directory: Path, name: str, lines: Sequence[str], stamps: Sequence[in
     )  # fmt: skip
 
 
-def write_export(directory: Path, world: World, *, until_ms: int | None = None) -> Manifest:
-    """按研究库导出的样子写一个目录：币安 15m + 1h，其余场所只有 1h。"""
+def write_export(
+    directory: Path, world: World, *, until_ms: int | None = None, dev_end_ms: int | None = None
+) -> Manifest:
+    """按研究库导出的样子写一个目录：币安 15m + 1h，其余场所只有 1h。
+
+    `dev_end_ms` 是登记的开发区终点；不给就是带标记之前的旧导出。
+    """
     directory.mkdir(parents=True, exist_ok=True)
     end_ms = until_ms or world.end_ms
     entries = []
@@ -161,7 +166,8 @@ def write_export(directory: Path, world: World, *, until_ms: int | None = None) 
         )  # fmt: skip
     manifest = Manifest(
         format=EXCHANGE_FORMAT, symbol=SYMBOL, from_ms=world.first_ms - 1, to_ms=end_ms,
-        data_hash=data_hash(entries), created_ms=T0, series=tuple(entries),
+        data_hash=data_hash(entries), created_ms=T0, series=tuple(entries), dev_end_ms=dev_end_ms,
+        past_dev_end=None if dev_end_ms is None else end_ms > dev_end_ms,
     )  # fmt: skip
     (directory / MANIFEST_FILE).write_text(dump_manifest(manifest), encoding="utf-8")
     return manifest

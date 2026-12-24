@@ -24,7 +24,7 @@ describe("终端页 · 评分卡", () => {
       expect(services.blockStore.getState()[name].status, name).toBe("ready");
     }
     expect(scoreCard()).toHaveTextContent("+38 偏多");
-    expect(scoreCard()).toHaveTextContent("实验评分 · 先验等权 · 未经回测");
+    expect(scoreCard()).toHaveTextContent("实验评分 · 先验等权 · 长历史检验不显著");
     expect(within(kpiStrip()).queryByRole("group", { name: "Scorer 综合评分" })).not.toBeInTheDocument();
   });
 

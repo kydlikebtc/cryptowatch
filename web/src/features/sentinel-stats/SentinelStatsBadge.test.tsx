@@ -129,6 +129,25 @@ describe("哨兵体检抽屉", () => {
     expect(within(dialog).getByRole("table", { name: "同期基准" })).toHaveTextContent("378");
   });
 
+  it("回放有自己那段历史的基准：单独一张表，只在有回放样本的周期出现", async () => {
+    const { dialog, user } = await openDrawer(BREAKOUT);
+    expect(within(dialog).queryByRole("table", { name: "回放同期基准" })).toBeNull();
+    await user.click(within(dialog).getByRole("radio", { name: "全部" }));
+    expect(within(dialog).getByRole("table", { name: "回放同期基准" })).toHaveTextContent("4,386");
+    expect(within(dialog).getByRole("table", { name: "同期基准" })).not.toHaveTextContent("4,386");
+    const replay = within(dialog).getByRole("region", { name: "回放" });
+    expect(within(replay).getByRole("row", { name: /相对同期基准/ })).toHaveTextContent(/[+−]\d/);
+    expect(dialog).toHaveTextContent("线上与回放各减自己那段历史的");
+  });
+
+  it("没有回放基准的快照：抽屉只有线上那张基准表", async () => {
+    const baseline = envelope.payload.baseline.filter((row) => row.source === "live");
+    const { dialog, user } = await openDrawer(BREAKOUT, { services: withPayload({ baseline }) });
+    await user.click(within(dialog).getByRole("radio", { name: "全部" }));
+    expect(within(dialog).getByRole("table", { name: "同期基准" })).toHaveTextContent("378");
+    expect(within(dialog).queryByRole("table", { name: "回放同期基准" })).toBeNull();
+  });
+
   it("表头是四个窗口；无方向的规则说明不算胜率", async () => {
     const { dialog } = await openDrawer(PHASE);
     const table = within(within(dialog).getByRole("region", { name: "线上" })).getByRole("table");

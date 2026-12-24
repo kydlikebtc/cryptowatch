@@ -21,7 +21,8 @@ from market.rules.structure_model import StructureRules
 from market.runtime.testing import ManualClock
 from market.storage.repo import MarketRepo
 
-from .helpers import MIN, T0, FakeJob, FakeSource
+from .chain_rig import hourly, write_chain_db
+from .helpers import HOUR, MIN, T0, FakeJob, FakeSource
 
 NAMES = ["panel", "scorer", "suspect", "outcomes", "macro"]
 
@@ -140,3 +141,25 @@ def test_every_disabled_part_leaves_an_error_in_the_log(
         assert build_p4_runtime(inputs) is None
     assert "p4_part_disabled" in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+# ---------------------------------------------------------------- 链上库只读接入
+def test_the_chain_database_is_only_read_when_it_is_configured(
+    inputs: P4Inputs, tmp_path: Path
+) -> None:
+    path = write_chain_db(tmp_path / "chain.db", hourly([T0 - HOUR]))
+    plain = build_p4_runtime(inputs)
+    linked = build_p4_runtime(with_settings(inputs, chain_db_url=f"sqlite:///{path}"))
+    assert plain is not None
+    assert linked is not None
+    metric = "hl.magnet_bias"
+    assert plain._make_deps(T0).reader.points(metric, 0, T0) == ()
+    (point,) = linked._make_deps(T0).reader.points(metric, 0, T0)
+    assert (point.ts_ms, point.value) == (T0 - HOUR, 0.25)
+
+
+@pytest.mark.parametrize("url", ["sqlite:////nowhere/chain.db", "postgresql://db/chain", "乱写的"])
+def test_a_wrong_chain_database_url_does_not_stop_p4(url: str, inputs: P4Inputs) -> None:
+    runtime = build_p4_runtime(with_settings(inputs, chain_db_url=url))
+    assert runtime is not None
+    assert runtime._make_deps(T0).reader.points("hl.magnet_bias", 0, T0) == ()

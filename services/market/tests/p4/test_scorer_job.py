@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -10,11 +11,14 @@ import pytest
 
 from market.config import Settings
 from market.p4 import scorer_job
+from market.p4.score_rules import load_bound
+from market.p4.score_track import ScoreTrack
 from market.p4.scorer_job import build_job, rescore
 from market.p4.storage import P4Store, ScoreRecord
 from market.storage import StorageError
 from market.storage.repo import MarketRepo
-from quant.rules import RulesError
+from quant.factors.spec import FactorSet
+from quant.rules import RulesError, read_rules
 from quant.scorer.model import load_scorer
 from quant.scorer.score import score_row
 from quant.series import OFFICIAL_STEP_MS, official_grid
@@ -26,10 +30,12 @@ from .scorer_rig import (
     LIVE,
     NINE,
     NOON,
+    PANEL,
     SETTLE,
     TRAINED,
     ScorerRig,
     bullish,
+    forget_panel,
     logged,
     put_panel,
     trained_rules,
@@ -208,6 +214,7 @@ def test_a_different_recompute_is_reported_and_ignored(
     rig.block(EIGHT + SETTLE)
     before = rig.stored()
     rig.restart()
+    forget_panel(rig.store, EIGHT)
     put_panel(rig.store, EIGHT, bullish(0.5))
     with caplog.at_level("ERROR", logger=LOGGER):
         rig.block(EIGHT + 30 * MIN)
@@ -236,7 +243,9 @@ def test_the_shadow_changes_nothing_but_its_own_section(rig: ScorerRig, tmp_path
     rig.restart(p4_rules_dir=write_rules(tmp_path, trained_rules()), scorer_shadow=TRAINED)
     paired = rig.block(EIGHT + SETTLE + MIN)
     assert paired.shadow is not None
-    assert paired.model_copy(update={"shadow": None, "disclosure": alone.disclosure}) == alone
+    assert paired.shadow_track is not None
+    without = {"shadow": None, "shadow_track": None, "disclosure": alone.disclosure}
+    assert paired.model_copy(update=without) == alone
     extra = set(paired.disclosure.notes) - set(alone.disclosure.notes)
     assert extra == {LIVE.rules.notes.shadow}
 
@@ -286,6 +295,201 @@ def test_the_live_rules_must_load(rig: ScorerRig) -> None:
         build_job(rig.settings.model_copy(update={"scorer_live": "scorer_v404"}), rig.store)
 
 
+# ---------------------------------------------------------------- 各用各的因子集
+def test_the_live_version_keeps_its_factor_set_while_the_table_shows_the_panel_one(
+    rig: ScorerRig,
+) -> None:
+    put_panel(rig.store, EIGHT, bullish())
+    block = rig.block(EIGHT + SETTLE)
+    assert block.factor_set_version == PANEL.factor_set_version != FACTORS.factor_set_version
+    assert (block.live.config_hash, block.live.score) == ("05991043542c", 100)
+    extra = {row.id: row for row in block.factors if row.id not in FACTORS.ids}
+    assert set(extra) == set(PANEL.ids) - set(FACTORS.ids)
+    assert {(row.layer, row.weight, row.points) for row in extra.values()} == {("watch", 0, None)}
+
+
+@pytest.mark.parametrize("version", ["scorer_v0_2", "scorer_v1_0"])
+def test_a_shadow_bound_to_the_newer_factor_set_runs_beside_the_live_one(
+    rig: ScorerRig, version: str
+) -> None:
+    rig.restart(scorer_shadow=version)
+    put_panel(rig.store, EIGHT, {**bullish(), "F_cvd_px_gap": 1.0, "V_atr_pct_4h": 1.0})
+    block = rig.block(EIGHT + SETTLE)
+    assert block.shadow is not None
+    assert (block.live.score, block.shadow.scorer_version) == (100, version)
+    if version == "scorer_v0_2":  # 同权重、只换绑因子集：分数必须一样
+        assert block.shadow.score == block.live.score
+    assert {(r.scorer_version, r.role) for r in rig.stored()} == {
+        ("scorer_v0_1", "live"), (version, "shadow"),
+    }  # fmt: skip
+    assert block.shadow_track is not None
+    assert [row.scorer_version for row in block.shadow_track.rows] == ["scorer_v0_1", version]
+    assert (block.shadow_track.since_ms, block.shadow_track.days) == (EIGHT, 0)
+
+
+def test_until_the_new_factors_arrive_the_table_shows_the_old_set(rig: ScorerRig) -> None:
+    """刚换因子集：线上分数不等新因子，先出块；新因子补齐后再出一次，分数不变。"""
+    for ts_ms in (EIGHT, NINE):
+        put_panel(rig.store, ts_ms, bullish(), FACTORS)
+    first = rig.block(NINE + SETTLE)
+    assert first.factor_set_version == FACTORS.factor_set_version
+    assert first.preview is not None
+    assert rig.run(NINE + SETTLE + MIN) is None  # 没有新东西，不重复出
+    put_panel(rig.store, EIGHT, bullish(-1.0))  # 已经落库的不会被改写，只补上缺的
+    second = rig.block(NINE + SETTLE + 2 * MIN)
+    assert second.factor_set_version == PANEL.factor_set_version
+    assert (second.live, second.history) == (first.live, first.history)
+    put_panel(rig.store, NINE, bullish(-1.0))
+    rig.run(NINE + SETTLE + 3 * MIN)
+    assert len(rig.stored()) == 1
+
+
+def test_a_shadow_scores_the_slot_stored_before_the_switch(rig: ScorerRig) -> None:
+    """换版那一刻的正式格只有旧因子：影子的规则不给新因子权重，照样算得出。"""
+    put_panel(rig.store, EIGHT, bullish(), FACTORS)
+    rig.restart(scorer_shadow="scorer_v0_2")
+    block = rig.block(EIGHT + SETTLE)
+    assert block.shadow is not None
+    assert block.shadow.score == 100
+
+
+def test_the_factor_behind_the_crowding_hint_is_needed_even_without_a_weight(
+    rig: ScorerRig,
+) -> None:
+    """scorer_v1_0 不给资金费率权重，拥挤提示却要看它：缺了不能当作「不拥挤」照样打分。"""
+    bound = load_bound("scorer_v1_0")
+    hint = bound.scorer.rules.conflict.factor
+    assert hint not in {w.factor for w in bound.scorer.rules.weights if w.weight > 0}
+    put_panel(rig.store, EIGHT, {hint: 1.0})
+    found = rig.store.factor_row(EIGHT)
+    row = bound.scoring_row(rig.store.symbol, EIGHT, found)
+    assert row is not None
+    assert row.get(hint) is not None
+    without = tuple(value for value in found if value.factor_id != hint)
+    assert bound.scoring_row(rig.store.symbol, EIGHT, without) is None
+
+
+def test_a_shadow_whose_factors_are_missing_waits_without_an_error(
+    rig: ScorerRig, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    weights = [
+        {**item, "factor": "P_ls_acct"} if item["factor"] == "F_zspot_4h" else item
+        for item in trained_rules()["weights"]
+    ]
+    rules = trained_rules(factor_set_version="factors-v2", weights=weights)
+    rig.restart(p4_rules_dir=write_rules(tmp_path, rules), scorer_shadow=TRAINED)
+    put_panel(rig.store, EIGHT, bullish(), FACTORS)
+    with caplog.at_level("INFO", logger=LOGGER):
+        block = rig.block(EIGHT + SETTLE)
+    assert (block.live.score, block.shadow, block.shadow_track) == (100, None, None)
+    assert logged(caplog, "scorer_shadow_waiting")["scorer_version"] == TRAINED
+
+
+def _changed_panel(folder: Path, **changes: Any) -> Path:
+    """面板的因子集里把 `F_zspot_24h` 改掉几个字段。"""
+    data = read_rules("factors_v2.json")
+    factors = [{**f, **changes} if f["id"] == "F_zspot_24h" else f for f in data["factors"]]
+    (folder / "factors_v2.json").write_text(json.dumps({**data, "factors": factors}), "utf-8")
+    return folder
+
+
+@pytest.mark.parametrize("changes", [{"version": 9}, {"fn": "cvd_z_other"}, {"enabled": False}])
+def test_a_live_version_the_panel_cannot_feed_is_refused_at_start(
+    rig: ScorerRig, tmp_path: Path, changes: dict[str, Any]
+) -> None:
+    """同名因子换了版本或算法：分数会悄悄变掉，所以启动就报错。"""
+    folder = _changed_panel(write_rules(tmp_path), **changes)
+    with pytest.raises(RulesError, match="F_zspot_24h"):
+        build_job(rig.settings.model_copy(update={"p4_rules_dir": folder}), rig.store)
+
+
+def test_a_changed_label_or_grade_does_not_matter(rig: ScorerRig, tmp_path: Path) -> None:
+    folder = _changed_panel(write_rules(tmp_path), label="改了名字", note="说明也改了")
+    rig.restart(p4_rules_dir=folder)
+    put_panel(rig.store, EIGHT, bullish())
+    assert rig.block(EIGHT + SETTLE).live.score == 100
+
+
+# ---------------------------------------------------------------- 检验结论与影子对照
+def test_factor_rows_carry_their_own_evidence_or_none(rig: ScorerRig) -> None:
+    put_panel(rig.store, EIGHT, bullish())
+    rows = {row.id: row for row in rig.block(EIGHT + SETTLE).factors}
+    opposite = rows["F_zspot_24h"].evidence
+    assert opposite is not None
+    assert opposite.verdict == "opposite"
+    assert rows["S_wave_phase"].evidence is None
+    folds = {w.folds for row in rows.values() if row.evidence for w in row.evidence.windows}
+    assert len(folds) > 1  # 折数不恒为 18，照文件给
+
+
+def test_without_the_evidence_file_the_scores_go_out_all_the_same(
+    rig: ScorerRig, tmp_path: Path
+) -> None:
+    put_panel(rig.store, EIGHT, bullish())
+    with_file = rig.block(EIGHT + SETTLE)
+    folder = write_rules(tmp_path)
+    (folder / "evidence_v1.json").unlink()
+    rig.restart(p4_rules_dir=folder)
+    block = rig.block(EIGHT + SETTLE + MIN)
+    assert (block.live.score, block.live.evidence) == (with_file.live.score, None)
+    assert {row.evidence for row in block.factors} == {None}
+    assert "没有读到这一版在长历史上的检验结论。" in block.disclosure.notes
+
+
+def test_no_shadow_means_no_track(rig: ScorerRig) -> None:
+    put_panel(rig.store, EIGHT, bullish())
+    block = rig.block(EIGHT + SETTLE)
+    assert (block.shadow, block.shadow_track, block.replayed) == (None, None, ())
+
+
+def test_a_track_that_fails_only_loses_itself(
+    both: ScorerRig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(*_: Any, **__: Any) -> Any:
+        raise StorageError("收益读不出来")
+
+    monkeypatch.setattr(ScoreTrack, "build", broken)
+    put_panel(both.store, EIGHT, bullish())
+    with caplog.at_level("ERROR", logger=LOGGER):
+        block = both.block(EIGHT + SETTLE)
+    assert block.shadow is not None
+    assert (block.live.score, block.shadow_track) == (100, None)
+    assert logged(caplog, "score_track_failed")["scorer_version"] == TRAINED
+
+
+def test_the_track_counts_what_both_versions_stored(both: ScorerRig) -> None:
+    trained = load_scorer(TRAINED, FACTORS, rules_dir=both.settings.p4_rules_dir)
+    both.past([20] * 12, EIGHT)
+    changes = {"role": "shadow", "scorer_version": TRAINED, "config_hash": trained.config_hash}
+    both.past([20] * 6, EIGHT, **changes)
+    both.past([20], EIGHT - 9 * DAY, **{**changes, "config_hash": "0" * 12})  # 另一份配置不算
+    put_panel(both.store, EIGHT, bullish())
+    track = both.block(EIGHT + SETTLE).shadow_track
+    assert track is not None
+    assert (track.since_ms, track.days, track.days_need) == (EIGHT - DAY, 1, 60)
+    assert [row.slots for row in track.rows] == [7, 7]
+    assert [row.filled_24h for row in track.rows] == [0, 0]  # 库里没有 K 线：只给个数
+
+
+# ---------------------------------------------------------------- 事后补算的点
+def test_replayed_points_are_kept_apart_from_what_was_published(rig: ScorerRig) -> None:
+    """补算的只填当时没有记录的格；当时记着「数据不足」的格也算有记录。"""
+    rig.past([10, None], EIGHT)
+    replay = {"source": "replay", "role": "shadow"}
+    rig.past([1, 2, 3, 4], EIGHT, **replay)
+    rig.past([9], EIGHT - 31 * DAY, **replay)
+    rig.past([8], EIGHT - 2 * DAY, config_hash="0" * 12, **replay)
+    put_panel(rig.store, EIGHT, bullish())
+    block = rig.block(EIGHT + SETTLE)
+    step = OFFICIAL_STEP_MS
+    assert [(p.ts_ms, p.score) for p in block.replayed] == [
+        (EIGHT - 4 * step, 1), (EIGHT - 3 * step, 2),
+    ]  # fmt: skip
+    assert [point.score for point in block.history] == [10, 100]
+    assert block.range_30d is not None
+    assert block.range_30d.min == 10  # 区间只看当时发布过的
+
+
 # ---------------------------------------------------------------- 历史与区间
 def test_history_is_thirty_days_of_the_live_version_without_nulls(rig: ScorerRig) -> None:
     rig.past([7] * 200, EIGHT)  # 33 天多
@@ -329,7 +533,7 @@ def test_every_factor_is_listed_in_order_with_its_own_reason(rig: ScorerRig) -> 
     readings = {**bullish(), "F_zspot_24h": None, "V_rv_ratio": 0.4}
     put_panel(rig.store, EIGHT, readings)
     block = rig.block(EIGHT + SETTLE)
-    assert [row.id for row in block.factors] == [spec.id for spec in FACTORS.factors]
+    assert [row.id for row in block.factors] == [spec.id for spec in PANEL.factors]
     rows = {row.id: row for row in block.factors}
     missing = rows["F_zspot_24h"]
     assert (missing.reason, missing.points, missing.weight) == ("no_data", None, 10)
@@ -364,13 +568,22 @@ def test_crowding_is_flagged_without_changing_the_score(rig: ScorerRig) -> None:
 
 
 # ---------------------------------------------------------------- 披露
-def test_the_prior_version_discloses_that_nothing_was_tested(rig: ScorerRig) -> None:
+def test_the_prior_version_discloses_what_the_long_history_said(rig: ScorerRig) -> None:
+    """权重不是回测定的，但已经用长历史检验过：两件事都要说，「没有经过回测」不再出现。"""
     put_panel(rig.store, EIGHT, bullish())
-    found = rig.block(EIGHT + SETTLE).disclosure
+    block = rig.block(EIGHT + SETTLE)
+    found = block.disclosure
     assert (found.sample, found.ic, found.hypotheses_tested) == (None, None, None)
     assert not found.holdout_checked
     notes = LIVE.rules.notes
-    assert found.notes == (*notes.base, notes.proxy, notes.unlicensed)
+    assert found.notes[2:] == (notes.proxy, notes.unlicensed)
+    assert "权重与方向是预设的，不是由回测定的" in found.notes[0]
+    assert "和一直给 0 分没有明显区别" in found.notes[1]
+    assert not any("没有经过回测" in note for note in found.notes)
+    assert block.live.evidence is not None
+    assert (block.live.evidence.verdict, block.live.evidence.in_sample) == (
+        "not_significant", False,
+    )  # fmt: skip
 
 
 def test_a_fitted_version_discloses_its_sample(rig: ScorerRig, tmp_path: Path) -> None:
@@ -463,6 +676,17 @@ def test_rescore_adds_replay_rows_and_leaves_the_live_ones_alone(
     again = rescore(rig.store, FACTORS, fresh, (T0 - 1, NOON), NOON + HOUR)
     assert again.inserted == 0
     assert rig.stored(source="replay") == replay
+
+
+def test_rescore_fills_the_slots_stored_before_the_factor_set_changed(rig: ScorerRig) -> None:
+    """新版评分绑定新因子集，旧格里没有新因子；它不给那些因子权重，就能补算。"""
+    bound = load_bound("scorer_v0_2")
+    put_panel(rig.store, EIGHT, bullish(), FACTORS)
+    put_panel(rig.store, NOON, {}, FactorSet(factor_set_version="x", factors=FACTORS.factors[:5]))
+    report = rescore(rig.store, bound.factors, bound.scorer, (T0, NOON), NOON)
+    assert (report.grids, report.scored, report.skipped) == (3, 1, 2)
+    (row,) = rig.stored(source="replay")
+    assert (row.ts_ms, row.score, row.scorer_version) == (EIGHT, 100, "scorer_v0_2")
 
 
 def test_rescore_of_an_empty_span_does_nothing(rig: ScorerRig) -> None:

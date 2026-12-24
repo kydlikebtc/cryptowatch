@@ -2,9 +2,10 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { parseEnvelope } from "../../contract/index.ts";
 import type { ScoreBlock, ScoreView } from "../../contract/index.ts";
 import { ApiError } from "../../data/http.ts";
-import { blockFixture } from "../../test/fixtures.ts";
+import { blockFixture, rawLegacyFixture } from "../../test/fixtures.ts";
 import { fakeServices, renderWithApp } from "../../test/render.tsx";
 import type { FakeOptions } from "../../test/render.tsx";
 import { ScoreKpi } from "./ScoreKpi.tsx";
@@ -44,7 +45,7 @@ describe("评分卡", () => {
     const { card } = await renderKpi();
     expect(card).toHaveTextContent("+38");
     expect(card).toHaveTextContent("偏多");
-    expect(card).toHaveTextContent("实验评分 · 先验等权 · 未经回测");
+    expect(card).toHaveTextContent("实验评分 · 先验等权 · 长历史检验不显著");
     expect(card).toHaveTextContent("覆盖率 92%");
     expect(card).toHaveTextContent("核心层 95%");
     const range = block.range_30d!;
@@ -125,8 +126,8 @@ describe("口径与局限抽屉", () => {
     expect(within(notes).getAllByRole("listitem").map((item) => item.textContent)).toEqual(block.disclosure.notes);
     const about = within(dialog).getByRole("region", { name: "版本与依据" });
     for (const text of [
-      "scorer_v0_1", block.live.config_hash, "factors-v1", "42 天", "实验评分 · 先验等权 · 未经回测",
-      "没有回测样本", "没有做过回测", "未核对",
+      "scorer_v0_1", block.live.config_hash, "因子表 factors-v1", "42 天", "实验评分 · 先验等权 · 长历史检验不显著",
+      "24 小时 IC −0.017", "权重是预设的", "权重不是试出来的", "未核对",
     ]) {
       expect(about).toHaveTextContent(text);
     }
@@ -169,6 +170,48 @@ describe("口径与局限抽屉", () => {
     expect(within(dialog).getAllByText("数据源未接入")).toHaveLength(missing);
   });
 
+  it("因子表多一列长历史检验：方向相反与不显著都有文字，表上方有图例", async () => {
+    const { dialog } = await openDrawer();
+    const scored = within(dialog).getByRole("table", { name: "计分因子" });
+    expect(within(scored).getAllByRole("columnheader").at(-1)).toHaveTextContent("长历史检验");
+    expect(within(scored).getByRole("row", { name: /^现货净买 24h/ })).toHaveTextContent("方向相反24h IC −0.052 · 15/18 折同号");
+    expect(within(scored).getByRole("row", { name: /^资金费率/ })).toHaveTextContent("支持");
+    expect(within(scored).getAllByText("不显著").length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText("未检验").length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole("region", { name: /^计分因子/ })).toHaveTextContent("方向相反：显著，但与预设方向相反");
+  });
+
+  it("旧快照：没有的数据写未知，不显示 0；没有图例、补算曲线与对照表", async () => {
+    const legacy = parseEnvelope("score", rawLegacyFixture("score-1.0"));
+    const { dialog, card } = await openDrawer({ score: legacy });
+    expect(card).toHaveTextContent("实验评分 · 先验等权 · 长历史检验未知");
+    expect(within(dialog).getAllByText("未知")).toHaveLength(legacy.payload.factors.length);
+    expect(dialog).not.toHaveTextContent("折同号");
+    expect(dialog).not.toHaveTextContent("事后补算");
+    expect(within(dialog).queryByRole("table", { name: "线上与影子对照" })).toBeNull();
+    expect(within(dialog).getByRole("region", { name: "影子版本" })).toHaveTextContent("没有与线上版本的对照");
+  });
+
+  it("页面自己的文案不再说「未经回测」；随块下发的说明照原句显示", async () => {
+    const notes = ["权重与方向是预设的，不是由回测定的。"];
+    await openDrawer(withPayload({ disclosure: { ...block.disclosure, notes } }));
+    expect(document.body.textContent).not.toMatch(/未经回测|没有做过回测|没有经过回测/);
+    expect(document.body).toHaveTextContent(notes[0]!);
+  });
+
+  it("影子对照：两版并排、写明第几天，样本不足 30 只给个数", async () => {
+    const { dialog } = await openDrawer();
+    const shadow = within(dialog).getByRole("region", { name: "影子版本" });
+    expect(shadow).toHaveTextContent("并行第 24 天 / 60 天");
+    expect(shadow).toHaveTextContent("样本内：权重就是在这段历史上定的");
+    const table = within(shadow).getByRole("table", { name: "线上与影子对照" });
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
+      "指标", "线上scorer_v0_1", "影子scorer_v1_0",
+    ]);
+    expect(within(table).getByRole("row", { name: /^顺向 24 小时平均收益/ })).toHaveTextContent("−0.08%样本不足 30");
+    expect(shadow).toHaveTextContent("不能当作显著性证明");
+  });
+
   it("影子版本单独一节，写明不影响线上分数；没有影子就没有这一节", async () => {
     const first = await openDrawer();
     const shadow = within(first.dialog).getByRole("region", { name: "影子版本" });
@@ -176,19 +219,42 @@ describe("口径与局限抽屉", () => {
     expect(shadow).toHaveTextContent("+18 偏多");
     expect(shadow).toHaveTextContent("不影响线上分数");
     first.unmount();
-    const { dialog } = await openDrawer(withPayload({ shadow: null }));
+    const { dialog } = await openDrawer(withPayload({ shadow: null, shadow_track: null }));
     expect(within(dialog).queryByRole("region", { name: "影子版本" })).toBeNull();
+    expect(dialog).not.toHaveTextContent(/影子|并行第/);
   });
 
   it("曲线给出文字说明；没有历史时说明原因", async () => {
     const first = await openDrawer();
     const label = within(first.dialog).getByRole("img", { name: /近 30 日正式分数/ }).getAttribute("aria-label");
     expect(label).toContain("180 个正式格");
+    expect(label).toContain("另有 60 个事后补算的格");
     expect(first.dialog).toHaveTextContent("第 10–90 百分位");
     first.unmount();
-    const { dialog } = await openDrawer(withPayload({ history: [], range_30d: null }));
+    const { dialog } = await openDrawer(withPayload({ history: [], range_30d: null, replayed: [] }));
     expect(within(dialog).queryByRole("img")).toBeNull();
     expect(dialog).toHaveTextContent("还没有正式分数");
+  });
+
+  it("补算的分数用虚线单独画，注明是事后补算，不进最低最高", async () => {
+    const first = await openDrawer();
+    const chart = within(first.dialog).getByRole("img", { name: /近 30 日正式分数/ });
+    expect(chart.querySelectorAll(".scorecard__line--replayed")).toHaveLength(1);
+    expect(first.dialog).toHaveTextContent("虚线是事后补算的 60 个正式格");
+    expect(first.dialog).toHaveTextContent("当时并没有发布过这些分数");
+    const range = block.range_30d!;
+    expect(first.dialog).toHaveTextContent(new RegExp(`最低最高 .?${Math.abs(range.min)} 至 .?${Math.abs(range.max)}`));
+    first.unmount();
+    const { dialog } = await openDrawer(withPayload({ replayed: [] }));
+    expect(within(dialog).getByRole("img").querySelector(".scorecard__line--replayed")).toBeNull();
+    expect(dialog).not.toHaveTextContent("事后补算");
+  });
+
+  it("只有补算、还没有正式分数：画出补算，并说明没有正式分数", async () => {
+    const { dialog } = await openDrawer(withPayload({ history: [], range_30d: null }));
+    const chart = within(dialog).getByRole("img", { name: /还没有正式分数；另有 60 个事后补算/ });
+    expect(chart.querySelectorAll(".scorecard__line:not(.scorecard__line--replayed)")).toHaveLength(0);
+    expect(dialog).toHaveTextContent("近 30 日还没有正式分数");
   });
 
   it("没有非零得分时不留空表", async () => {

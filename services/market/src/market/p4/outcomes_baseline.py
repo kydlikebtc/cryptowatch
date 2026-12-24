@@ -77,9 +77,15 @@ def _decode(raw: str, window_h: int) -> dict[int, Label]:
 class BaselineLabels:
     """基准标签的缓存：内存一份、`p4_kv` 一份。只在计算线程里用，不加锁。"""
 
-    def __init__(self, store: P4Store, rules: OutcomeRules) -> None:
+    def __init__(self, store: P4Store, rules: OutcomeRules, *, prefix: str = KV_PREFIX) -> None:
+        """
+        Args:
+            prefix: `p4_kv` 键的前缀。内存里的那份不会去看别人写了什么，两个任务共用一套键会互相盖掉
+                对方新算的月份，所以各用各的前缀。
+        """
         self._store = store
         self._rules = rules
+        self._prefix = prefix
         self._months: dict[tuple[int, str], dict[int, Label]] = {}
         self._written_off: set[tuple[int, int]] = set()
 
@@ -124,13 +130,14 @@ class BaselineLabels:
         self._save(window_h, fresh, now_ms)
         if fresh or missing:
             _log.info("outcome_baseline_extended", window_h=window_h, missing=missing,
-                      added=sum(len(found) for found in fresh.values()))  # fmt: skip
+                      added=sum(len(found) for found in fresh.values()),
+                      prefix=self._prefix)  # fmt: skip
         known = (self._month(window_h, _month(t_ms)).get(t_ms) for t_ms in slots)
         return tuple(label for label in known if label is not None)
 
     # ------------------------------------------------------------ 按月分段的存取
     def _key(self, window_h: int, month: str) -> str:
-        return f"{KV_PREFIX}:{self._rules.rule_version}:{window_h}h:{month}"
+        return f"{self._prefix}:{self._rules.rule_version}:{window_h}h:{month}"
 
     def _month(self, window_h: int, month: str) -> dict[int, Label]:
         slot = (window_h, month)

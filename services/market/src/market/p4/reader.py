@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Final, cast, get_args
@@ -22,6 +22,7 @@ from typing import Final, cast, get_args
 from market.calc._bars import aggregate_bars
 from market.domain import ClosePoint, HtfInterval, MarketKind, Venue
 from market.domain_p2 import BarAgg
+from market.p4.chain_points import CHAIN_SERIES, ChainPoints
 from market.p4.store_metrics import MetricsRepo
 from market.ports import Store
 from quant.factors.metrics import metric_spec
@@ -101,8 +102,13 @@ class MarketReader:
     """行情库上的序列读取器，绑定一个标的与一个「现在」。"""
 
     def __init__(
-        self, store: Store, points: MetricsRepo, symbol: str, now_ms: int, params: ReaderParams
-    ) -> None:
+        self, store: Store, points: MetricsRepo, symbol: str, now_ms: int, params: ReaderParams,
+        chain: ChainPoints | None = None,
+    ) -> None:  # fmt: skip
+        """
+        Args:
+            chain: 链上库的小时读数；None 表示没有接入，那几条序列恒为空。
+        """
         self._store = store
         self._points = points
         self._symbol = symbol
@@ -111,6 +117,8 @@ class MarketReader:
         self._days: dict[tuple[_SeriesKey, int], tuple[Bar, ...]] = {}
         self._bounds: dict[_SeriesKey, tuple[int, int] | None] = {}
         self._htf: dict[tuple[_SeriesKey, str, Tf], tuple[Bar, ...]] = {}
+        self._chain = chain
+        self._chain_series: Mapping[str, tuple[Point, ...]] | None = None
 
     @property
     def symbol(self) -> str:
@@ -221,8 +229,19 @@ class MarketReader:
             case "qqq_px":
                 bars = _in_window(self._htf_bars((venue, _PERP), QQQ_SYMBOL, "1h"), start_ms, end)
                 return tuple(Point(b.open_ms, b.close_ms, b.close, None) for b in bars)
+            case _ if metric in CHAIN_SERIES:
+                return self._chain_points(metric, start_ms, end)
             case _:
                 return self._points.points(metric, start_ms, end)
+
+    def _chain_points(self, metric: str, start_ms: int, end_ms: int) -> tuple[Point, ...]:
+        """链上序列；第一次用到时整批读一次，同一轮里不再碰那份库。"""
+        if self._chain is None:
+            return ()
+        if self._chain_series is None:
+            self._chain_series = self._chain.load(self._symbol, self._now_ms)
+        found = self._chain_series.get(metric, ())
+        return tuple(point for point in found if start_ms < point.avail_ms <= end_ms)
 
     def _basis(self, venue: Venue, start_ms: int, end_ms: int) -> tuple[Point, ...]:
         """标记价 ÷ 本所现货 − 1，%：两条 1m 收盘价按同一个抽样网格取点、按时刻对齐。"""

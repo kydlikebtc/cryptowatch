@@ -35,9 +35,9 @@
   margin-top: 0.2rem;
 }
 
-/* 「口径与局限」抽屉：因子表有六列，需要比默认抽屉更宽 */
+/* 「口径与局限」抽屉：因子表有七列，需要比默认抽屉更宽 */
 .drawer:has(.scorecard) .drawer__panel {
-  width: min(60rem, 100%);
+  width: min(70rem, 100%);
 }
 .scorecard {
   display: grid;
@@ -110,10 +110,19 @@
   stroke-width: 1.5;
   stroke-linejoin: round;
 }
+/* 事后补算的一段：虚线加弱化的颜色，图例里另有文字 */
+.scorecard__line--replayed {
+  stroke: var(--text-3);
+  stroke-dasharray: 7 4;
+}
 .scorecard__dot {
   stroke: var(--text);
   stroke-linecap: round;
   stroke-width: 5;
+}
+.scorecard__dot--replayed {
+  stroke: var(--text-3);
+  stroke-width: 3;
 }
 .scorecard__zero {
   stroke: var(--line-strong);
@@ -159,6 +168,18 @@
   justify-content: space-between;
   gap: 1rem;
   border-bottom: 1px solid var(--line);
+}
+/* 表格里的第二行小字 */
+.scorecard__sub {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.82em;
+  font-weight: 400;
+}
+.scorecard__track {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
 }
 .scorecard__family {
   margin-left: 0.5rem;

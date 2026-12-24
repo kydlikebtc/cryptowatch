@@ -29,6 +29,7 @@ from contract import (
 from market.config import Settings
 from market.p4.api import NOTHING, CycleCtx, JobResult, P4Deps
 from market.p4.outcomes_baseline import MARKET, VENUE, BaselineLabels, WindowBars, window_bars
+from market.p4.outcomes_replay import load_replay_baseline, replay_stats
 from market.p4.storage import Giveup, P4Store
 from market.ports import Store
 from market.rules.macro_sentinels import load_macro_sentinel_rules
@@ -222,13 +223,15 @@ class OutcomesJob:
 
     # ------------------------------------------------------------ 聚合
     def _replay_rows(
-        self, rebuilt: Sequence[OutcomeEvent], outcomes: Sequence[Outcome], now_ms: int
-    ) -> tuple[StatsRow, ...]:
-        """回放一栏 = 长回放导入的样本 + 重建出来的事件。
+        self, rebuilt: Sequence[OutcomeEvent], outcomes: Sequence[Outcome], now_ms: int,
+        read: WindowBars, *, settled: bool,
+    ) -> tuple[tuple[StatsRow, ...], tuple[BaselineStat, ...]]:  # fmt: skip
+        """回放一栏 = 长回放导入的样本 + 重建出来的事件，连同它们自己那段历史的基准。
 
-        长回放盖住的那段时间以它为准：同一段历史重放两遍不是两份样本。没有与回放同期的基准，
-        `edge_pct` 为 None——不拿线上那段时间的基准凑数。旧规则版本的长回放整份不看：它的事件可能
-        与重建出来的同 id（id 不含版本），结果混进来就成了同一条事件的两份。
+        长回放盖住的那段时间以它为准：同一段历史重放两遍不是两份样本。基准只取回放样本自己的时段
+        （见 `outcomes_replay`），不拿线上那段时间的凑数；早先导入的长回放没有带基准，`edge_pct`
+        为 None，重新导入一次就有。旧规则版本的长回放整份不看：它的事件可能与重建出来的同 id
+        （id 不含版本），结果混进来就成了同一条事件的两份。
         """
         stored, stored_outcomes = self._store.replay_outcomes()
         long_events = [event for event in stored if event.rule_version in self._versions]
@@ -246,7 +249,20 @@ class OutcomesJob:
             *(o for o in stored_outcomes if o.event_id in long_ids),
             *(o for o in outcomes if o.event_id in ids),
         ]
-        return aggregate((*long_events, *kept), found, (), now_ms, self._rules)
+        labels = (
+            self._baseline.refresh(read, min(e.ts_ms for e in kept), now_ms, settled=settled)
+            if kept else {}
+        )  # fmt: skip
+        long = (
+            load_replay_baseline(self._store, stored_outcomes, self._rules) if long_events else None
+        )
+        if long_events and long is None:
+            _log.info("outcomes_long_replay_without_baseline", events=len(long_events))
+            baseline: tuple[BaselineStat, ...] = ()
+        else:
+            baseline = replay_stats(kept, labels, long, now_ms, self._rules)
+        rows = aggregate((*long_events, *kept), found, baseline, now_ms, self._rules)
+        return rows, baseline
 
     def _round(self, now_ms: int, deps: P4Deps, *, settled: bool) -> SentinelStatsBlock:
         rebuilt = self._sweep(deps.market, now_ms)
@@ -265,18 +281,22 @@ class OutcomesJob:
         outcomes = self._store.outcomes()
         live_rows = aggregate(live, outcomes, baseline, now_ms, self._rules)
         others = [event for event in events if event.event_id in rebuilt]
-        replay_rows = self._replay_rows(others, outcomes, now_ms)
+        replay_rows, replay_baseline = self._replay_rows(
+            others, outcomes, now_ms, read, settled=settled
+        )
         _log.info(
             "outcomes_round_done", now_ms=now_ms, settled=settled, filled=tallies, live=len(live),
             rebuilt=len(others), live_rows=len(live_rows), replay_rows=len(replay_rows),
             baseline_n={f"{b.period}/{b.window_h}h": b.n for b in baseline},
+            replay_baseline_n={f"{b.period}/{b.window_h}h": b.n for b in replay_baseline},
         )  # fmt: skip
-        return self._block((*live_rows, *replay_rows), baseline)
+        return self._block((*live_rows, *replay_rows), baseline, replay_baseline)
 
     def _block(
-        self, rows: Sequence[StatsRow], baseline: Sequence[BaselineStat]
-    ) -> SentinelStatsBlock:
-        """拼块；行数超过上限时保留 n 大的。"""
+        self, rows: Sequence[StatsRow], live: Sequence[BaselineStat],
+        replay: Sequence[BaselineStat],
+    ) -> SentinelStatsBlock:  # fmt: skip
+        """拼块；行数超过上限时保留 n 大的。`live` / `replay` 是两种来源各自的基准。"""
         ordered = sorted(rows, key=lambda row: -row.n)
         cap = self._rules.max_rows
         if len(ordered) > cap:
@@ -285,7 +305,10 @@ class OutcomesJob:
         return SentinelStatsBlock.model_validate({
             "rule_version": self._rules.rule_version,
             "windows_h": self._rules.windows_h,
-            "baseline": [_rounded(asdict(stat)) for stat in baseline],
+            "baseline": [
+                {**_rounded(asdict(stat)), "source": source}
+                for source, stats in (("live", live), ("replay", replay)) for stat in stats
+            ],
             "rows": [
                 {**asdict(row), "by_window": [_rounded(asdict(w)) for w in row.by_window]}
                 for row in ordered[:cap]
