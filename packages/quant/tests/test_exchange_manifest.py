@@ -133,3 +133,17 @@ def test_shared_file_name_is_rejected() -> None:
     clash = _manifest(_file(BARS), _file(POINTS, file=BARS["file"]))
     with pytest.raises(ExchangeError, match="重复"):
         parse_manifest(dump_manifest(clash))
+
+
+@pytest.mark.parametrize(("to_ms", "past"), [(100, False), (101, True)])
+def test_manifest_marks_a_range_past_the_dev_end(to_ms: int, past: bool) -> None:
+    """导出日期越过开发区终点时，清单里有明确标记；标记与区间对不上的文件拒收。"""
+    marked = _manifest(_file(BARS), to_ms=to_ms, dev_end_ms=100, past_dev_end=past)
+    assert parse_manifest(dump_manifest(marked)).past_dev_end is past
+    payload = json.loads(dump_manifest(marked))
+    with pytest.raises(ExchangeError, match="past_dev_end"):
+        parse_manifest(json.dumps({**payload, "past_dev_end": not past}))
+    with pytest.raises(ExchangeError, match="要么都有"):
+        parse_manifest(json.dumps({**payload, "past_dev_end": None}))
+    old = {k: v for k, v in payload.items() if k not in ("dev_end_ms", "past_dev_end")}
+    assert parse_manifest(json.dumps(old)).dev_end_ms is None

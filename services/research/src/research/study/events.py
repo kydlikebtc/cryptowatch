@@ -13,7 +13,6 @@ from typing import Final, Literal
 
 from common.logging import get_logger
 from quant.exchange import ExchangeError, decode_event
-from quant.factors.spec import load_factor_set
 from quant.labels import Label
 from quant.outcomes import (
     Outcome,
@@ -31,6 +30,7 @@ from research.errors import StudyError
 from research.reader import ResearchReader
 from research.storage.engine import ResearchStore, open_store
 from research.storage.panels import PanelMeta
+from research.study._event_edge import edge_test, with_edge_fdr
 from research.study._event_inputs import (
     TercileCuts,
     check_split_factor,
@@ -69,6 +69,9 @@ class EventStudy:
         avg_ret_pct / med_ret_pct / avg_mfe_pct / avg_mae_pct: 样本不足为 None。
         cluster_share_pct: 与前一次触发间隔小于窗口的占比。
         edge_pct: 平均顺向收益 − dir × 同期全部正式格的平均收益。
+        edge_t / edge_p: `edge_pct` 是否为 0 的 t 与双侧 p；有效样本不够为 None。
+        edge_q / edge_fdr_pass: 整个区段一起做 BH 之后的 q 与是否通过；`study_events` 先留空，由
+            调用方把同一区段的全部分组凑齐后统一填。
     """
 
     rule_id: str
@@ -89,6 +92,10 @@ class EventStudy:
     avg_mae_pct: float | None
     cluster_share_pct: float | None
     edge_pct: float | None
+    edge_t: float | None = None
+    edge_p: float | None = None
+    edge_q: float | None = None
+    edge_fdr_pass: bool = False
 
 
 def _decode_lines(path: Path) -> list[OutcomeEvent]:
@@ -141,10 +148,22 @@ def _outcomes(
     ]  # fmt: skip
 
 
+def _edge(
+    found: Sequence[Label], n_eff: int, base: Sequence[Label], direction: int, window_h: int
+) -> tuple[float, float] | tuple[None, None]:
+    """基准差的（t，p）；基准换成与事件同一个方向。"""
+    tested = edge_test(
+        [direction * label.ret_pct for label in found], n_eff,
+        [direction * label.ret_pct for label in base], window_h, study_rules().min_n_eff_test,
+    )  # fmt: skip
+    return (None, None) if tested is None else tested
+
+
 def _to_studies(
     row: StatsRow,
     events: Sequence[OutcomeEvent],
     labels: Mapping[tuple[str, int], Label],
+    grid_labels: Mapping[int, Sequence[Label]],
     segment: Literal["dev", "holdout"],
     tercile: Tercile | None,
 ) -> list[EventStudy]:
@@ -152,7 +171,15 @@ def _to_studies(
     members = [e for e in events if (e.rule_id, e.rule_version, e.dir, e.severity) == key]
     studies: list[EventStudy] = []
     for cell in row.by_window:
-        times = [e.ts_ms for e in members if (e.event_id, cell.window_h) in labels]
+        kept = [e for e in members if (e.event_id, cell.window_h) in labels]
+        n_eff = len(non_overlapping([e.ts_ms for e in kept], cell.window_h * HOUR_MS))
+        found = [labels[e.event_id, cell.window_h] for e in kept]
+        base = grid_labels.get(cell.window_h, ())
+        edge = (
+            (None, None)
+            if cell.edge_pct is None
+            else _edge(found, n_eff, base, row.dir, cell.window_h)
+        )
         studies.append(
             EventStudy(
                 *key,
@@ -160,7 +187,7 @@ def _to_studies(
                 tercile=tercile,
                 segment=segment,
                 n=cell.filled,
-                n_eff=len(non_overlapping(times, cell.window_h * HOUR_MS)),
+                n_eff=n_eff,
                 win_rate_pct=cell.win_rate_pct,
                 ci_low_pct=cell.ci_low_pct,
                 ci_high_pct=cell.ci_high_pct,
@@ -170,6 +197,8 @@ def _to_studies(
                 avg_mae_pct=cell.avg_mae_pct,
                 cluster_share_pct=cell.cluster_share_pct,
                 edge_pct=cell.edge_pct,
+                edge_t=edge[0],
+                edge_p=edge[1],
             )
         )
     return studies
@@ -216,7 +245,7 @@ def study_events(
         part = [e for e in ordered if terciles is None or terciles.get(e.event_id) == tercile]
         for row in aggregate(part, outcomes, baseline, now_ms, rules):
             if row.period == "all":
-                studies.extend(_to_studies(row, part, labels, segment, tercile))
+                studies.extend(_to_studies(row, part, labels, grid_labels, segment, tercile))
     return tuple(studies)
 
 
@@ -237,14 +266,13 @@ def _load_input(
 
 def _panel_for(store: ResearchStore, args: StudyEventsArgs, symbol: str) -> PanelMeta | None:
     """面板只用来定切分区间与取切分因子；两样都不需要时可以没有。"""
-    factors = load_factor_set()
-    if args.split_factor is not None:
-        if args.panel_id is None:
-            raise StudyError("按因子切分需要同时给出面板")
-        check_split_factor(factors, args.split_factor)
     if args.panel_id is None:
+        if args.split_factor is not None:
+            raise StudyError("按因子切分需要同时给出面板")
         return None
-    meta = require_panel(store, args.panel_id, factors)
+    meta, factors = require_panel(store, args.panel_id)
+    if args.split_factor is not None:
+        check_split_factor(factors, args.split_factor)
     if meta.symbol != symbol:
         raise StudyError(f"面板 {meta.panel_id} 是 {meta.symbol} 的，事件研究的标的是 {symbol}")
     return meta
@@ -269,10 +297,13 @@ def _study_segment(
     if cuts is not None:
         names: dict[str, Tercile] = {key: cuts.name(value) for key, value in values.items()}
         studies += study_events(chosen, found.labels, base, windows, segment, names)
+    studies = with_edge_fdr(studies, study_rules().fdr_q)
     without = 0 if cuts is None else len(chosen) - len(values)
     result = EventSegment(segment, len(chosen), without, found, base, studies)
     _log.info("event_segment_studied", segment=segment, events=len(chosen), groups=len(studies),
-              tested=result.n_tested, without_tercile=without)  # fmt: skip
+              tested=result.n_tested, edge_tested=result.n_edge_tested,
+              edge_passed=sum(study.edge_fdr_pass for study in studies),
+              without_tercile=without)  # fmt: skip
     return result
 
 

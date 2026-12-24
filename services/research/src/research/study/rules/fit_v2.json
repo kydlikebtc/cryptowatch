@@ -1,0 +1,26 @@
+{
+  "rule_version": "fit-v2",
+  "base_scorer": "scorer_v0_1",
+  "borderline_q_share": 0.5,
+  "base_by_factor_set": { "factors-v2": "scorer_v0_2" },
+  "aux_windows_h": [4, 72],
+  "min_train_days": 730,
+  "train_months": 12,
+  "test_months": 3,
+  "screen": {
+    "min_folds": 3,
+    "min_same_sign_share": 0.7,
+    "min_abs_t": 2.0,
+    "min_n_eff": 250,
+    "fdr_for_all": false
+  },
+  "family_shrink": 0.5,
+  "ridge_penalty": 1.0,
+  "band_pctiles": [10, 30, 70, 90],
+  "min_band_cells": 1080,
+  "notes": {
+    "trained": "权重由 {start} 至 {end} 的历史数据拟合，检验了 {hypotheses} 个假设；历史上有效不保证以后有效。",
+    "satellite": "卫星层（合计 {points} 分）的权重与方向仍是预设的，没有经过回测。",
+    "bands": "分档边界取训练期分数分布的 {pctiles} 分位，偏多、偏空是相对训练期而言。"
+  }
+}

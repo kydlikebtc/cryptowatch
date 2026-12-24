@@ -26,6 +26,7 @@ from research.commands import ExportBarsArgs, ExportPanelArgs
 from research.errors import ResearchError, StorageError
 from research.storage.engine import ResearchStore
 from research.storage.panels import PanelMeta
+from research.study._rules import study_rules
 
 from .transfer_helpers import NOW, T0, context, file_store, make_bars, panel_line, seed_history
 
@@ -151,6 +152,20 @@ def test_export_bars_command(tmp_path: Path) -> None:
     assert manifest.created_ms == NOW, "时刻来自注入的时钟"
 
 
+@pytest.mark.parametrize(("extra_ms", "past"), [(0, False), (1, True)])
+def test_range_past_the_dev_end_is_marked_in_the_manifest(
+    store: ResearchStore, tmp_path: Path, caplog: pytest.LogCaptureFixture, extra_ms: int,
+    past: bool,
+) -> None:  # fmt: skip
+    """导出日期越过开发区终点：不拒绝，但清单里有明确标记，日志有警告。"""
+    seed_history(store)
+    dev_end_ms = study_rules().dev_end_ms
+    transfer.export_bars(store, "BTC", T0, dev_end_ms + extra_ms, tmp_path / "e", NOW)
+    manifest = parse_manifest((tmp_path / "e" / MANIFEST_FILE).read_text(encoding="utf-8"))
+    assert (manifest.dev_end_ms, manifest.past_dev_end) == (dev_end_ms, past)
+    assert ("export_past_dev_end" in caplog.text) is past
+
+
 # ---------------------------------------------------------------- 面板
 FACTORS = load_factor_set()
 SEED = next(f for f in FACTORS.factors if f.seedable)
@@ -180,6 +195,36 @@ def _export_panel(tmp_path: Path, *, seedable: bool, panel_id: str = "p1", **see
     out = tmp_path / "out" / "panel.jsonl"
     assert transfer.run_export_panel(ctx, ExportPanelArgs(panel_id, seedable, out)) == 0
     return out
+
+
+@pytest.mark.parametrize("version", ["factors-v1", "factors-v2"])
+def test_seedable_factors_follow_the_panels_own_factor_set(tmp_path: Path, version: str) -> None:
+    """第 2 版新设为可回灌的因子，只在第 2 版的面板里导得出来。"""
+    ctx = context(tmp_path)
+    opened = file_store(ctx)
+    opened.panels.save_meta(PanelMeta("p1", "BTC", "seed", version, "h", GRID, GRID, 1))
+    values = tuple(panel_line(i, GRID, 1.0).value for i in ("P_funding_8h", "E_btc_qqq"))
+    opened.panels.save_rows("p1", [PanelRow("BTC", GRID, True, version, values)])
+    opened.close()
+    out = tmp_path / "seed.jsonl"
+    transfer.run_export_panel(ctx, ExportPanelArgs("p1", True, out))
+    found = {decode_panel_line(line).value.factor_id for line in _lines(out)}
+    assert found == ({"P_funding_8h", "E_btc_qqq"} if version == "factors-v2" else {"P_funding_8h"})
+
+
+@pytest.mark.parametrize(("offset", "past"), [(0, False), (OFFICIAL_STEP_MS, True)])
+def test_panel_past_the_dev_end_is_marked(tmp_path: Path, offset: int, past: bool) -> None:
+    ts_ms = study_rules().dev_end_ms + offset
+    ctx = context(tmp_path)
+    opened = file_store(ctx)
+    opened.panels.save_meta(PanelMeta("p1", "BTC", "live", "factors-v1", "h", ts_ms, ts_ms, 1))
+    row = PanelRow("BTC", ts_ms, True, "factors-v1", (panel_line(SEED.id, ts_ms, 1.0).value,))
+    opened.panels.save_rows("p1", [row])
+    opened.close()
+    out = tmp_path / "panel.jsonl"
+    transfer.run_export_panel(ctx, ExportPanelArgs("p1", False, out))
+    note = parse_panel_meta(out.with_name(panel_meta_name(out.name)).read_text(encoding="utf-8"))
+    assert (note.dev_end_ms, note.past_dev_end) == (study_rules().dev_end_ms, past)
 
 
 def test_full_panel_export_carries_origin_and_note(tmp_path: Path) -> None:

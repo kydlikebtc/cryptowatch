@@ -26,6 +26,7 @@ from market.runtime.p2.runner import Runner
 from market.runtime.tuning import Tuning
 from quant.exchange import (
     EVENTS_FILE,
+    MANIFEST_FILE,
     METRICS_FILE,
     PIVOTS_FILE,
     SUMMARY_FILE,
@@ -33,6 +34,7 @@ from quant.exchange import (
     decode_event,
     decode_metric,
     decode_pivot,
+    dump_manifest,
     lines_checksum,
     parse_summary,
 )
@@ -97,6 +99,31 @@ def test_products_are_complete_and_match_the_summary(full: Done) -> None:
     assert full.summary.rule_versions == {
         "structure": "structure-rules-v1", "sentinels": "sentinel-rules-v1",
     }  # fmt: skip
+
+
+def test_products_carry_the_dev_region_mark_of_the_export(
+    world: World, rules: ReplayRules, full: Done, tmp_path: Path
+) -> None:
+    """越界标记按回放自己的末时刻判：恰好等于开发区终点不算，晚一毫秒就算；旧导出没有就留空。"""
+    assert (full.summary.dev_end_ms, full.summary.past_dev_end) == (None, None)
+    short = world.cut(world.first_ms + 4 * DAY_MS)
+    write_export(tmp_path / "in", short)
+    series = load_long_series(tmp_path / "in", rules.structure)
+    last = replay_times(series, rules)[-1]
+    for name, end_ms, past in (("at", last, False), ("over", last - 1, True)):
+        marked = replace(series, dev_end_ms=end_ms)
+        summary = run_long_replay(marked, default_calcs(), rules, tmp_path / name)
+        assert (summary.dev_end_ms, summary.past_dev_end) == (end_ms, past)
+
+
+def test_series_take_the_dev_region_end_from_the_manifest(
+    world: World, rules: ReplayRules, tmp_path: Path
+) -> None:
+    short = world.cut(world.first_ms + 4 * DAY_MS)
+    manifest = write_export(tmp_path, short)
+    marked = manifest.model_copy(update={"dev_end_ms": manifest.to_ms, "past_dev_end": False})
+    (tmp_path / MANIFEST_FILE).write_text(dump_manifest(marked), encoding="utf-8")
+    assert load_long_series(tmp_path, rules.structure).dev_end_ms == manifest.to_ms
 
 
 def test_the_sample_world_exercises_the_rules(full: Done) -> None:

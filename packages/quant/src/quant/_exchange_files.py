@@ -3,6 +3,10 @@
 规格 4.2 要求交换文件带版本与校验：导出目录有 `manifest.json`，长回放产物由 `summary.json` 承担
 同样的角色（各文件的行数与校验和都写在里面），单文件的面板则另写一个 `<文件名>.meta.json`。
 三者都最后才写，写到一半中断的产物没有说明文件，读取方据此拒绝。
+
+三份说明都带开发区终点 `dev_end_ms` 与越界标记 `past_dev_end`：留出集只能在约定的场合打开，拿到
+文件的一方要能不看内容就判断里面有没有混进留出集。早先导出的文件没有这两个字段，值为 null，收不收
+由读取方定。
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ __all__ = [
     "ProductFile",
     "ReplaySummary",
     "RuleGap",
+    "dev_end_problem",
     "panel_meta_name",
 ]
 
@@ -38,6 +43,27 @@ _Name = Annotated[str, Field(min_length=1)]
 
 class _File(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+def dev_end_problem(dev_end_ms: int | None, past: bool | None, last_ms: int | None) -> str | None:
+    """开发区终点与越界标记是否自洽；没有问题为 None。
+
+    `last_ms` 是内容的最晚时刻，空文件为 None。恰好等于终点不算越界：开发区末格的标签正好用到
+    收在那一刻的 K 线。
+    """
+    if (dev_end_ms is None) != (past is None):
+        return "dev_end_ms 与 past_dev_end 要么都有，要么都没有"
+    if dev_end_ms is None or past is None:
+        return None
+    if past != (last_ms is not None and last_ms > dev_end_ms):
+        return f"past_dev_end 与内容对不上: 最晚 {last_ms}，开发区终点 {dev_end_ms}"
+    return None
+
+
+def _ensure_marked(dev_end_ms: int | None, past: bool | None, last_ms: int | None) -> None:
+    problem = dev_end_problem(dev_end_ms, past, last_ms)
+    if problem is not None:
+        raise ValueError(problem)
 
 
 class ProductFile(_File):
@@ -72,6 +98,12 @@ class ReplaySummary(_File):
     pivots: dict[str, _Count] = Field(description="级别 → 已确认拐点数")
     metrics: dict[str, _Count] = Field(description="p2.* 序列 → 点数")
     files: dict[str, ProductFile]
+    dev_end_ms: _Ms | None = Field(
+        None, description="研究登记的开发区终点；早先导出的文件没有，为 null"
+    )
+    past_dev_end: bool | None = Field(
+        None, description="内容是否晚于开发区终点（混进了留出集）；与 dev_end_ms 同时有无"
+    )
 
     @model_validator(mode="after")
     def _complete(self) -> Self:
@@ -79,6 +111,7 @@ class ReplaySummary(_File):
             raise ValueError("to_ms 不能早于 from_ms")
         if self.files.keys() != _PRODUCTS:
             raise ValueError(f"files 必须恰好是 {sorted(_PRODUCTS)}")
+        _ensure_marked(self.dev_end_ms, self.past_dev_end, self.to_ms)
         return self
 
 
@@ -91,11 +124,18 @@ class PanelFileMeta(_File):
     first_ms: _Ms | None = Field(description="首行的 ts_ms；空文件为 null")
     last_ms: _Ms | None = Field(description="末行的；空文件为 null")
     created_ms: _Ms
+    dev_end_ms: _Ms | None = Field(
+        None, description="研究登记的开发区终点；早先导出的文件没有，为 null"
+    )
+    past_dev_end: bool | None = Field(
+        None, description="内容是否晚于开发区终点（混进了留出集）；与 dev_end_ms 同时有无"
+    )
 
     @model_validator(mode="after")
     def _bounds(self) -> Self:
         if {self.rows == 0} != {self.first_ms is None, self.last_ms is None}:
             raise ValueError("rows 为 0 时 first_ms / last_ms 必须为 null，否则必须有值")
+        _ensure_marked(self.dev_end_ms, self.past_dev_end, self.last_ms)
         return self
 
 

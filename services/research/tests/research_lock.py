@@ -28,6 +28,8 @@ MODULES = (
     "research.backfill",
     "research.panel",
     "research.transfer",
+    "research.evidence",
+    "research.scorer_diff",
     "research.collectors.base",
     "research.storage.engine",
     "research.storage.series",

@@ -14,9 +14,10 @@ from common.clock import FixedClock
 from quant.asof import AsOf
 from quant.exchange import data_hash
 from quant.factors.panel import NoBaseline, PanelRow, build_row
-from quant.factors.spec import FactorSet, load_factor_set
+from quant.factors.spec import FactorSet
 from quant.series import DAY_MS, HOUR_MS, Bar, Point, Tf
 from research import _panel_store
+from research._factor_sets import RESEARCH_FACTOR_SET, research_factor_set
 from research._panel_series import fingerprint, parse_key, used_series
 from research.cli import main
 from research.commands import CommandContext, PanelBuildArgs
@@ -33,7 +34,7 @@ DAYS = 60
 FROM = T0 + 50 * DAY_MS
 TO = T0 + DAYS * DAY_MS
 CELLS = 10 * 6 + 1
-FACTORS = load_factor_set()
+FACTORS = research_factor_set()
 
 
 @pytest.fixture(scope="module")
@@ -81,8 +82,8 @@ def test_build_writes_every_cell_registers_the_run_and_reports_coverage(
 ) -> None:
     assert run_panel_build(ctx, PanelBuildArgs(FROM - 1, TO + 5, None)) == 0
     digest = series_data_hash(opened.series, "BTC", FACTORS, TO)
-    panel_id = panel_id_of("factors-v1", digest)
-    assert panel_id == f"factors-v1-{digest[:12]}"
+    panel_id = panel_id_of(RESEARCH_FACTOR_SET, digest)
+    assert panel_id == f"factors-v2-{digest[:12]}", "新建面板一律用研究侧登记的那一版"
     meta = opened.panels.meta(panel_id)
     assert meta is not None
     assert (meta.from_ms, meta.to_ms, meta.origin, meta.data_hash) == (FROM, TO, "seed", digest)

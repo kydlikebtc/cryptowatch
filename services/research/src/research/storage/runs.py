@@ -17,8 +17,8 @@ __all__ = ["RunKind", "RunRecord", "RunRepo"]
 _log = get_logger(__name__)
 _R: Final = table_of(RunRow)
 
-RunKind = Literal["panel", "factors", "events", "fit", "eval", "pivots"]
-"""运行种类，与子命令一一对应。"""
+RunKind = Literal["panel", "factors", "events", "fit", "eval", "pivots", "evidence", "diff"]
+"""运行种类，与子命令一一对应；最后两个是独立模块 `research.evidence` 与 `research.scorer_diff`。"""
 
 
 @dataclass(frozen=True, slots=True)

@@ -15,7 +15,7 @@ from quant.asof import AsOf
 from quant.factors.declare import declared, factor
 from quant.factors.params import Params
 from quant.factors.registry import FAMILY_MODULES, lookup, unready
-from quant.factors.spec import FactorSet, RawResult, load_factor_set
+from quant.factors.spec import FactorSet, RawResult, load_factor_set, load_factor_set_version
 
 ROOT = Path(quant.__file__).parent
 FORBIDDEN = {"time", "datetime", "random", "os", "asyncio", "httpx", "sqlalchemy", "socket"}
@@ -24,7 +24,10 @@ FOREIGN = {"contract", "market", "relay", "squeeze", "chain", "research", "netki
 
 @pytest.fixture(scope="module")
 def factors() -> FactorSet:
-    return load_factor_set()
+    """第 2 版是第 1 版的超集，函数与参数按它核对。"""
+    newest = load_factor_set_version("factors-v2")
+    assert set(load_factor_set().ids) <= set(newest.ids)
+    return newest
 
 
 def _imports(path: Path) -> set[str]:

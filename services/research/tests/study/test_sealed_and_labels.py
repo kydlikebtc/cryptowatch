@@ -70,6 +70,26 @@ def test_sealed_data_refuses_anything_inside_the_holdout(
         data.events(events, T0, edge)
 
 
+def test_the_registered_dev_end_seals_even_if_the_split_moves_later(
+    tmp_path: Path, filled: ResearchStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """面板延长后切分边界会后移；登记过的开发区终点不跟着动，之后的数据照样读不到。"""
+    edge = SPLIT.holdout_from_ms - 5 * STEP
+    rules = study_rules().model_copy(update={"dev_end_ms": edge})
+    monkeypatch.setattr("research.study._sealed.study_rules", lambda: rules)
+    data = _sealed(tmp_path, filled, unseal=False)
+    assert data.rows("p", T0, edge - STEP)[-1].ts_ms == edge - STEP
+    assert data.bars("binance", "perp", "15m", edge - HOUR_MS, edge)
+    with pytest.raises(StudyError, match=f"自 {edge} 起"):
+        data.rows("p", T0, edge)
+    with pytest.raises(StudyError, match="请先换用区间更短的面板"):
+        data.rows("p", T0, SPLIT.holdout_from_ms - STEP)  # 面板太长的解法不是开封
+    with pytest.raises(StudyError, match="封存留出集"):
+        data.bars("binance", "perp", "15m", edge - HOUR_MS, edge + 1)
+    with pytest.raises(StudyError, match="封存留出集"):
+        data.events((_event(edge),), T0, edge)
+
+
 def test_unsealing_needs_a_registered_run(tmp_path: Path, filled: ResearchStore) -> None:
     data = _sealed(tmp_path, filled, unseal=True)
     assert data.unsealed

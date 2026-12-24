@@ -1,4 +1,4 @@
-"""因子的规格、取值类型与规则文件 `factors_v1.json` 的加载（P4 规格 3.1）。
+"""因子的规格、取值类型与规则文件 `factors_<版本>.json` 的加载（P4 规格 3.1）。
 
 一个因子 = 规则文件里的一项（`FactorSpec`）+ 族模块里登记的一个纯函数（`FactorFn`）。
 函数只算原始读数 `RawResult`；标准化、基线、正式格标记由 `quant.factors.panel` 统一处理，
@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +20,7 @@ from common.logging import get_logger
 from quant.asof import AsOf
 from quant.factors.metrics import METRICS, MetricSpec, is_registered, metric_spec
 from quant.factors.params import Params
-from quant.rules import ensure, read_rules, validate_model
+from quant.rules import RulesError, ensure, read_rules, validate_model
 from quant.series import DAY_MS, OFFICIAL_STEP_MS
 
 __all__ = [
@@ -43,8 +44,10 @@ __all__ = [
     "RawResult",
     "RawUnit",
     "Reason",
+    "factors_filename",
     "is_registered",
     "load_factor_set",
+    "load_factor_set_version",
     "metric_spec",
     "parse_factor_set",
 ]
@@ -52,6 +55,8 @@ __all__ = [
 _log = get_logger(__name__)
 
 DEFAULT_FACTORS_FILE: Final = "factors_v1.json"
+"""线上默认的因子集；换版本要显式指定，不随包里多出一份文件而变。"""
+_VERSION_PATTERN: Final = re.compile(r"factors-(v[0-9]+)")
 
 Family = Literal["F", "P", "O", "V", "S", "E"]
 """F 资金流 / P 持仓与杠杆 / O 期权 / V 波动与量能 / S 结构 / E 外部。"""
@@ -345,5 +350,35 @@ def load_factor_set(path: Path | None = None) -> FactorSet:
     where = DEFAULT_FACTORS_FILE if path is None else str(path)
     factors = parse_factor_set(read_rules(DEFAULT_FACTORS_FILE, path), name=where)
     _log.info("factor_set_loaded", path=where, factor_set_version=factors.factor_set_version,
+              factors=len(factors.factors))  # fmt: skip
+    return factors
+
+
+def factors_filename(version: str) -> str:
+    """因子集版本 → 规则文件名：`factors-v2` → `factors_v2.json`。
+
+    Raises:
+        RulesError: 不是 `factors-v<数字>` 的写法。
+    """
+    found = _VERSION_PATTERN.fullmatch(version)
+    if found is None:
+        raise RulesError(f"因子集版本的写法不对: {version!r}，应形如 factors-v2")
+    return f"factors_{found.group(1)}.json"
+
+
+def load_factor_set_version(version: str, *, rules_dir: Path | None = None) -> FactorSet:
+    """按版本名读取因子集；`rules_dir` 为 None 时用包内文件。
+
+    Raises:
+        RulesError: 版本名写法不对、读不到、内容有误，或文件里的 `factor_set_version` 与版本名不符。
+    """
+    filename = factors_filename(version)
+    path = None if rules_dir is None else rules_dir / filename
+    where = filename if path is None else str(path)
+    factors = parse_factor_set(read_rules(filename, path), name=where)
+    if factors.factor_set_version != version:
+        ensure([f"factor_set_version 是 {factors.factor_set_version}，应为 {version}"],
+               name=where)  # fmt: skip
+    _log.info("factor_set_loaded", path=where, factor_set_version=version,
               factors=len(factors.factors))  # fmt: skip
     return factors

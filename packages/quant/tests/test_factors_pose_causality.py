@@ -1,4 +1,4 @@
-"""P / O / S / E 四族全部因子的共同约束：不看未来、缺数据给原因、结果可复现。"""
+"""P / O / S / E 四族全部因子（含第 2 版新增的）的共同约束：不看未来、缺数据给原因、结果可复现。"""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ import pytest
 from quant.asof import AsOf, LookaheadError
 from quant.factors.panel import NoBaseline, build_row
 from quant.factors.registry import lookup
-from quant.factors.spec import RawResult, load_factor_set
+from quant.factors.spec import RawResult
 from quant.series import DAY_MS, HOUR_MS, Bar, Point, Tf
 
 from .fakes import BarKey, FakeReader
 from .pose_world import (
+    FACTORS_V2,
     GRID,
     OFFICIAL,
     build_world,
@@ -23,14 +24,17 @@ from .pose_world import (
     without,
 )
 
-IDS = tuple(s.id for s in load_factor_set().factors if s.family in "POSE")
+IDS = tuple(s.id for s in FACTORS_V2.factors if s.family in "POSE")
+CHAIN_IDS = {i for i in IDS if i.startswith(("P_hl_", "P_cex_lots"))}
 
-# 缺了其中一条仍有值的输入：多所加权的费率按在场场所重新归一、缺 OI 改等权、QQQ 有备用场所。
+# 缺了其中一条仍有值的输入：多所加权的费率按在场场所重新归一、缺 OI 改等权、QQQ 有备用场所、
+# 批次三所里有两所就够。
 REPLACEABLE = {
     "P_funding_8h": ("funding_8h_pct:", "oi_base:"),
     "P_funding_chg_24h": ("funding_8h_pct:", "oi_base:"),
     "P_funding_disp": ("funding_8h_pct:",),
     "E_btc_qqq": ("qqq_px:",),
+    "P_cex_lots_skew": ("cex.lots_",),
 }
 
 
@@ -56,8 +60,9 @@ def _is_missing(result: RawResult) -> bool:
     return result.raw is None and result.cat is None and result.reason is not None
 
 
-def test_all_thirty_eight_factors_are_implemented() -> None:
-    assert len(IDS) == 38
+def test_every_factor_is_implemented() -> None:
+    assert len(IDS) == 38 + 7, "第 1 版 38 个，第 2 版新增 7 个"
+    assert len(CHAIN_IDS) == 6
     assert [i for i in IDS if lookup(spec_of(i).fn) is None] == []
 
 
@@ -95,7 +100,7 @@ def test_reading_past_the_cutoff_is_blocked(factor_id: str) -> None:
 def test_no_data_and_stale_data_give_a_reason_never_zero(factor_id: str) -> None:
     empty = run(factor_id, FakeReader(), OFFICIAL)
     assert _is_missing(empty)
-    assert empty.reason == "no_data"
+    assert empty.reason == ("not_connected" if factor_id in CHAIN_IDS else "no_data")
     stale = run(factor_id, truncated(build_world(), OFFICIAL - 5 * DAY_MS), OFFICIAL)
     assert _is_missing(stale)
     assert stale.reason in ("no_data", "stale_input", "low_coverage")
@@ -122,7 +127,7 @@ def test_losing_any_required_input_gives_a_reason(factor_id: str) -> None:
 
 def test_panel_row_accepts_every_result() -> None:
     """面板层会核对类别取值、可得时刻与 raw / cat 的互斥关系。"""
-    row = build_row(AsOf(build_world(), OFFICIAL, strict=True), OFFICIAL, load_factor_set(),
+    row = build_row(AsOf(build_world(), OFFICIAL, strict=True), OFFICIAL, FACTORS_V2,
                     NoBaseline(),
                     lookup=lambda name: lookup(name) if name in _NAMES else None)  # fmt: skip
     values = {v.factor_id: v for v in row.values}

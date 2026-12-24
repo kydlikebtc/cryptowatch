@@ -4,12 +4,14 @@
 - OI 类因子只用 `oi_venue` 一所（默认 bybit），线上与长历史同口径；OI 一律是**单边口径**的 BTC；
 - 「某时刻的 OI」= 可得时刻在 `(时刻 − tol_min, 时刻]` 内的最新点，超出容差算缺（不往后找）；
 - 费率一律是 8 小时等效费率，%。线上是当前预测费率、长历史是已结算费率（`parity="proxy"`）。
+- 链上与批次持仓的读数每个整点一个，30 天里一个点都没有时原因是 `not_connected`：这几条序列只有一个
+  来源，从来没有过数据就是没接上，和「接上了、这一刻算不出」不是一回事。
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
 
@@ -45,10 +47,14 @@ from quant.series import HOUR_MS, MINUTE_MS, Bar
 __all__ = [
     "basis_change",
     "basis_z",
+    "chain_level",
+    "chain_net_change",
+    "chain_skew",
     "funding_dispersion",
     "funding_weighted",
     "funding_weighted_change",
     "liq_imbalance",
+    "lots_skew",
     "ls_ratio",
     "ls_ratio_div",
     "oi_change",
@@ -105,6 +111,19 @@ def _liq_reason(reader: AsOf, venues: Sequence[str], t_ms: int, window_ms: int) 
     names = [f"liq_{side}_usd:{venue}" for venue in venues for side in ("long", "short")]
     found = [latest_point(reader, name, t_ms, window_ms) for name in names]
     return worst_reason(item for item in found if isinstance(item, str))
+
+
+def _connected(result: RawResult) -> RawResult:
+    """链上读数专用：一个点都没有过，说明来源没接上，不是「暂时没数据」。"""
+    return RawResult.missing("not_connected") if result.reason == "no_data" else result
+
+
+def _chain_gap(found: Iterable[Reading | Reason]) -> Reason:
+    """几条链上读数凑不齐时的原因；只要有一条来过数，来源就是接上了的，不能说成没接入。"""
+    seen = tuple(found)
+    gaps = [item for item in seen if isinstance(item, str)]
+    reason = worst_reason(gaps)
+    return "not_connected" if reason == "no_data" and len(gaps) == len(seen) else reason
 
 
 @factor("basis_z")
@@ -306,7 +325,7 @@ def oi_to_volume(reader: AsOf, t_ms: int, params: Params, /) -> RawResult:
 
 @factor("ls_ratio")
 def ls_ratio(reader: AsOf, t_ms: int, params: Params, /) -> RawResult:
-    """`P_ls_top_pos` / `P_ls_global`：多空比的最新值，多 ÷ 空（1 为均衡）。
+    """`P_ls_top_pos` / `P_ls_global` / `P_ls_acct`：多空比的最新值，多 ÷ 空（1 为均衡）。
 
     params: `metric`、`max_age_min`。
     """
@@ -372,3 +391,85 @@ def trap_net_share(reader: AsOf, t_ms: int, params: Params, /) -> RawResult:
     params: `metric`。
     """
     return read_grid_point(Probe("trap_net_share", t_ms), reader, params.text("metric"))
+
+
+@factor("chain_level")
+def chain_level(reader: AsOf, t_ms: int, params: Params, /) -> RawResult:
+    """`P_hl_magnet` / `P_hl_coverage`：链上小时读数的最新值，单位随序列（见序列清单）。
+
+    params: `metric`、`max_age_min`。
+    """
+    max_age_ms = duration_ms(params, "max_age_min", MINUTE_MS)
+    probe = Probe("chain_level", t_ms)
+    return _connected(latest_result(probe, reader, params.text("metric"), max_age_ms))
+
+
+@factor("chain_skew")
+def chain_skew(reader: AsOf, t_ms: int, params: Params, /) -> RawResult:
+    """`P_hl_trap_skew`：（浮亏空头 − 浮亏多头）÷ 两者之和，[-1, 1]，正为被套的空头更多。
+
+    两条序列都要在 `max_age_min` 内；两边都没有浮亏仓位 → `zero_dispersion`。
+
+    params: `long_metric`、`short_metric`、`max_age_min`。
+    """
+    probe = Probe("chain_skew", t_ms)
+    max_age_ms = duration_ms(params, "max_age_min", MINUTE_MS)
+    longs = reading_at(reader, params.text("long_metric"), t_ms, max_age_ms)
+    shorts = reading_at(reader, params.text("short_metric"), t_ms, max_age_ms)
+    if isinstance(longs, str) or isinstance(shorts, str):
+        return probe.missing(_chain_gap((longs, shorts)))
+    as_of_ms, total = max(longs.avail_ms, shorts.avail_ms), longs.value + shorts.value
+    if total <= 0:
+        return probe.missing("zero_dispersion", coverage=1.0, as_of_ms=as_of_ms)
+    return RawResult.ok((shorts.value - longs.value) / total, coverage=1.0, as_of_ms=as_of_ms)
+
+
+@factor("chain_net_change")
+def chain_net_change(reader: AsOf, t_ms: int, params: Params, /) -> RawResult:
+    """`P_hl_smart_chg` / `P_hl_whale_chg`：群体净持仓相对 `change_h` 小时前的变化，BTC。
+
+    净持仓可正可负、会过零，所以用差值不用变化率。
+
+    params: `metric`、`change_h`、`max_age_min`。
+    """
+    probe = Probe("chain_net_change", t_ms)
+    span_ms = duration_ms(params, "change_h", HOUR_MS)
+    max_age_ms = duration_ms(params, "max_age_min", MINUTE_MS)
+    ends = metric_ends(probe, reader, params.text("metric"), span_ms, max_age_ms)
+    if isinstance(ends, RawResult):
+        return _connected(ends)
+    return RawResult.ok(ends.now.value - ends.past.value, coverage=1.0, as_of_ms=ends.now.avail_ms)
+
+
+@factor("lots_skew")
+def lots_skew(reader: AsOf, t_ms: int, params: Params, /) -> RawResult:
+    """`P_cex_lots_skew`：中心化交易所在场批次（多 − 空）÷（多 + 空），[-1, 1]。
+
+    各所的多、空数量先分别相加再相除。一所要多空两条都在 `max_age_min` 内才算在场；
+    `coverage` = 在场场所数 ÷ `venues` 总数，低于 `min_coverage` → `low_coverage`。
+    在场的几所批次都已清空 → `zero_dispersion`。
+
+    params: `venues`、`max_age_min`、`min_coverage`。
+    """
+    probe, venues = Probe("lots_skew", t_ms), venue_names(params)
+    max_age_ms = duration_ms(params, "max_age_min", MINUTE_MS)
+    sides: list[tuple[Reading, Reading]] = []
+    seen: list[Reading | Reason] = []
+    for venue in venues:
+        longs = reading_at(reader, f"cex.lots_long_btc:{venue}", t_ms, max_age_ms)
+        shorts = reading_at(reader, f"cex.lots_short_btc:{venue}", t_ms, max_age_ms)
+        seen += (longs, shorts)
+        if not isinstance(longs, str) and not isinstance(shorts, str):
+            sides.append((longs, shorts))
+    coverage = len(sides) / len(venues)
+    if not sides:
+        return probe.missing(_chain_gap(seen), coverage=coverage)
+    as_of_ms = max(item.avail_ms for pair in sides for item in pair)
+    if coverage < params.num("min_coverage"):
+        return probe.missing("low_coverage", coverage=coverage, as_of_ms=as_of_ms)
+    long_btc = math.fsum(longs.value for longs, _ in sides)
+    short_btc = math.fsum(shorts.value for _, shorts in sides)
+    if long_btc + short_btc <= 0:
+        return probe.missing("zero_dispersion", coverage=coverage, as_of_ms=as_of_ms)
+    skew = (long_btc - short_btc) / (long_btc + short_btc)
+    return RawResult.ok(skew, coverage=coverage, as_of_ms=as_of_ms)

@@ -1,0 +1,34 @@
+{
+  "rule_version": "study-v2",
+  "label": { "venue": "binance", "market": "perp", "min_coverage_pct": 90 },
+  "fdr_q": 0.1,
+  "min_n_eff_test": 30,
+  "min_month_n": 60,
+  "min_bucket_n": 30,
+  "min_cut_n": 30,
+  "min_corr_n": 180,
+  "cluster_rho": 0.7,
+  "regime_ma_days": 55,
+  "full_cycle_days": 1460,
+  "one_sided_share_pct": 70,
+  "dev_end_ms": 1753963200000,
+  "grading": {
+    "min_history_days": 730,
+    "rule": "线上与长历史同口径（parity=same）、数值型、开发区里首末两个有值的格相隔不少于 min_history_days 天的因子，一律归 A 级，不看任何检验结果挑选。只升不降：第 1 版已经是 A 级的代理口径因子沿用原级；类别因子不参与归级。",
+    "disclosure": "归级规则是看过一部分开发区结果之后才定的，不是事先写好的；由它带来的入选项，结论只能靠线上影子并行与留出集再检验。"
+  },
+  "category": {
+    "merge": { "S_breakout_state": [0, 3] },
+    "rule": "类别因子单独成一族做多重检验，不计入定权的假设个数。评分规则里有分值映射的，用映射后的分值做与数值因子相同的秩相关检验；没有映射的，逐类检验该类之后的平均收益与全部格的平均收益之差。merge 给出带点的类别只保留哪几段：破位状态只看方向与是否失败，否则三十多类里多数样本不足。"
+  },
+  "event_edge": {
+    "rule": "对每个「组 × 窗口」的 edge_pct（平均顺向收益 − 基准）给出 t 与双侧 p：标准误按互不重叠的事件数与基准的有效样本数折算，两者都不少于 min_n_eff_test 才检验；同一区段内检验过的全体一起做 BH。"
+  },
+  "evidence": {
+    "windows_h": [4, 24, 72],
+    "scorers": ["scorer_v0_1", "scorer_v0_2"],
+    "families": "A 级数值因子一族（与定权同一批假设）；其余数值因子一族；类别因子一族；每个评分版本各自一族。各族分别做 BH，q 都是 fdr_q。",
+    "folds": "滚动前推的测试窗里，配对样本不少于 min_cut_n 格的才算一折；same_sign_folds 是与整体 IC 同号的折数。",
+    "verdict": "没有任何一个窗口够样本检验：insufficient。有窗口过了多重检验且与计分方向相反：opposite。否则有窗口过了多重检验：supports。其余：not_significant。计分方向取评分规则里的 sign，不计分的取先验方向；先验方向为 0 的没有「相反」，过了多重检验一律记 supports，页面要写明没有预设方向。评分版本的方向恒为正。"
+  }
+}

@@ -21,7 +21,9 @@ __all__ = ["EventInput", "EventSegment", "SplitBy", "event_body"]
 _NOTES: Final = (
     "收益是顺着事件方向的口径，百分数；edge_pct = 平均顺向收益 − dir × 同期全部正式格的平均收益。",
     "n 是有标签的事件数，n_eff 是互不重叠的事件数；胜率的 95% 区间按 n_eff 算，"
-    "没有做多重检验校正，组越多，碰巧排除 50% 的区间也越多。",
+    "区间本身没有做多重检验校正，组越多，碰巧排除 50% 的也越多。",
+    "edge_t / edge_p 检验的是 edge_pct 是否为 0，edge_q 是同一区段内全部检验一起做 BH 之后的结果；"
+    "有没有优势以 edge_fdr_pass 为准，不看单组的区间。",
     "长回放事件属于样本内：规则是看着这段历史定的。",
     "没给面板时按事件自己的首末时刻切留出集，边界与因子研究不同；要用同一个留出集请带 --panel。",
     "三分位切点只由开发区的事件决定，留出集沿用同样的切点。",
@@ -59,8 +61,13 @@ class EventSegment:
 
     @property
     def n_tested(self) -> int:
-        """给出胜率的「组 × 窗口」个数，即本区段的假设个数。"""
-        return sum(study.win_rate_pct is not None for study in self.studies)
+        """给出胜率或基准差检验的「组 × 窗口」个数，即本区段的假设个数。"""
+        return sum(s.win_rate_pct is not None or s.edge_p is not None for s in self.studies)
+
+    @property
+    def n_edge_tested(self) -> int:
+        """给出基准差检验的「组 × 窗口」个数，即做 BH 的那一族有多大。"""
+        return sum(study.edge_p is not None for study in self.studies)
 
 
 def _baseline(grid: Mapping[int, Sequence[Label]]) -> list[dict[str, Any]]:
@@ -82,6 +89,8 @@ def _segment_body(result: EventSegment) -> dict[str, Any]:
         "events_without_tercile": result.without_tercile,
         "labels_missing": dict(result.labels.missing),
         "n_hypotheses": result.n_tested,
+        "n_edge_tested": result.n_edge_tested,
+        "n_edge_passed": sum(study.edge_fdr_pass for study in result.studies),
         "baseline": _baseline(result.grid),
         "studies": [{**asdict(s), "sample_tag": sample_tag(s.n, rules)} for s in result.studies],
     }

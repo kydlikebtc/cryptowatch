@@ -78,14 +78,20 @@ def test_sealed_run_finds_the_rule_with_an_edge(ctx: CommandContext) -> None:
     assert good["ci_low_pct"] > 60
     assert good["edge_pct"] > 0.1
     assert good["sample_tag"] == "ok"
+    assert good["edge_fdr_pass"]
+    assert good["edge_q"] >= good["edge_p"]
     noise = _rows(report, "dev", "noise", 4)
     assert {row["dir"] for row in noise} == {1, -1}
+    assert not any(row["edge_fdr_pass"] for row in noise)
     assert all(row["ci_low_pct"] < 50 < row["ci_high_pct"] for row in noise)
     assert list(report["segments"]) == ["dev"]
     assert report["holdout"]["checks"] is None
     dev = report["segments"]["dev"]
     assert report["head"]["n_hypotheses"] == 3 * 3 == dev["n_hypotheses"]
     assert report["head"]["lines"][0].startswith("本次检验了 9 个假设，")
+    studies = dev["studies"]
+    assert dev["n_edge_tested"] == sum(s["edge_p"] is not None for s in studies)
+    assert dev["n_edge_passed"] == sum(s["edge_fdr_pass"] for s in studies)
     assert report["head"]["span_ms"] == [SPLIT.dev_from_ms, SPLIT.dev_to_ms]
     base = {row["window_h"]: row for row in dev["baseline"]}
     assert base[24]["n"] == report["head"]["n_bars"]

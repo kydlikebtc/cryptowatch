@@ -83,3 +83,40 @@ def test_garbage_is_rejected(text: str) -> None:
         parse_summary(text)
     with pytest.raises(ExchangeError):
         parse_panel_meta(text)
+
+
+# ---------------------------------------------------------------- 开发区终点与越界标记
+def _marked(note: ReplaySummary | PanelFileMeta, **changes: Any) -> str:
+    return json.dumps({**json.loads(dump_note(note)), **changes})
+
+
+@pytest.mark.parametrize(("dev_end", "past"), [(HOUR_MS, False), (HOUR_MS - 1, True)])
+def test_notes_carry_the_dev_end_and_whether_it_is_crossed(dev_end: int, past: bool) -> None:
+    """恰好等于终点不算越界，晚一毫秒就算。"""
+    changes = {"dev_end_ms": dev_end, "past_dev_end": past}
+    summary, meta = (
+        parse_summary(_marked(SUMMARY, **changes)),
+        parse_panel_meta(_marked(META, **changes)),
+    )
+    assert (summary.dev_end_ms, summary.past_dev_end) == (dev_end, past)
+    assert (meta.dev_end_ms, meta.past_dev_end) == (dev_end, past)
+    wrong = {**changes, "past_dev_end": not past}
+    for parse, note in ((parse_summary, SUMMARY), (parse_panel_meta, META)):
+        with pytest.raises(ExchangeError, match="past_dev_end"):
+            parse(_marked(note, **wrong))
+
+
+def test_older_notes_without_the_mark_still_parse() -> None:
+    for parse, note in ((parse_summary, SUMMARY), (parse_panel_meta, META)):
+        payload = json.loads(dump_note(note))
+        old = {k: v for k, v in payload.items() if k not in ("dev_end_ms", "past_dev_end")}
+        assert parse(json.dumps(old)).dev_end_ms is None
+        with pytest.raises(ExchangeError, match="要么都有"):
+            parse(json.dumps({**old, "dev_end_ms": 5}))
+
+
+def test_an_empty_panel_file_is_never_past_the_dev_end() -> None:
+    empty = {"rows": 0, "first_ms": None, "last_ms": None, "dev_end_ms": 1}
+    assert parse_panel_meta(_marked(META, **empty, past_dev_end=False)).past_dev_end is False
+    with pytest.raises(ExchangeError):
+        parse_panel_meta(_marked(META, **empty, past_dev_end=True))

@@ -32,6 +32,7 @@ MODULES = (
     "quant.labels",
     "quant.outcomes",
     "quant.exchange",
+    "quant.evidence",
     "quant.stats.wilson",
     "quant.stats.rank",
     "quant.stats.newey_west",

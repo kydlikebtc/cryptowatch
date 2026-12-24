@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from itertools import pairwise
 from statistics import quantiles
 
@@ -12,7 +13,24 @@ from quant.scorer.model import SCORE_MAX, SCORE_MIN, Band, LoadedScorer
 from quant.scorer.score import ScoreResult, score_row
 from research.errors import StudyError
 
-__all__ = ["quantile_bands", "score_panel"]
+__all__ = ["project_rows", "quantile_bands", "score_panel"]
+
+
+def project_rows(rows: Iterable[PanelRow], factors: FactorSet) -> tuple[PanelRow, ...]:
+    """把面板行换成另一版因子集的视角：只留那一版也有、且版本号相同的因子。
+
+    因子的取值由（编号，版本）决定，与它放在哪份因子集里无关，所以同一格数据可以拿去给绑定不同因子集
+    的评分规则打分；规则要用而面板里没有的因子，由 `score_panel` 报错。
+    """
+    known = {(spec.id, spec.version) for spec in factors.factors}
+    return tuple(
+        replace(
+            row,
+            factor_set_version=factors.factor_set_version,
+            values=tuple(v for v in row.values if (v.factor_id, v.version) in known),
+        )
+        for row in rows
+    )
 
 
 def score_panel(

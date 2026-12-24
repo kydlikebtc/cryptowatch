@@ -244,7 +244,9 @@
           "to_ms",
           "data_hash",
           "created_ms",
-          "series"
+          "series",
+          "dev_end_ms?",
+          "past_dev_end?"
         ]
       },
       "PanelLine": {
@@ -292,6 +294,54 @@
       "encode_point": "(point: 'Point') -> 'str'",
       "lines_checksum": "(lines: 'Iterable[str]') -> 'str'",
       "parse_manifest": "(text: 'str') -> 'Manifest'"
+    },
+    "quant.evidence": {
+      "DEFAULT_EVIDENCE_FILE": "常量",
+      "EVIDENCE_VERSION": "常量",
+      "Evidence": {
+        "fields": [
+          "evidence_version",
+          "run_id",
+          "data_hash",
+          "from_ms",
+          "to_ms",
+          "dev_end_ms",
+          "factors",
+          "scorers"
+        ]
+      },
+      "EvidenceVerdict": [
+        "supports",
+        "opposite",
+        "not_significant",
+        "insufficient"
+      ],
+      "EvidenceWindow": {
+        "fields": [
+          "window_h",
+          "ic",
+          "t_adj",
+          "n_eff",
+          "same_sign_folds",
+          "folds",
+          "passed_fdr"
+        ]
+      },
+      "FactorEvidence": {
+        "fields": [
+          "verdict",
+          "windows"
+        ]
+      },
+      "ScorerEvidence": {
+        "fields": [
+          "verdict",
+          "windows",
+          "in_sample"
+        ]
+      },
+      "load_evidence": "(path: 'Path | None' = None) -> 'Evidence'",
+      "parse_evidence": "(data: 'Mapping[str, Any]', *, name: 'str' = 'evidence_v1.json') -> 'Evidence'"
     },
     "quant.stats.wilson": {
       "Z95": "常量",
@@ -508,8 +558,10 @@
         "disabled",
         "not_connected"
       ],
+      "factors_filename": "(version: 'str') -> 'str'",
       "is_registered": "转出",
       "load_factor_set": "(path: 'Path | None' = None) -> 'FactorSet'",
+      "load_factor_set_version": "(version: 'str', *, rules_dir: 'Path | None' = None) -> 'FactorSet'",
       "metric_spec": "转出",
       "parse_factor_set": "(data: 'Mapping[str, Any]', *, name: 'str' = 'factors_v1.json') -> 'FactorSet'"
     },
@@ -577,10 +629,14 @@
     "quant.factors.positioning": {
       "basis_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "basis_z": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "chain_level": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "chain_net_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "chain_skew": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "funding_dispersion": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "funding_weighted": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "funding_weighted_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "liq_imbalance": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
+      "lots_skew": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "ls_ratio": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "ls_ratio_div": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
       "oi_change": "(reader: 'AsOf', t_ms: 'int', params: 'Params', /) -> 'RawResult'",
@@ -1073,6 +1129,36 @@
     ],
     "p2.trap.net_share": [
       "number"
+    ],
+    "hl.magnet_bias": [
+      "number"
+    ],
+    "hl.underwater_long_usd": [
+      "number"
+    ],
+    "hl.underwater_short_usd": [
+      "number"
+    ],
+    "hl.smart_net_btc": [
+      "number"
+    ],
+    "hl.whale_net_btc": [
+      "number"
+    ],
+    "hl.coverage_pct": [
+      "number"
+    ],
+    "cex.lots_long_btc": [
+      "number",
+      "binance",
+      "bybit",
+      "okx"
+    ],
+    "cex.lots_short_btc": [
+      "number",
+      "binance",
+      "bybit",
+      "okx"
     ]
   },
   "factors": {

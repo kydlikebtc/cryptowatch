@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Final
 
 from common.logging import get_logger
-from quant.factors.spec import FactorSet, FactorSpec, load_factor_set
+from quant.factors.spec import FactorSet, FactorSpec
 from quant.rules import RulesError
 from quant.scorer.model import (
     WEIGHT_TOTAL,
@@ -156,7 +156,7 @@ def screen_factors(
     先验方向为 0 的因子还须通过 BH-FDR。
 
     另外两条是线上口径决定的：停用的、数据许可未确认的因子线上不计分，给了权重只会永远拉低覆盖率。
-    「同号」指与整体 IC 同号。门槛数字见 `rules/fit_v1.json`。
+    「同号」指与整体 IC 同号。门槛数字见 `rules/fit_v2.json`。
 
     Args:
         folds: 因子 → 各折测试窗上的结果（24 小时窗口）。
@@ -253,10 +253,11 @@ class _Plan:
 
 
 def _load_base(rules: FitRules, factors: FactorSet) -> LoadedScorer:
+    version = rules.base_for(factors.factor_set_version)
     try:
-        return load_scorer(rules.base_scorer, factors)
+        return load_scorer(version, factors)
     except RulesError as exc:
-        raise StudyError(f"底稿 {rules.base_scorer} 用不了: {exc}") from exc
+        raise StudyError(f"底稿 {version} 用不了: {exc}") from exc
 
 
 def _check_version(version: str, base: ScorerRules) -> None:
@@ -280,11 +281,11 @@ def _check_history(split: Split, rules: FitRules) -> None:
 
 def _plan(store: ResearchStore, args: FitScorerArgs) -> _Plan:
     """核对前提；任何一条不满足都在登记之前拒绝。"""
-    factors, rules = load_factor_set(), fit_rules()
+    rules = fit_rules()
+    meta, factors = require_panel(store, args.panel_id)
     base = _load_base(rules, factors)
     _check_version(args.scorer_version, base.rules)
     windows = tuple(sorted({base.rules.target_h, *rules.aux_windows_h}))
-    meta = require_panel(store, args.panel_id, factors)
     split = split_holdout(meta.from_ms, meta.to_ms, embargo_h=max(EMBARGO_H, *windows))
     _check_history(split, rules)
     folds = walk_forward(split.dev_from_ms, split.dev_to_ms, train_months=rules.train_months,

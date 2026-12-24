@@ -167,6 +167,41 @@
       "run_import_p2": "(ctx: 'CommandContext', args: 'ImportP2Args') -> 'int'",
       "run_import_panel": "(ctx: 'CommandContext', args: 'ImportPanelArgs') -> 'int'"
     },
+    "research.evidence": {
+      "EvidenceArgs": {
+        "fields": [
+          "panel_id: str",
+          "out: Path",
+          "scorer_files: tuple[Path, ...] = ()"
+        ]
+      },
+      "main": "(argv: 'Sequence[str] | None' = None) -> 'int'",
+      "run_evidence": "(ctx: 'CommandContext', args: 'EvidenceArgs') -> 'Evidence'"
+    },
+    "research.scorer_diff": {
+      "DiffArgs": {
+        "fields": [
+          "panel_id: str",
+          "old: str",
+          "new: str",
+          "live_panel_id: str | None = None"
+        ]
+      },
+      "SeedEffect": {
+        "fields": [
+          "ts_ms: int",
+          "norms: Mapping[str, float]",
+          "before: int | None",
+          "after: int | None",
+          "coverage_before: float",
+          "coverage_after: float"
+        ]
+      },
+      "compare_scores": "(old: 'Sequence[ScoreResult]', new: 'Sequence[ScoreResult]') -> 'list[tuple[int, int | None, int | None]]'",
+      "main": "(argv: 'Sequence[str] | None' = None) -> 'int'",
+      "run_scorer_diff": "(ctx: 'CommandContext', args: 'DiffArgs') -> 'dict[str, Any]'",
+      "seed_effects": "(live: 'Sequence[PanelRow]', seeds: 'Mapping[str, Sequence[FactorValue]]', version: 'LoadedScorer', factors: 'FactorSet') -> 'tuple[SeedEffect, ...]'"
+    },
     "research.collectors.base": {
       "BarSeries": {
         "methods": {
@@ -303,7 +338,9 @@
         "events",
         "fit",
         "eval",
-        "pivots"
+        "pivots",
+        "evidence",
+        "diff"
       ],
       "RunRecord": {
         "fields": [
@@ -437,7 +474,11 @@
           "avg_mfe_pct: float | None",
           "avg_mae_pct: float | None",
           "cluster_share_pct: float | None",
-          "edge_pct: float | None"
+          "edge_pct: float | None",
+          "edge_t: float | None = None",
+          "edge_p: float | None = None",
+          "edge_q: float | None = None",
+          "edge_fdr_pass: bool = False"
         ]
       },
       "Tercile": [

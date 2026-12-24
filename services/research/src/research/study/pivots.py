@@ -10,18 +10,20 @@ import json
 from bisect import bisect_left
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
+from pathlib import Path
 from typing import Any, Final
 
 from common.logging import get_logger
 from quant.asof import AsOf
+from quant.exchange import EXCHANGE_FORMAT, PanelFileMeta, dump_note, panel_meta_name
 from quant.factors.panel import PanelRow
-from quant.factors.spec import load_factor_set
+from quant.pivots.combos import ComboStat
 from quant.pivots.conditions import evaluate_conditions
 from quant.pivots.models import PivotRules, load_pivot_rules
 from quant.pivots.truth import ConfirmedPivot, PivotKind, PivotRow, decide, is_new_extreme
 from quant.rules import canonical_json
 from quant.series import HOUR_MS, OFFICIAL_STEP_MS, Bar, SeriesReader
-from research._exchange_io import write_lines
+from research._exchange_io import write_lines, write_text
 from research._panel_cache import BufferedReader
 from research.commands import CommandContext, PivotsInitArgs
 from research.errors import StudyError
@@ -118,8 +120,21 @@ def _above(data: SealedData, start_ms: int, end_ms: int) -> Mapping[int, bool]:
     return above_moving_average(days, grid, rules.regime_ma_days)
 
 
+def _export(out: Path, stats: Sequence[ComboStat], now_ms: int) -> None:
+    """写组合统计与旁挂说明；说明带开发区终点，导入的一方不看内容也知道没有混进留出集。"""
+    rows, checksum = write_lines(out, (json.dumps(asdict(s), allow_nan=False) for s in stats))
+    weeks = [item.week_ms for item in stats]
+    last_ms, dev_end_ms = max(weeks, default=None), study_rules().dev_end_ms
+    note = PanelFileMeta(
+        format=EXCHANGE_FORMAT, rows=rows, checksum=checksum, created_ms=now_ms,
+        first_ms=min(weeks, default=None), last_ms=last_ms, dev_end_ms=dev_end_ms,
+        past_dev_end=last_ms is not None and last_ms > dev_end_ms,
+    )  # fmt: skip
+    write_text(out.with_name(panel_meta_name(out.name)), dump_note(note))
+
+
 def _run(ctx: CommandContext, store: ResearchStore, args: PivotsInitArgs) -> None:
-    rules, meta = load_pivot_rules(), require_panel(store, args.panel_id, load_factor_set())
+    rules, (meta, _) = load_pivot_rules(), require_panel(store, args.panel_id)
     split = split_holdout(meta.from_ms, meta.to_ms)
     end = split.dev_to_ms
     pivots = _pivots(store, meta, end)
@@ -136,7 +151,7 @@ def _run(ctx: CommandContext, store: ResearchStore, args: PivotsInitArgs) -> Non
     )  # fmt: skip
     bars = data.bars(_VENUE, _MARKET, "4h", start, end)
     stats = weekly_stats(rows, bars, pivots, rules, start, end)
-    write_lines(args.out, (json.dumps(asdict(s), allow_nan=False) for s in stats))
+    _export(args.out, stats, ctx.clock.now_ms())
     head = study_head(
         store, run, span_ms=(start, end), n_bars=len(bars),
         windows_h=(rules.lookback_bars * OFFICIAL_STEP_MS // HOUR_MS,),

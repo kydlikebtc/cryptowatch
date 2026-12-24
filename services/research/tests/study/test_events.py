@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from statistics import variance
 from typing import Literal
 
 import pytest
@@ -15,6 +17,7 @@ from quant.labels import Label
 from quant.outcomes import OutcomeEvent
 from quant.series import HOUR_MS
 from research.errors import StudyError
+from research.study._event_edge import edge_test, with_edge_fdr
 from research.study.events import EventStudy, Tercile, load_events, study_events
 
 from .synthetic import STEP, T0, label, overlapping_returns
@@ -93,12 +96,56 @@ def test_bearish_events_are_scored_in_their_own_direction() -> None:
     assert study.avg_mae_pct == -1
 
 
+def test_edge_of_bearish_events_is_tested_against_the_same_direction() -> None:
+    """做空事件的检验必须把事件与基准一起换成顺向：只换一边，跌势里人人都有「优势」。"""
+    events = [event(i, T0 + i * 24 * HOUR_MS, -1) for i in range(40)]
+    rets, base = [-2.0, 0.0] * 20, [-1.5, 0.5] * 120
+    study = _one(events, rets, base)
+    assert study.edge_pct == pytest.approx(0.5)
+    assert study.edge_t == pytest.approx(0.5 / (variance(rets) / 40 + variance(base) / 40) ** 0.5)
+
+
 def test_clustered_events_do_not_count_as_independent() -> None:
     events = [event(i, T0 + i * 6 * HOUR_MS) for i in range(40)]
     study = _one(events, [1.0] * 40, [0.0])
     assert study.n == 40
     assert study.n_eff == 10
     assert study.cluster_share_pct == 100
+
+
+def test_edge_test_matches_a_hand_calculation_and_uses_effective_counts() -> None:
+    rets, base = [2.0, 0.0] * 20, [1.0, -1.0] * 120
+    got = edge_test(rets, 40, base, 24, 30)
+    assert got is not None
+    se = (variance(rets) / 40 + variance(base) / 40) ** 0.5  # 基准 240 格、每 6 格一个有效样本
+    assert got[0] == pytest.approx(1.0 / se)
+    assert got[1] == pytest.approx(math.erfc(got[0] / math.sqrt(2)))
+    crowded = edge_test(rets, 30, base, 24, 30)
+    assert crowded is not None
+    assert crowded[0] < got[0], "事件扎堆，同样的差就没那么可信"
+
+
+@pytest.mark.parametrize(("n_eff", "cells"), [(29, 240), (40, 179)])
+def test_edge_needs_enough_events_and_enough_baseline(n_eff: int, cells: int) -> None:
+    base = [float(i % 5) for i in range(cells)]
+    assert edge_test([1.0, 2.0] * 20, n_eff, base, 24, 30) is None
+
+
+def test_edge_without_dispersion_gets_no_verdict() -> None:
+    assert edge_test([1.0] * 40, 40, [0.0] * 240, 24, 30) is None
+
+
+def test_edge_fdr_covers_every_tested_group_and_nothing_else() -> None:
+    events = [event(i, T0 + i * 24 * HOUR_MS) for i in range(40)]
+    base = _one(events, [0.1 * (i % 3) for i in range(40)], [float(i % 2) for i in range(240)])
+    assert base.edge_p is not None
+    assert (base.edge_q, base.edge_fdr_pass) == (None, False)
+    studies = [replace(base, edge_p=p) for p in (0.001, 0.04, None, 0.9)]
+    judged = with_edge_fdr(studies, 0.1)
+    assert [s.edge_q for s in judged] == [
+        pytest.approx(0.003), pytest.approx(0.06), None, pytest.approx(0.9),
+    ]  # fmt: skip
+    assert [s.edge_fdr_pass for s in judged] == [True, True, False, False]
 
 
 def test_too_few_samples_give_counts_only() -> None:

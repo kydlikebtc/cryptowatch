@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from quant.exchange import PivotLine
+from common.clock import FixedClock
+from quant.exchange import PanelFileMeta, PivotLine, panel_meta_name, parse_panel_meta
 from quant.factors.panel import PanelRow
 from quant.pivots.models import load_pivot_rules
 from quant.pivots.truth import ConfirmedPivot, PivotRow
@@ -21,6 +22,7 @@ from research.errors import StudyError
 from research.reader import ResearchReader, aggregate
 from research.storage.engine import open_store
 from research.study._pivot_weekly import weekly_stats
+from research.study._rules import study_rules
 from research.study.pivots import build_pivot_rows, run_pivots_init
 from research.study.splits import split_holdout
 
@@ -135,6 +137,27 @@ def test_weekly_stats_cover_every_monday_and_every_combo(ctx: CommandContext) ->
     assert all(s.n == 0 for s in stats if "X5" in s.combo_id.split("+"))
 
 
+def _note(out: Path) -> PanelFileMeta:
+    return parse_panel_meta(out.with_name(panel_meta_name(out.name)).read_text(encoding="utf-8"))
+
+
+def test_combo_export_is_marked_when_it_crosses_the_dev_end(
+    ctx: CommandContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """统计的截止时刻晚于登记的终点，说明文件里就要看得出来。"""
+    out = ctx.settings.data_dir / "combos.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    run_pivots_init(ctx, PivotsInitArgs(w.PANEL_ID, out))
+    last = _note(out).last_ms
+    assert last is not None
+    for i, (dev_end, past) in enumerate(((last, False), (last - 1, True)), start=1):
+        rules = study_rules().model_copy(update={"dev_end_ms": dev_end})
+        monkeypatch.setattr("research.study.pivots.study_rules", lambda rules=rules: rules)
+        later = replace(ctx, clock=FixedClock(ctx.clock.now_ms() + i))  # 运行编号带时刻，不能重
+        run_pivots_init(later, PivotsInitArgs(w.PANEL_ID, out))
+        assert (_note(out).dev_end_ms, _note(out).past_dev_end) == (dev_end, past)
+
+
 def test_command_writes_every_stat_and_never_reads_the_holdout(ctx: CommandContext) -> None:
     out = ctx.settings.data_dir / "combos.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +165,10 @@ def test_command_writes_every_stat_and_never_reads_the_holdout(ctx: CommandConte
     lines = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert {line["kind"] for line in lines} == {"high", "low"}
     assert max(line["week_ms"] for line in lines) <= SPLIT.dev_to_ms
+    note = _note(out)
+    assert (note.rows, note.dev_end_ms, note.past_dev_end) == (
+        len(lines), study_rules().dev_end_ms, False,
+    )  # fmt: skip
     (report,) = w.reports(ctx, "pivots")
     assert report["in_sample"] is True
     assert report["run"]["holdout_unsealed"] is False

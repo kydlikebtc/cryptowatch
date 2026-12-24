@@ -14,7 +14,7 @@ from typing import Any, Final, Literal
 
 from common.logging import get_logger
 from quant.factors.panel import PanelRow
-from quant.factors.spec import FactorSet, load_factor_set
+from quant.factors.spec import FactorSet
 from quant.labels import Label
 from quant.scorer.model import BAND_CODES, BandCode, LoadedScorer, scorer_filename
 from quant.scorer.score import ScoreResult
@@ -193,7 +193,8 @@ class _SegmentScores:
         }  # fmt: skip
 
 
-def _overlaps_training(scorer: LoadedScorer, from_ms: int, to_ms: int) -> bool:
+def overlaps_training(scorer: LoadedScorer, from_ms: int, to_ms: int) -> bool:
+    """这段样本是否与该版本的训练区间有重叠；先验版本没有训练过，恒为 False。"""
     origin = scorer.rules.provenance
     return origin is not None and from_ms <= origin.train_to_ms and to_ms >= origin.train_from_ms
 
@@ -226,7 +227,7 @@ def _report_segment(
             {**asdict(item), "min_detectable_ic": min_detectable_ic(item.n_eff)}
             for item in by_window.values()
         ]
-        overlap = _overlaps_training(scorers[role], first, last)
+        overlap = overlaps_training(scorers[role], first, last)
         versions[role] = {"in_sample": overlap, "windows": rows}
     return {"from_ms": first, "to_ms": last, "cells": len(found.rows), "versions": versions,
             "common": found.common(target_h)}  # fmt: skip
@@ -275,13 +276,12 @@ class _Plan:
 
 def _plan(store: ResearchStore, args: EvalScorerArgs) -> _Plan:
     """核对前提；任何一条不满足都在登记（和开封）之前拒绝。"""
-    factors = load_factor_set()
+    meta, factors = require_panel(store, args.panel_id)
     raw, candidate = read_scorer(args.scorer_file, factors)
     scorers = {"candidate": candidate}
     if args.baseline_file is not None:
         scorers["baseline"] = read_scorer(args.baseline_file, factors)[1]
     windows = tuple(sorted({candidate.rules.target_h, *fit_rules().aux_windows_h}))
-    meta = require_panel(store, args.panel_id, factors)
     split = split_holdout(meta.from_ms, meta.to_ms, embargo_h=max(EMBARGO_H, *windows))
     if args.unseal_holdout:
         _refuse_seen_holdout(scorers, split)

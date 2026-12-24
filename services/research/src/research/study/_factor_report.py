@@ -12,7 +12,9 @@ from quant.factors.spec import FactorSet, FactorSpec
 from quant.stats.effn import min_detectable_ic
 from quant.stats.fdr import bh_adjusted
 from research.storage.panels import PanelMeta
+from research.study._category import CategoryTest, family_body
 from research.study._factor_stats import is_monotonic
+from research.study._grading import grade_factors, grading_body
 from research.study._rules import StudyRules
 from research.study.splits import Split
 
@@ -29,6 +31,8 @@ _NOTES: Final = (
     "逐月 IC、分年度与分行情的切片只作稳定性参考，没有单独做检验。",
     "parity=proxy 的因子，长历史与线上不是同一口径，结论要打折扣。",
     "持仓量类因子的长历史自 2020-08-04 起才连续，更早的格没有取值。",
+    "类别因子单独成一族检验，不计入数值因子的假设个数；首页的总数是两族合计。",
+    "归级核对只看口径、类型与历史长度，不看检验结果；级别不改变任何一个因子的取值。",
     "任何入选项必须在留出集上同号才算数。",
 )
 
@@ -43,10 +47,16 @@ class SegmentResult:
     n_months: tuple[int, ...]
     correlations: tuple[FactorCorrelation, ...]
     clusters: tuple[tuple[str, ...], ...]
+    categories: tuple[CategoryTest, ...]
+
+    @property
+    def n_category_tested(self) -> int:
+        """类别因子一族的假设个数；与 `n_tested` 分开计，两族各自校正。"""
+        return sum(test.p is not None for test in self.categories)
 
     @property
     def n_tested(self) -> int:
-        """给出 p 值的「因子 × 窗口」个数，即本区段的假设个数。"""
+        """给出 p 值的「数值因子 × 窗口」个数，即本区段主族的假设个数。"""
         return sum(study.p is not None for study in self.studies)
 
 
@@ -112,7 +122,7 @@ def _untested(result: SegmentResult, factors: FactorSet, rules: StudyRules) -> l
         for s in result.studies
         if s.p is None
     ]
-    category = "类别因子没有标准化值，不做秩相关"
+    category = "类别因子没有标准化值，不与数值因子同族检验；见 category_family"
     return listed + [
         {"factor_id": spec.id, "window_h": None, "reason": category}
         for spec in factors.factors
@@ -155,6 +165,7 @@ def _segment_body(result: SegmentResult, factors: FactorSet, rules: StudyRules) 
         "not_tested": _untested(result, factors, rules),
         "correlations": [asdict(pair) for pair in result.correlations],
         "clusters": [list(cluster) for cluster in result.clusters],
+        "category_family": family_body(result.categories, rules),
         "coverage": _coverage(result, factors),
     }
 
@@ -180,6 +191,7 @@ def factor_body(
         "split": asdict(split),
         "holdout": {"unsealed": len(results) > 1, "opens_this_data": opens[0],
                     "opens_all_data": opens[1], "checks": _holdout_checks(results)},
+        "grading": grading_body(grade_factors(results[0].rows, factors, rules), rules),
         "factors": [_about(spec) for spec in factors.factors],
         "segments": {result.segment: _segment_body(result, factors, rules) for result in results},
     }  # fmt: skip

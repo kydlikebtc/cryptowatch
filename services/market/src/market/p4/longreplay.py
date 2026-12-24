@@ -121,6 +121,7 @@ def _summary(
     files: dict[str, ProductFile],
 ) -> ReplaySummary:  # fmt: skip
     always, partly = rule_gaps(tally, series, rules.structure)
+    dev_end = series.dev_end_ms  # 越界与否按产物自己的末时刻重判，不照抄清单
     return ReplaySummary(
         format=EXCHANGE_FORMAT, symbol=series.symbol, data_hash=series.data_hash,
         from_ms=times[0], to_ms=times[-1], step_min=rules.tuning.p2_step_min, steps=tally.steps,
@@ -130,7 +131,8 @@ def _summary(
         skipped_rules=always, partly_skipped_rules=partly,
         limits=limits_of(series, rules.structure, made.by_metric),
         events=_counts(made.by_rule), pivots=_counts(made.by_level),
-        metrics=_counts(made.by_metric), files=files,
+        metrics=_counts(made.by_metric), files=files, dev_end_ms=dev_end,
+        past_dev_end=None if dev_end is None else times[-1] > dev_end,
     )  # fmt: skip
 
 

@@ -1,0 +1,346 @@
+{
+  "scorer_version": "scorer_v1_0",
+  "status": "experimental",
+  "factor_set_version": "factors-v2",
+  "target_h": 24,
+  "min_coverage": 0.6,
+  "tiers": [
+    {
+      "abs_norm_gte": 0.67,
+      "mult": 1.0
+    },
+    {
+      "abs_norm_gte": 0.33,
+      "mult": 0.5
+    }
+  ],
+  "weights": [
+    {
+      "factor": "F_zperp_24h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_zperp_7d",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_zspot_24h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_zspot_4h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_spot_perp24",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_taker_ratio_4h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_cb_premium",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_cvd_px_gap",
+      "weight": 20,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "F_spot_share_24h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_basis_z30",
+      "weight": 20,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_basis_chg_4h",
+      "weight": 0,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_funding_8h",
+      "weight": 0,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_funding_chg_24h",
+      "weight": 0,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_oi_chg_4h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_oi_chg_24h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_oi_to_vol",
+      "weight": 0,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_ls_acct",
+      "weight": 0,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "O_dvol_pct",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "O_dvol_chg_24h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "O_rv_iv",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "V_mkt24h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "V_atr_pct_4h",
+      "weight": 20,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "V_rv_ratio",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "V_vol_rel_4h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "V_range_compress",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "S_ma55_dist",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "S_mom_24h",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "S_mom_7d",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "S_range_pos_4h",
+      "weight": 0,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "S_box_age_rel",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "S_pivot_leg",
+      "weight": 0,
+      "sign": -1,
+      "layer": "core"
+    },
+    {
+      "factor": "S_div_active",
+      "weight": 20,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "E_stable_chg_7d",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "E_onchain_nrpl",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "E_onchain_cdd",
+      "weight": 0,
+      "sign": 1,
+      "layer": "core"
+    },
+    {
+      "factor": "P_oi_px_quadrant",
+      "weight": 4,
+      "sign": 1,
+      "layer": "satellite",
+      "cat_map": {
+        "open_long": 1.0,
+        "close_short": 0.5,
+        "close_long": -0.5,
+        "open_short": -1.0,
+        "unknown": 0.0
+      }
+    },
+    {
+      "factor": "O_maxpain_pull",
+      "weight": 3,
+      "sign": 1,
+      "layer": "satellite"
+    },
+    {
+      "factor": "O_flip_dist_atr",
+      "weight": 3,
+      "sign": 1,
+      "layer": "satellite"
+    },
+    {
+      "factor": "S_va_pos",
+      "weight": 3,
+      "sign": 1,
+      "layer": "satellite",
+      "cat_map": {
+        "above": 1.0,
+        "inside": 0.0,
+        "below": -1.0
+      }
+    },
+    {
+      "factor": "S_naked_poc_pull",
+      "weight": 3,
+      "sign": 1,
+      "layer": "satellite"
+    },
+    {
+      "factor": "E_btc_qqq",
+      "weight": 4,
+      "sign": 1,
+      "layer": "satellite"
+    }
+  ],
+  "caps": {
+    "single": 20,
+    "family": 40,
+    "satellite_each": 5,
+    "satellite_total": 20
+  },
+  "bands": [
+    {
+      "code": "strong_bear",
+      "label": "强空",
+      "min_score": -100,
+      "max_score": -28
+    },
+    {
+      "code": "bear",
+      "label": "偏空",
+      "min_score": -27,
+      "max_score": -15
+    },
+    {
+      "code": "neutral",
+      "label": "中性",
+      "min_score": -14,
+      "max_score": 8
+    },
+    {
+      "code": "bull",
+      "label": "偏多",
+      "min_score": 9,
+      "max_score": 25
+    },
+    {
+      "code": "strong_bull",
+      "label": "强多",
+      "min_score": 26,
+      "max_score": 100
+    }
+  ],
+  "conflict": {
+    "factor": "P_funding_8h",
+    "pctile_hi": 90.0,
+    "pctile_lo": 10.0
+  },
+  "notes": {
+    "base": [
+      "权重由 2020-01-01 至 2025-07-28 的历史数据拟合，检验了 105 个假设；历史上有效不保证以后有效。",
+      "卫星层（合计 20 分）的权重与方向仍是预设的，没有经过回测。",
+      "分档边界取训练期分数分布的 10 / 30 / 70 / 90 分位，偏多、偏空是相对训练期而言。"
+    ],
+    "shadow": "线上并行只能发现实现与口径问题，不构成统计显著性证明。",
+    "proxy": "部分因子的历史口径与线上口径不同（如已结算费率 / 预测费率）。",
+    "unlicensed": "稳定币市值因子的数据许可未确认，暂不计分。"
+  },
+  "provenance": {
+    "run_id": "fit-20261224T173526283Z-8e33f02d",
+    "data_hash": "8e33f02d73db78ab5740cc490f3cca5cfc301364c6808fb7805b0f6cbdacebf4",
+    "train_from_ms": 1577836800000,
+    "train_to_ms": 1753704000000,
+    "n_bars": 12214,
+    "n_eff": 2035,
+    "hypotheses_tested": 105,
+    "holdout": {
+      "checked": false,
+      "ic": null,
+      "t_adj": null,
+      "n_eff": null
+    },
+    "generated_ms": 1798133741057
+  }
+}

@@ -33,6 +33,7 @@ from quant._exchange_files import PanelFileMeta as PanelFileMeta
 from quant._exchange_files import ProductFile as ProductFile
 from quant._exchange_files import ReplaySummary as ReplaySummary
 from quant._exchange_files import RuleGap as RuleGap
+from quant._exchange_files import dev_end_problem as dev_end_problem
 from quant._exchange_files import panel_meta_name as panel_meta_name
 from quant.factors.spec import FactorValue, Origin, Reason
 from quant.outcomes import OutcomeEvent, OutcomeSource
@@ -115,6 +116,19 @@ class Manifest(BaseModel):
     data_hash: str = Field(min_length=1, description="见 data_hash()")
     created_ms: Annotated[int, Field(ge=0)]
     series: tuple[SeriesFile, ...]
+    dev_end_ms: Annotated[int, Field(ge=0)] | None = Field(
+        None, description="研究登记的开发区终点；早先导出的清单没有，为 null"
+    )
+    past_dev_end: bool | None = Field(
+        None, description="to_ms 是否晚于开发区终点（混进了留出集）；与 dev_end_ms 同时有无"
+    )
+
+    @model_validator(mode="after")
+    def _marked(self) -> Self:
+        problem = dev_end_problem(self.dev_end_ms, self.past_dev_end, self.to_ms)
+        if problem is not None:
+            raise ValueError(problem)
+        return self
 
 
 @dataclass(frozen=True, slots=True)

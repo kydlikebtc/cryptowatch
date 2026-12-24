@@ -62,6 +62,7 @@ class LongSeries:
         bars: 已收盘条，升序；4h / 1d / 1w 由 1h 聚合。
         oi: 场所 → 单边 OI 快照，升序；没有历史的场所不在里面。
         dvol: DVOL 点，升序。
+        dev_end_ms: 清单里登记的开发区终点；早先的导出没有，为 None。
     """
 
     symbol: str
@@ -70,6 +71,7 @@ class LongSeries:
     bars: Mapping[BarKey, tuple[BarAgg, ...]]
     oi: Mapping[Venue, tuple[OiSnap, ...]]
     dvol: tuple[DvolPoint, ...]
+    dev_end_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,7 +214,7 @@ def build_series(export: Export, rules: StructureRules) -> LongSeries:
     )  # fmt: skip
     return LongSeries(
         symbol, export.manifest.data_hash, export.manifest.to_ms,
-        MappingProxyType(bars), MappingProxyType(oi), dvol,
+        MappingProxyType(bars), MappingProxyType(oi), dvol, export.manifest.dev_end_ms,
     )  # fmt: skip
 
 

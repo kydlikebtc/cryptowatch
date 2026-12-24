@@ -10,9 +10,10 @@ from quant.asof import AsOf
 from quant.exchange import data_hash as hash_files
 from quant.factors.panel import BaselineSource, PanelRow, build_row
 from quant.factors.registry import unready
-from quant.factors.spec import FactorSet, load_factor_set
+from quant.factors.spec import FactorSet
 from quant.series import OFFICIAL_STEP_MS, SeriesReader
 from quant.stats.effn import overlap_n_eff
+from research._factor_sets import research_factor_set
 from research._panel_cache import BufferedReader, RollingBaseline
 from research._panel_series import fingerprint, used_series
 from research._panel_store import Tally, clip_to_data, coverage_gaps, open_panel, save_batches
@@ -138,7 +139,7 @@ def run_panel_build(ctx: CommandContext, args: PanelBuildArgs) -> int:
         StorageError: 读写失败或同名面板的数据版本不同。
         StudyError: 区间内一根 K 线都没有。
     """
-    factors = load_factor_set()
+    factors = research_factor_set()
     store = open_store(ctx.settings.db_url)
     try:
         meta = _plan(ctx, store, factors, args)

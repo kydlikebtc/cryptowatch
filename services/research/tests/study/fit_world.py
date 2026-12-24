@@ -35,7 +35,7 @@ DAYS = 930
 END = T0 + DAYS * DAY_MS
 SPLIT = split_holdout(T0, END)
 PANEL_ID, DATA_HASH = "p-fit", "b" * 64
-VERSION = "scorer_v1_0"
+VERSION = "scorer_v9_0"
 
 
 def market(seed: int = 11, days: int = DAYS) -> list[Bar]:

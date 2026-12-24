@@ -1,7 +1,9 @@
-"""定权用的阈值（`rules/fit_v1.json`）：准入门槛、滚动前推的长度、族内收缩、分档分位与披露句。
+"""定权用的阈值（`rules/fit_v2.json`）：准入门槛、滚动前推的长度、族内收缩、分档分位与披露句。
 
 全部是自定基线；改数字要连同 `rule_version` 一起改，报告里会写出用的是哪一版。
-样本门槛与多重检验的 q 沿用因子研究的 `study_v1.json`，这里不重复写。
+样本门槛与多重检验的 q 沿用因子研究的 `study_v2.json`，这里不重复写。
+第 2 版的门槛与第 1 版逐项相同，只多登记了两条：换用新因子集时底稿取绑定那版因子集的评分
+规则；校正后的 q 离门槛多近算「临界」（只决定报告怎么写）。
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ __all__ = ["DEFAULT_FIT_FILE", "FitNotes", "FitRules", "ScreenRules", "fit_rules
            "parse_fit_rules"]  # fmt: skip
 
 _log = get_logger(__name__)
-DEFAULT_FIT_FILE: Final = "fit_v1.json"
+DEFAULT_FIT_FILE: Final = "fit_v2.json"
 _STEP_H: Final = 4
 
 Count = Annotated[int, Field(gt=0)]
@@ -65,10 +67,17 @@ class FitNotes(_Rules):
 
 
 class FitRules(_Rules):
-    """`fit_v1.json`。"""
+    """`fit_v2.json`。"""
 
     rule_version: str = Field(min_length=1)
     base_scorer: str = Field(min_length=1, description="门槛、上限、卫星层与对照组取自哪一版")
+    base_by_factor_set: dict[str, str] = Field(
+        default_factory=dict,
+        description="因子集版本 → 底稿；没列出的用 base_scorer。列出的那版必须与它权重相同",
+    )
+    borderline_q_share: Annotated[float, Field(gt=0, lt=1)] = Field(
+        description="校正后的 q 超过门槛的这个比例，报告就把该入选项列为临界；不影响入选"
+    )
     aux_windows_h: tuple[Count, ...] = Field(description="主目标窗口之外的辅看窗口，升序")
     min_train_days: Count = Field(description="开发区短于它：拒绝定权")
     train_months: Count
@@ -90,6 +99,10 @@ class FitRules(_Rules):
         if any(a >= b for a, b in pairwise(windows)) or any(h % _STEP_H for h in windows):
             raise ValueError(f"aux_windows_h 必须严格升序，且都是 {_STEP_H} 小时的整数倍")
         return self
+
+    def base_for(self, factor_set_version: str) -> str:
+        """这版因子集用哪一版评分规则作底稿：规则文件与因子集是绑定的，不能混用。"""
+        return self.base_by_factor_set.get(factor_set_version, self.base_scorer)
 
 
 def parse_fit_rules(raw: bytes) -> FitRules:
@@ -119,5 +132,6 @@ def fit_rules() -> FitRules:
         raise StudyError(f"定权规则文件有误: {exc}") from exc
     rules = parse_fit_rules(raw)
     _log.info("fit_rules_loaded", rule_version=rules.rule_version,
-              screen=rules.screen.model_dump(), base_scorer=rules.base_scorer)  # fmt: skip
+              screen=rules.screen.model_dump(), base_scorer=rules.base_scorer,
+              base_by_factor_set=rules.base_by_factor_set)  # fmt: skip
     return rules

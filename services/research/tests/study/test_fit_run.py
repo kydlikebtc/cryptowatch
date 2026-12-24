@@ -125,6 +125,16 @@ def test_the_report_shows_every_number_behind_each_decision(report: dict[str, An
     assert report["head"]["lines"][1] == "留出集已查看：本份数据 0 次 / 全部数据 0 次。"
 
 
+def test_the_report_names_its_weak_points(report: dict[str, Any]) -> None:
+    fragile = report["fragile"]
+    assert "看过一部分开发区结果之后" in fragile["sentences"][0]
+    assert [row["factor_id"] for row in fragile["winners"]] == report["passed"]
+    assert {row["factor_id"] for row in fragile["failed_fdr"]} == set(report["passed_without_fdr"])
+    assert fragile["promoted_winners"] == [], "第 1 版面板没有升级过的因子"
+    listed = {row["factor_id"] for row in fragile["borderline"] + fragile["failed_fdr"]}
+    assert all(any(name in line for line in fragile["sentences"]) for name in listed)
+
+
 def test_nothing_after_the_holdout_boundary_can_change_the_result(
     fitted: CommandContext, new_scorer: Path, fake_db: Path, tmp_path: Path
 ) -> None:

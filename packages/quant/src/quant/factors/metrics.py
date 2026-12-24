@@ -24,6 +24,7 @@ __all__ = [
 MetricKind = Literal["number", "text"]
 
 _PERP: Final = ("binance", "bybit", "okx", "hyperliquid")
+_CEX: Final = ("binance", "bybit", "okx")
 
 BREAKOUT_NONE: Final = "none"
 BREAKOUT_STATES: Final[tuple[str, ...]] = (
@@ -74,6 +75,8 @@ _GRID: Final = "ts = avail = 整点；该步缺失则这一格不写"
 _FEED: Final = "structure_feed"
 _LONG: Final = "长回放"
 _CHAIN: Final = "ts = 该 UTC 日起点，avail = 日末 + 3 小时"
+_HOURLY: Final = "ts = 整点；读取方负责把 avail 定在这一行真正写下之后；算不出的整点没有点"
+_CHAIN_DB: Final = "chain 库的 chain_metric_points（只读）；没接入时一个点都没有"
 
 _SPECS: Final[tuple[MetricSpec, ...]] = (
     MetricSpec("oi_base", "BTC，单边口径（多空只计一边）",
@@ -139,6 +142,18 @@ _SPECS: Final[tuple[MetricSpec, ...]] = (
                _LONG),
     MetricSpec("p2.trap.net_share", "（被套空单名义 − 被套多单名义）÷ 当前 OI 名义，小数", _GRID,
                _FEED, _LONG),
+    MetricSpec("hl.magnet_bias", "清算磁力的偏向，[-1, 1]，正为上方空头待清算额更多", _HOURLY,
+               _CHAIN_DB, None),
+    MetricSpec("hl.underwater_long_usd", "浮亏多头的名义额，美元", _HOURLY, _CHAIN_DB, None),
+    MetricSpec("hl.underwater_short_usd", "浮亏空头的名义额，美元", _HOURLY, _CHAIN_DB, None),
+    MetricSpec("hl.smart_net_btc", "常盈利地址群体的净持仓（多 − 空），BTC", _HOURLY, _CHAIN_DB,
+               None),
+    MetricSpec("hl.whale_net_btc", "鲸群体的净持仓（多 − 空），BTC", _HOURLY, _CHAIN_DB, None),
+    MetricSpec("hl.coverage_pct", "被追踪仓位占全市场持仓的比例，%", _HOURLY, _CHAIN_DB, None),
+    MetricSpec("cex.lots_long_btc", "该所在场批次的多头数量，BTC", _HOURLY, _CHAIN_DB, None,
+               venues=_CEX),
+    MetricSpec("cex.lots_short_btc", "该所在场批次的空头数量，BTC", _HOURLY, _CHAIN_DB, None,
+               venues=_CEX),
 )  # fmt: skip
 
 

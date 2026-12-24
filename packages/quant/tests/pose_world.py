@@ -12,7 +12,7 @@ from functools import cache
 from quant.asof import AsOf
 from quant.factors.params import Params, ParamValue
 from quant.factors.registry import lookup
-from quant.factors.spec import FactorSpec, RawResult, load_factor_set
+from quant.factors.spec import FactorSpec, RawResult, load_factor_set_version
 from quant.series import DAY_MS, HOUR_MS, MINUTE_MS, TF_MS, Bar, Point, Tf, bucket_open
 
 from .fakes import BarKey, FakeReader
@@ -26,11 +26,12 @@ GRID = (MONDAY, OFFICIAL, PREVIEW)
 END = OFFICIAL + DAY_MS
 _START = MONDAY - 13 * 7 * DAY_MS
 _M15 = TF_MS["15m"]
+FACTORS_V2 = load_factor_set_version("factors-v2")
 
 
 def spec_of(factor_id: str) -> FactorSpec:
-    """规则文件里的因子规格。"""
-    return load_factor_set().by_id()[factor_id]
+    """规则文件里的因子规格；取第 2 版，它包含第 1 版的全部因子且定义相同。"""
+    return FACTORS_V2.by_id()[factor_id]
 
 
 def params_of(factor_id: str, **changes: ParamValue) -> Params:
@@ -144,6 +145,13 @@ def _points() -> dict[str, tuple[Point, ...]]:
         "onchain.cdd": _days(lambda d: 9e6 + 4e6 * math.sin(d / 7), 100, 3),
         "ls.top_pos:binance": _every(m5, 6, lambda h: 1.4 + 0.2 * math.sin(h / 15)),
         "ls.global_acct:binance": _every(m5, 6, lambda h: 1.9 + 0.3 * math.sin(h / 21)),
+        "ls.acct:bybit": _every(m5, 6, lambda h: 1.2 + 0.2 * math.sin(h / 17)),
+        "hl.magnet_bias": _every(h1, 6, lambda h: 0.6 * math.sin(h / 25)),
+        "hl.underwater_long_usd": _every(h1, 6, lambda h: 3e8 + 1e8 * math.sin(h / 19)),
+        "hl.underwater_short_usd": _every(h1, 6, lambda h: 2e8 + 1e8 * math.sin(h / 23)),
+        "hl.smart_net_btc": _every(h1, 6, lambda h: 900 * math.sin(h / 31)),
+        "hl.whale_net_btc": _every(h1, 6, lambda h: 4e3 * math.sin(h / 37)),
+        "hl.coverage_pct": _every(h1, 6, lambda h: 55 + 5 * math.sin(h / 41)),
         "qqq_px:binance": _every(h1, 12, lambda h: 600 + 9 * math.sin(h / 40)),
         "qqq_px:bybit": _every(h1, 12, lambda h: 601 + 9 * math.sin(h / 40)),
         "opt.gex_usd": _every(m5, 35, lambda h: 3e7 * math.sin(h / 33) + 5e6),
@@ -174,11 +182,18 @@ def _points() -> dict[str, tuple[Point, ...]]:
     for i, venue in enumerate(("binance", "bybit", "okx", "hyperliquid")):
         out[f"funding_8h_pct:{venue}"] = _funding(i)
         out[f"oi_base:{venue}"] = _oi(i)
+    for i, venue in enumerate(("binance", "bybit", "okx")):
+        out[f"cex.lots_long_btc:{venue}"] = _lots(i)
+        out[f"cex.lots_short_btc:{venue}"] = _lots(i + 3)
     return out
 
 
 def _funding(i: int) -> tuple[Point, ...]:
     return _every(5 * MINUTE_MS, 6, lambda h: 0.01 + 0.004 * math.sin(h / 18 + i))
+
+
+def _lots(i: int) -> tuple[Point, ...]:
+    return _every(HOUR_MS, 6, lambda h: 2e4 * (i + 1) + 5e3 * math.sin(h / 16 + i))
 
 
 def _oi(i: int) -> tuple[Point, ...]:

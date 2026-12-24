@@ -23,7 +23,7 @@ from quant.stats.effn import overlap_n_eff
 from quant.stats.newey_west import newey_west_mean, overlap_lag
 from quant.stats.rank import average_ranks, spearman
 
-__all__ = ["IcTest", "ic_test", "standard_ranks"]
+__all__ = ["GroupTest", "IcTest", "group_test", "ic_test", "standard_ranks"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +63,18 @@ def _null_variance(x: Sequence[float], y: Sequence[float], lag: int) -> float:
     return total
 
 
+def _judge(a: Sequence[float], b: Sequence[float], lag: int) -> tuple[float, float] | None:
+    """两边都已标准化的配对样本 → 相关是否为 0 的（t, 双侧 p）；方差算不出来为 None。"""
+    product = [left * right for left, right in zip(a, b, strict=True)]
+    tested = newey_west_mean(product, lag)
+    if tested is None:
+        return None
+    variance = _null_variance(a, b, min(lag, len(a) - 1))
+    # 方差算出来不为正（因子高频反转）时没有可用的第二种算法，只看第一种。
+    cautious = abs(fmean(product)) / math.sqrt(variance / len(a)) if variance > 0 else math.inf
+    return tested.t, math.erfc(min(abs(tested.t), cautious) / math.sqrt(2))
+
+
 def ic_test(x: Sequence[float], y: Sequence[float], window_h: int, *, min_n_eff: float) -> IcTest:
     """按时间升序配对的因子值与未来收益 → IC、t、p。
 
@@ -79,13 +91,56 @@ def ic_test(x: Sequence[float], y: Sequence[float], window_h: int, *, min_n_eff:
     ic = spearman(x, y)
     if ic is None or n_eff < min_n_eff:
         return IcTest(ic, None, None, n_eff)
-    ranks_x, ranks_y = standard_ranks(x), standard_ranks(y)
-    product = [a * b for a, b in zip(ranks_x, ranks_y, strict=True)]
-    tested = newey_west_mean(product, lag)
-    if tested is None:
-        return IcTest(ic, None, None, n_eff)
-    variance = _null_variance(ranks_x, ranks_y, min(lag, len(x) - 1))
-    # 方差算出来不为正（因子高频反转）时没有可用的第二种算法，只看第一种。
-    cautious = abs(fmean(product)) / math.sqrt(variance / len(x)) if variance > 0 else math.inf
-    statistic = min(abs(tested.t), cautious)
-    return IcTest(ic, tested.t, math.erfc(statistic / math.sqrt(2)), n_eff)
+    judged = _judge(standard_ranks(x), standard_ranks(y), lag)
+    return IcTest(ic, None, None, n_eff) if judged is None else IcTest(ic, *judged, n_eff)
+
+
+@dataclass(frozen=True, slots=True)
+class GroupTest:
+    """某一类之后的平均收益与全部格的平均收益之差。
+
+    Attributes:
+        n: 属于这一类的格数。
+        n_eff: 这一类与其余格的有效样本数里较小的一个。
+        mean: 这一类之后的平均收益；一格都没有为 None。
+        edge: `mean` − 全部格的平均收益；同上。
+        t_adj / p: 差是否为 0，算法同 `ic_test`；有效样本数不足或算不出来为 None。
+    """
+
+    n: int
+    n_eff: float
+    mean: float | None
+    edge: float | None
+    t_adj: float | None
+    p: float | None
+
+
+def _standard(values: Sequence[float]) -> tuple[float, ...] | None:
+    middle = fmean(values)
+    centered = [value - middle for value in values]
+    scale = math.sqrt(math.sumprod(centered, centered) / len(centered))
+    return tuple(value / scale for value in centered) if scale > 0 else None
+
+
+def group_test(
+    member: Sequence[bool], y: Sequence[float], window_h: int, *, min_n_eff: float
+) -> GroupTest:
+    """按时间升序的「是否属于这一类」与未来收益 → 均值差、t、p。
+
+    差与「成员标记和收益的相关」只差一个正的倍数，所以检验的是后者：重叠与持续性的处理与 `ic_test`
+    是同一套，两种检验的 p 可以放进同一族做 BH。
+
+    Raises:
+        ValueError: 窗口不是 4 小时的整数倍，或两边长度不同。
+    """
+    if len(member) != len(y):
+        raise ValueError(f"两边长度不同: {len(member)} 与 {len(y)}")
+    lag, inside = overlap_lag(window_h), [ret for yes, ret in zip(member, y, strict=True) if yes]
+    n_eff = overlap_n_eff(min(len(inside), len(y) - len(inside)), window_h)
+    if not inside:
+        return GroupTest(0, n_eff, None, None, None, None)
+    mean, edge = fmean(inside), fmean(inside) - fmean(y)
+    marks, rets = _standard([float(yes) for yes in member]), _standard(y)
+    enough = n_eff >= min_n_eff and marks is not None and rets is not None
+    judged = _judge(marks, rets, lag) if enough and marks and rets else None
+    return GroupTest(len(inside), n_eff, mean, edge, *(judged or (None, None)))

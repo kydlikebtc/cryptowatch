@@ -3,6 +3,8 @@
 只读写 `quant.exchange` 定义的格式；不 import market，也不读它的库。
 说明文件（`manifest.json` / `summary.json` / 面板的 `.meta.json`）带版本、行数与校验和，都最后才写：
 写到一半中断的产物没有说明文件。导入先把整批解析、核对完再写库，任何一行有问题都不入库。
+导出的说明都带登记过的开发区终点与越界标记：越过了不拒绝（回灌线上基线本来就要用到最近的数据），但打
+警告日志，让拿到文件的一方能据此拒收。
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ from quant.exchange import (
 )
 from quant.factors.metrics import is_registered
 from quant.factors.panel import PanelRow
-from quant.factors.spec import FactorValue, load_factor_set
+from quant.factors.spec import FactorValue
 from quant.outcomes import OutcomeEvent
 from quant.series import Point, is_official
 from research._exchange_io import (
@@ -55,6 +57,7 @@ from research._exchange_io import (
     write_lines,
     write_text,
 )
+from research._factor_sets import factors_of_panel
 from research.commands import (
     CommandContext,
     ExportBarsArgs,
@@ -66,6 +69,7 @@ from research.errors import ResearchError
 from research.storage.engine import ResearchStore, open_store
 from research.storage.panels import PanelMeta
 from research.storage.series import StoredTf
+from research.study._rules import study_rules
 
 __all__ = [
     "export_bars",
@@ -80,6 +84,16 @@ _P2_PREFIX: Final = "p2."
 _BARS_KIND: Final = "bars"
 _LIVE_HASH: Final = "live"
 """线上面板没有数据指纹（逐小时积累，每次导出都更长），用固定值：同名面板才能反复导入。"""
+
+
+def _dev_end_mark(what: str, last_ms: int | None) -> tuple[int, bool]:
+    """（登记过的开发区终点, 内容是否越过它）；`last_ms` 是内容的最晚时刻，空文件为 None。"""
+    dev_end_ms = study_rules().dev_end_ms
+    past = last_ms is not None and last_ms > dev_end_ms
+    if past:
+        _log.warning("export_past_dev_end", what=what, last_ms=last_ms, dev_end_ms=dev_end_ms,
+                     hint="含留出集时段的数据，不能当研究样本或事后表现的历史样本")  # fmt: skip
+    return dev_end_ms, past
 
 
 # ---------------------------------------------------------------- 导出 K 线与点序列
@@ -129,14 +143,16 @@ def export_bars(
         raise ResearchError(f"研究库里没有 {symbol} 的任何序列，请先回补")
     prepare_directory(out)
     files = tuple(_export_series(store, symbol, key, (from_ms, to_ms), out) for key in chosen)
+    dev_end_ms, past = _dev_end_mark("bars", to_ms)
     manifest = Manifest(
         format=EXCHANGE_FORMAT, symbol=symbol, from_ms=from_ms, to_ms=to_ms,
-        data_hash=data_hash(files), created_ms=created_ms, series=files,
+        data_hash=data_hash(files), created_ms=created_ms, series=files, dev_end_ms=dev_end_ms,
+        past_dev_end=past,
     )  # fmt: skip
     write_text(out / MANIFEST_FILE, dump_manifest(manifest))
     _log.info(
         "bars_exported", out=str(out), symbol=symbol, from_ms=from_ms, to_ms=to_ms,
-        data_hash=manifest.data_hash, rows={f.file: f.rows for f in files},
+        data_hash=manifest.data_hash, past_dev_end=past, rows={f.file: f.rows for f in files},
         left_out=len(keys) - len(chosen),
     )  # fmt: skip
     return manifest
@@ -156,13 +172,12 @@ def run_export_bars(ctx: CommandContext, args: ExportBarsArgs) -> int:
 
 # ---------------------------------------------------------------- 导出面板
 def _seedable_ids(meta: PanelMeta) -> frozenset[tuple[str, int]]:
-    """能回灌线上基线的（因子, 版本）；面板必须出自当前这份因子集，否则判断不了。"""
-    factors = load_factor_set()
-    if factors.factor_set_version != meta.factor_set_version:
-        raise ResearchError(
-            f"面板 {meta.panel_id} 用的因子集是 {meta.factor_set_version}，当前规则文件是 "
-            f"{factors.factor_set_version}：请用当前因子集重建面板后再导出"
-        )
+    """能回灌线上基线的（因子, 版本），以面板自己那一版因子集为准。
+
+    Raises:
+        StudyError: 包内没有这一版因子集，判断不了哪些能回灌。
+    """
+    factors = factors_of_panel(meta)
     return frozenset((spec.id, spec.version) for spec in factors.factors if spec.seedable)
 
 
@@ -195,13 +210,15 @@ def run_export_panel(ctx: CommandContext, args: ExportPanelArgs) -> int:
         for value in values
     )
     rows, checksum = write_lines(args.out, lines)
+    first_ms, last_ms = (values[0].ts_ms, values[-1].ts_ms) if values else (None, None)
+    dev_end_ms, past = _dev_end_mark("panel", last_ms)
     note = PanelFileMeta(
         format=EXCHANGE_FORMAT, rows=rows, checksum=checksum, created_ms=ctx.clock.now_ms(),
-        first_ms=values[0].ts_ms if values else None, last_ms=values[-1].ts_ms if values else None,
+        first_ms=first_ms, last_ms=last_ms, dev_end_ms=dev_end_ms, past_dev_end=past,
     )  # fmt: skip
     write_text(args.out.with_name(panel_meta_name(args.out.name)), dump_note(note))
     _log.info("panel_exported", panel_id=meta.panel_id, out=str(args.out), rows=rows,
-              seedable=args.seedable, origin=meta.origin,
+              seedable=args.seedable, origin=meta.origin, past_dev_end=past,
               factors=len({value.factor_id for value in values}))  # fmt: skip
     return 0
 

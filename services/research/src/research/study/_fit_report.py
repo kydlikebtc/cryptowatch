@@ -13,6 +13,7 @@ from research.storage.panels import PanelMeta
 from research.study._controls import ControlResult, ControlSetup, run_controls
 from research.study._fit_rules import FitRules
 from research.study._fit_sample import FitSample, Measured
+from research.study._fragility import fragile_points
 from research.study._rules import StudyRules
 from research.study._scoring import score_panel
 from research.study.evaluate import evaluate_scores
@@ -167,6 +168,7 @@ def fit_body(
     controls = run_controls(_control_setup(found, base, factors, rules, study), found.folds)
     return {
         "notes": list(_NOTES),
+        "fragile": fragile_points(winners, found.measured, found.target_h, factors, rules, study),
         "outcome": _outcome_row(outcome),
         "panel": {"panel_id": found.meta.panel_id, "symbol": found.meta.symbol,
                   "origin": found.meta.origin, "factor_set_version": factors.factor_set_version},

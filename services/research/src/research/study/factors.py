@@ -11,7 +11,7 @@ from typing import Final, Literal
 
 from common.logging import get_logger
 from quant.factors.panel import PanelRow
-from quant.factors.spec import FactorSet, load_factor_set
+from quant.factors.spec import FactorSet
 from quant.labels import Label
 from quant.stats.effn import overlap_n_eff
 from quant.stats.fdr import bh_reject
@@ -21,6 +21,7 @@ from research.errors import StudyError
 from research.reader import ResearchReader
 from research.storage.engine import ResearchStore, open_store
 from research.study import _factor_stats as stats
+from research.study._category import CategoryMaps, category_family, category_maps
 from research.study._factor_report import SegmentResult, factor_body
 from research.study._head import study_head
 from research.study._inference import ic_test
@@ -169,7 +170,7 @@ def study_factor(
 ) -> FactorStudy:
     """研究一个因子在一个窗口上的表现；`fdr_pass` 先填 False，由调用方统一做多重检验后替换。
 
-    门槛（多少样本才给哪个数字）见 `rules/study_v1.json`；不够的一律为 None，不写 0。
+    门槛（多少样本才给哪个数字）见 `rules/study_v2.json`；不够的一律为 None，不写 0。
     `p` 比 `t_adj` 对应的正态 p 更保守，原因见 `research.study._inference`。
 
     Args:
@@ -218,9 +219,10 @@ def _study_segment(
     rows: Sequence[PanelRow],
     grid: GridSample,
     factors: FactorSet,
+    maps: CategoryMaps,
     rules: StudyRules,
 ) -> SegmentResult:
-    """一个区段上的「因子 × 窗口」全体，多重检验在区段内统一做；类别因子没有 norm，不参与。"""
+    """一个区段上的「因子 × 窗口」全体，多重检验在区段内统一做；类别因子没有 norm，另立一族。"""
     norms = {f.id: stats.norms_of(f.id, rows) for f in factors.factors if not f.categories}
     measured = [
         _measure(factor_id, column, labels, window_h, segment, grid.above)
@@ -238,6 +240,7 @@ def _study_segment(
         n_months=tuple(months for _, months in measured),
         correlations=tuple(pairs),
         clusters=correlation_clusters(pairs, factors, threshold=rules.cluster_rho),
+        categories=category_family(rows, grid.labels, factors, maps, rules),
     )
     _log.info("factor_segment_studied", segment=segment, cells=len(rows), studies=len(studies),
               tested=result.n_tested, passed=sum(study.fdr_pass for study in studies),
@@ -246,8 +249,9 @@ def _study_segment(
 
 
 def _run(ctx: CommandContext, store: ResearchStore, args: StudyFactorsArgs) -> None:
-    factors, rules, windows = load_factor_set(), study_rules(), args.windows_h
-    meta = require_panel(store, args.panel_id, factors)
+    rules, windows = study_rules(), args.windows_h
+    meta, factors = require_panel(store, args.panel_id)
+    maps = category_maps(factors)
     split = split_holdout(meta.from_ms, meta.to_ms, embargo_h=max(EMBARGO_H, *windows))
     params = {"panel_id": meta.panel_id, "windows_h": list(windows),
               "study_rules": rules.rule_version}  # fmt: skip
@@ -263,7 +267,7 @@ def _run(ctx: CommandContext, store: ResearchStore, args: StudyFactorsArgs) -> N
             raise StudyError(f"面板 {meta.panel_id} 在 [{start}, {end}] 里没有数据；先续算面板")
         grid = load_grid(data, rules, windows, start, end)
         above |= grid.above
-        results.append(_study_segment(segment, rows, grid, factors, rules))
+        results.append(_study_segment(segment, rows, grid, factors, maps, rules))
     head = study_head(
         store,
         run,
@@ -271,7 +275,7 @@ def _run(ctx: CommandContext, store: ResearchStore, args: StudyFactorsArgs) -> N
         n_bars=sum(len(result.rows) for result in results),
         windows_h=windows,
         above=above,
-        n_hypotheses=sum(result.n_tested for result in results),
+        n_hypotheses=sum(result.n_tested + result.n_category_tested for result in results),
     )
     opens = (head.holdout_opens, head.holdout_opens_all)
     finish_run(ctx, store, run, head, factor_body(meta, split, results, factors, rules, opens))
