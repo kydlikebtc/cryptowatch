@@ -21,7 +21,7 @@ def _raw() -> dict[str, Any]:
 
 def test_default_rules_match_the_spec() -> None:
     rules = load_rules()
-    assert rules.rule_version == "market-rules-v1"
+    assert rules.rule_version == "market-rules-v2"
     assert (rules.kpi.atr_period, rules.kpi.ma_period, rules.kpi.maxpain_window_h) == (14, 55, 168)
     assert (rules.basis.regular.abs_val_pct, rules.basis.regular.abs_z) == (0.08, 2.2)
     assert (rules.basis.super_.abs_val_pct, rules.basis.super_.abs_z) == (0.15, 3.5)
@@ -42,13 +42,24 @@ def test_default_rules_match_the_spec() -> None:
     assert rules.ladder.period_base["month"] > rules.ladder.period_base["week"]
     assert rules.ladder.period_base["week"] > rules.ladder.period_base["day"]
     assert len(rules.funding.motions) == 9
+    assert (rules.oi.min_hours, rules.oi.min_hour_minutes) == (20, 55)
 
 
 def test_default_rules_agree_with_contract_samples() -> None:
-    rules = load_rules()
+    """样例的版本号是写样例时的版本，不随规则文件升版；期权口径没变，文案必须一致。"""
     sample = build_options_block()
-    assert sample.rule_version == rules.rule_version
-    assert sample.dealer_assumption == rules.options.dealer_assumption
+    assert sample.rule_version.startswith("market-rules-")
+    assert sample.dealer_assumption == load_rules().options.dealer_assumption
+
+
+@pytest.mark.parametrize("minutes", [0, 61, None])
+def test_oi_min_hour_minutes_is_required_and_bounded(minutes: int | None) -> None:
+    raw = _raw()
+    del raw["oi"]["min_hour_minutes"]
+    if minutes is not None:
+        raw["oi"]["min_hour_minutes"] = minutes
+    with pytest.raises(RulesError, match=r"oi\.min_hour_minutes"):
+        parse_rules(json.dumps(raw))
 
 
 def test_rules_are_immutable_and_reject_unknown_keys() -> None:

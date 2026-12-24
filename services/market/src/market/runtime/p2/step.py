@@ -18,7 +18,7 @@ from market.calc.states import TrapState
 from market.calc.structure import BoxCtx
 from market.calc.types_p2 import BoosterInputs, TrapCtx
 from market.domain import MarketKind, Venue
-from market.domain_p2 import BarAgg, Divergence, Timeframe, Trap
+from market.domain_p2 import TIMEFRAME_MS, BarAgg, Divergence, Timeframe, Trap
 from market.rules.structure_model import StructureRules
 from market.runtime.p2.calcs import Calcs
 from market.runtime.p2.frames import DAY_MS, PERP, SPOT, Frame
@@ -115,7 +115,16 @@ class Stepper:
 
     # ------------------------------------------------------------ 结构
     def _booster_window(self, bars: Sequence[BarAgg], now_ms: int) -> tuple[BarAgg, ...]:
-        start_ms = now_ms - round((self._rules.wave.boosters.base_days + 1) * DAY_MS)
+        """取数范围：当前整点往前 `base_days + 1` 天，再多一根 1H 条。
+
+        按整点截而不是按此刻截：计算器以最后一根已收盘 1H 条的收盘时刻为右端、往前数满
+        `base_days + 1` 天的小时格，整点后几分钟才跑到的那一轮不能把最早一格截掉，否则线上落库的
+        值与按整点重算的值对不上。多留的一根给「刚过整点、最后一根还没到、右端落后一小时」的情况；
+        用不上时计算器自己会忽略它。
+        """
+        bar_ms = TIMEFRAME_MS[_BOOSTER_TF]
+        range_ms = round((self._rules.wave.boosters.base_days + 1) * DAY_MS)
+        start_ms = now_ms // bar_ms * bar_ms - range_ms - bar_ms
         return tuple(bar for bar in bars if bar.open_ms >= start_ms)
 
     def _booster_series(self, frame: Frame) -> dict[tuple[Venue, MarketKind], tuple[BarAgg, ...]]:

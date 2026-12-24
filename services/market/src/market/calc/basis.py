@@ -1,4 +1,4 @@
-"""永续基差计算器（规格 3.2）：当前值、30 日 z 值、24h 序列、告警。"""
+"""永续基差计算器（规格 3.2、P5 规格 2.1）：当前值、30 日 z 值、24h 序列、告警。"""
 
 from __future__ import annotations
 
@@ -24,12 +24,22 @@ _DAY_MS: Final = _DAY_H * HOUR_MS
 _DELTA_HOURS: Final = (1, 4, _DAY_H)
 # 契约 `BasisInfo.series_24h` 的长度上限；抽样步长为 1 分钟时首尾都含会多出一点，保留最新的。
 _SERIES_MAX_POINTS: Final = 1440
+_ALERT_LEVELS: Final[tuple[BasisAlert, ...]] = get_args(BasisAlert)
+"""告警档，由低到高（契约里的书写顺序）。"""
 
 
 @dataclass(frozen=True, slots=True)
 class _Stats:
     mean: float | None = None
     std: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    """一种算法得到的当前基差（百分数）与它相对 30 日统计的 z 值。"""
+
+    val_pct: float | None = None
+    z: float | None = None
 
 
 def _point_ts(point: BasisPoint) -> int:
@@ -119,6 +129,36 @@ def _alert_level(val_pct: float | None, z: float | None, rules: BasisRules) -> B
     return "none"
 
 
+def _reading(val_pct: float | None, stats: _Stats) -> _Reading:
+    if val_pct is None or stats.mean is None or stats.std is None:
+        return _Reading(val_pct)
+    return _Reading(val_pct, (val_pct - stats.mean) / stats.std)
+
+
+def _direction(reading: _Reading) -> tuple[bool, bool] | None:
+    """(溢价还是折价, 高于还是低于 30 日均值)；缺值为 None。"""
+    if reading.val_pct is None or reading.z is None:
+        return None
+    return reading.val_pct > 0, reading.z > 0
+
+
+def _confirmed_level(mark: _Reading, last: _Reading, rules: BasisRules) -> BasisAlert:
+    """标记价与最新价两种基差各自判档，取较低的一档；方向相反为 none。
+
+    标记价与现货最新价来自两个接口，急涨急跌时标记价跟得慢，单看它会报出下一分钟就消失的极端档。
+    """
+    mark_level = _alert_level(mark.val_pct, mark.z, rules)
+    last_level = _alert_level(last.val_pct, last.z, rules)
+    level = min(mark_level, last_level, key=_ALERT_LEVELS.index)
+    if _direction(mark) != _direction(last):
+        level = "none"
+    if mark_level != "none":
+        _log.debug("basis_alert", alert=level, mark_alert=mark_level, last_alert=last_level,
+                   val_pct=mark.val_pct, z30=mark.z,
+                   last_val_pct=last.val_pct, last_z30=last.z)  # fmt: skip
+    return level
+
+
 def basis_info(inputs: BasisInputs, now_ms: int, rules: BasisRules) -> BasisInfo:
     """基差 = 永续标记价 ÷ 现货价 − 1（百分数）。
 
@@ -130,8 +170,10 @@ def basis_info(inputs: BasisInputs, now_ms: int, rules: BasisRules) -> BasisInfo
       `min24_pct` / `max24_pct` 取序列极值（近 24h 历史点覆盖不到 `min_stats_coverage` 为 null）。
     - `mean30_pct` / `std30_pct` / `z30`：近 `stats_days` 天历史点的均值、总体标准差与 z 值；
       有效点数占应有点数的比例不到 `min_stats_coverage`、或标准差为 0 时三项为 null。
-    - `alert`：|val| 与 |z30| 同时达到 `super` 为 super，达到 `regular` 为 regular，否则 none；
-      `val_pct` 或 `z30` 为 null 时为 none。
+    - `alert`：标记价基差（即 `val_pct` / `z30`）与「永续最新价 ÷ 现货价 − 1」按同一组均值、标准差
+      各判一次档——|val| 与 |z| 同时达到 `super` 为 super，达到 `regular` 为 regular，否则 none——
+      取较低的一档；两者方向相反（正负不同，或在均值两侧）、没有永续最新价、`val_pct` 或 `z30`
+      为 null 时为 none。最新价只用来核对，不进其他字段。
     """
     venues = _venue_rows(inputs)
     current = next(row.val_pct for row in venues if row.venue == rules.primary_venue)
@@ -141,16 +183,13 @@ def basis_info(inputs: BasisInputs, now_ms: int, rules: BasisRules) -> BasisInfo
     values = [point.val_pct for point in series]
     has_range = bool(recent) and _covered(len(recent), _DAY_MS, rules)
     stats = _stats(history, now_ms, rules)
-    z30 = None
-    if current is not None and stats.mean is not None and stats.std is not None:
-        z30 = (current - stats.mean) / stats.std
-    alert = _alert_level(current, z30, rules)
-    if alert != "none":
-        _log.info("basis_alert", alert=alert, val_pct=current, z30=z30)
+    snap = inputs.prices.get(rules.primary_venue)
+    last = None if snap is None else _basis_pct(snap.last_price, snap.spot_price)
+    mark = _reading(current, stats)
     d1, d4, d24 = (_delta(current, history, now_ms, hours, rules) for hours in _DELTA_HOURS)
     return BasisInfo(
         val_pct=current,
-        z30=z30,
+        z30=mark.z,
         mean30_pct=stats.mean,
         std30_pct=stats.std,
         d1=d1,
@@ -158,7 +197,7 @@ def basis_info(inputs: BasisInputs, now_ms: int, rules: BasisRules) -> BasisInfo
         d24=d24,
         min24_pct=min(values) if has_range else None,
         max24_pct=max(values) if has_range else None,
-        alert=alert,
+        alert=_confirmed_level(mark, _reading(last, stats), rules),
         venues=venues,
         series_24h=series[-_SERIES_MAX_POINTS:],
     )

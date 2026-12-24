@@ -15,8 +15,8 @@
   近 24 小时的每小时均量 ÷ 此前 `base_days` 天（不含这 24 小时）的每小时均量——格子齐全时就
   等于「24h 成交量 ÷ 日均量」；基线里有值的格少于 `min_base_days × 24` 个时不可用。
   实际参与的场所不足三所时在解读里写明。
-- DVOL 分位：把近 `dvol_days` 天的历史点按 UTC 日取每日最后一个值，当前值在这些日收盘值里的
-  百分位排名（低于它的个数 + 等于它的个数的一半）÷ 总数 × 100。
+- DVOL 分位：把近 `dvol_days` 天（左端按整点截）的历史点按 UTC 日取每日最后一个值，当前值在
+  这些日收盘值里的百分位排名（低于它的个数 + 等于它的个数的一半）÷ 总数 × 100。
 - 解读一律是带数字的陈述句，只看正负，不另设档位阈值。
 """
 
@@ -156,7 +156,8 @@ def _dvol_pct(inputs: BoosterInputs, now_ms: int, cfg: BoosterRules) -> Reading:
     current = inputs.dvol
     if current is None or current.ts_ms > now_ms:
         return None, cfg.accumulating
-    start_ms = now_ms - round(cfg.dvol_days * _DAY_MS)
+    # 左端按整点截：整点后几分钟才算的那一轮，与整点算的是同一批历史点
+    start_ms = now_ms // HOUR_MS * HOUR_MS - round(cfg.dvol_days * _DAY_MS)
     closes: dict[int, float] = {}
     for point in inputs.dvol_history:  # 升序：同一天里后面的点覆盖前面的
         if start_ms <= point.ts_ms <= now_ms:

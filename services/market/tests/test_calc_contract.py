@@ -22,6 +22,9 @@ SIGNATURES: dict[str, dict[str, tuple[list[str], str]]] = {
     "funding": {"funding_rows": (["inputs", "now_ms", "rules"], "tuple[FundingRow, ...]")},
     "oi": {"oi_rows": (["inputs", "now_ms", "rules", "tolerance_ms"], "tuple[OiRow, ...]")},
     "spot": {"spot_rows": (["inputs", "now_ms", "price", "rules"], "tuple[SpotRow, ...]")},
+    "flow": {
+        "flow_windows": (["inputs", "now_ms", "rules", "tolerance_ms"], "tuple[FlowWindow, ...]")
+    },
     "basis": {"basis_info": (["inputs", "now_ms", "rules"], "BasisInfo")},
     "vp": {
         "vp_levels": (["bars", "bin_usd", "value_area_pct", "price"], "VpLevels | None"),
@@ -37,7 +40,7 @@ SIGNATURES: dict[str, dict[str, tuple[list[str], str]]] = {
     },
     "ladder": {
         "build_ladder_block": (
-            ["price", "structure", "options", "derivatives", "rules", "extras"],
+            ["price", "structure", "options", "derivatives", "rules", "rule_version", "extras"],
             "LadderBlock",
         ),
     },
@@ -60,7 +63,7 @@ def test_calculator_signatures_are_stable(module_name: str) -> None:
 
 def test_input_bundles_are_frozen() -> None:
     assert set(calc_types.__all__) == {
-        "MarketInputs", "FundingInputs", "OiInputs", "SpotInputs", "BasisInputs",
+        "MarketInputs", "FundingInputs", "OiInputs", "SpotInputs", "FlowInputs", "BasisInputs",
         "StructureInputs", "MacroInputs",
     }  # fmt: skip
     for name in calc_types.__all__:

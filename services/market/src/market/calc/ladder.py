@@ -179,12 +179,20 @@ def _all_items(
     return items
 
 
+def _rule_version(market: str, extras: LadderExtras | None, p2: P2Items) -> str:
+    """产出这些条目的规则版本：有结构条目时两份规则都写上，没有时只写行情规则。"""
+    if extras is None or not (p2.upcoming or p2.past):
+        return market
+    return f"{market}+{extras.rule_version}"
+
+
 def build_ladder_block(
     price: float | None,
     structure: StructureBlock | None,
     options: OptionsBlock | None,
     derivatives: DerivativesBlock | None,
     rules: LadderRules,
+    rule_version: str,
     extras: LadderExtras | None = None,
 ) -> LadderBlock:
     """由另外三个块（加上 P2 的结构输入）组装 ladder 块（任一为 None 就少那一类条目，不报错）。
@@ -204,6 +212,8 @@ def build_ladder_block(
     - `side`：价位高于 `price` 为 resistance，低于为 support，相等或 `price` 为 None 时 neutral；
       挂单墙例外——卖墙恒为 resistance、买墙恒为 support（不按价位比较）。
     - `upcoming` 按价格降序、同价按优先级降序；`bucket_usd` 取规则值。
+    - `rule_version`：入参（`rules` 所在文件的版本），有 P2 的结构条目时写成
+      `{rule_version}+{extras.rule_version}`。
     """
     items = _all_items(_ItemFactory(price, rules), structure, options, derivatives, rules)
     p2 = P2Items() if extras is None else p2_items(price, extras)
@@ -243,4 +253,5 @@ def build_ladder_block(
             )
         ),
         view_pct=DEFAULT_VIEW_PCT if extras is None else extras.rules.view_pct,
+        rule_version=_rule_version(rule_version, extras, p2),
     )

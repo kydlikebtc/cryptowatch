@@ -1,5 +1,5 @@
 {
-  "rule_version": "market-rules-v1",
+  "rule_version": "market-rules-v2",
   "kpi": { "atr_period": 14, "ma_period": 55, "maxpain_window_h": 168 },
   "funding": {
     "levels": [
@@ -26,6 +26,7 @@
   "oi": {
     "flat_oi_base": 0.0,
     "min_hours": 20,
+    "min_hour_minutes": 55,
     "dominant_share": 0.4,
     "verdict_labels": {
       "open_long": "开多为主",

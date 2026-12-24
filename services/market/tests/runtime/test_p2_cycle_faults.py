@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from contract import samples
+from market.rules import MarketRules
 from market.rules.structure_model import StructureRules
 from market.runtime import compute
 from market.runtime.p2.states import load_states
@@ -70,20 +71,24 @@ def replace_frame(frame: Any) -> Any:
 
 async def test_ladder_falls_back_when_p2_items_cannot_be_built(
     make: Any, repo: MarketRepo, fake: FakeCalcs, clock: ManualClock,
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, rules: MarketRules, structure_rules: StructureRules,
 ) -> None:  # fmt: skip
-    calls: list[bool] = []
+    calls: list[tuple[str, str | None]] = []
 
     def build(price: Any, structure: Any, options: Any, deriv: Any, rules: Any,
-              extras: Any = None) -> Any:  # fmt: skip
-        calls.append(extras is not None)
+              version: str, extras: Any = None) -> Any:  # fmt: skip
+        calls.append((version, None if extras is None else extras.rule_version))
         if extras is not None:
             raise NotImplementedError
         return samples.build_ladder_block()
 
     monkeypatch.setattr(compute, "build_ladder_block", build)
     report = await make(repo, fake).run_cycle()
-    assert calls == [True, False]
+    # 两次都带行情规则的版本；结构规则的版本随 P2 输入走，退回时没有
+    assert calls == [
+        (rules.rule_version, structure_rules.rule_version),
+        (rules.rule_version, None),
+    ]
     assert report.ok
     assert "ladder" in report.blocks
 

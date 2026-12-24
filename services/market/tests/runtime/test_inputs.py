@@ -20,7 +20,7 @@ from market.domain import (
 )
 from market.rules import MarketRules
 from market.runtime.barcache import BarCache
-from market.runtime.inputs import Reader, structure_start_ms
+from market.runtime.inputs import Reader, flow_inputs, structure_start_ms
 from market.runtime.testing import make_bar
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS, floor_minute
 from market.storage.repo import MarketRepo
@@ -117,6 +117,29 @@ def test_derivatives_inputs_cover_every_contract_venue(
     assert basis.prices == {}
     assert basis.perp_closes == ()
     assert r.tolerance_ms == int(rules.funding.lookback_tolerance_min * MINUTE_MS)
+
+
+def test_flow_inputs_reuse_the_binance_bars_already_read(
+    repo: MarketRepo, rules: MarketRules
+) -> None:
+    """同窗口净流只用币安两条序列，且就是现货 / OI 输入里的那两份，不再读库。"""
+    t = floor_minute(NOW_MS) - MINUTE_MS
+    repo.upsert_bars_1m(
+        [
+            make_bar("binance", "spot", "BTC", t),
+            make_bar("binance", "perp", "BTC", t),
+            make_bar("coinbase", "spot", "BTC", t),
+            make_bar("okx", "perp", "BTC", t),
+        ]
+    )
+    r = reader(repo, rules)
+    spot, oi = r.spot(), r.oi()
+    flow = flow_inputs(spot, oi)
+    assert flow.spot_bars is spot[0].bars
+    assert flow.perp_bars is oi[0].bars
+    assert {(b.venue, b.market) for b in flow.spot_bars} == {("binance", "spot")}
+    assert {(b.venue, b.market) for b in flow.perp_bars} == {("binance", "perp")}
+    assert flow_inputs((), ()).spot_bars == ()
 
 
 def test_structure_inputs_skip_venues_without_bars(repo: MarketRepo, rules: MarketRules) -> None:

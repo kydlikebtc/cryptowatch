@@ -61,7 +61,7 @@ def fake_p2(
     monkeypatch.setattr(wiring, "default_calcs", fake.calcs)
 
     def ladder(price: Any, structure: Any, options: Any, deriv: Any, rules: Any,
-               extras: Any = None) -> Any:  # fmt: skip
+               version: str, extras: Any = None) -> Any:  # fmt: skip
         return samples.build_ladder_block()
 
     monkeypatch.setattr(compute, "build_ladder_block", ladder)

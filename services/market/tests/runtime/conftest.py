@@ -154,7 +154,7 @@ class CalcSpy:
         return samples.build_options_block()
 
     def ladder(
-        self, price: Any, structure: Any, options: Any, deriv: Any, rules: Any
+        self, price: Any, structure: Any, options: Any, deriv: Any, rules: Any, version: str
     ) -> LadderBlock:
         self._enter("ladder", (price, structure, options, deriv))
         return samples.build_ladder_block()
@@ -169,7 +169,8 @@ class CalcSpy:
         def build(inputs: Any, *args: Any, **kwargs: Any) -> Any:
             self._enter(name, inputs)
             return getattr(sample, {"funding_rows": "funding", "oi_rows": "oi",
-                                    "spot_rows": "spot", "basis_info": "basis"}[name])  # fmt: skip
+                                    "spot_rows": "spot", "basis_info": "basis",
+                                    "flow_windows": "flow_windows"}[name])  # fmt: skip
 
         return build
 
@@ -183,7 +184,7 @@ def calcs(monkeypatch: pytest.MonkeyPatch) -> CalcSpy:
     monkeypatch.setattr(compute, "build_options_block", spy.options)
     monkeypatch.setattr(compute, "build_ladder_block", spy.ladder)
     monkeypatch.setattr(compute, "build_macro_block", spy.macro)
-    for name in ("funding_rows", "oi_rows", "spot_rows", "basis_info"):
+    for name in ("funding_rows", "oi_rows", "spot_rows", "basis_info", "flow_windows"):
         monkeypatch.setattr(compute, name, spy.part(name))
     return spy
 
@@ -255,7 +256,7 @@ def ladder(calcs: CalcSpy, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """能接 P2 输入的梯度图替身；记下每次拿到的 extras。"""
     seen: list[Any] = []
 
-    def build(price: Any, structure: Any, options: Any, deriv: Any, rules: Any,
+    def build(price: Any, structure: Any, options: Any, deriv: Any, rules: Any, version: str,
               extras: Any = None) -> Any:  # fmt: skip
         seen.append(extras)
         return samples.build_ladder_block()

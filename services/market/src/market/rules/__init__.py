@@ -1,19 +1,19 @@
 """自定基线规则表的加载与校验。
 
 默认读包内的 `v1.json`；`MARKET_RULES_PATH` 可指向外部文件。除模型的类型校验外，这里再做
-语义校验（费率水位顺序、9 种方向组合齐全、梯度图类别齐全），配置写错时启动即报错。
+语义校验（费率状态互斥且完备、梯度图类别齐全等），配置写错时启动即报错。
 """
 
 from __future__ import annotations
 
 from importlib import resources
-from itertools import pairwise
 from pathlib import Path
 from typing import Final
 
 from pydantic import ValidationError
 
 from common.logging import get_logger
+from market.rules.funding_states import funding_problems
 from market.rules.model import MarketRules
 
 __all__ = ["DEFAULT_RULES_FILE", "MarketRules", "RulesError", "load_rules", "parse_rules"]
@@ -21,7 +21,6 @@ __all__ = ["DEFAULT_RULES_FILE", "MarketRules", "RulesError", "load_rules", "par
 _log = get_logger(__name__)
 
 DEFAULT_RULES_FILE: Final = "v1.json"
-_DIRECTIONS: Final = ("up", "down", "flat")
 _LADDER_CATEGORIES: Final = frozenset({"structure", "naked_poc", "options", "orderbook"})
 _FLOW_KEYS: Final = frozenset(
     {"open_long", "close_long", "open_short", "close_short", "unknown", "mixed"}
@@ -31,23 +30,6 @@ _MAX_ERRORS_SHOWN: Final = 5
 
 class RulesError(Exception):
     """规则文件读不到、不是合法 JSON、或不符合规则模型 / 语义约束。"""
-
-
-def _funding_problems(rules: MarketRules) -> list[str]:
-    problems: list[str] = []
-    levels = rules.funding.levels
-    floors = [level.min_rate_8h_pct for level in levels]
-    if not levels or floors[-1] is not None or any(f is None for f in floors[:-1]):
-        problems.append("funding.levels 只有最后一档的 min_rate_8h_pct 可以（且必须）为 null")
-    else:
-        bounded = [f for f in floors[:-1] if f is not None]
-        if any(b >= a for a, b in pairwise(bounded)):
-            problems.append("funding.levels 必须按 min_rate_8h_pct 严格降序")
-    combos = [(m.oi, m.px) for m in rules.funding.motions]
-    expected = {(oi, px) for oi in _DIRECTIONS for px in _DIRECTIONS}
-    if set(combos) != expected or len(combos) != len(expected):
-        problems.append("funding.motions 必须恰好覆盖 oi × px 的 9 种组合")
-    return problems
 
 
 def _other_problems(rules: MarketRules) -> list[str]:
@@ -82,7 +64,8 @@ def parse_rules(raw: str | bytes) -> MarketRules:
         _log.error("rules_invalid", error_count=len(errors), errors=errors[:_MAX_ERRORS_SHOWN])
         shown = "; ".join(errors[:_MAX_ERRORS_SHOWN])
         raise RulesError(f"规则文件不符合模型（共 {len(errors)} 处）: {shown}") from exc
-    problems = _funding_problems(rules) + _other_problems(rules)
+    problems = [f"funding: {item}" for item in funding_problems(rules.funding)]
+    problems += _other_problems(rules)
     if problems:
         _log.error("rules_inconsistent", rule_version=rules.rule_version, problems=problems)
         raise RulesError(f"规则文件语义有误: {'; '.join(problems)}")

@@ -1,4 +1,4 @@
-"""全所 OI 计算器（规格 3.2）：币数量 / 美元、变化量、逐小时归因。
+"""全所 OI 计算器（规格 3.2、P5 规格 1.3 / 2.2）：币数量 / 美元、变化量、逐小时归因。
 
 输入的 `OiSnap` 一律是单边口径（见其文档），各所才能直接相加；这里不做任何口径换算。
 """
@@ -65,23 +65,24 @@ def _sign(value: float) -> int:
 def _hour_flow(
     start_ms: int, snaps: Sequence[OiSnap], bars: Sequence[Bar1m], rules: OiRules, tolerance_ms: int
 ) -> tuple[FlowKind, float] | None:
-    """一个整点小时的归因 `(类别, |ΔOI|)`；缺 OI、缺 1m 条或缺买卖量时为 None（该小时跳过）。
+    """一个整点小时的归因 `(类别, |ΔOI|)`；缺 OI、缺 1m 条或买卖量太少时为 None（该小时跳过）。
 
-    `bars` 是开盘时刻落在这个小时内的 1m 条：必须 60 根齐全且每根都有买卖量——不完整的
-    成交桶不会被并入 `Bar1m`，所以缺一分钟就说明这个小时的 CVD 不可信。
+    `bars` 是开盘时刻落在这个小时内的 1m 条：必须 60 根齐全（价格方向要用首尾两根），其中有
+    买卖量的至少 `rules.min_hour_minutes` 根——不完整的成交桶不会被并入 `Bar1m`，断线几秒就会
+    少一分钟。CVD 方向按现有分钟的净量之和定，不为缺的分钟放大。
     """
     first = nearest(snaps, start_ms, tolerance_ms, _snap_ts)
     last = nearest(snaps, start_ms + HOUR_MS, tolerance_ms, _snap_ts)
     if first is None or last is None or len(bars) != _MINUTES_PER_HOUR:
         return None
-    nets = [bar.net_base for bar in bars]
-    if any(net is None for net in nets):
+    nets = [net for bar in bars if (net := bar.net_base) is not None]
+    if len(nets) < rules.min_hour_minutes:
         return None
     delta = last.oi_base - first.oi_base
     if abs(delta) < rules.flat_oi_base:
         return "unknown", 0.0
     price_dir = _sign(bars[-1].close - bars[0].open)
-    cvd_dir = _sign(sum(net for net in nets if net is not None))
+    cvd_dir = _sign(sum(nets))
     if price_dir == 0 or cvd_dir == -price_dir:
         return "unknown", abs(delta)
     oi_dir = 1 if delta >= 0 else -1
@@ -146,31 +147,38 @@ def _venue_stats(inputs: OiInputs, now_ms: int, rules: OiRules, tolerance_ms: in
 
 
 def _sum_complete(values: Sequence[float | None]) -> float | None:
-    """全部有值才求和；缺任何一项就是 None——残缺的合计不许冒充全所合计。"""
+    """全部有值才求和；缺任何一项（或一项都没有）就是 None。"""
     present = [v for v in values if v is not None]
     return sum(present) if present and len(present) == len(values) else None
 
 
 def _total_stats(stats: Sequence[_VenueStats]) -> _VenueStats:
-    """合计行。`stats` 必须是**全部**应有场所各一份（缺输入的场所给空的 `_VenueStats`）。
+    """合计行。`stats` 是全部应有场所各一份（缺输入的场所给空的 `_VenueStats`）。
 
-    现值、Δ4h、Δ24h 各自要求每个场所都有值，否则为 None：这样合计与它的变化量永远是同一组
-    场所，不会出现「某所掉线 → 合计腰斩而 Δ24h 不变」。`flow` 为有归因的场所之和（只有带
-    成交流的场所才有归因，本来就不是全所口径）。
+    现值是**当前有值**的场所之和（缺的那几所由调用方点名）。Δ4h / Δ24h 要求计入现值的每个场所
+    在过去那一端也有值，否则为 None：这样合计与它的变化量永远是同一组场所，不会出现「某所掉线 →
+    合计腰斩而 Δ24h 不变」，也不会把「历史刚开始积累的那一所」整个算成增量。`flow` 为有归因的
+    场所之和（只有带成交流的场所才有归因，本来就不是全所口径）。
     """
+    counted = [s for s in stats if s.oi_base is not None]
     flows = [s.flow for s in stats if s.flow is not None]
     flow: Mapping[FlowKind, float] | None = None
     if flows:
         flow = {kind: sum(f[kind] for f in flows) for kind in _FLOW_KINDS}
-    d24 = _sum_complete([s.d24 for s in stats])
     return _VenueStats(
-        oi_base=_sum_complete([s.oi_base for s in stats]),
-        oi_usd=_sum_complete([s.oi_usd for s in stats]),
-        d4=_sum_complete([s.d4 for s in stats]),
-        d24=d24,
-        past_24h=None if d24 is None else _sum_complete([s.past_24h for s in stats]),
+        oi_base=_sum_complete([s.oi_base for s in counted]),
+        oi_usd=_sum_complete([s.oi_usd for s in counted]),
+        d4=_sum_complete([s.d4 for s in counted]),
+        d24=_sum_complete([s.d24 for s in counted]),
+        past_24h=_sum_complete([s.past_24h for s in counted]),
         flow=flow,
     )
+
+
+def _missing_venues(stats: Sequence[_VenueStats]) -> tuple[OiVenue, ...]:
+    """合计行没算进去的场所，顺序同 `_PARTS`；五家全缺时为空（此时合计本身就是 null）。"""
+    missing = tuple(v for v, s in zip(_PARTS, stats, strict=True) if s.oi_base is None)
+    return () if len(missing) == len(_PARTS) else missing
 
 
 def _verdict(flow: Mapping[FlowKind, float], rules: OiRules) -> str:
@@ -192,7 +200,9 @@ def _to_flow(flow: Mapping[FlowKind, float]) -> OiFlow:
     )
 
 
-def _to_row(venue: OiVenue, stats: _VenueStats, rules: OiRules) -> OiRow:
+def _to_row(
+    venue: OiVenue, stats: _VenueStats, rules: OiRules, missing: tuple[OiVenue, ...] = ()
+) -> OiRow:
     d24_pct = None
     if stats.d24 is not None and stats.past_24h is not None and stats.past_24h > 0:
         d24_pct = stats.d24 / stats.past_24h * PCT
@@ -205,6 +215,7 @@ def _to_row(venue: OiVenue, stats: _VenueStats, rules: OiRules) -> OiRow:
         d24_pct=d24_pct,
         flow_24h=None if stats.flow is None else _to_flow(stats.flow),
         verdict=None if stats.flow is None else _verdict(stats.flow, rules),
+        missing_venues=missing,
     )
 
 
@@ -219,12 +230,12 @@ def oi_rows(
     - `flow_24h`：把近 24h 切成 24 个整点小时，每小时取 ΔOI（小时末 − 小时初）、价格方向
       （该小时最后一根 1m 收盘价 − 第一根 1m **开盘价**）与 CVD 方向（该小时 `net_base` 之和）：
       价↑OI↑=开多，价↓OI↓=平多，价↓OI↑=开空，价↑OI↓=平空；CVD 方向与价格方向相反记 unknown；
-      各类累加 |ΔOI|。该小时缺 OI、缺价或缺买卖量则跳过；可归因小时数 < `rules.min_hours`
-      时 `flow_24h` 与 `verdict` 为 null。
+      各类累加 |ΔOI|。该小时缺 OI、缺价、或有买卖量的分钟少于 `rules.min_hour_minutes` 则跳过；
+      可归因小时数 < `rules.min_hours` 时 `flow_24h` 与 `verdict` 为 null。
     - `verdict`：占比最大的一类达到 `rules.dominant_share` 用它的标签，否则用 "mixed"。
-    - total 行：`oi_btc` / `oi_usd_m` / `d4_btc` / `d24_btc` 各自要求五个场所**全部**有值才
-      输出合计，缺任何一所即为 null（不拿残缺的和冒充全所合计，合计与其变化量始终是同一组
-      场所）；`flow_24h` 为有归因的场所之和。
+    - total 行：`oi_btc` / `oi_usd_m` 是当前有值的场所之和，没算进去的写在 `missing_venues`；
+      五家全缺时为 null 且不点名。`d4_btc` / `d24_btc` / `d24_pct` 只在计入合计的每个场所过去
+      那一端也有值时给出（合计与其变化量始终是同一组场所）；`flow_24h` 为有归因的场所之和。
 
     Raises:
         ValueError: `tolerance_ms` 为负、输入里出现 "total" 或同一场所给了两份。
@@ -239,13 +250,13 @@ def oi_rows(
             raise ValueError(f"OI 输入里场所重复: {item.venue}")
         by_venue[item.venue] = _venue_stats(item, now_ms, rules, tolerance_ms)
     per_venue = [by_venue.get(venue, _VenueStats()) for venue in _PARTS]
-    total = _total_stats(per_venue)
-    missing = [v for v, s in zip(_PARTS, per_venue, strict=True) if s.oi_base is None]
-    if missing and len(missing) < len(per_venue):
-        _log.warning("oi_total_withheld", missing_venues=missing)
-    rows = tuple(
-        _to_row(venue, total if venue == _TOTAL else by_venue.get(venue, _VenueStats()), rules)
-        for venue in _VENUES
+    missing = _missing_venues(per_venue)
+    total = _to_row(_TOTAL, _total_stats(per_venue), rules, missing)
+    if missing:
+        _log.warning("oi_total_partial", missing_venues=list(missing), oi_btc=total.oi_btc)
+    rows = (
+        total,
+        *(_to_row(venue, s, rules) for venue, s in zip(_PARTS, per_venue, strict=True)),
     )
     _log.debug("oi_rows_built", venues_with_oi=[r.venue for r in rows if r.oi_btc is not None],
                venues_with_flow=[r.venue for r in rows if r.flow_24h is not None])  # fmt: skip

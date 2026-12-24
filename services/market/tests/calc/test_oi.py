@@ -1,7 +1,8 @@
-"""全所 OI：现值与变化量、逐小时四象限归因、缺 CVD / 历史不足为 null、合计行。"""
+"""全所 OI：现值与变化量、逐小时四象限归因、缺 CVD / 历史不足为 null、合计行与缺数场所的点名。"""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 
 import pytest
@@ -212,9 +213,11 @@ def test_venue_without_cvd_has_null_flow(rules: MarketRules) -> None:
     assert (row.flow_24h, row.verdict) == (None, None)
 
 
-def _drop_flow(inputs: OiInputs, hours_from_end: Sequence[int]) -> OiInputs:
-    """把指定小时（距 NOW 的小时序号，1 = 最近一小时）里的一根 1m 条换成没有买卖量的。"""
-    targets = {NOW - h * HOUR_MS + 17 * MIN_MS for h in hours_from_end}
+def _drop_flow(inputs: OiInputs, hours_from_end: Sequence[int], minutes: int) -> OiInputs:
+    """把指定小时（距 NOW 的小时序号，1 = 最近一小时）里的 `minutes` 根 1m 条换成没有买卖量的。"""
+    targets = {
+        NOW - h * HOUR_MS + m * MIN_MS for h in hours_from_end for m in range(17, 17 + minutes)
+    }
     bars = [
         Bar1m(b.venue, b.market, b.symbol, b.open_ms, b.open, b.high, b.low, b.close, b.vol_base)
         if b.open_ms in targets else b
@@ -225,8 +228,8 @@ def _drop_flow(inputs: OiInputs, hours_from_end: Sequence[int]) -> OiInputs:
 
 @pytest.mark.parametrize(("skipped", "has_flow"), [(0, True), (4, True), (5, False)])
 def test_min_hours_boundary(rules: MarketRules, skipped: int, has_flow: bool) -> None:
-    # 默认 min_hours = 20：一分钟不完整（成交桶缺失）的小时整小时跳过，不计入任何一类。
-    inputs = _drop_flow(_build([OPEN_LONG] * 24), range(1, skipped + 1))
+    # 默认 min_hours = 20：缺买卖量的分钟太多（剩 54 分钟）的小时整小时跳过，不计入任何一类。
+    inputs = _drop_flow(_build([OPEN_LONG] * 24), range(1, skipped + 1), 6)
     row = _row(_calc([inputs], rules), "binance_usdm")
     if has_flow:
         assert row.flow_24h is not None
@@ -234,6 +237,41 @@ def test_min_hours_boundary(rules: MarketRules, skipped: int, has_flow: bool) ->
         assert row.verdict == "开多为主"
     else:
         assert (row.flow_24h, row.verdict) == (None, None)
+
+
+@pytest.mark.parametrize(("with_flow", "hours"), [(60, 24), (55, 24), (54, 23)])
+def test_an_hour_needs_55_minutes_of_flow(rules: MarketRules, with_flow: int, hours: int) -> None:
+    """P5 规格 2.2：60 根价格仍须齐全，有买卖量的够 `min_hour_minutes`（55）根即可归因。"""
+    assert rules.oi.min_hour_minutes == 55
+    inputs = _drop_flow(_build([OPEN_LONG] * 24), [3], 60 - with_flow)
+    row = _row(_calc([inputs], rules), "binance_usdm")
+    assert row.flow_24h is not None
+    assert row.flow_24h.open_long == pytest.approx(10.0 * hours)
+
+
+def test_partial_flow_hours_use_the_present_minutes_without_scaling(rules: MarketRules) -> None:
+    """缺的几分钟既不按 0 猜也不放大：方向只由现有分钟的净量之和决定，数量仍是整小时的 |ΔOI|。"""
+    full = _build([OPEN_LONG] * 24)
+    hour = NOW - HOUR_MS
+    # 最后一小时：前 5 分钟大额净卖出，其余 55 分钟各净买入 1 → 合计为负，与涨价反向
+    bars = [
+        Bar1m(b.venue, b.market, b.symbol, b.open_ms, b.open, b.high, b.low, b.close, b.vol_base,
+              1.0, 101.0) if hour <= b.open_ms < hour + 5 * MIN_MS else b
+        for b in full.bars
+    ]  # fmt: skip
+    against = _row(_calc([OiInputs("binance_usdm", full.snaps, bars)], rules), "binance_usdm")
+    assert against.flow_24h is not None
+    assert (against.flow_24h.open_long, against.flow_24h.unknown) == (230.0, 10.0)
+
+    # 同样的 5 分钟没有买卖量：只看其余 55 分钟的净买入，仍记开多
+    unknown = [
+        Bar1m(b.venue, b.market, b.symbol, b.open_ms, b.open, b.high, b.low, b.close, b.vol_base)
+        if hour <= b.open_ms < hour + 5 * MIN_MS else b
+        for b in full.bars
+    ]  # fmt: skip
+    with_gap = _row(_calc([OiInputs("binance_usdm", full.snaps, unknown)], rules), "binance_usdm")
+    assert with_gap.flow_24h is not None
+    assert (with_gap.flow_24h.open_long, with_gap.flow_24h.unknown) == (240.0, 0.0)
 
 
 def test_hours_with_missing_bars_or_oi_are_skipped(rules: MarketRules) -> None:
@@ -301,33 +339,60 @@ def test_total_row_sums_all_venues(rules: MarketRules) -> None:
     assert total.verdict == "开多为主"
 
 
-def test_total_is_null_when_any_venue_lacks_a_current_value(rules: MarketRules) -> None:
-    """M-2：某所现值缺失（最新快照过旧）时不许用其余场所之和冒充全所合计。"""
+def test_total_sums_the_present_venues_and_names_the_missing_ones(
+    rules: MarketRules, caplog: pytest.LogCaptureFixture
+) -> None:
+    """P5 规格 1.3：某所现值缺失（最新快照过旧）时，合计为其余场所之和，并点名缺的那一所。"""
     stale_okx = OiInputs("okx", [_snap(NOW - 20 * MIN_MS, 30_000.0)], [])
-    rows = _calc(_five_venues(okx=stale_okx), rules)
+    with caplog.at_level(logging.WARNING, logger="market.calc.oi"):
+        rows = _calc(_five_venues(okx=stale_okx), rules)
     total = _row(rows, "total")
     assert _row(rows, "okx").oi_btc is None
-    assert _row(rows, "binance_usdm").oi_btc == pytest.approx(1240.0)  # 分场所的行不受影响
-    assert (total.oi_btc, total.oi_usd_m) == (None, None)
-    assert (total.d4_btc, total.d24_btc, total.d24_pct) == (None, None, None)
-    # 归因只来自有成交流的场所，本来就不是全所口径，照常输出
+    assert total.missing_venues == ("okx",)
+    assert total.oi_btc == pytest.approx(1240.0 + 360.0 + 340.0 + 290.0)
+    assert total.oi_usd_m == pytest.approx(2230.0 * PRICE / 1e6)
+    # 变化量也只算这四所，与合计是同一组场所
+    assert total.d4_btc == pytest.approx(40.0 - 40.0 + 40.0 + 40.0)
+    assert total.d24_btc == pytest.approx(240.0 - 240.0 + 240.0 + 240.0)
+    assert total.d24_pct == pytest.approx(480.0 / 1750.0 * 100)
     assert total.flow_24h is not None
+    assert all(row.missing_venues == () for row in rows if row.venue != "total")
+    partial = [r for r in caplog.records if r.getMessage() == "oi_total_partial"]
+    assert [r.ctx["missing_venues"] for r in partial] == [["okx"]]  # type: ignore[attr-defined]
 
 
-def test_total_is_null_when_a_venue_is_not_supplied_at_all(rules: MarketRules) -> None:
-    rows = _calc([OiInputs("hyperliquid", [_snap(NOW, 50.0)], [])], rules)
+def test_missing_venues_follow_the_contract_order(rules: MarketRules) -> None:
+    rows = _calc([OiInputs("okx", [_snap(NOW, 50.0)], [])], rules)
     total = _row(rows, "total")
-    assert (total.oi_btc, total.oi_usd_m) == (None, None)
+    assert total.oi_btc == 50.0
+    assert total.oi_usd_m == pytest.approx(50.0 * PRICE / 1e6)
+    assert total.missing_venues == ("binance_usdm", "bybit", "binance_coinm", "hyperliquid")
+    assert total.missing_venues == tuple(v for v in OI_VENUES if v not in ("total", "okx"))
     assert (total.d4_btc, total.d24_btc, total.d24_pct) == (None, None, None)
     assert (total.flow_24h, total.verdict) == (None, None)
     assert _row(rows, "binance_coinm") == _null_row("binance_coinm")
 
 
-def test_total_deltas_need_every_venue_so_they_match_the_level(rules: MarketRules) -> None:
+def test_total_is_null_and_names_nobody_when_every_venue_is_missing(
+    rules: MarketRules, caplog: pytest.LogCaptureFixture
+) -> None:
+    stale = [_snap(NOW - 20 * MIN_MS, 100.0)]
+    with caplog.at_level(logging.WARNING, logger="market.calc.oi"):
+        rows = _calc([OiInputs(v, stale, []) for v in ("binance_usdm", "bybit")], rules)
+    assert _row(rows, "total") == _null_row("total")
+    assert "oi_total_partial" not in {r.getMessage() for r in caplog.records}
+
+
+def test_total_names_nobody_when_every_venue_has_a_value(rules: MarketRules) -> None:
+    assert _row(_calc(_five_venues(), rules), "total").missing_venues == ()
+
+
+def test_total_deltas_need_every_counted_venue_so_they_match_the_level(rules: MarketRules) -> None:
     """M-2：某所有现值但没有 24h 前快照时，合计的 Δ24h 为 null（不与含该所的现值并排）。"""
     young_hl = OiInputs("hyperliquid", [_snap(NOW - 4 * HOUR_MS, 40.0), _snap(NOW, 50.0)], [])
     total = _row(_calc(_five_venues(hyperliquid=young_hl), rules), "total")
     assert total.oi_btc == pytest.approx(1240.0 + 360.0 + 640.0 + 340.0 + 50.0)
+    assert total.missing_venues == ()
     assert total.d4_btc == pytest.approx(40.0 - 40.0 + 40.0 + 40.0 + 10.0)
     assert (total.d24_btc, total.d24_pct) == (None, None)
 

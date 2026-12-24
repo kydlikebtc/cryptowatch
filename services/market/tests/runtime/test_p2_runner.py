@@ -8,6 +8,10 @@ from typing import Any
 import pytest
 
 from contract import SentinelEvent, sentinel_event_id
+from market.calc.types_p2 import BoosterInputs
+from market.calc.wave import build_boosters
+from market.domain import DvolPoint
+from market.domain_p2 import BarAgg
 from market.rules.structure_model import StructureRules
 from market.runtime.p2.events import (
     MemoryEventLog,
@@ -364,3 +368,75 @@ def test_boosters_are_rebuilt_when_a_lagging_input_series_catches_up(
     assert fake.calls["build_boosters"] == 2
     states, _ = stepper.step(states, frames.frame(at + 3 * MIN), isolate=False)
     assert fake.calls["build_boosters"] == 2
+
+
+# ---------------------------------------------------------------- 助推因子的取数窗口
+BOOSTER_NOW = T0 + 40 * DAY  # 整点
+_FLOW_IDS = ("F_zperp_24h", "F_zperp_7d", "F_spot_perp24", "V_mkt24h", "O_dvol_pct")
+
+
+def _hourly(venue: Any, market: Any, end_ms: int) -> tuple[BarAgg, ...]:
+    """截至 `end_ms` 的 40 天 1H 条；净买量与成交量每小时都不同（确定性），少一小时就看得出来。"""
+    out = []
+    for open_ms in range(end_ms - 40 * DAY, end_ms, HOUR):
+        k = open_ms // HOUR + len(venue) * 7 + len(market)
+        vol = 100.0 + k * 37 % 91
+        net = float(k * 53 % 101 - 50)
+        out.append(BarAgg(venue, market, "BTC", "1h", open_ms, 100.0, 101.0, 99.0, 100.0,
+                          vol, (vol + net) / 2, (vol - net) / 2, 60))  # fmt: skip
+    return tuple(out)
+
+
+def _booster_values(
+    fake: FakeCalcs, rules: StructureRules, now_ms: int, last_close_ms: int
+) -> dict[str, float | None]:
+    """用真实的助推因子计算器走一步；各序列最后一根 1H 条收在 `last_close_ms`。"""
+    dvol = tuple(DvolPoint("BTC", BOOSTER_NOW - d * DAY, 40.0 + d % 7) for d in range(365, 0, -1))
+    frame = Frame(
+        now_ms=now_ms,
+        price=100.0,
+        bars=lambda venue, market, tf: _hourly(venue, market, last_close_ms) if tf == "1h" else (),
+        profile_bars=lambda start: (),
+        oi=lambda venue: (),
+        dvol=DvolPoint("BTC", BOOSTER_NOW, 43.0),
+        dvol_history=dvol,
+    )
+    calcs = replace(fake.calcs(), build_boosters=build_boosters)
+    _, out = Stepper(calcs, rules).step(init_states(calcs, rules), frame, isolate=False)
+    assert out.wave is not None
+    return {b.id: b.value for b in out.wave.boosters if b.id in _FLOW_IDS}
+
+
+@pytest.mark.parametrize("late_ms", [1, MIN, 3 * MIN, HOUR - 1])
+def test_boosters_do_not_depend_on_how_late_after_the_hour_the_round_runs(
+    structure_rules: StructureRules, fake: FakeCalcs, late_ms: int
+) -> None:
+    """P5 规格 2.2：窗口按整点截。整点与整点后几分钟的输出逐值相同（以前少算最早一小时）。"""
+    on_time = _booster_values(fake, structure_rules, BOOSTER_NOW, BOOSTER_NOW)
+    late = _booster_values(fake, structure_rules, BOOSTER_NOW + late_ms, BOOSTER_NOW)
+    assert set(on_time) == set(_FLOW_IDS)
+    assert None not in on_time.values()
+    assert late == on_time
+
+
+def test_booster_window_stays_full_when_the_last_bar_lags_by_one_hour(
+    structure_rules: StructureRules, fake: FakeCalcs
+) -> None:
+    """刚过整点、上一小时还没聚合出来：窗口右端退到上一根，左端也要跟着多留一小时。"""
+    last_close = BOOSTER_NOW - HOUR
+    lagging = _booster_values(fake, structure_rules, BOOSTER_NOW + MIN, last_close)
+    primary = structure_rules.primary.venue
+    everything = BoosterInputs(
+        perp_bars=_hourly(primary, "perp", last_close),
+        spot_bars=_hourly(primary, "spot", last_close),
+        volume_bars={
+            venue: _hourly(venue, "perp", last_close)
+            for venue in structure_rules.wave.boosters.volume_venues
+        },
+        dvol=None,
+        dvol_history=(),
+    )
+    full = {b.id: b.value for b in build_boosters(everything, BOOSTER_NOW + MIN, structure_rules)}
+    for booster_id in ("F_zperp_24h", "F_zperp_7d", "F_spot_perp24", "V_mkt24h"):
+        assert full[booster_id] is not None
+        assert lagging[booster_id] == full[booster_id]

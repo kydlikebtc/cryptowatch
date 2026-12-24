@@ -19,6 +19,7 @@ from contract import (
 )
 from market.calc.types import (
     BasisInputs,
+    FlowInputs,
     FundingInputs,
     MacroInputs,
     MarketInputs,
@@ -48,7 +49,7 @@ from market.runtime.tuning import (
     floor_minute,
 )
 
-__all__ = ["Reader", "structure_start_ms"]
+__all__ = ["Reader", "flow_inputs", "structure_start_ms"]
 
 _log = get_logger(__name__)
 
@@ -56,6 +57,8 @@ _BASIS_VENUES: Final[tuple[Venue, ...]] = ("binance", "bybit", "okx")
 _OI_DOMAIN_VENUES: Final[dict[str, Venue]] = {
     contract: domain for domain, contract in OI_VENUE_NAMES.items()
 }
+_FLOW_SPOT_VENUE: Final[SpotVenue] = "binance"
+_FLOW_PERP_VENUE: Final[OiVenue] = "binance_usdm"
 _H4: Final = 4 * HOUR_MS
 _H24: Final = 24 * HOUR_MS
 _H25: Final = 25 * HOUR_MS
@@ -82,6 +85,14 @@ def structure_start_ms(now_ms: int, rules: MarketRules) -> int:
     week_start = (monday - rules.vp.week.naked_lookback * _WEEK_DAYS) * DAY_MS
     month_start = _months_back(now_ms, rules.vp.month.naked_lookback)
     return min(day_start, week_start, month_start)
+
+
+def flow_inputs(spot: Sequence[SpotInputs], oi: Sequence[OiInputs]) -> FlowInputs:
+    """同窗口净流的输入：直接用本轮已读出的币安现货与 U 本位永续 1m 条，不再读一遍库。"""
+    return FlowInputs(
+        spot_bars=next((item.bars for item in spot if item.venue == _FLOW_SPOT_VENUE), ()),
+        perp_bars=next((item.bars for item in oi if item.venue == _FLOW_PERP_VENUE), ()),
+    )
 
 
 def _contiguous_tail(bars: Sequence[BarHtf], period_ms: int) -> tuple[BarHtf, ...]:

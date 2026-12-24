@@ -67,6 +67,9 @@ class OiRules(RuleModel):
     min_hours: PosInt = Field(
         description="24 个小时里至少要有多少个小时可归因，否则 flow_24h 为 null"
     )
+    min_hour_minutes: Annotated[int, Field(ge=1, le=60)] = Field(
+        description="一小时内至少多少分钟有买卖量才归因该小时（60 根价格另须齐全）"
+    )
     dominant_share: Annotated[float, Field(gt=0, le=1)] = Field(
         description="某一类占比达到它才在 verdict 里称「为主」"
     )

@@ -1,6 +1,6 @@
-"""资金费率状态规则表（自定基线，规格 3.2）：`funding_states_v1.json` 的加载、校验与判定。
+"""资金费率状态的判定与语义校验（自定基线，规格 3.2）。规则在 `v1.json` 的 `funding` 段。
 
-状态 = 费率水位 × 4h OI 变化方向 × 4h 价格方向。规则文件分两部分给出：
+状态 = 费率水位 × 4h OI 变化方向 × 4h 价格方向。规则分两部分给出：
 
 - `levels`：水位，按下限降序排列、最低一档下限为 null —— 任何费率恰好命中一档；
 - `motions`：OI 方向 × 价格方向的全部 9 种组合 —— 任何一对变化恰好命中一种。
@@ -9,46 +9,29 @@
 `state_code = "{level.code}_{motion.code}"`，`state_label = "{level.label}·{motion.label}"`，
 `tone = level.tone or motion.tone`（水位自带色调时覆盖方向组合的色调）。
 
-`market/rules/v1.json` 的 `funding` 段与本文件内容必须一致（有测试核对）；计算器
-`market.calc.funding.funding_rows` 只认 `FundingRules`，两处任取其一传入结果相同。
-换规则 = 换文件并改 `rule_version`。
+互斥、完备、代码唯一由 `funding_problems` 检查，`market.rules.parse_rules` 加载规则文件时执行。
+换规则 = 换 `v1.json`（或 `MARKET_RULES_PATH` 指向的文件）并改它的 `rule_version`。
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from importlib import resources
 from itertools import pairwise
-from pathlib import Path
 from typing import Final
 
-from pydantic import ValidationError
-
-from common.logging import get_logger
 from contract import Tone
-from market.rules import RulesError
 from market.rules.model import Direction, FundingLevel, FundingMotion, FundingRules
 
 __all__ = [
-    "DEFAULT_FUNDING_STATES_FILE",
     "FundingState",
-    "FundingStateTable",
     "classify_direction",
     "classify_level",
     "expand_states",
     "funding_problems",
-    "load_funding_states",
-    "parse_funding_states",
     "resolve_state",
 ]
 
-_log = get_logger(__name__)
-
-DEFAULT_FUNDING_STATES_FILE: Final = "funding_states_v1.json"
-_VERSION_KEY: Final = "rule_version"
 _DIRECTIONS: Final[tuple[Direction, ...]] = ("up", "down", "flat")
-_MAX_ERRORS_SHOWN: Final = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,21 +50,6 @@ class FundingState:
     code: str
     label: str
     tone: Tone
-
-
-@dataclass(frozen=True, slots=True)
-class FundingStateTable:
-    """一份已校验的费率状态规则表。
-
-    Attributes:
-        rule_version: 规则版本号。
-        rules: 可直接传给 `funding_rows` 的规则。
-        states: 展开后的全部状态（水位顺序 × 方向组合顺序）。
-    """
-
-    rule_version: str
-    rules: FundingRules
-    states: tuple[FundingState, ...]
 
 
 def classify_level(rate_8h_pct: float, rules: FundingRules) -> FundingLevel:
@@ -167,62 +135,3 @@ def funding_problems(rules: FundingRules) -> list[str]:
     if not problems and len(set(state_codes)) != len(state_codes):
         problems.append("拼出的 state_code 重复（水位代码与方向代码的组合有歧义）")
     return problems
-
-
-def _split_version(raw: str | bytes) -> tuple[str, dict[str, object]]:
-    try:
-        data = json.loads(raw)
-    except ValueError as exc:
-        raise RulesError(f"费率状态规则表不是合法 JSON: {exc}") from exc
-    if not isinstance(data, dict):
-        raise RulesError("费率状态规则表必须是一个 JSON 对象")
-    version = data.get(_VERSION_KEY)
-    if not isinstance(version, str) or not version:
-        raise RulesError(f"费率状态规则表缺少非空的 {_VERSION_KEY}")
-    return version, {key: value for key, value in data.items() if key != _VERSION_KEY}
-
-
-def parse_funding_states(raw: str | bytes) -> FundingStateTable:
-    """解析并校验费率状态规则表。
-
-    Raises:
-        RulesError: JSON 非法、缺版本号、字段不符合模型、或状态表不互斥 / 不完备。
-    """
-    version, body = _split_version(raw)
-    try:
-        rules = FundingRules.model_validate(body)
-    except ValidationError as exc:
-        errors = [
-            f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}"
-            for e in exc.errors(include_input=False, include_url=False, include_context=False)
-        ]
-        _log.error("funding_states_invalid", rule_version=version, error_count=len(errors),
-                   errors=errors[:_MAX_ERRORS_SHOWN])  # fmt: skip
-        shown = "; ".join(errors[:_MAX_ERRORS_SHOWN])
-        raise RulesError(f"费率状态规则表不符合模型（共 {len(errors)} 处）: {shown}") from exc
-    problems = funding_problems(rules)
-    if problems:
-        _log.error("funding_states_inconsistent", rule_version=version, problems=problems)
-        raise RulesError(f"费率状态规则表语义有误: {'; '.join(problems)}")
-    return FundingStateTable(rule_version=version, rules=rules, states=expand_states(rules))
-
-
-def load_funding_states(path: Path | None = None) -> FundingStateTable:
-    """读取费率状态规则表；`path` 为 None 时用包内默认的 `funding_states_v1.json`。
-
-    Raises:
-        RulesError: 文件读不到或内容有误。
-    """
-    shown = str(path or DEFAULT_FUNDING_STATES_FILE)
-    try:
-        if path is None:
-            raw = resources.files(__package__).joinpath(DEFAULT_FUNDING_STATES_FILE).read_bytes()
-        else:
-            raw = path.read_bytes()
-    except OSError as exc:
-        _log.error("funding_states_unreadable", path=shown, error=str(exc))
-        raise RulesError(f"读不到费率状态规则表 {shown}: {exc}") from exc
-    table = parse_funding_states(raw)
-    _log.info("funding_states_loaded", rule_version=table.rule_version, path=shown,
-              states=len(table.states))  # fmt: skip
-    return table

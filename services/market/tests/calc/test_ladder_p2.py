@@ -36,7 +36,15 @@ def _extras(
     now_ms: int = NOW_MS,
 ) -> LadderExtras:
     return LadderExtras(
-        now_ms, range_block, pivots, breakouts, divergences, traps, P2, RULES.breakout
+        now_ms,
+        range_block,
+        pivots,
+        breakouts,
+        divergences,
+        traps,
+        P2,
+        RULES.breakout,
+        RULES.rule_version,
     )
 
 
@@ -410,7 +418,7 @@ def test_block_built_with_real_p2_items_passes_the_contract() -> None:
         divergences=(_divergence("confirmed"),),
         traps=(_trap(),),
     )
-    block = build_ladder_block(PRICE, None, None, None, load_rules().ladder, extras)
+    block = build_ladder_block(PRICE, None, None, None, load_rules().ladder, "m", extras)
     again = LadderBlock.model_validate(block.model_dump(mode="json"))
     assert again == block
     assert {i.cat for i in block.past} == {"div_trap", "pivot", "breakout"}

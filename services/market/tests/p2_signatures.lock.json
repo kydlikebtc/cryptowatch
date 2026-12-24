@@ -92,7 +92,7 @@
    "parse_structure_rules": "(raw: 'str | bytes') -> 'StructureRules'"
   },
   "market.calc.ladder": {
-   "build_ladder_block": "(price: 'float | None', structure: 'StructureBlock | None', options: 'OptionsBlock | None', derivatives: 'DerivativesBlock | None', rules: 'LadderRules', extras: 'LadderExtras | None' = None) -> 'LadderBlock'"
+   "build_ladder_block": "(price: 'float | None', structure: 'StructureBlock | None', options: 'OptionsBlock | None', derivatives: 'DerivativesBlock | None', rules: 'LadderRules', rule_version: 'str', extras: 'LadderExtras | None' = None) -> 'LadderBlock'"
   }
  },
  "types": {
@@ -381,7 +381,8 @@
      "divergences: Sequence[Divergence]",
      "traps: Sequence[Trap]",
      "rules: LadderP2Rules",
-     "breakout: BreakoutRules"
+     "breakout: BreakoutRules",
+     "rule_version: str"
     ],
     "methods": {}
    },

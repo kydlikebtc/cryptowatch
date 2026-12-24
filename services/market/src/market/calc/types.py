@@ -21,6 +21,7 @@ from market.domain import (
 
 __all__ = [
     "BasisInputs",
+    "FlowInputs",
     "FundingInputs",
     "MacroInputs",
     "MarketInputs",
@@ -109,12 +110,26 @@ class SpotInputs:
 
 
 @dataclass(frozen=True, slots=True)
+class FlowInputs:
+    """`flow.flow_windows` 的输入：同一家交易所（币安）的现货与永续，才能同窗口比较。
+
+    Attributes:
+        spot_bars: 币安现货近 24h（含容差）以上的 1m 条，升序。
+        perp_bars: 币安 U 本位永续同一段的 1m 条，升序。
+    """
+
+    spot_bars: Sequence[Bar1m]
+    perp_bars: Sequence[Bar1m]
+
+
+@dataclass(frozen=True, slots=True)
 class BasisInputs:
     """`basis.basis_info` 的输入。
 
     Attributes:
         prices: 各场所最新价格快照（键是 "binance" | "bybit" | "okx"）；当前基差用
-            `mark_price ÷ spot_price − 1`，缺任一价格则该所为 null。
+            `mark_price ÷ spot_price − 1`，缺任一价格则该所为 null；主场所的 `last_price` 用来
+            核对告警档（缺了就不告警）。
         perp_closes / spot_closes: 主场所永续**标记价** K 线与现货 K 线近 `stats_days` 天、按
             `series_step_min` 抽样的收盘价，升序；两者按 `ts_ms` 对齐后算历史基差（24h 序列、
             30 日均值 / 标准差）。永续一侧必须是标记价（`market="mark"`），与当前值同口径。

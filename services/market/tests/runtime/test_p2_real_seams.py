@@ -303,7 +303,9 @@ def test_ladder_built_from_a_real_round_carries_p2_items_and_passes_the_contract
     result = rig.pipeline.run(_inputs(END + 10 * MIN))
     assert result.extras is not None
     price = price_at(MINUTES)
-    block = build_ladder_block(price, None, None, None, rules.ladder, result.extras)
+    block = build_ladder_block(
+        price, None, None, None, rules.ladder, rules.rule_version, result.extras
+    )
     assert LadderBlock.model_validate(block.model_dump(mode="json")) == block
     assert {c.id for c in block.categories} >= {"range", "div_trap", "pivot", "breakout"}
     past_cats = {item.cat for item in block.past}
@@ -312,6 +314,7 @@ def test_ladder_built_from_a_real_round_carries_p2_items_and_passes_the_contract
     assert all(item.time_ms <= END + 10 * MIN for item in block.past if item.time_ms)
     assert any(item.cat == "range" for item in block.upcoming)
     assert block.view_pct == rig.rules.ladder.view_pct
+    assert block.rule_version == f"{rules.rule_version}+{rig.rules.rule_version}"
 
 
 def test_states_written_by_a_real_round_load_back_equal(rig: Rig) -> None:

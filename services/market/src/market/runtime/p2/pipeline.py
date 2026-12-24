@@ -251,6 +251,7 @@ class P2Pipeline:
             traps=result.out.traps or (),
             rules=self.runner.rules.ladder,
             breakout=self.runner.rules.breakout,
+            rule_version=self.runner.rules.rule_version,
         )
 
     def run(self, inputs: P2Inputs) -> P2Result:

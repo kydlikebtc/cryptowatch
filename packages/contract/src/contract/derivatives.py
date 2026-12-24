@@ -54,7 +54,7 @@ class FundingRow(FrozenModel):
     oi_d4_pct: float | None = Field(description="本所 OI（币数量）近 4h 变化幅度")
     px_d4_pct: float | None = Field(description="本所永续价格近 4h 涨跌幅")
     state_code: str | None = Field(
-        description="费率状态代码，见规则表 funding_states；输入不全为 null"
+        description="费率状态代码，见行情规则 v1.json 的 funding 段；输入不全为 null"
     )
     state_label: str | None = Field(description="状态中文标签")
     tone: Tone | None
@@ -92,7 +92,7 @@ class OiRow(FrozenModel):
     )
     oi_usd_m: NonNegFloat | None = Field(description="未平仓量，单边口径，百万美元")
     d4_btc: float | None = Field(
-        description="oi_btc 较 4h 前的变化；合计行要求两端都有值的场所集合相同，否则为 null"
+        description="oi_btc 较 4h 前的变化；合计行要求计入合计的每个场所 4h 前也有值，否则为 null"
     )
     d24_btc: float | None = Field(description="oi_btc 较 24h 前的变化；合计行的要求同 d4_btc")
     d24_pct: float | None = Field(description="d24_btc ÷ 24h 前的 oi_btc × 100")

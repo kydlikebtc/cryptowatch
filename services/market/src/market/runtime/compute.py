@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from common.logging import get_logger
 from contract import DerivativesBlock, LadderBlock, MarketBlock, OptionsBlock, StructureBlock
 from market.calc.basis import basis_info
+from market.calc.flow import flow_windows
 from market.calc.funding import funding_rows
 from market.calc.kpi import build_market_block
 from market.calc.ladder import build_ladder_block
@@ -25,7 +26,7 @@ from market.calc.options import build_options_block
 from market.calc.spot import spot_rows
 from market.calc.vp import build_structure_block
 from market.domain import DvolPoint, LastPrice, SourceHealth
-from market.runtime.inputs import Reader
+from market.runtime.inputs import Reader, flow_inputs
 from market.runtime.p2.pipeline import (
     BLOCK_PIVOTS,
     BLOCK_RANGE,
@@ -145,13 +146,17 @@ class _Run:
 
     def _derivatives(self, price: float | None) -> DerivativesBlock:
         reader, rules = self._reader, self._reader.rules
-        now_ms = reader.now_ms
+        now_ms, tolerance_ms = reader.now_ms, reader.tolerance_ms
+        oi, spot = reader.oi(), reader.spot()
         return DerivativesBlock(
             funding=funding_rows(reader.funding(), now_ms, rules.funding),
-            oi=oi_rows(reader.oi(), now_ms, rules.oi, tolerance_ms=reader.tolerance_ms),
-            spot=spot_rows(reader.spot(), now_ms, price, rules.spot),
+            oi=oi_rows(oi, now_ms, rules.oi, tolerance_ms=tolerance_ms),
+            spot=spot_rows(spot, now_ms, price, rules.spot),
             basis=basis_info(reader.basis(), now_ms, rules.basis),
             rule_version=rules.rule_version,
+            flow_windows=flow_windows(
+                flow_inputs(spot, oi), now_ms, rules.spot, tolerance_ms=tolerance_ms
+            ),
         )
 
     def _price(self) -> float | None:
@@ -205,14 +210,16 @@ class _Run:
         p2: P2Result | None,
     ) -> LadderBlock:
         """梯度图；带 P2 条目的版本拼不出来时退回只含 P1 条目的版本（记日志）。"""
-        rules = self._reader.rules.ladder
+        rules, version = self._reader.rules.ladder, self._reader.rules.rule_version
         extras = None if p2 is None else p2.extras
         if extras is not None:
             try:
-                return build_ladder_block(price, structure, options, derivatives, rules, extras)
+                return build_ladder_block(
+                    price, structure, options, derivatives, rules, version, extras
+                )
             except Exception as exc:
                 _log.exception("ladder_p2_items_failed", error=type(exc).__name__)
-        return build_ladder_block(price, structure, options, derivatives, rules)
+        return build_ladder_block(price, structure, options, derivatives, rules, version)
 
     def run(self) -> ComputeResult:
         reader, request, rules = self._reader, self._request, self._reader.rules

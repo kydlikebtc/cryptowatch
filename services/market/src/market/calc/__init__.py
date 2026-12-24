@@ -14,6 +14,7 @@
 | `funding`   | `funding_rows`                             | 4 行 `FundingRow`             | 3.2 |
 | `oi`        | `oi_rows`                                  | 6 行 `OiRow`（含 total）      | 3.2 |
 | `spot`      | `spot_rows`                                | 2 行 `SpotRow`                | 3.2 |
+| `flow`      | `flow_windows`                             | 3 行 `FlowWindow`             | P5   |
 | `basis`     | `basis_info`                               | `BasisInfo`                   | 3.2 |
 | `vp`        | `vp_levels`、`build_structure_block`       | `VpLevels`、`StructureBlock`  | 3.3 |
 | `options`   | `black76_gamma`、`black76_delta`、`build_options_block` | `OptionsBlock` | 3.4 |
@@ -44,7 +45,7 @@ P2 结构引擎（规格 `docs/05` 第 3 节；规则取自 `StructureRules`，�
 
 `derivatives` 块没有单独的组装函数：运行时直接
 `DerivativesBlock(funding=funding_rows(...), oi=oi_rows(...), spot=spot_rows(...),
-basis=basis_info(...), rule_version=rules.rule_version)`。
+basis=basis_info(...), rule_version=rules.rule_version, flow_windows=flow_windows(...))`。
 
 输入的打包类型（每个计算器一个 frozen dataclass，字段的窗口与排序约定写在类型上）见
 `market.calc.types`。运行时取数窗口（都以 `now_ms` 为右端点）：
@@ -53,6 +54,7 @@ basis=basis_info(...), rule_version=rules.rule_version)`。
 - 费率：每所近 24h（加容差）的 `FundingSnap` / `OiSnap` / `PriceSnap`。
 - OI：每所近 25h 的 `OiSnap`，以及该所永续近 25h 的 `Bar1m`（价与 CVD）。
 - 现货：近 72h 的 `Bar1m`、近 `base_long_days + 1` 天的 `FlowHour`、最近两份 `BookSnap`。
+- 同窗口净流：上面两项已读出的币安永续与币安现货 `Bar1m`，不另取。
 - 基差：主场所永续与现货近 `stats_days` 天按 `series_step_min` 抽样的 `ClosePoint`，
   以及各所最新 `PriceSnap`。
 - 结构：三所永续从「回看最远的周期起点」到现在的 `Bar1m`（实现方可自行缓存已完结周期）。

@@ -28,6 +28,7 @@ from market.rules import load_rules
 from market.rules.model import LadderRules
 
 PRICE = 100_000.0
+VERSION = "market-rules-test"
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +66,7 @@ def test_matches_contract_sample_ladder(rules: LadderRules) -> None:
         build_options_block(),
         build_derivatives_block(),
     )
-    block = build_ladder_block(td.PRICE, structure, options, derivatives, rules)
+    block = build_ladder_block(td.PRICE, structure, options, derivatives, rules, VERSION)
     sample = build_sample_ladder()
 
     def key(item: LadderItem) -> tuple[object, ...]:
@@ -87,18 +88,20 @@ def test_matches_contract_sample_ladder(rules: LadderRules) -> None:
     assert block.price == sample.price
     assert block.bucket_usd == sample.bucket_usd
     assert block.past == ()
+    # 没有 P2 的结构条目：只写行情规则的版本
+    assert block.rule_version == VERSION
 
 
 def test_side_is_resistance_above_support_below_neutral_at_price(rules: LadderRules) -> None:
     day = VpPair(cur=_levels(99_000.0, PRICE, 101_000.0), prev=None)
-    block = build_ladder_block(PRICE, _structure(day=day), None, None, rules)
+    block = build_ladder_block(PRICE, _structure(day=day), None, None, rules, VERSION)
     sides = {item.label: item.side for item in block.upcoming}
     assert sides == {"日 VAH": "resistance", "日 POC": "neutral", "日 VAL": "support"}
 
 
 def test_side_is_neutral_without_price(rules: LadderRules) -> None:
     day = VpPair(cur=_levels(99_000.0, 100_000.0, 101_000.0), prev=None)
-    block = build_ladder_block(None, _structure(day=day), None, None, rules)
+    block = build_ladder_block(None, _structure(day=day), None, None, rules, VERSION)
     assert block.price is None
     assert {item.side for item in block.upcoming} == {"neutral"}
 
@@ -114,7 +117,7 @@ def test_structure_priority_month_over_week_over_day_and_poc_over_edges(
             prev=_levels(93_000.0, 94_000.0, 94_500.0),
         ),
     )
-    items = _by_label(build_ladder_block(PRICE, structure, None, None, rules).upcoming)
+    items = _by_label(build_ladder_block(PRICE, structure, None, None, rules, VERSION).upcoming)
     assert items["月 POC"].priority == rules.period_base["month"] + rules.poc_bonus
     assert items["月 VAH"].priority == items["月 VAL"].priority == rules.period_base["month"]
     assert items["周 POC"].priority == rules.period_base["week"] + rules.poc_bonus
@@ -137,7 +140,7 @@ def test_naked_poc_items(rules: LadderRules) -> None:
         NakedPoc(period="month", period_start_ms=0, price=88_000.0, age_periods=2),
         NakedPoc(period="day", period_start_ms=0, price=104_000.0, age_periods=5),
     )
-    block = build_ladder_block(PRICE, _structure(naked=naked), None, None, rules)
+    block = build_ladder_block(PRICE, _structure(naked=naked), None, None, rules, VERSION)
     assert [(i.price, i.cat, i.label, i.priority, i.side) for i in block.upcoming] == [
         (104_000.0, "naked_poc", "裸 POC（日）", rules.naked_base["day"], "resistance"),
         (88_000.0, "naked_poc", "裸 POC（月）", rules.naked_base["month"], "support"),
@@ -160,7 +163,9 @@ def test_option_priority_grows_with_expiry_oi_share(rules: LadderRules) -> None:
         OptionLevel(kind="gamma_flip", price=95_000.0, label="Gamma 翻转", expiry=None),
         OptionLevel(kind="max_pain", price=96_000.0, label="痛点 X", expiry="2030-01-01"),
     )
-    items = _by_label(build_ladder_block(PRICE, None, _options_with(levels), None, rules).upcoming)
+    items = _by_label(
+        build_ladder_block(PRICE, None, _options_with(levels), None, rules, VERSION).upcoming
+    )
     assert items["看涨墙 A"].priority == rules.option_base + round(
         rules.option_share_weight * near.oi_share
     )
@@ -181,7 +186,9 @@ def test_priority_is_clamped_to_0_100(rules: LadderRules) -> None:
         ),
     )
     day = VpPair(cur=None, prev=_levels(99_000.0, 100_500.0, 101_000.0))
-    block = build_ladder_block(PRICE, _structure(day=day), _options_with(levels), None, heavy)
+    block = build_ladder_block(
+        PRICE, _structure(day=day), _options_with(levels), None, heavy, VERSION
+    )
     items = _by_label(block.upcoming)
     assert items["看跌墙"].priority == 100
     assert items["看跌墙"].strength == "high"
@@ -192,7 +199,7 @@ def test_orderbook_walls_from_binance_spot(rules: LadderRules) -> None:
     derivatives: DerivativesBlock = build_derivatives_block()
     walls = derivatives.spot[0].walls
     assert walls, "样例里币安现货应有挂单墙"
-    block = build_ladder_block(td.PRICE, None, None, derivatives, rules)
+    block = build_ladder_block(td.PRICE, None, None, derivatives, rules, VERSION)
     assert len(block.upcoming) == len(walls)
     assert {i.cat for i in block.upcoming} == {"orderbook"}
     for item in block.upcoming:
@@ -203,7 +210,7 @@ def test_orderbook_walls_from_binance_spot(rules: LadderRules) -> None:
 
 
 def test_missing_blocks_give_empty_ladder_with_all_categories(rules: LadderRules) -> None:
-    block = build_ladder_block(PRICE, None, None, None, rules)
+    block = build_ladder_block(PRICE, None, None, None, rules, VERSION)
     assert block.upcoming == ()
     assert block.past == ()
     assert [(c.id, c.name, c.side) for c in block.categories] == [
@@ -218,7 +225,7 @@ def test_sorted_by_price_desc_then_priority_desc(rules: LadderRules) -> None:
         day=VpPair(cur=_levels(95_000.0, 97_000.0, 99_000.0), prev=None),
         naked=(NakedPoc(period="week", period_start_ms=0, price=99_000.0, age_periods=1),),
     )
-    block = build_ladder_block(PRICE, structure, None, None, rules)
+    block = build_ladder_block(PRICE, structure, None, None, rules, VERSION)
     keys = [(-i.price, -i.priority) for i in block.upcoming]
     assert keys == sorted(keys)
     at_99k = [i.label for i in block.upcoming if i.price == 99_000.0]
@@ -230,11 +237,12 @@ def test_strength_threshold_comes_from_rules(rules: LadderRules) -> None:
     low = rules.model_copy(update={"strength_high_min": 0})
     high = rules.model_copy(update={"strength_high_min": 100})
     assert {
-        i.strength for i in build_ladder_block(PRICE, _structure(day=day), None, None, low).upcoming
+        i.strength
+        for i in build_ladder_block(PRICE, _structure(day=day), None, None, low, VERSION).upcoming
     } == {"high"}
     assert {
         i.strength
-        for i in build_ladder_block(PRICE, _structure(day=day), None, None, high).upcoming
+        for i in build_ladder_block(PRICE, _structure(day=day), None, None, high, VERSION).upcoming
     } == {"med"}
 
 
@@ -246,6 +254,6 @@ def test_wall_side_follows_the_book_side_not_the_price_comparison(rules: LadderR
     spot = (sample.spot[0].model_copy(update={"walls": (ask, bid)}), *sample.spot[1:])
     derivatives = sample.model_copy(update={"spot": spot})
     # 永续现价 100020：卖墙标价在其下方、买墙标价在其上方（现货与永续的价差）
-    block = build_ladder_block(100_020.0, None, None, derivatives, rules)
+    block = build_ladder_block(100_020.0, None, None, derivatives, rules, VERSION)
     sides = {item.label: item.side for item in block.upcoming}
     assert sides == {"现货卖墙": "resistance", "现货买墙": "support"}

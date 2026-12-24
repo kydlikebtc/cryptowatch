@@ -72,7 +72,8 @@ class WaveCtx:
 
 @dataclass(frozen=True, slots=True)
 class BoosterInputs:
-    """`wave.build_boosters` 的输入。全部已收盘 1H 聚合条，覆盖近 `boosters.base_days + 1` 天。
+    """`wave.build_boosters` 的输入。全部已收盘 1H 聚合条，覆盖当前整点之前 `boosters.base_days + 1`
+    天再加一根（最后一根可能还没到，窗口右端允许落后一小时）。
 
     Attributes:
         perp_bars: 主场所永续 1H 条（带买卖量）：`F_zperp_24h` / `F_zperp_7d`。
@@ -121,6 +122,7 @@ class LadderExtras:
         rules: 梯度图 P2 规则（类别、优先级、强度阈值、`view_pct`、已发生条目的最长保留时间）。
         breakout: 破位规则：箱内时两个方向的破位确认位与 TP1 / TP2 由它的三个系数算出
             （`_levels.breakout_levels`）。集成阶段补的字段——range 块在箱内时不带这些价位。
+        rule_version: 结构规则文件的版本号，写进块的 `rule_version`（P5 规格 1.2 补的字段）。
     """
 
     now_ms: int
@@ -131,3 +133,4 @@ class LadderExtras:
     traps: Sequence[Trap]
     rules: LadderP2Rules
     breakout: BreakoutRules
+    rule_version: str

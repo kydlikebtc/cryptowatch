@@ -7,12 +7,21 @@ from dataclasses import replace
 
 import pytest
 
-from contract import samples
-from market.domain import DvolPoint, OptionChain, PriceSnap, SourceHealth
+from contract import DerivativesBlock, LadderBlock, samples
+from market.domain import (
+    Bar1m,
+    DvolPoint,
+    MarketKind,
+    OiSnap,
+    OptionChain,
+    PriceSnap,
+    SourceHealth,
+)
 from market.rules import MarketRules
 from market.runtime.barcache import BarCache
 from market.runtime.compute import BLOCK_ORDER, ComputeRequest, compute_blocks
 from market.runtime.inputs import Reader
+from market.runtime.tuning import MINUTE_MS, floor_minute
 from market.storage.repo import MarketRepo
 
 from .conftest import NOW_MS, CalcSpy
@@ -63,6 +72,40 @@ def test_all_six_blocks_in_dependency_order(
     chain, dvol = calcs.seen["options"]
     assert chain.index_price == 97_000.0
     assert dvol.value == 48.0
+
+
+def test_real_calculators_fill_the_p5_fields(repo: MarketRepo, rules: MarketRules) -> None:
+    """不换替身，走真实计算器：同窗口净流、合计行点名、梯度图规则版本都出现在块里。"""
+    end_ms = floor_minute(NOW_MS)
+    sides: tuple[tuple[MarketKind, float], ...] = (("spot", 1.0), ("perp", 2.0))
+    repo.upsert_bars_1m(
+        [
+            Bar1m("binance", market, "BTC", end_ms - i * MINUTE_MS, 97_000.0, 97_010.0, 96_990.0,
+                  97_000.0, 3.0, buy, 3.0 - buy)
+            for market, buy in sides
+            for i in range(1, 61)
+        ]
+    )  # fmt: skip
+    repo.insert_oi([OiSnap("bybit", "BTC", NOW_MS - 1000, 100.0, 9_700_000.0)])
+    repo.insert_prices([PriceSnap("binance", "BTC", NOW_MS - 1000, last_price=97_005.0)])
+    result = compute_blocks(reader(repo, rules), replace(REQUEST, with_options=False))
+    assert result.failed == ()
+
+    derivatives = result.blocks["derivatives"]
+    assert isinstance(derivatives, DerivativesBlock)
+    assert derivatives.rule_version == rules.rule_version
+    hour, *longer = derivatives.flow_windows
+    assert (hour.hours, hour.end_ms) == (1, end_ms)
+    assert (hour.spot_net_btc, hour.spot_vol_btc) == (-60.0, 180.0)
+    assert (hour.perp_net_btc, hour.perp_vol_btc) == (60.0, 180.0)
+    assert all(row.end_ms is None and row.spot_net_btc is None for row in longer)
+    total = derivatives.oi[0]
+    assert total.oi_btc == 100.0
+    assert total.missing_venues == ("binance_usdm", "okx", "binance_coinm", "hyperliquid")
+
+    ladder = result.blocks["ladder"]
+    assert isinstance(ladder, LadderBlock)
+    assert ladder.rule_version == rules.rule_version  # 没接 P2：没有结构条目
 
 
 def test_one_broken_calculator_only_loses_its_own_block(

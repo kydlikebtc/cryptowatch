@@ -1,7 +1,8 @@
-"""永续基差：多所对比、24h 序列、30 日均值 / 标准差 / z 值手算对照、告警档边界。"""
+"""永续基差：多所对比、24h 序列、30 日均值 / 标准差 / z 值手算对照、告警档边界与双价核对。"""
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable
 
@@ -23,10 +24,11 @@ SPOT = 100_000.0
 
 
 def _snap(venue: Venue, basis_pct: float | None, spot: float | None = SPOT) -> PriceSnap:
+    """标记价与永续最新价相同（两者没有时间差）的快照。"""
     mark = None if basis_pct is None or spot is None else spot * (1 + basis_pct / 100)
     if basis_pct is not None and spot is None:
         mark = SPOT
-    return PriceSnap(venue, "BTC", NOW, mark, None, None, spot)
+    return PriceSnap(venue, "BTC", NOW, mark, None, mark, spot)
 
 
 def _history(
@@ -263,6 +265,84 @@ def test_alert_threshold_boundaries_are_inclusive(
     from market.calc.basis import _alert_level
 
     assert _alert_level(val_pct, z, rules.basis) == alert
+
+
+def _history_with(mean: float, std: float) -> tuple[list[ClosePoint], list[ClosePoint]]:
+    """均值、总体标准差恰为给定值的 30 日历史（两个值各占一半）。"""
+    return _history(30 * DAY_STEPS, lambda ago: mean + std if ago % 2 else mean - std)
+
+
+def _alert_with_last(
+    rules: MarketRules, mark_pct: float, last_pct: float | None, mean: float = 0.0
+) -> BasisInfo:
+    """标记价基差与最新价基差分别为给定值；历史标准差 0.02，均值默认 0。"""
+    last = None if last_pct is None else SPOT * (1 + last_pct / 100)
+    snap = PriceSnap("binance", "BTC", NOW, SPOT * (1 + mark_pct / 100), None, last, SPOT)
+    perp, spot = _history_with(mean, 0.02)
+    return basis_info(BasisInputs({"binance": snap}, perp, spot), NOW, rules.basis)
+
+
+def test_a_lagging_mark_price_does_not_alert_on_the_real_numbers(rules: MarketRules) -> None:
+    """2026-12-24 06:12 UTC 的真实一轮：现货急涨、标记价没跟上，当时误报 super。
+
+    价格取自库里那份快照，均值与标准差是那一刻的 30 日统计；最新价基差只有 −0.053%。
+    """
+    snap = PriceSnap("binance", "BTC", NOW, 47790.0, 47806.4626087, 47841.9, 47867.47)
+    perp, spot = _history_with(-0.040899043615773345, 0.023366720825280272)
+    info = basis_info(BasisInputs({"binance": snap}, perp, spot), NOW, rules.basis)
+    assert info.val_pct == pytest.approx(-0.16184268773762334)
+    assert info.z30 == pytest.approx(-5.17589288741799)
+    assert info.alert == "none"
+
+
+@pytest.mark.parametrize(
+    ("mark_pct", "last_pct", "alert"),
+    [
+        (-0.16, -0.05, "none"),  # 标记价滞后：最新价没到告警档
+        (-0.05, -0.16, "none"),  # 反过来，只有最新价到了也不算
+        (-0.16, -0.10, "regular"),  # 都到了，取较低的一档
+        (-0.10, -0.16, "regular"),
+        (-0.16, -0.17, "super"),
+        (0.16, 0.17, "super"),
+        (0.16, -0.17, "none"),  # 方向相反
+        (-0.10, 0.10, "none"),
+        (-0.16, None, "none"),  # 没有永续最新价，无从核对
+    ],
+)
+def test_alert_is_the_lower_of_the_mark_and_last_price_readings(
+    rules: MarketRules, mark_pct: float, last_pct: float | None, alert: str
+) -> None:
+    info = _alert_with_last(rules, mark_pct, last_pct)
+    assert info.alert == alert
+    # 展示的数值始终是标记价口径，不随核对结果变
+    assert info.val_pct == pytest.approx(mark_pct)
+    assert info.z30 == pytest.approx(mark_pct / 0.02)
+    assert info.series_24h[-1].val_pct == pytest.approx(mark_pct)
+
+
+def test_readings_on_opposite_sides_of_the_mean_do_not_alert(rules: MarketRules) -> None:
+    """两个基差同为正，却一个远高于均值、一个远低于均值：异常的方向相反，不报。"""
+    assert _alert_with_last(rules, 0.60, 0.20, mean=0.4).alert == "none"
+    assert _alert_with_last(rules, 0.60, 0.62, mean=0.4).alert == "super"
+
+
+def test_alert_log_is_debug_and_carries_both_readings(
+    rules: MarketRules, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="market.calc.basis"):
+        _alert_with_last(rules, -0.16, -0.05)
+    record = next(r for r in caplog.records if r.getMessage() == "basis_alert")
+    assert record.levelno == logging.DEBUG
+    ctx = record.ctx  # type: ignore[attr-defined]
+    assert (ctx["alert"], ctx["mark_alert"]) == ("none", "super")
+    assert ctx["val_pct"] == pytest.approx(-0.16)
+    assert ctx["last_val_pct"] == pytest.approx(-0.05)
+    assert ctx["last_z30"] == pytest.approx(-2.5)
+
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="market.calc.basis"):
+        _alert_with_last(rules, -0.05, -0.05)
+    assert "basis_alert" not in {r.getMessage() for r in caplog.records}
 
 
 def test_duplicate_and_unordered_history_points_are_tolerated(rules: MarketRules) -> None:

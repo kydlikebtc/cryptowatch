@@ -454,7 +454,7 @@
               "type": "null"
             }
           ],
-          "description": "费率状态代码，见规则表 funding_states；输入不全为 null",
+          "description": "费率状态代码，见行情规则 v1.json 的 funding 段；输入不全为 null",
           "title": "State Code"
         },
         "state_label": {
@@ -590,7 +590,7 @@
               "type": "null"
             }
           ],
-          "description": "oi_btc 较 4h 前的变化；合计行要求两端都有值的场所集合相同，否则为 null",
+          "description": "oi_btc 较 4h 前的变化；合计行要求计入合计的每个场所 4h 前也有值，否则为 null",
           "title": "D4 Btc"
         },
         "flow_24h": {
