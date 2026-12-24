@@ -243,22 +243,23 @@ uv run python -m relay.loadtest --json result.json --blocks-dir <目录>   # 用
 
 ## 未核实项
 
-- 反向代理（Caddy）是否原样透传 `Host` 头：Origin 同源检查依赖它。
 - `Strict-Transport-Security` 目前不带 `includeSubDomains` / `preload`，是否需要由部署方决定。
-- Docker 部署下客户端源地址是否被保留没有实测，见上面的 `client_ip_not_preserved`。
+- Linux 主机上 Docker 会不会保留客户端源地址没有实测；macOS 的 Docker Desktop 上确实拿不到，会打 `client_ip_not_preserved`。
 - 防重放缓存在内存里，重启后清空。
-- 实时价通道只做了进程内（ASGI）测试，含发布器 `publish.Publisher.publish_price` 的对接；没有和真实的 market 服务联调。
-- 经 Caddy 反代时每秒一条的 `event: price` 是否被缓冲没有实测（响应已带 `X-Accel-Buffering: no`，Caddy 对 SSE 默认即时刷新）。
+- 归档在本机未抽稀时约 47–48 MB / 天；7 天后开始抽稀，长期稳定在多少还没有量过。
+- 管理后台经 SSH 隧道访问没有实测。
 
-- 归档的实际体量要上线后用 7 天真实数据量出来；`panorama` 块的限频还没有用真实数据试过。
-- 经容器端口转发进来的连接在管理后台看到的来源地址没有实测，部署时确认后再填 `RELAY_ADMIN_ALLOW_IPS`。
+已在 2026-12-24 的本机容器部署里测过的：Caddy 下的同源检查、真实行情服务的实时价经 Caddy 每秒一条不被攒批、
+管理端口经端口转发的来源地址与白名单。结果见根目录 README 的「部署验证记录」。
 
 ## 测试
 
 ```bash
-uv run pytest services/relay --no-cov      # 只跑本包
-uv run pytest                              # 全仓 + 覆盖率门槛
+uv run pytest services/relay      # 只跑本包
+uv run pytest                     # 全仓，不算覆盖率
 ```
+
+在仓库根跑 `make verify` 是静态检查加全部测试，`make coverage` 检查 80% 覆盖率门槛；上面的压测也可以写成 `make relay-loadtest ARGS="--levels 100"`。
 
 `test_serve.py` 与 `test_serve_process.py` 里各有一个真的绑定本地端口的用例；环境不允许监听端口时会自动跳过。
 后者起一个真实进程（用 127.0.0.1 的 20000–20099 端口），验证带着打开的事件流收到 SIGTERM 时归档照样落完，

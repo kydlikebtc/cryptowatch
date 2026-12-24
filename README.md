@@ -1,16 +1,18 @@
-# 加密交易台（P0 – P4）
+# 加密交易台（P0 – P6）
 
 自建的加密行情研究终端。P1（BTC 主终端：行情服务 `market` 与 `/terminal` 页）的说明集中在
 [P1：BTC 主终端](#p1btc-主终端行情与衍生品) 一章，P2（结构引擎、哨兵与推送）的说明集中在
 [P2：结构引擎与哨兵](#p2结构引擎与哨兵) 一章，P3（链上服务 `chain`：Hyperliquid 逐户持仓、三所估算、
 清算估算带与全景图）的说明集中在 [P3：链上持仓层](#p3链上持仓层) 一章，P4（因子、评分、长历史研究、快照回放
-与管理后台）的说明集中在 [P4：因子、评分与历史研究](#p4因子评分与历史研究) 一章。P0 包含三块：
+与管理后台）的说明集中在 [P4：因子、评分与历史研究](#p4因子评分与历史研究) 一章，P5（数字准确性、提醒与运维告警）的说明集中在
+[P5：准确性、提醒与运维补全](#p5准确性提醒与运维补全) 一章，P6（补全采集、给因子与评分补上历史证据、自动化检查）的说明集中在
+[P6：准确性、历史证据与自动化检查](#p6准确性历史证据与自动化检查) 一章。P0 包含三块：
 
 - **中继 `relay`**：订阅码登录、会话与设备上限、只读 API、SSE 推送、带签名的写入口、管理命令。
 - **妖币雷达 `squeeze`**：采集币安 / OKX 永续合约数据，按 6 因子评分、判定阶段、合并双所、记录信号并回填归因，再把结果签名推给中继。
 - **前端 `web`**：登录、顶栏、主题与字号、健康告警、妖币页。
 
-接口约定见 [docs/03-P0-实现规格.md](docs/03-P0-实现规格.md) 与 [docs/04-P1-实现规格.md](docs/04-P1-实现规格.md)。
+接口约定见 [docs/03-P0-实现规格.md](docs/03-P0-实现规格.md) 与 [docs/04-P1-实现规格.md](docs/04-P1-实现规格.md)，之后每一期的规格在各自章节的开头给出。
 
 > 仅供研究，不构成投资建议。
 
@@ -30,6 +32,10 @@ services/relay/      中继（公开 API、写入口、管理命令）
 services/research/   （P4）一次性的离线研究：长历史回补、因子面板、因子与事件研究、定权
 web/                 前端（Vite + React + TypeScript + zod）
 ops/                 Dockerfile、compose、Caddyfile、备份脚本、环境变量模板
+ops/rules/           （P6）放自己改过的规则文件，容器里只读挂在 /rules
+ops/hooks/           （P6）放备份收尾命令用到的脚本，容器里只读挂在 /hooks
+scripts/             （P6）全套校验、端到端分组、推送前检查、依赖漏洞检查
+.github/workflows/   （P6）GitHub Actions：每次推送与每周的自动化检查
 tests/fixtures/      跨模块共享夹具
 ```
 
@@ -103,12 +109,14 @@ make dev-web
    ```
 
    文件名带时刻：升级没成、重来一遍时，不会用已经升级过的库盖掉旧版的留底。
+   P6 起另有一个原始快照归档库 `data/market_raw.db`，丢了不影响页面，要留底就把 `market_raw` 也加进循环。
 
 2. `git pull --ff-only`，再 `make setup` 更新依赖，`make build-web build-admin` 重新构建页面。
    中继只有在 `.env.dev` 里设了 `RELAY_STATIC_DIR=web/dist`、`RELAY_ADMIN_STATIC_DIR=web/dist-admin` 时才提供这两份页面；
    页面一直用 `make dev-web` 看的，可以不构建。
 3. 核对 `.env.dev` 里有 `CHAIN_MARKET_DB_URL`，没有的话链上服务读不到行情库，交易所估算、清算估算与全景图都会没有数据。
-4. 先起中继，再起 `make market-run`、`make chain-run`、`make squeeze-run`。
+4. 先起中继，再起 `make market-run`、`make chain-run`、`make squeeze-run`。四个服务要用同一版代码：中继按版本号整块校验，
+   只升一边时，版本对不上的块会被拒收。
 
 回滚：停掉服务，把报「版本更新、拒绝降级运行」的那个库连同它的 `-wal`、`-shm` 移走，放回留底的那份，再用旧代码启动。
 
@@ -118,27 +126,50 @@ make dev-web
 妖币雷达作废睡前那半轮重新扫；网络还没通、两所都连不上时保留原来的榜单并提示数据源异常，约 1 分钟后再试（日志 `cycle_without_data`）。
 整夜合盖时要隔很久才轮到一轮，评分可能几小时才更新一次。每 4 小时一格的正式评分只要这 4 小时里醒过一次就不会缺：先记着账，等补算走到它再算，所以可能晚几个小时才出现在曲线上；整格都睡过去的不补。
 运维告警重新等 3 分钟再判断。
-补不回来的是休眠期间的成交流、强平与持仓量细节。要连续的数据就别让它睡：接着电源跑 `caffeinate -is`（合上盖子仍会休眠），或者部署到服务器。
+补不回来的是休眠期间的强平、Bybit / OKX 的逐分钟主动买卖量与持仓量细节（Coinbase 的会从公开逐笔成交补回）。要连续的数据就别让它睡：接着电源跑 `caffeinate -is`（合上盖子仍会休眠），或者部署到服务器。
 
 ## 测试与检查
 
-| 命令                  | 内容                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `make test`           | 全部测试：`test-py`（pytest，全仓覆盖率门槛 80%）、`test-web`（vitest）、`test-ops`（运维脚本）     |
-| `make lint`           | 全部静态检查：`lint-py`（ruff + mypy strict）、`lint-web`（tsc + eslint）、`lint-ops`（shell 语法） |
-| `make compose-config` | 用模板占位值解析 compose 文件，不需要启动 Docker                                                    |
-| `make e2e`            | Playwright 端到端测试：先构建前端，再自行在临时目录拉起中继、现场发码、回放夹具，跑完即删           |
-| `make schema`         | 改了契约模型或样例数据后，重新导出 JSON Schema 与夹具                                               |
-
-只跑某一个 Python 包的测试时要加 `--no-cov`，否则会因为其他包没被执行而达不到全仓覆盖率门槛：
+改完代码跑一条命令，静态检查与全部测试都在里面，GitHub Actions 跑的是同一份脚本：
 
 ```bash
-uv run pytest services/relay --no-cov
+make verify                                    # 静态检查 → 后端、前端、运维脚本的测试，分组并行
+make verify STAGES="static py"                 # 只跑其中几段：static、py、web、ops、coverage
+make verify-e2e E2E_BROWSER_CHANNEL=chrome     # 改了页面或接口再跑：端到端，用本机装好的 Chrome
 ```
 
-端到端测试首次运行前需要浏览器：`pnpm -C web exec playwright install chromium`（会下载约 150MB），
-或者直接用本机已装的 Chrome：`make e2e E2E_BROWSER_CHANNEL=chrome`。它占用回环地址的 18080 / 18081 端口
-（可用 `E2E_PUBLIC_PORT` / `E2E_INGEST_PORT` 改），不读 `.env.dev`，密钥与订阅码每次现场随机生成、只在进程环境里。
+`make verify` 不需要 `.env.dev`，不读 `data/`，不会碰到正在跑的服务；第一次用时自己按锁文件装依赖；以后拉到新代码、锁文件变了，要自己再跑一次 `make setup`。一台多核开发机上约 2–5 分钟。
+
+| 命令 | 内容 |
+| --- | --- |
+| `make verify` | ruff、mypy strict、shell 语法、tsc、eslint、泄漏检查，然后并行跑 pytest（分组）、前端与管理后台的构建和 vitest、运维脚本测试。最后核对每条后端用例恰好跑了一次 |
+| `make coverage` | 前后端测试连同覆盖率再跑一遍，检查 80% 门槛；比 `verify` 慢几倍，推送前或改动较大时跑 |
+| `make verify-e2e` | Playwright 端到端，主站分组并行（`E2E_GROUPS`，默认 3），再跑管理后台的用例 |
+| `make hooks` | 安装推送前钩子：每次 `git push` 前逐个提交查密钥、环境变量文件、数据库文件、只留在本机的文档、家目录路径与个人邮箱 |
+| `make leak-scan` | 对工作区里会进版本库的文件做同一项检查 |
+| `make audit` | 查前后端依赖的已知漏洞（访问 npm 与 PyPI；查不成也算失败） |
+| `make test` / `make lint` | 逐项跑、不分组：测试（后端不算覆盖率）与静态检查，也可以单独跑 `test-py`、`test-web`、`test-ops`、`test-admin`、`lint-py` 等 |
+| `make e2e` | 不分组的主站端到端，占用回环地址的 18080 / 18081 端口（用 `E2E_PUBLIC_PORT` / `E2E_INGEST_PORT` 改） |
+| `make compose-config` | 用模板占位值解析 compose 文件，不需要启动 Docker |
+| `make schema` | 改了契约模型或样例数据后，重新导出 JSON Schema 与夹具 |
+
+只跑一个包：`uv run pytest services/relay`；只跑前端、不算覆盖率：`pnpm -C web test:quick`。
+
+- **并行数**：`VERIFY_JOBS` 是后端测试的分组数，默认取 CPU 核数、最多 10。机器在忙别的，就调小它。
+- **日志**：每一组的日志、上次的用时、端到端失败时的截图都在 `.verify/`，不进版本库，可以随时删。
+- **端到端**：每一组在临时目录里自己起中继、现场发码、回放样例，跑完即删；端口从 18600 起（`E2E_BASE_PORT`），不读 `.env.dev`。
+  不用本机 Chrome 的，先装一次浏览器：`pnpm -C web exec playwright install chromium`（约 150 MB）。
+- **推送前钩子**：自己还想拦的词，每行一个写进 `.git/info/leak-words`（`re:` 开头的按正则），这个文件只在本机。
+  确认是误报时用 `git push --no-verify` 跳过。已经有别的 `pre-push` 钩子时不会覆盖。
+
+### GitHub Actions 跑什么
+
+| 时机 | 内容 |
+| --- | --- |
+| 推送到 `main`、每个 PR、手动触发（`.github/workflows/ci.yml`） | 静态检查与全部历史提交的泄漏检查、后端测试（4 组）、前端、运维脚本、Chromium 端到端（2 组）。覆盖率门槛在 PR 上不跑 |
+| 每周一 03:17 UTC、手动触发（`weekly.yml`） | Firefox、WebKit 与手机尺寸的端到端，依赖漏洞检查 |
+
+端到端失败时，日志、截图与 trace 作为附件保留 7 天。每周的多浏览器任务目前还跑不通，见「[P6 已知限制](#p6-已知限制)」。
 
 `make help` 列出全部目标。
 
@@ -161,7 +192,7 @@ dc() { docker compose -f ops/compose.yml "$@"; }
   代理装在同一台机器上时写 `host.docker.internal:<端口>`，让它监听 docker0 的地址（通常是 `172.17.0.1`，不要监听 `0.0.0.0`）；
   开了 ufw 的要放行来自容器网段的连接，否则容器连不上代理。
 - 在云厂商的**安全组**里只放行 22（建议限制来源 IP）、80、443（TCP 与 UDP）。ufw 拦不住 Docker 发布的端口，不能只靠它。
-- 安装 Docker Engine（**28 或更新**）与 Compose 插件（按 Docker 官方文档）。更早的版本里，同一二层网络上的其他主机
+- 安装 Docker Engine（**28 或更新**）与 Compose 插件（**2.24 或更新**，更早的不认编排文件里的可选环境文件），按 Docker 官方文档。更早的 Docker Engine 里，同一二层网络上的其他主机
   可能访问到只绑 `127.0.0.1` 的管理端口。
 
 ### 2. 准备域名
@@ -218,8 +249,9 @@ docker compose -f ops/compose.yml logs -f --tail 100
 | 约 30 秒 | 行情、衍生品、结构、期权、价位阶梯、宏观 |
 | 约 2 分半 | 链上与各交易所的大户、清算、全景 |
 | 约 4 分钟 | 妖币雷达的第一轮扫描 |
-| 约 8 分半 | 箱体、拐点、哨兵、综合评分（要等 63 天历史回补完） |
+| 约 8 分半 | 箱体、拐点、哨兵、综合评分（要等最近 63 天的历史回补完） |
 
+更早的历史（默认共 98 天）在后台接着补，补完后结构状态自动重建一次，期间页面照常更新。
 回补时个别天数没拉到会记 `backfill_chunk_failed`，不用处理：服务会在之后的巡检里自动补上。
 
 ### 5. 生成订阅码
@@ -247,7 +279,7 @@ dc --profile tools run --rm backup backup.sh "pre-upgrade-$(date +%Y%m%d-%H%M)" 
 - 升级前的备份要像上面这样带名字：不带名字的写进当天（UTC）的目录，会被之后的每日备份覆盖。带名字的不参与轮转，用不着了要自己删。
 - 镜像用提交号当标签，旧镜像才留得住。**不要用 `up -d --build` 升级**：没换标签就重新构建，会把回滚要用的旧镜像顶掉。
 - `--pull` 会顺带更新 Caddy、Python 等基础镜像的安全补丁。
-- 自己改了仓库里的文件（例如规则 JSON）要重新构建的，先给 `IMAGE_TAG` 换个新值（如 `<提交号>-rules1`），再 `dc build && dc up -d --no-build`。
+- 只调规则文件不用重新构建，见「[调阈值与按服务的环境变量](#调阈值与按服务的环境变量)」。自己改了仓库里的其他文件、要重新构建的，先给 `IMAGE_TAG` 换个新值（如 `<提交号>-rules1`），再 `dc build && dc up -d --no-build`。
 - 确认没问题后用 `docker images 'crypto-desk/*'` 看有哪些旧标签，留最近两三个，其余 `docker rmi`；`docker image prune -f` 清掉没有标签的层。
 
 **回滚**（切到旧提交后本文档也会变旧，先把这一节留在另一个窗口）：
@@ -258,6 +290,7 @@ dc --profile tools run --rm backup backup.sh "pre-upgrade-$(date +%Y%m%d-%H%M)" 
    - **不要漏掉库名**：不带库名会把 `relay.db` 也一起恢复，备份之后的发码、吊销、延期、踢人全部退回去。
    - `relay_db_schema_too_new` 只是一条告警，中继照常运行，**不需要**为它恢复 `relay.db`。
    - 恢复完先不要启动，接着做第 2 步：直接起来的还是新版本，会把刚恢复的库再升级一遍。
+   - 从 P6 退回到 P5：`market` 与 `squeeze` 两个库要恢复，`chain` 的库结构没有变，不用恢复。
    - 退回到 P5 之前的版本时，`relay.db` 与 `squeeze.db` 都不用恢复：那时的代码不检查这两个库的版本号，能正常读写升级后的库。
 2. 把 `ops/.env` 的 `IMAGE_TAG` 改回旧值，`git checkout <旧提交>`，再 `dc up -d --no-build`。
    `--no-build` 不能省：旧镜像已经删掉时它会报错，不带的话会用手头的源码悄悄构建出一个假的「旧版本」。
@@ -299,19 +332,19 @@ dc exec relay python -m relay admin ops-test --channel telegram   # 或 feishu /
 | --- | --- |
 | `ops_block_stale` | 某个服务的数据块超过 3 倍更新间隔（至少 3 分钟）没有更新；按服务合并成一件事 |
 | `ops_source_down` | 某个数据源断开超过 5 分钟，或从没连上过超过 10 分钟 |
-| `ops_login_global_limited` | 全局登录限速被触发（正常用户也会登不进来） |
+| `ops_login_global_limited` | 全局登录限速被触发（近 30 天没登录过的网段会登不进来，老用户另有预留名额） |
 | `ops_login_bruteforce` | 10 分钟内无效订阅码 30 次，或被限速的来源达到 5 个 |
 | `ops_client_ip_lost` | 拿不到访客的真实 IP，按 IP 的限速会把所有人算成一个 |
 | `ops_admin_login_failed` | 10 分钟内管理后台口令输错 5 次 |
 | `ops_code_sharing` | 某个订阅码疑似共享，只通知一次 |
 | `ops_backup` | 备份失败、超过 26 小时没有新备份、或某个库明显变小；启用 48 小时仍没有备份也会报一次 |
-| `ops_disk_low` | 数据盘剩余低于 10% 或 5 GB；低于 5% 升为严重 |
+| `ops_disk_low` | 数据盘剩余低于 10% 且不足 30 GB，或不足 5 GB；低于 5% 且不足 15 GB，或不足 2 GB，升为严重 |
 
 - 越线时报一条，恢复时再报一条，持续期间每 6 小时提醒一次；反复停停走走的，要稳定一段时间才报恢复。
   例外：疑似共享与「从未备份过」是提示，只说一次，没有恢复消息。
 - 启动后、以及电脑从睡眠中醒来后的 3 分钟内不判断，等各服务先把数据补上来；从没收到过的块不报停更。
-- 磁盘剩余本来就低于 10% 的机器，启动约 3 分钟后就会收到告警。
-- 阈值在 `services/relay/src/relay/opsalert/rules/ops_alerts_v1.json`，改了要换 `rule_version` 并重新构建镜像。
+- 磁盘本来就越线的机器，启动约 3 分钟后就会收到告警。大硬盘剩余不到 10%、但还有 30 GB 以上的不报。
+- 阈值在 `services/relay/src/relay/opsalert/rules/ops_alerts_v1.json`（现在是 `ops-alerts-v2`），改了要换 `rule_version` 并重新构建镜像。
 - `RELAY_OPS_*` 填错时中继拒绝启动并在日志里写明是哪一项，与其他变量一致。
 - 中继自己停了就没人告警。填了 `RELAY_OPS_HEARTBEAT_URL`（例如 healthchecks.io 给的地址，当密钥保管）后，中继每分钟访问它一次，
   由对方在收不到时通知你。它发现得了中继停掉，发现不了只有公开端口卡死。
@@ -356,6 +389,12 @@ dc --profile tools run --rm backup backup.sh before-cleanup-20261224  # 带名�
   用默认命名卷的，这样拷出来：`dc --profile tools run --rm -T backup tar -C /backup -cf - 2026-12-24 > 2026-12-24.tar`。
 - **`ops/.env` 不在备份里**，要单独加密保存，不要和 `relay.db` 明文放在一起。`pepper.fingerprint` 只是一段校验值，
   用来在恢复时认出胡椒是不是同一个，推不出胡椒本身。
+- **原始快照归档库默认不备份**（几百 MB，丢了只是少一份核对材料）。要备就设 `BACKUP_MARKET_RAW=1`，每七天带上它一次；恢复时点名 `market_raw`。
+- **备份后自动同步**：在 `ops/.env` 里用单引号写 `BACKUP_AFTER_COMMAND`，每次备份结束后执行（部分失败也执行）。命令里能用
+  `$BACKUP_RESULT`、`$BACKUP_RESULT_DIR`、`$BACKUP_LABEL`、`$BACKUP_DIR`；脚本放进 `ops/hooks/`，容器里是 `/hooks`；
+  要用的凭据写进 `ops/.env.backup`，不要直接写在命令里。
+  备份容器默认没有网络，要传到外面再设 `BACKUP_NETWORK_MODE=bridge`。最多跑 `BACKUP_AFTER_TIMEOUT_S` 秒（默认 3600）。
+  它失败只在备份日志里记 `after.failed`，不改备份结果，运维告警也看不到，要自己定期去对方那边看一眼。
 - **不要用 `docker volume prune -a`** 腾空间：备份任务跑完即退，`backup_data` 平时不属于任何容器，会被当成没用的卷删掉。
 
 ### 恢复
@@ -382,16 +421,18 @@ dc start relay squeeze market chain
   2. 把备份放进去：设了 `BACKUP_TARGET` 的拷进那个目录并 `chown -R 10001:10001`；用命名卷的执行
      `dc --profile tools run --rm -T backup tar -C /backup -xf - < 2026-12-24.tar`。
   3. 走上面的恢复步骤，把域名指过来，再 `dc build caddy && dc up -d --no-build`。
-- 行情库与链上库丢了也能重来（`market` 重新回补，`chain` 重新采集），只是成交流累计、大额成交、动向与强平记录补不回来。
+- 行情库与链上库丢了也能重来（`market` 重新回补，`chain` 重新采集），只是 Bybit / OKX 的成交流累计、大额成交、动向与强平记录补不回来。
 
 ### 磁盘占用
 
 | 占用 | 量级 |
 | --- | --- |
-| `chain.db` | 实测首次运行 7.5 小时 295 MB，95% 是逐户成交明细。首轮补历史时约 40 MB / 小时，补完后放缓；按约 450 户、每户约 3,900 条推算，稳定在 1 GB 左右 |
-| `market.db` | 回补 63 天后约 140 MB；保留 220 天，推算 0.7–1 GB |
-| 快照归档 | 推算约 21 MB / 天，抽稀后一年约 500 MB |
-| 每日备份 | 压缩到原来的约 35%；乘以 `BACKUP_KEEP_DAYS`（默认 14） |
+| `chain.db` | 本机实测：首次运行 7.5 小时 295 MB，约一天 774 MB，约 30 小时 912 MB，绝大部分是逐户成交明细。首轮补历史时约 40 MB / 小时，补完后放缓；稳定值待实测 |
+| `market.db` | 回补 63 天后约 140 MB（现在默认 98 天，待实测）；保留 220 天，推算 0.7–1 GB |
+| `market_raw.db` | 每小时一份期权链与两家现货订单簿，保留 400 天，推算约 630 MB |
+| `squeeze.db` | 打分输入每小时留一份、保留 180 天，推算一百多 MB |
+| 快照归档 | 本机实测约 47–48 MB / 天（未抽稀）；7 天后开始抽稀，一年的体积待实测 |
+| 每日备份 | 压缩到原来的约 35%；默认留 14 份（`BACKUP_KEEP_DAYS`），合计约为四个库总大小的 5 倍 |
 | 镜像 | 每个版本约 420 MB（Python 327 MB、网页 89 MB），各版本共用基础层，实际增量更小；旧标签要自己清 |
 
 稳定值都是推算。上线后隔一周看一次 `docker system df -v`，涨得比表里快就调低保留天数或换大盘。
@@ -424,11 +465,11 @@ curl -fsS https://<你的域名>/healthz
 | 块            | 契约版本          | 更新间隔 | 内容                                                    |
 | ------------- | ----------------- | -------- | ------------------------------------------------------- |
 | `market`      | `market-1.0`      | 60 秒    | 现价、ATR、MA55 滤网、Coinbase 溢价、期权 KPI、痛点磁吸 |
-| `derivatives` | `derivatives-1.1` | 60 秒    | 资金费率、全所 OI、现货主动净买卖、永续基差             |
+| `derivatives` | `derivatives-1.2` | 60 秒    | 资金费率、全所 OI、现货主动净买卖、永续基差             |
 | `structure`   | `structure-1.0`   | 60 秒    | 月 / 周 / 日成交量分布与裸 POC                          |
 | `options`     | `options-1.0`     | 300 秒   | 各交割日、GEX、Gamma Flip、关键价位                     |
-| `ladder`      | `ladder-1.0`      | 60 秒    | 价格梯度图的「未发生结构」                              |
-| `macro`       | `macro-1.0`       | 3600 秒  | 稳定币市值；其余宏观条目标记为未接入                    |
+| `ladder`      | `ladder-1.2`      | 60 秒    | 价格梯度图（「已发生」一侧由 P2 接入）                  |
+| `macro`       | `macro-1.1`       | 3600 秒  | 稳定币市值；其余宏观条目由 P4 接入                      |
 
 ### 本地运行
 
@@ -438,12 +479,12 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 | ---------------------- | ---------------------------------------------------------------------------------- |
 | `make seed`            | 把 P0 与 P1 的样例夹具一起灌进本地中继（不连外网），`/terminal` 页即可看到样例数据 |
 | `make seed-market`     | 只灌终端页的九个块（`python -m market replay --fixtures tests/fixtures/contract`） |
-| `make market-backfill` | 回补 63 天 1 分钟 K 线到本地行情库（`python -m market backfill`，会访问外网）      |
+| `make market-backfill` | 回补 98 天 1 分钟 K 线到本地行情库（`python -m market backfill`，会访问外网）      |
 | `make market-once`     | 采集计算一轮、发布后退出（`python -m market once`，会访问外网，需先起中继）        |
 | `make market-run`      | 常驻：按周期发布九个块并推实时价（`python -m market run`，Ctrl-C 停止）            |
 
 连真实数据源的推荐顺序：先 `make dev-relay`，另开终端 `make market-backfill`（只需做一次，之后增量补），再 `make market-run`。
-常驻模式（`market run`）启动时回补一次，之后每小时自动重跑（已齐的分片只做条数检查，交易所本身就缺数据的分片 24 小时内不再重拉）；回补未完成或中途失败会出现在页头的数据源健康里（`market.backfill`）。
+常驻模式（`market run`）启动时先补最近 63 天、补完就开始出全部的块，更早的到 98 天为止在后台接着补；之后每小时自动重跑（已齐的分片只做条数检查，交易所本身就缺数据的分片 24 小时内不再重拉）；回补未完成或中途失败会出现在页头的数据源健康里（`market.backfill`）。
 没有回补或回补不足时，依赖长窗口的字段（成交量分布的周 / 月线、30 日基差 z 值等）是 null，页面显示「—」或「积累中」，不会用不完整的窗口冒充。
 `make dev` 仍然只起中继与前端，不会自动连交易所；要实时数据就另开终端跑 `make market-run`。
 
@@ -458,9 +499,9 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 
 - **镜像**：与中继、妖币雷达共用 `ops/docker/Dockerfile.python`，启动命令 `python -m market run`。
 - **网络**：和妖币雷达一样在计算侧——接 `ingest`（内部网络，固定地址 `MARKET_INGEST_IP`，默认 `172.30.20.21`）与 `egress`（访问外部数据源），
-  不接 `edge`、不映射端口。中继的写入白名单 `RELAY_INGEST_ALLOW_IPS` 由 compose 自动设成两个计算侧服务的固定地址。
+  不接 `edge`、不映射端口。中继的写入白名单 `RELAY_INGEST_ALLOW_IPS` 由 compose 自动设成三个计算侧服务的固定地址。
   **改过 `INGEST_SUBNET` 的部署**要同时把 `MARKET_INGEST_IP` 设到新网段里。
-- **数据卷**：独立的 `market_data`（库在 `/data/market.db`）。1 分钟 K 线默认保留 220 天（月线裸 POC 回看 6 个月所需的下限约 218 天），体积会明显大于另外两个库。
+- **数据卷**：独立的 `market_data`（库在 `/data/market.db`）。1 分钟 K 线默认保留 220 天（月线裸 POC 回看 6 个月所需的下限约 218 天），体积比中继与妖币雷达的库大得多；原始快照归档 `market_raw.db` 也在这个卷里。
 - **健康检查**：`market` 没有 HTTP 端口。服务每轮结束把「上次成功采集」「上次成功发布」的时刻原子写入状态文件
   （`MARKET_STATUS_PATH`，容器里是 `/data/market.status.json`），由 `ops/market-healthcheck.py` 读它；
   任一时刻距今超过 `MARKET_HEALTH_MAX_AGE_S`（默认 300 秒）、从未成功过、或状态文件不存在 / 读不懂，即 `unhealthy`。
@@ -478,7 +519,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 - **备份**：`ops/backup.sh` 把 `market.db` 也备上。
   新增必填变量 `MARKET_DB_PATH`（compose 已自动设置；在 compose 之外直接调用脚本的要自己补上）。
   `market` 还没启动过、库文件不存在时，该项记为失败（退出码 1），其余项照常备份。
-  恢复步骤见「[恢复](#恢复)」。行情库丢了也可以不恢复，重新 `backfill` 即可；只是成交流累计的买卖量（Bybit / OKX / Coinbase）与历史快照补不回来。
+  恢复步骤见「[恢复](#恢复)」。行情库丢了也可以不恢复，重新 `backfill` 即可；只是 Bybit / OKX 成交流累计的买卖量与历史快照补不回来（Coinbase 的会自动补最近 30 天）。
 - **日志**：`dc logs -f --tail 200 market`；健康检查的最近几次输出：`docker inspect --format '{{json .State.Health}}' crypto-desk-market-1`。
 - **轮换 `RELAY_INGEST_SECRET`**：改 `ops/.env` 后 `dc up -d`，中继、妖币雷达、行情服务三个容器一起重建。
 
@@ -493,9 +534,9 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 `MARKET_HEALTH_STATUS_PATH`（compose 把两者都固定为 `/data/market.status.json`；旧的 `MARKET_HEALTH_DB_PATH` 已废弃）。
 
 行情服务另有一批带默认值的调优项（回补天数、保留天数、HTTP 重试与限流、WS 心跳、实时价节流等 `MARKET_*`），
-定义在 `services/market/src/market/config.py`。和 P0 一样，compose 只把规格第 8 节的变量传进容器，要在生产环境调这些可选项需先在
-`market` 服务的 `environment` 里加一行。业务阈值（费率水位、基差告警、档宽等「自定基线」）不走环境变量，在规则文件
-`services/market/src/market/rules/v1.json`（`MARKET_RULES_PATH` 可指向自己的版本）。
+定义在 `services/market/src/market/config.py`。常用的几个 compose 会传（见 `ops/.env.example`），其余的写进 `ops/.env.market`。
+业务阈值（费率水位、基差告警、档宽等「自定基线」）不走环境变量，在规则文件 `services/market/src/market/rules/v1.json`，
+用 `MARKET_RULES_PATH` 指向自己的版本。两件事的做法见「[调阈值与按服务的环境变量](#调阈值与按服务的环境变量)」。
 
 ### P1 数据口径说明
 
@@ -516,23 +557,29 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   币安币本位 = 张数 × 100 美元面值，再 ÷ 标记价得 BTC；Bybit 用接口的单边字段 `singleOpenInterest` / `singleOpenInterestValue`
   （缺失时取双边值 ÷ 2 并记日志）；OKX 用 `oiCcy` / `oiUsd`；Hyperliquid 的接口值是两侧之和，÷ 2 后 × 标记价。合计行是当前有值的场所相加：
   **缺哪几家就在 `missing_venues` 里点名**，五家全缺才是 null；Δ4h / Δ24h 只在计入合计的每一家两端都有值时给出，合计与变化量始终是同一组场所。
-  合计行的 24h 归因只含有成交流的场所（币安、Bybit、OKX）。
+  合计行的 24h 归因只含有主动买卖量的场所（币安 U 本位与币本位、Bybit、OKX）。
 - **OI 24h 归因**：逐整点小时，按该小时价格方向（**该小时开盘价 → 收盘价**）× OI 方向归到开多 / 平多 / 开空 / 平空，累计 |ΔOI|（币数量）；该小时 CVD 与价格反向记不明。
   要求该小时 60 根 1 分钟 K 线价格齐全、至少 55 根有主动买卖量（规则 `min_hour_minutes`，净量不放大），并且可归因小时不少于 `min_hours`；否则为 null。
-  币安的买卖量来自 K 线（可回补）；Bybit / OKX 来自成交流（只能实时累计）；币本位与 Hyperliquid 没有成交流，恒为 null（页面标「无成交流」）。
-  币安 U 本位、Bybit、OKX 的 OI 历史会自动回补（见下一条），主动买卖量回补不了的场所仍要**连续运行约 20 小时**归因才会出现，之前显示「积累中」。
+  币安 U 本位与币本位的买卖量来自 K 线（可回补）；Bybit / OKX 来自成交流。OKX 某个小时的分钟不齐时，改用交易所公布的官方小时值
+  （写入前与 K 线成交量、与分钟齐全的小时各核对一次，差超过 1% 不用；日志 `oi_flow_uses_official_hours`）。Bybit 没有可补的历史。
+  Hyperliquid 没有成交流，恒为 null（页面标「无成交流」）。
+  币本位的 ΔOI 按**张数**的变化算，再用小时末价折成币：张数没动、只是涨价时不会算成平仓。所以它各类之和与 24h 变化对不上是正常的。
+  币安 U 本位、Bybit、OKX 的 OI 历史会自动回补（见下一条）。币本位没有 OI 历史可补、Bybit 没有买卖量历史可补，这两家要**连续运行约 20 小时**
+  归因才会出现，之前显示「积累中」。
 - **OI 历史回补**：启动时与每小时各查一遍断档，用交易所的历史接口补：近 25 小时按 5 分钟，更早到 31 天按 1 小时。
   写入前先和最近的实时点比，偏差超过 1% 就整批不用，24 小时后再试。币安币本位的历史比实时系统性高 2.6%–4.7%，所以一直不用；
   Hyperliquid 没有历史接口。已有的实时点从不覆盖。补到套单已经算过的 4H 收盘时，结构状态会在后台从零重建一次
   （日志 `p2_oi_filled_behind_cursor`），否则那几根 K 线上的套单永远认不出来；这个安排记在库里，重启也不会忘。
 - **现货主动净买卖**：净量 = 主动买入 − 主动卖出（BTC）。币安来自现货 K 线自带的主动买入量，回补后立即可用；
-  Coinbase 只能靠成交流实时累计，窗口覆盖度不够时显示「积累中」。7 日 / 30 日基线 = 完整小时的平均每小时净量 × 24；速率 = 净量 ÷ 小时数。
+  Coinbase 靠成交流实时累计，断线、重启与接入之前缺的分钟用公开逐笔成交补回（默认最多 30 天，见「[行情采集](#行情采集)」），
+  窗口覆盖度不够时显示「积累中」。7 日 / 30 日基线 = 完整小时的平均每小时净量 × 24；速率 = 净量 ÷ 小时数。
 - **集中区**：把每分钟的主动净量按该分钟收盘价归入 500 美元价格桶，取 |净量| 前三。
 - **挂单墙**：现货订单簿中间价 ±3% 内按 50 美元聚合，每侧取量最大的三档。
   买墙标在桶的下沿、卖墙标在桶的上沿（墙内所有挂单都不比标注价更靠近现价）。「持续」= 上一轮订单簿（须在 2.5 个主周期以内）同一价位的量
   不少于本轮的 10%（规则 `spot.wall_stable_min_ratio`，自定基线），与上一轮它排不排得进前三无关；否则标「新」。
   订单簿快照超过 3 个主周期没更新时不出挂单墙。
-  币安 REST 订单簿每侧最多 5000 档，实际覆盖常常只有 ±2.7%–3%，墙是在已覆盖范围里选的。
+  币安 REST 订单簿每侧最多 5000 档，挂单密的时候看不满 ±3%。卡片标题旁写明「本次只看到 ±x%」（字段 `wall_covered_pct`，取较近的一侧），
+  更远处有没有墙并不知道；升级前留下的旧快照写「范围未知」。
 - **基差**：永续标记价 ÷ 同所现货最新价 − 1（主场所币安；Bybit、OKX 各用本所的标记价与现货价）。
   24h 折线与 30 日均值 / 标准差 / z 值用币安**标记价 1 分钟 K 线**（`/fapi/v1/markPriceKlines`，可回补）与现货 1 分钟 K 线的收盘价之比，
   与当前值同为标记价口径。
@@ -550,7 +597,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   Max Pain = 使买方总内在价值最小的行权价；Call / Put Wall = 该交割日 OI 最大的行权价；
   预期波动区间 = S ± S × 平值 IV × √T，给的是价位；25Δ 偏度 = IV(25Δ put) − IV(25Δ call)，在交割日之间插值到 7 日。
 - **痛点磁吸** = `dist_atr × decay_w × oi_share`，只对 168 小时内交割且 OI 最大的交割日计算；`decay_w = 1 − rem_h/168`。
-- **梯度图**：汇集成交量分布三线、裸 POC、期权位、币安现货挂单墙；现价上方记阻力、下方记支撑（挂单墙按订单簿的买 / 卖侧定：买墙恒为支撑、卖墙恒为阻力）。优先级是自定基线。
+- **梯度图**：汇集成交量分布三线、裸 POC、期权位、币安与 Coinbase 的现货挂单墙（标签写明是哪一家，两家同价位各列一条，不合并金额）；现价上方记阻力、下方记支撑（挂单墙按订单簿的买 / 卖侧定：买墙恒为支撑、卖墙恒为阻力）。优先级是自定基线。
 - **稳定币总市值**：DefiLlama `stablecoincharts/all` 最新一个日度点各锚定币种之和（十亿美元），7 日变化对比 7 天前的日度点。
 - **自定基线**（费率水位与状态表、基差告警、桶宽、价值区占比、裸 POC 回看、梯度图优先级、Gamma Flip 网格、各类覆盖度门槛）
   全部在 `services/market/src/market/rules/v1.json`，块里带 `rule_version`，页面小字注明。数值是我们自己定的默认值，**需要你确认**。
@@ -613,7 +660,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 - **需要历史才出现的字段没有在真实数据下看到过**：费率 / OI 的 Δ1h / Δ4h / Δ24h、费率状态、OI 24h 归因与结论、
   Coinbase 的现货净量与基线、Bybit / OKX 的 CVD 归因。它们只有合成数据的单元测试；真实环境要连续运行 1–24 小时后再人工看一遍。
 - 真实环境下的 WS 断线重连、订阅被拒、OKX 升级通知、币安 24 小时强制断开、实时价的 REST 兜底，都只用假传输回放验证过。
-- 行情库攒到几个月后的体积、每轮计算耗时与内存（结构块每轮从原始 1 分钟 K 线重算；35 天数据量下整轮 0.8–1.7 秒；默认回补改为 63 天后没有重测）。
+- 行情库攒到几个月后的体积、每轮计算耗时与内存（结构块每轮从原始 1 分钟 K 线重算；35 天数据量下整轮 0.8–1.7 秒；默认回补改为 98 天后没有重测）。
 - 限流、主机封禁、采集超出时间预算，没有对真实交易所触发过。
 
 交易所接口（官方文档没写明、按实测判断的）：
@@ -622,7 +669,7 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   `lastFundingRate` 是已结算值还是预测值；`/fapi/v2/ticker/price` 与 `aggTrade` 的文档页没能读到，字段靠实测。
 - Bybit ticker 持仓量字段的单位（单边 / 双边的定义有官方文档）与成交 `v` 字段单位（靠与 K 线对账确认）；OKX `history-candles` 同时带 `after` 与 `before` 的用法；
   OKX `tradeId` 的连续性（官方没有承诺，不连续时会被判成缺口，偏保守）。
-- Hyperliquid `openInterest` 的单位（按币数量）与口径（按多空两侧之和），币安与 OKX 持仓量的口径（按单边）；Deribit 未鉴权请求与 DefiLlama 免费接口的具体限流数值。
+- Hyperliquid `openInterest` 的单位（按币数量）与口径（按多空两侧之和，入库前已换算成单边），币安与 OKX 持仓量的口径（按单边）；Deribit 未鉴权请求与 DefiLlama 免费接口的具体限流数值。
 - **Deribit 期权 `open_interest` 可能有约 8 小时延迟**（该说明出自 ticker 接口的文档，汇总接口没单独写）。若属实，
   期权 OI、Max Pain、期权墙、GEX、P/C 都基于几小时前的持仓。
 - `market.config.DEFAULT_VENUE_LIMITS` 里各场所的限流默认值是保守的自定数字（都低于查到的官方上限），没有压测。
@@ -643,26 +690,26 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 ### P1 已知限制
 
 - **历史只能实时累计的字段要等**：费率的变化量至少要运行 1 / 4 / 24 小时；OI 变化量在币安 U 本位、Bybit、OKX
-  首次回补后就有，币安币本位、Hyperliquid 与五所合计仍要等同样的时长；OI 归因在币安 U 本位回补后就有，Bybit / OKX 约 20 小时；Coinbase 现货净量与
-  Bybit / OKX 的主动买卖量按窗口逐步出现；周 / 月成交量分布与裸 POC 受回补深度限制——默认回补 63 天
-  （覆盖上一个完整自然月），月线裸 POC 仍要运行几个月后才有。服务停机期间的成交流买卖量补不回来。
+  首次回补后就有，币安币本位、Hyperliquid 与五所合计仍要等同样的时长；OI 归因在币安 U 本位与 OKX 回补后就有，币本位与 Bybit 约 20 小时；
+  Coinbase 现货净量随后台回补逐步出现；周 / 月成交量分布与裸 POC 受回补深度限制——默认回补 98 天
+  （12 个完整周、至少两个完整自然月），更早的月线裸 POC 要靠继续运行积累。停机期间 Bybit / OKX 的逐分钟买卖量补不回来（OKX 有官方小时值可用）。
 - **停机超过一天**：采集循环每轮最多续补 1440 分钟，更早的缺口在下次启动的回补里补上；期间依赖完整窗口的字段为 null。
-- **成交流断线**：涉及的分钟标为不完整，不计入买卖量；一小时里缺的分钟超过 5 个，Bybit / OKX 就丢掉这一个小时的 OI 归因。
-- **币安现货订单簿**（REST）每侧最多 5000 档，常常覆盖不到完整的 ±3%，契约里没有字段标记「范围不足」。
+- **成交流断线**：涉及的分钟标为不完整，不计入买卖量；一小时里缺的分钟超过 5 个，Bybit 就丢掉这一个小时的 OI 归因，OKX 改用官方小时值。
+- **币安现货订单簿**（REST）每侧最多 5000 档，挂单密的时候覆盖不到完整的 ±3%；卡片上写明这次实际看到的范围。
 - **基差**：标记价 K 线只接了币安（主场所），Bybit / OKX 行只有当前值。
 - **OI 合计**：某个场所不可用时，合计是其余场所之和并点名缺了哪几家；看合计的绝对值前先看有没有缺。
 - **成交量分布的 POC / 价值区标注价是档的下沿**，与真实的档中心最多差半个档宽（日 5 / 周 12.5 / 月 25 美元）。
 - **发布预算**：一轮的发布阶段最晚到「本轮开始 + 主周期 × 0.95」，没发完的块被取消并记 `publish_over_budget`，下一轮重发最新内容。
 - **周期性回补**：有永久缺口的分片（交易所本身没有数据）24 小时内只重拉一次，服务重启后会再试一次；数量见 `backfill_done` 日志的 `incomplete` / `deferred`。
 - **最新快照过期即为 null**：费率 / OI 的最新快照距当前超过容差时整行为 null，不拿旧值冒充。
-- **梯度图**没有在服务端合并相邻条目，同一价位可能有多条，由前端分桶；「已发生」一侧本期恒为空。
+- **梯度图**没有在服务端合并相邻条目，同一价位可能有多条，由前端分桶。
 - **实时价**不落盘：中继重启后到下一次推送之前 `/api/price` 返回 503，页面显示快照价 / 价格延迟。
   发布端与中继的时钟相差超过 60 秒时，价格会被拒收（签名时间窗同样会失败）。币安价格流内部与运行时各有一层 REST 兜底，重复但无害。
 - **顶部全局告警条**只汇总当前页面用到的块：妖币页看 `squeeze` 与 `core`，终端页看终端各块的延迟 / 过期与行情、链上两侧的数据源。
   终端各块的延迟 / 过期也标在各自卡片上；数据源断开久了，还会标到用它的卡片上。
   停在妖币页时前端不请求终端页的块（打开哨兵提醒后例外：会另外同步 `sentinels` 与 `chain_sentinels`），进了终端页才开始（P2 起有端到端用例守着）。
   已经打开的页面不会把这两张卡的时间往回拨（生产环境里生成时刻不会倒退）。
-- Hyperliquid 清算磁力、Scorer、ETF 流量等见规格「不做」一节，页面上是占位或「未接入」（CVD 背离已在 P2 接入）。
+- ETF 流量仍是「未接入」。
 
 ## P2：结构引擎与哨兵
 
@@ -672,7 +719,8 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
   CVD 背离、套单识别。计算只用已收盘的 K 线，由库里的 1 分钟 K 线聚合而来。
 - **哨兵**：15 条规则盯着上面这些结果与 P1 的行情 / 衍生品 / 期权数据，条件成立时生成一条事件
   （标题 + 要点行 + 一句当前 4H 箱体 / 破位状态的上下文），经去重、冷却、限量后落库并发布到页面的哨兵流。
-  另有 2 条宏观事件规则（重要数据公布前 30 分钟提醒、公布满 15 分钟后总结行情反应），规则文件与版本独立，见下面的规则表。
+  另有 4 条宏观规则（重要数据公布前 30 分钟提醒、公布满 15 分钟后总结行情反应，以及 P6 加的链上实现亏损与稳定币净增减），
+  规则文件与版本独立，见下面的规则表。
 - **推送**：事件同时推到 Telegram、飞书群、企业微信群（配了哪个推哪个，都不配就只在页面上看）。
 - **历史回放**：拿库里的历史数据把结构引擎与哨兵从头跑一遍，用来检验规则与阈值，不发布也不推送。
 - **强平流采集**：币安与 Bybit 的公开强平流，按 1 分钟聚合多空强平额，供「强平放量」规则使用。
@@ -680,8 +728,8 @@ P0 的步骤照旧（`make setup` → `make dev-relay` → `make code` → `make
 
 | 块          | 契约版本        | 更新间隔                  | 内容                                                                |
 | ----------- | --------------- | ------------------------- | ------------------------------------------------------------------- |
-| `range`     | `range-1.0`     | 60 秒                     | 4H / 1H 箱体、破位与目标位、波段阶段与助推因子                      |
-| `pivots`    | `pivots-1.0`    | 900 秒                    | 三级已确认拐点与各级当前未确认的极值                                |
+| `range`     | `range-1.1`     | 60 秒                     | 4H / 1H 箱体、破位与目标位、波段阶段与助推因子                      |
+| `pivots`    | `pivots-1.2`    | 900 秒                    | 三级已确认拐点与各级当前未确认的极值                                |
 | `sentinels` | `sentinels-1.1` | 60 秒，有新事件时立即发布 | 最近 40 条事件、近 24 小时重要事件（最多 60 条）与每类 24 小时计数  |
 | `ladder`    | `ladder-1.2`    | 60 秒                     | 在 1.0 之上加箱体价位、「已发生」侧（背离与套单、拐点、破位）与规则版本 |
 
@@ -707,10 +755,10 @@ P0 / P1 的步骤照旧；结构引擎与哨兵随 `make market-run` 一起运�
 | 文件                | `rule_version`       | 管什么                                                                            | 换成自己的文件                |
 | ------------------- | -------------------- | --------------------------------------------------------------------------------- | ----------------------------- |
 | `structure_v1.json` | `structure-rules-v1` | 箱体、破位、波段、拐点、背离、套单、梯度图的 P2 条目                              | `MARKET_STRUCTURE_RULES_PATH` |
-| `sentinels_v1.json` | `sentinel-rules-v1`  | 15 条哨兵规则的开关 / 严重度 / 去重 / 冷却 / 阈值，引擎限额，推送重试与按渠道过滤 | `MARKET_SENTINEL_RULES_PATH`  |
-| `macro_sentinels_v1.json` | `macro-sentinel-rules-v1` | 2 条宏观事件规则的开关 / 严重度 / 去重 / 阈值，以及这一组自己的限额 | `MARKET_MACRO_SENTINEL_RULES_PATH` |
+| `sentinels_v1.json` | `sentinel-rules-v2`  | 15 条哨兵规则的开关 / 严重度 / 去重 / 冷却 / 阈值，引擎限额，推送重试与按渠道过滤 | `MARKET_SENTINEL_RULES_PATH`  |
+| `macro_sentinels_v1.json` | `macro-sentinel-rules-v2` | 4 条宏观规则的开关 / 严重度 / 去重 / 阈值，以及这一组自己的限额 | `MARKET_MACRO_SENTINEL_RULES_PATH` |
 
-P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变；哨兵的「基差极端」直接沿用其中的基差告警档。
+另有一份 P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等，现在是 `market-rules-v2`），用 `MARKET_RULES_PATH` 换成自己的；哨兵的「基差极端」直接沿用其中的基差告警档。
 
 **调阈值的步骤**（本地）：
 
@@ -730,8 +778,9 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
   `wave.breakout_h < wave.expansion_h ≤ breakout.track_h`，`traps.strength_mid < strength_strong`。
 - `sentinels_v1.json` 必须恰好是下表前 15 条规则（不能增删，只能用 `enabled` 关掉），每条规则的 `params` 里该有的键不能少；
   `engine.max_per_round ≤ max_per_hour`，`engine.block_events ≤ 40`。
-- `macro_sentinels_v1.json` 必须恰好是 `macro_upcoming` 与 `macro_reaction` 两条，`rule_version` 不能与 `sentinels_v1.json` 相同；
+- `macro_sentinels_v1.json` 必须恰好是 `macro_upcoming`、`macro_reaction`、`onchain_loss`、`stablecoin_shift` 四条，`rule_version` 不能与 `sentinels_v1.json` 相同；
   `macro_reaction` 的 `dedup_s` 必须长于 `max_late_min − settle_min`（换算成秒），否则同一次公布会总结两遍。
+- P6 给 `price_spike`、`liq_burst` 加了新参数，给宏观规则加了两条新规则：P6 之前复制出去的规则文件要补上，否则服务拒绝启动。
 
 `structure_v1.json` 里常调的项：
 
@@ -767,8 +816,8 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
 | `target_hit`           | 结构   | info       | TP1 / TP2 命中                                                               | —                                                                                            |
 | `wave_phase`           | 结构   | info       | 波段阶段切换                                                                 | —                                                                                            |
 | `pivot_confirmed`      | 结构   | warn       | 任一级别拐点确认（大级别升一档）                                             | —（确认倍数在结构规则里）                                                                    |
-| `price_spike`          | 行情   | warn       | 15 分钟涨跌幅不小于 1.5 倍的 1H ATR                                          | `window_min` 15、`atr_mult` 1.5、`base_short_days` 7、`base_long_days` 30、`min_base_days` 5 |
-| `liq_burst`            | 行情   | alert      | 近 5 分钟强平额不小于 7 日同长度窗口均值的 3 倍                              | `window_min` 5、`mult` 3.0、`base_days` 7、`min_base_days` 2、`min_usd` 1000000              |
+| `price_spike`          | 行情   | warn       | 15 分钟涨跌幅不小于 1.5 倍的 1H ATR                                          | `window_min` 15、`atr_mult` 1.5、`base_short_days` 7、`base_long_days` 30、`min_base_days` 5、`vol_hot` 1.5、`vol_thin` 1.0 |
+| `liq_burst`            | 行情   | alert      | 近 5 分钟强平额不小于 7 日同长度窗口均值的 3 倍                              | `window_min` 5、`mult` 3.0、`base_days` 7、`min_base_days` 2、`min_usd` 1000000、`base_long_days` 30、`min_base_long_days` 27、`lead_share` 0.65 |
 | `basis_extreme`        | 衍生品 | warn       | 基差进入 regular / super 告警档，或由 regular 升到 super（super 升为 alert） | —（告警档在 P1 的 `rules/v1.json`）                                                          |
 | `spot_cvd_extreme`     | 衍生品 | warn       | 4H 现货主动净量相对 30 日同时段的 z 值绝对值不小于 2.5                       | `window_h` 4、`abs_z` 2.5、`base_days` 30、`min_base_days` 20                                |
 | `new_trap`             | 持仓   | info       | 出现新的套单                                                                 | —（识别阈值在结构规则的 `traps`）                                                            |
@@ -779,8 +828,13 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
 | `data_health`          | 系统   | info       | 某个数据源由正常变为异常并持续超过 5 分钟；持续异常期间不重复，恢复后再断才重报 | `down_min` 5；默认 `notify=false`，不外推                                                    |
 | `macro_upcoming`       | 行情   | warn       | 高重要度宏观事件公布前 30 分钟（同一分钟公布的几个事件合并成一条）；改期后按新时刻再提醒 | `lead_min` 30 |
 | `macro_reaction`       | 行情   | info       | 公布满 15 分钟后总结涨跌幅、相当于几倍 ATR、成交量是平时的几倍；**不含公布的数值** | `settle_min` 15、`max_late_min` 60、`base_days` 30、`min_base_days` 5 |
+| `onchain_loss`         | 行情   | info       | 比特币链上最新一天的已实现亏损不低于 5 亿美元，且处在此前 90 天的前 5%；默认 `notify=false`，7 天内只出一次 | `base_days` 90、`min_base_days` 45、`pctile` 95、`min_usd` 500000000、`max_age_days` 3 |
+| `stablecoin_shift`     | 行情   | info       | 稳定币总市值 7 天净增减不小于 1.5%；默认 `notify=false`，7 天内只出一次 | `change_days` 7、`abs_pct` 1.5、`publish_delay_h` 6、`max_age_days` 3 |
 
-最后两条在 `macro_sentinels_v1.json` 里，字段含义与其他规则相同。它们依赖 P4 的经济日历：关掉 P4 就没有这两类事件；
+`price_spike` 与 `liq_burst` 后来加的参数不影响触发，只决定提醒里多说什么：前者写这次是放量还是缩量，后者写被强平的主要是多头还是空头
+（一边占到 65% 才说「为主」），以及相对 30 日均值的倍数。
+
+最后四条在 `macro_sentinels_v1.json` 里，字段含义与其他规则相同，都依赖 P4 的宏观数据：关掉 P4 就没有这几类事件。`macro_*` 两条看经济日历；
 日历每小时更新一次，临时改期最多晚约 1 小时才反映出来。提醒里会写明日程有没有与官方核对过。
 
 `sentinels_v1.json` 里还有两组全局参数：
@@ -809,7 +863,7 @@ P1 的规则文件 `rules/v1.json`（费率水位、基差告警档等）不变�
 
 一条事件要同时满足三个条件才会被推到某个渠道：该规则的 `notify` 为 `true`；严重度不低于该渠道的最低严重度
 （默认取 `NOTIFY_MIN_SEVERITY`，缺省 `warn`）；类别在该渠道的白名单里（默认全部）。
-按默认配置，`info` 级的规则（目标位命中、波段切换、新套单、痛点变动、宏观公布后的总结）只出现在页面上；
+按默认配置，`info` 级的规则（目标位命中、波段切换、新套单、痛点变动、宏观公布后的总结、链上亏损与稳定币增减）只出现在页面上；
 想收到它们就把 `NOTIFY_MIN_SEVERITY` 设成 `info`，或者在哨兵规则文件里把对应规则的 `severity` 提到 `warn`。
 同一条事件在每个渠道只发一次（投递结果落库，重启后不重发）；发送在后台队列里进行，不拖慢计算。
 
@@ -924,7 +978,7 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   结束时的汇总分三类列出没能参与的规则，以汇总为准：`skipped_rules`（整段缺数据：强平、基差、期权、数据源健康、经济日历没有历史）、
   `partially_skipped_rules`（只在预热期被跳过）、`starved_rules`（数据种类有、但历史太短以至于不可能触发，并写明差多少——
   例如套单要 60 根 4H 的 OI 样本，库里的 OI 快照不足 240 小时时 `new_trap` / `trap_state` 会列在这里）。
-- **范围**：回放区间必须落在库里有数据的范围内，默认回补 63 天。
+- **范围**：回放区间必须落在库里有数据的范围内，默认回补 98 天。
 - **拿来调阈值**：改规则文件（见上）→ 回放同一段区间 → 对比事件的数量与类别分布 → 满意后再让常驻服务用新规则。
   规格要求两条性质由自动化测试保证：同一段数据回放两次，结果逐字节相同；把数据截到某个时刻再回放，
   得到的事件是全量回放里那个时刻之前事件的前缀（没有未来函数）。
@@ -948,11 +1002,8 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 - **compose**：`market` 服务的 `environment` 新增六个 `NOTIFY_*` 变量，只传给 `market` 一个容器。它本来就在 `egress` 网络上，推送经这张网出站；
   没有新增服务、端口与数据卷。
 - **启用推送**：按上一节把值填进 `ops/.env`，`dc up -d` 重建 `market`，再 `dc exec market python -m market notify-test --channel <渠道名>`。
-- **生产环境调阈值**：规则文件随镜像打包，两种做法任选——
-  直接改仓库里的 `services/market/src/market/rules/*.json`，换一个 `IMAGE_TAG` 再 `dc build && dc up -d --no-build`；
-  或者把自己的规则文件挂进容器，并在 `ops/compose.yml` 的 `market.environment` 里加
-  `MARKET_STRUCTURE_RULES_PATH` / `MARKET_SENTINEL_RULES_PATH` / `MARKET_MACRO_SENTINEL_RULES_PATH` 指向挂载路径
-  （和 P1 一样，compose 只把规格第 8 节的变量传进容器）。
+- **生产环境调阈值**：把规则文件复制到 `ops/rules/` 再改，在 `ops/.env` 里写一行路径，不用改代码也不用重建镜像。
+  步骤见「[调阈值与按服务的环境变量](#调阈值与按服务的环境变量)」。
 - **备份**：P2 的新表（强平分钟桶、哨兵事件、投递记录、计算状态等）都在行情库 `market.db` 里，现有的 `ops/backup.sh` 已经覆盖，不用改。
 - **日志**：推送与哨兵的日志和行情服务在一起：`dc logs -f --tail 200 market`。
 
@@ -969,8 +1020,9 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 | `NOTIFY_WECOM_WEBHOOK`      | 企业微信「消息推送」的 webhook 地址（密钥），必须 `https://` 开头                          |
 | `NOTIFY_MIN_SEVERITY`       | 推送的默认最低严重度：`info` / `warn` / `alert`，缺省 `warn`；可在哨兵规则文件里按渠道覆盖 |
 
-规格之外新增的可选项（都有默认值，compose 不传）：`MARKET_STRUCTURE_RULES_PATH`、`MARKET_SENTINEL_RULES_PATH`、
-`MARKET_MACRO_SENTINEL_RULES_PATH`（三份规则文件的路径，缺省用包内文件）、`MARKET_PIVOTS_INTERVAL_S`（`pivots` 块的发布间隔，默认 900 秒）。
+规格之外新增的可选项（都有默认值）：`MARKET_STRUCTURE_RULES_PATH`、`MARKET_SENTINEL_RULES_PATH`、
+`MARKET_MACRO_SENTINEL_RULES_PATH`（三份规则文件的路径，缺省用包内文件；compose 会传）、`MARKET_PIVOTS_INTERVAL_S`
+（`pivots` 块的发布间隔，默认 900 秒；部署时写进 `ops/.env.market`）。
 
 只有 Makefile 用的变量：`HISTORY_FROM` / `HISTORY_TO` / `HISTORY_OUT`（历史回放的起止日期与输出路径）、`CHANNEL`（要自检的渠道）。
 它们是 `make` 的参数，不是服务读的环境变量，不要写进 `.env.dev`。
@@ -1167,9 +1219,9 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 - **三个推送渠道都没有向真实地址发过消息**（联调规则不允许）。飞书与企业微信的请求格式、成功判定只对照了官方文档与回环上的假接收端；
   Telegram 的地址是固定域名、指不到回环，只有单元测试。真实环境下的频率限制、消息长度上限、飞书签名校验
   （`NOTIFY_FEISHU_SECRET`）是否如文档所述，要等填了真实配置后用 `make notify-test` 确认。
-- **6 条规则没有经过真实历史检验**：`basis_extreme`、`data_health`、`liq_burst`、`maxpain_shift`（库里没有对应的历史）、
-  `new_trap`、`trap_state`（OI 历史太短）。它们只有单元测试，以及在一轮真实快照上求值不报错的验证，阈值是否合适未知。
-- **强平流的金额没有和第三方对过账**；`liq_burst` 需要至少 2 天基线，联调时间内没有机会触发。
+- **6 条规则当时没有历史可回放**：`basis_extreme`、`data_health`、`liq_burst`、`maxpain_shift`、`new_trap`、`trap_state`。
+  之后线上已经积累了数据（基差从 12-19、强平从 12-23 起），其中多数触发过，`liq_burst` 还没有；样本都还少，阈值是否合适仍未知。
+- **强平流的金额没有和第三方对过账**。
 - **大级别拐点**：线上实测有 5 个已确认的大级别拐点，没有人工核对。
 - **评审修复后的推送行为只有自动化测试**：暂停后再发、`Retry-After`、结果未知、重启补发、渠道健康条目都用模拟的 HTTP 与假时钟验证，
   没有对真实渠道、也没有对回环上的假接收端重新跑一遍；历史晚到触发的自动重建同样只有自动化测试，没有在真实停机场景里复现。
@@ -1178,8 +1230,8 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
 
 ### P2 已知限制
 
-- **首次启动要等回补**：P2 的三个块要等启动后的第一遍回补跑完才开始计算——空库回补 63 天大约要十分钟（按实测速度估算，
-  视网络而定），这段时间终端页的箱体 / 波段 / 拐点 / 哨兵显示无数据，P1 的块不受影响。
+- **首次启动要等回补**：P2 的三个块要等启动后的第一遍回补跑完才开始计算——空库要先补完最近 63 天，实测约 8 分半
+  （视网络而定），这段时间终端页的箱体 / 波段 / 拐点 / 哨兵显示无数据，P1 的块不受影响。
 - **K 线晚到时的自动重建只查「根数」**（持仓量晚到另有一套，见上文「OI 历史回补」）：状态旁边记着「建它时主序列（币安永续 1 分钟 K 线）有多少根」，常驻服务每 60 秒
   （`Tuning.p2_history_audit_s`）对一次，发现已处理过的区间里多出了 K 线（回补分片失败后重试才补上等）就整体从零重建一次
   （本机 20 秒到 3 分钟，在后台做，期间沿用旧状态照常出块；重建出的历史事件只落库不推送）。查不出来的情况：根数没变、只是数值被修订；
@@ -1221,18 +1273,18 @@ make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_OUT=da
   和「大户倾向」（比例）。
 - **清算估算带（模型）**：由 OI 增量与假设的杠杆分布推算哪里可能堆着强平。上线时一律未校准，只给相对强度、不给金额。
 - **主战区全景图**：六个时间视图的 K 线、足迹热图（主动净量 / 四象限 / 被追踪大户 / 大额主动成交）、清算与持仓剖面、CVD / OI / 强平泳道。
-- **哨兵**：10 条自己的规则，事件与 P2 的哨兵流合并显示，推送走同一组渠道。
+- **哨兵**：11 条自己的规则，事件与 P2 的哨兵流合并显示，推送走同一组渠道。
 - **共享包 `sentinelkit`**：从 `market` 抽出来的哨兵引擎与推送，两个服务共用；`market` 的行为不变。
 
 | 块                | 契约版本              | 更新间隔                  | 内容                                                            |
 | ----------------- | --------------------- | ------------------------- | --------------------------------------------------------------- |
-| `hl_positions`    | `hl_positions-1.0`    | 60 秒                     | 覆盖率、清算地图与磁力、四象限、成本带、聪明钱动向、大户强平    |
+| `hl_positions`    | `hl_positions-1.1`    | 60 秒                     | 覆盖率、清算地图与磁力、四象限、成本带、五个群体的多空对照与净变化、聪明钱动向、大户强平 |
 | `cex_positions`   | `cex_positions-1.0`   | 300 秒                    | 三所估算批次、大户倾向与跨所共识                                |
-| `liq_est`         | `liq_est-1.0`         | 300 秒                    | 短线 / 大级别两档清算估算带、已扫的带、校准状态                 |
-| `panorama`        | `panorama-1.0`        | 60 秒                     | 全景图六个视图的 K 线、四层足迹与时间泳道（不超过 600KB）       |
+| `liq_est`         | `liq_est-1.1`         | 300 秒                    | 短线 / 大级别两档清算估算带、已扫的带、校准状态                 |
+| `panorama`        | `panorama-1.1`        | 60 秒                     | 全景图六个视图的 K 线、四层足迹与时间泳道（不超过 600KB）       |
 | `chain_ladder`    | `chain_ladder-1.1`    | 60 秒                     | 链上与估算来源的梯度图条目，前端与 `ladder` 合并显示            |
 | `chain_sentinels` | `chain_sentinels-1.1` | 60 秒，有新事件时立即发布 | 链上哨兵的同样内容，前端与 `sentinels` 合并；另带近 24 小时的重要事件（最多 60 条） |
-| `chain_sentinel_stats` | `chain_sentinel_stats-1.0` | 900 秒 | 链上哨兵触发后 1 / 4 / 24 / 72 小时的表现，前端与 `sentinel_stats` 合并 |
+| `chain_sentinel_stats` | `chain_sentinel_stats-1.1` | 900 秒 | 链上哨兵触发后 1 / 4 / 24 / 72 小时的表现，前端与 `sentinel_stats` 合并 |
 
 除了各数据源自己给的数值，这一层的门槛全部是**自定基线**：写在规则文件里、带 `rule_version`、页面小字注明。
 「聪明钱」标签与清算估算带另外标了「实验规则」和「模型估算 · 未校准」。
@@ -1271,7 +1323,7 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 | 内容                     | 需要多久                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------ |
 | 覆盖率                   | 第一轮就有                                                                                 |
-| 清算地图、四象限、成本带 | 覆盖率到 30% 才出图，之前显示「地址普查中」；清算磁力要到 70%。实际要多久还没有实测        |
+| 清算地图、四象限、成本带 | 覆盖率到 30% 才出图，之前显示「地址普查中」；清算磁力要到 70%。本机实测首小时约 62%–79% |
 | 估算批次、大户倾向       | 自动回补完成后的下一轮（回补实测 95 秒）；基线至少要 15 天的 1 分钟 K 线，不足时显示「积累中」 |
 | 聪明钱标签               | 首批地址的画像约 15 分钟后开始出现，全部排完要更久                                         |
 | 大额主动成交足迹         | 从启动那一刻起累积，**历史补不回来**                                                       |
@@ -1354,13 +1406,14 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 | `liq_est_v1.json`         | `liq-est-rules-v1`        | 清算估算带的杠杆分布、半衰期、成带、校准门槛（**未校准的先验**）             |
 | `panorama_v1.json`        | `panorama-rules-v1`       | 全景图的视图、足迹口径、大额成交分档、体积上限                               |
 | `chain_ladder_v1.json`    | `chain-ladder-rules-v1`   | 链上来源的梯度图类别与优先级                                                 |
-| `chain_sentinels_v1.json` | `chain-sentinel-rules-v2` | 10 条哨兵规则、引擎限额、推送重试与按渠道过滤                                |
+| `chain_sentinels_v1.json` | `chain-sentinel-rules-v3` | 11 条哨兵规则、引擎限额、推送重试与按渠道过滤                                |
 
 **调阈值**：把要改的那几份复制到一个目录（文件名不变，例如 `data/chain-rules/cex_v1.json`），改数值，
 同时把 `rule_version` 换成自己的名字，再设 `CHAIN_RULES_DIR` 指向这个目录并重启。目录里没有的文件继续用包内默认。
+从 P6 起哨兵规则多了一条 `hl_smart_adjust`：以前复制出去的 `chain_sentinels_v1.json` 要补上它，否则服务拒绝启动。
 这个目录里还可以放 `outcomes_v1.json`（事后表现的口径）；行情服务也统计事后表现，要让两边一致，那边也要换，
 但两个目录的规则相反：`MARKET_P4_RULES_DIR` 不会退回包内默认，缺哪一份就停用依赖它的那部分（缺 `feeds_v1.json` 则整个 P4 都停），
-所以要先把九份规则文件整套复制过去再替换这一份。
+所以要先把那边要的规则文件整套复制过去再替换这一份（清单见 P4 的「[规则文件](#规则文件)」）。
 目录不存在、文件缺键、多键或违反约束时，服务拒绝启动并指出是哪一项（退出码 2）。
 估算批次的门槛可以先用 `make cex-replay` 看效果再上线。
 
@@ -1385,11 +1438,12 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 | `cex.baseline.percentile` / `min_oi_pct`                      | 90 / 0.5                          | 显著小时的门槛：近 30 天正向 ΔOI 的分位，且不低于 OI 的 0.5%     |
 | `panorama.big.tiers_usd`                                      | 10 万 / 50 万 / 100 万            | 大额主动成交的三档                                               |
 
-十条哨兵规则（字段含义与 P2 的规则文件相同，见[规则文件与调阈值](#规则文件与调阈值)）：
+十一条哨兵规则（字段含义与 P2 的规则文件相同，见[规则文件与调阈值](#规则文件与调阈值)）：
 
 | 规则                 | 类别 | 默认严重度          | 外推 | 触发条件                                                                         |
 | -------------------- | ---- | ------------------- | ---- | -------------------------------------------------------------------------------- |
 | `hl_smart_move`      | 持仓 | warn                | 是   | 带标签或鲸标记的地址开仓 / 反手 / 平仓，变动 ≥ 100 万美元，且已由轮询确认        |
+| `hl_smart_adjust`    | 持仓 | info                | 否   | 同一批地址加仓 / 减仓，变动 ≥ 300 万美元；同一轮同一方向只报最大的一笔，同方向一小时至多一条 |
 | `hl_whale_liq`       | 持仓 | warn，≥ 1000 万 alert | 是 | 被追踪大户的强平得到成交明细确认，名义额 ≥ 100 万美元                            |
 | `hl_liq_magnet`      | 持仓 | info                | 是   | 清算磁力的偏向变化，且新偏向连续 3 轮成立                                        |
 | `hl_liq_wall_near`   | 行情 | warn                | 是   | 现价距清算地图某侧前 3 大档位不足 0.5%，且该档 ≥ 2000 万美元                     |
@@ -1433,8 +1487,8 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
   - 恢复步骤见「[恢复](#恢复)」。库丢了也能重来，但大额成交、覆盖率曲线、动向与强平记录补不回来。
 - **容器里跑工具**用 `exec`，不用停服务：`dc exec chain python -m chain budget-report --hours 24`，`smoke`、`liq-calibrate`、`cex-replay` 同理。
   不要用 `dc run`（会抢 `chain` 的固定地址），也不要在容器里跑 `once`（会与常驻服务抢额度）。
-- **生产环境调阈值**：改仓库里的 `services/chain/src/chain/rules/*.json`，换一个 `IMAGE_TAG` 再 `dc build && dc up -d --no-build`；
-  或者把自己的规则目录挂进容器，并在 `ops/.env` 里把 `CHAIN_RULES_DIR` 设成**容器里**的路径。
+- **生产环境调阈值**：把要改的规则文件放进 `ops/rules/chain/`，在 `ops/.env` 里写 `CHAIN_RULES_DIR=/rules/chain`（容器里的路径），
+  再 `dc up -d`。见「[调阈值与按服务的环境变量](#调阈值与按服务的环境变量)」。
 - **日志**：`dc logs -f --tail 200 chain`。
 
 **与其他服务共用的出口额度**：Hyperliquid 按出口 IP 限流。`chain` 任意 60 秒不超过 1060，`market` 约 20，
@@ -1463,7 +1517,8 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 只在 compose 里用的：`CHAIN_INGEST_IP`、`CHAIN_HEALTH_MAX_AGE_S`、`CHAIN_STOP_GRACE_PERIOD`。
 复用已有的：`RELAY_INGEST_URL`、`RELAY_INGEST_SECRET`、`NOTIFY_*`、`LOG_LEVEL`。
 
-规格之外新增、都有默认值、compose 不传的：发布重试与超时 `CHAIN_PUBLISH_*`、HTTP 超时与重试 `CHAIN_HTTP_*`，清单见 `services/chain/src/chain/config.py`。
+规格之外新增、都有默认值、compose 不传的：发布重试与超时 `CHAIN_PUBLISH_*`、HTTP 超时与重试 `CHAIN_HTTP_*`，清单见 `services/chain/src/chain/config.py`，
+部署时要改就写进 `ops/.env.chain`。
 预算、分层与各种门槛不做成环境变量，都在规则文件里。
 
 ### P3 数据口径说明
@@ -1472,13 +1527,16 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 
 - **OI 的单双边**：Hyperliquid 接口给的 OI 是**多空两侧之和**，块里写着 `oi_basis="two_sided"`；`chain.db` 里三所的 OI 一律是单边。
   两者相加或对比之前，Hyperliquid 的要先除以 2。
-- **P1「全所 OI」可能偏高**：那张表把 Hyperliquid 与 Bybit 的两侧之和直接与单边口径并列求和，这两行很可能高估一倍。
-  本期没有改 `market`，要不要修由你定（见「P3 待你确认」）。P3 自己的数据不受影响。
+- **P1「全所 OI」是单边口径**：2026-12-23 起五个场所都已换算成单边（见「[持仓量统一成单边口径](#持仓量统一成单边口径2026-12-23)」），
+  与这里 Hyperliquid 卡片上的两侧之和不是一个口径。
 - **覆盖率** = 被追踪地址的多空仓位之和 ÷ 全市场 OI（同为两侧之和）。它决定下面几项能不能信：低于 70% 时磁力不出数。
 - **清算地图**：被追踪、仓位 ≥ 5 万美元的地址，按接口给的强平价归入 250 美元的桶，只看现价上下 20%。
   统一账户、组合保证金或低杠杆多头没有强平价，不进图，占比单独显示。
 - **清算磁力**：现价上下 10% 内两侧待清算额之差 ÷ 两侧之和，绝对值 ≥ 0.15 才算偏向一侧；合计不足 2000 万美元时不出数。
   它说明哪边堆得多，不预测价格会往哪边走。
+- **群体对照**：已追踪的地址按「全部、常盈利、常亏损、做市、鲸」分成五组，各自给出多空仓位与户数。「鲸」只看仓位大小，与其他标签有重叠，各行不能相加。
+  近 1 小时、24 小时的净变化拆成两部分：**加减仓**是这些地址自己买卖（含被强平）；**追踪范围**是新纳入追踪、标签变化、
+  太久没刷新而不再计入带来的，说不清时刻的变化也归在这里。两部分之和等于净仓位的变化。数据没攒满整个窗口，或窗口起点服务没在运行时写「未知」，不写 0。
 - **清算价位**：磁力、梯度图、哨兵里的档位价都是 250 美元一档的中点，且一定在现价的对应一侧。
 - **成本带**：按开仓均价分 1000 美元一档，现价上下 15%。「原班剩仓」对减仓后掉出追踪名单的地址用最后一次的仓位；
   现状不明的占比超过 20% 时不出数。
@@ -1503,6 +1561,11 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
   其中一条停更超过 10 分钟就整条剔除、图例写明缺了哪一类，某一列分钟不全（不足 90%）时那一列留空；
   「四象限」用三所 5 分钟 ΔOI；「被追踪大户」是真实成交，只含仓位 ≥ 100 万美元的被追踪地址；
   「大额主动成交」先把同一毫秒同方向的成交合成母单再分档，拆单识别不出来，做市对冲会算进去，所以不叫「巨鲸」。
+  - 最右边虚线描边的是还没收盘的那根 K 线，只供参考；1 小时视图没有（每根只有 1 分钟）。
+  - **加仓均价**：窗口内被追踪地址加仓的平均价位，以及按 Hyperliquid 标记价算处在亏损一侧的金额。只看加仓，**不扣之后的减仓**，
+    所以不是当前持仓的成本；某一侧不足 5 户不给。
+  - **箱体框**：可选 1H、4H、双、关，默认关，数据就是箱体卡的那份；虚线框是已经破位的上一个箱体。
+  - 时间轴缩到头以后再往外滚三次，换到更长的周期；价格范围有 ±3 / 5 / 10 / 20 / 35% 五个预设。
 - **强平方向**：币安 `SELL` = 多头被平，Bybit `Buy` = 多头被平（两家相反），OKX 看持仓方向。三家都用真实报文核对过，见联调记录。
 - **现价**：`hl_positions` 用 Hyperliquid 标记价，`cex_positions` 与 `liq_est` 用币安永续最近一根已收盘 1 分钟 K 线的收盘价，
   全景图的现价线用 P1 的实时价。来源不同，数值会有小差别。
@@ -1589,14 +1652,13 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 - OKX 强平单的 REST 接口已从官方文档页下架但仍可用，限流数值未知，随时可能停。
 - 冷启动种子：转换脚本与导入都没有用真实文件跑过，列名取自数据集页面。
 
-没有在真实数据上看到过的结果：
+真实数据上核对到什么程度：
 
-- 真实画像只做成了 2 个（一个「做市」、一个「中性」）；「聪明钱」「弱势」标签和带标签的动向还没有真实案例，
-  真实动向目前都来自没有标签的大户。
-- 大户强平只遇到过「排查后否定」的真实案例，「确认强平」没有遇到。
+- 标签与强平判定已经有真实案例（2026-12-24，本机）：画像 695 个，其中常盈利 43、常亏损 122、做市 103、中性 427；
+  疑似强平里确认 9 起、否定 14 起。没有逐个人工复核。
 - 动向夹具里的期望值还没有人工逐条核对过（规格第 14 节要求核对一次）。
 - 默认的 860 权重 / 分只在本机真实跑过 9 分钟（2026-12-24）：平均每分钟 872，任意 60 秒最高 1048，没有触发 429，
-  覆盖率从 29% 升到 63%。随后连续跑了约 7.5 小时：没有触发 429，覆盖率 85.6%。跑满 24 小时后的覆盖率与 429 次数仍然没有实测。
+  覆盖率从 29% 升到 63%。随后连续跑了约 7.5 小时：没有触发 429，覆盖率 85.6%。之后跑满过 24 小时，429 仍为 0 次；连续 72 小时还没有测。
 - 校准工具只在合成数据上还原过预设的权重。
 
 部署与运行：
@@ -1609,18 +1671,18 @@ P2 及更早生成的 `.env.dev` 里没有 `CHAIN_MARKET_DB_URL`，而它的默�
 
 ### P3 上线观察项
 
-下面这些只有部署后长时间运行才能判断，**现在都没有满足与否的结论**。上线后请逐条把实测结果补到右列：
+下面这些要长时间运行才能判断。已填的是 2026-12-24 在本机（非 Docker、中途有重启）看到的，不能当成服务器上的结论；上线后请逐条补到右列：
 
 | 观察项                                               | 期望（自定基线）                           | 怎么看                                                        | 实测 |
 | ---------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------- | ---- |
-| 启动 24 小时内的覆盖率                               | ≥ 70%                                      | 下面第一条查询                                                | 待测 |
-| 稳态覆盖率                                           | ≥ 85%                                      | 同上，连续记 72 小时；各层地址数用第二条查询                  | 待测 |
-| 稳态 24 小时的 429 次数                              | 0                                          | `dc exec chain python -m chain budget-report --hours 24`      | 待测 |
-| 权重占用                                             | 按小时平均 ≤ 额度的 75%，任意 60 秒 ≤ 1060 | 同上                                                          | 待测 |
+| 启动 24 小时内的覆盖率                               | ≥ 70%                                      | 下面第一条查询                                                | 本机首小时约 62%–79%，之后在 70% 以上 |
+| 稳态覆盖率                                           | ≥ 85%                                      | 同上，连续记 72 小时；各层地址数用第二条查询                  | 本机 85%–87%；连续 72 小时待测 |
+| 稳态 24 小时的 429 次数                              | 0                                          | `dc exec chain python -m chain budget-report --hours 24`      | 本机 0 |
+| 权重占用                                             | 按小时平均 ≤ 服务端额度（1200 / 分）的 75%，任意 60 秒 ≤ 1060 | 同上                                                          | 本机约 24 小时：平均每分钟 697，最忙的一小时平均 811（约 68%），任意 60 秒最高 1058；部署机待测 |
 | 热层最旧状态（P95）                                  | ≤ 3 分钟                                   | 第三条查询，隔一分钟采一次、采够一天                          | 待测 |
 | 只读挂载行情库                                       | `market.db` 健康项一直正常                 | 页头的数据源健康；重启 `market` 后能否自动恢复                | 待测 |
 | 清算估算带校准                                       | 强平数据满 30 天后跑一次                   | `dc exec chain python -m chain liq-calibrate`，记下提升与相关 | 待测 |
-| `chain.db` 体积与内存                                | 没有基线，先记录                           | 数据卷大小、`docker stats`                                    | 待测 |
+| `chain.db` 体积与内存                                | 没有基线，先记录                           | 数据卷大小、`docker stats`                                    | 本机运行约一天 774 MB；内存待测 |
 | 每日备份                                             | 四个库都成功                               | 备份命令的退出码与日志                                        | 待测 |
 | 真实推送                                             | 每个事件每渠道只到一次                     | 群里的消息对照页面哨兵流                                      | 待测 |
 
@@ -1663,17 +1725,16 @@ dc exec chain sqlite3 -readonly /data/chain.db \
   或建连失败与中途取消攒到池上限的一半时，会自动换一个新的连接池，日志里记 `http_pool_replaced`（`reason` 写明是哪一种）；
   断网期间出现属正常，网络好的时候持续出现说明代理有问题。
 - **梯度图与哨兵流由前端合并**：任一侧没数据时只显示另一侧，不会报错。
-- **旧章节里的数字没有改**：「运维」与 P1 章写的「三个库」「两个计算侧服务」，在 P3 之后是四个库、三个计算侧服务，以本章为准。
 
 ### P3 待你确认
 
-先按默认值做了，都能只改配置（第 5、10 条除外）：
+先按默认值做了，都能只改配置（第 10 条除外）。第 3、6、9、10 条已按默认值运行，本机数据见上面的观察项：
 
 1. 聪明钱标签的门槛，是否接受先以「实验规则」上线。
 2. 清算估算带「校准前只给相对强度」，以及校准门槛的数值。
 3. 是否启用持仓快照作冷启动种子（要在页面署名）。
 4. 对外提供时是否保留 OKX 来源的数据；其余三家的再分发条款收费前要书面确认。
-5. 要不要现在修 P1「全所 OI」的口径（Hyperliquid 与 Bybit 是两侧之和）。
+5. ~~要不要修 P1「全所 OI」的口径~~：2026-12-23 已统一成单边。
 6. 热层是否坚持每分钟全量（需要第二个出口 IP）。
 7. 大额成交的三档门槛（10 万 / 50 万 / 100 万美元）：**历史不可回补，正式上线前要定**。
 8. 币安维持保证金档位由谁提供：你用只读密钥拉一次，或从官网抄录。
@@ -1687,8 +1748,8 @@ dc exec chain sqlite3 -readonly /data/chain.db \
 接口约定见 [docs/07-P4-实现规格.md](docs/07-P4-实现规格.md)。P4 在 P1 / P2 的行情服务上加了一层「因子 → 评分 → 事后检验」，
 并给中继加了快照回放与管理后台：
 
-- **因子面板与评分**：53 个因子，每 4 小时正式算一格、每小时一格预览，按规则文件合成 −100…+100 的分数。
-  现在的 `scorer_v0_1` 是**先验等权、未经回测**的实验版，页面上照此标注。
+- **因子面板与评分**：60 个因子（P6 起按 `factors_v2.json`，之前是 53 个），每 4 小时正式算一格、每小时一格预览，按规则文件合成 −100…+100 的分数。
+  现在的 `scorer_v0_1` 是**先验等权**的实验版。P6 用 2020 年以来的历史检验过，**结果不显著**，页面上照此标注。
 - **哨兵事后表现**：每类哨兵规则触发之后 1 / 4 / 24 / 72 小时的统计，带样本数与区间；两份哨兵规则文件的现行版本都统计，各记各的。
   链上哨兵的事后表现由链上服务自己统计（`chain_sentinel_stats` 块），页面上合并显示。
 - **疑似拐点**：四个模型与条件组合库，连同基准率一起显示。
@@ -1701,9 +1762,9 @@ dc exec chain sqlite3 -readonly /data/chain.db \
 
 | 块               | 契约版本             | 发布间隔           | 内容                                         |
 | ---------------- | -------------------- | ------------------ | -------------------------------------------- |
-| `score`          | `score-1.0`          | 3600 秒            | 正式格与预览格的分数、覆盖率、因子表、口径说明 |
-| `sentinel_stats` | `sentinel_stats-1.0` | 900 秒             | 按规则、方向、窗口统计的事后表现             |
-| `pivots`         | `pivots-1.1`         | 不变               | 新增疑似拐点的四个模型与组合库               |
+| `score`          | `score-1.1`          | 3600 秒            | 正式格与预览格的分数、覆盖率、因子表、口径说明 |
+| `sentinel_stats` | `sentinel_stats-1.1` | 900 秒             | 按规则、方向、窗口统计的事后表现             |
+| `pivots`         | `pivots-1.2`         | 不变               | 新增疑似拐点的四个模型与组合库               |
 | `macro`          | `macro-1.1`          | 不变               | 新增链上条目、日历倒计时、口径小字与署名     |
 
 **分数不是胜率，也不是预测。** 先读下面的「[统计局限](#p4-统计局限)」再用它。
@@ -1722,14 +1783,16 @@ P0–P2 的步骤照旧；因子、评分与宏观随 `make market-run` 一起�
 | `make research-panel P4_TO=<日期> [P4_FROM=] [P4_PANEL=<标识>]` | 用研究库重算长历史因子面板 |
 | `make research-study P4_PANEL=<标识> [P4_WINDOWS=24,72]` | 因子研究；窗口必须是 4 小时的整数倍 |
 | `make research-study P4_STUDY=events P4_PANEL=<标识> [P4_EVENTS=<文件>] [P4_SPLIT_BY=<因子>]` | 哨兵事件研究 |
-| `make research-fit P4_PANEL=<标识> P4_VERSION=scorer_v1_0` | 定权：拟合一份新的评分规则文件 |
+| `make research-fit P4_PANEL=<标识> P4_VERSION=scorer_v1_1` | 定权：拟合一份新的评分规则文件。版本名不能与已有的重名（`scorer_v1_0` 已随包自带） |
+| `make research-evidence P4_PANEL=<标识> P4_OUT=<文件>` | 把因子与三版评分的历史检验结论写成证据文件，页面上的「长历史检验」读的就是它。只用开发区 |
+| `make research-scorer-diff P4_PANEL=<标识> [ARGS="--old … --new …"]` | 两版评分在同一份面板上逐格对比，有任何不同就算失败；换因子集时用来确认线上分数没有变 |
 | `make long-replay P4_BARS=<目录> P4_OUT=<目录>` | 用研究库导出的长历史回放结构引擎与哨兵；不发布、不推送、不写库 |
 | `make p4-export P4_FROM=<日期> P4_TO=<日期> P4_OUT=<文件>` | 导出线上因子面板给研究库 |
 | `make p4-import-baseline P4_FILE=<文件>` | 把研究库算好的标准化基线回灌进行情库，**会写 `market.db`** |
 | `make research ARGS="…"` / `make market-p4 ARGS="…"` | 其余子命令的通用入口，原样转给 `python -m research` / `python -m market.p4`（按空格拆参数，路径里不要带空格） |
 
 - 等价的直接写法：`python -m research <backfill | status | export bars | export panel | import p2 | import market-panel | panel build |
-  study factors | study events | fit scorer | eval scorer | pivots init> …`、
+  study factors | study events | fit scorer | eval scorer | pivots init> …`、`python -m research.evidence …`、`python -m research.scorer_diff …`、
   `python -m market.p4 <long-replay|replay-diff|export-panel|import-baseline|outcomes-import|rescore> …`，每条都有 `--help`。
   日期按 UTC 解释，`P4_FROM` 不给就取 `RESEARCH_FROM`。退出码 0 成功、1 运行失败、2 参数或配置不对。
 - **留出集**：最近 20% 的历史封存不看。读它要自己敲完整命令并加 `--unseal-holdout`，每次开封都会登记、写在报告首页；
@@ -1750,12 +1813,15 @@ make research ARGS="import p2 data/exchange/p2"                          # 4. �
 make research-panel P4_TO=2026-12-01 P4_PANEL=a1                         # 5. 重算因子面板
 make research-study P4_PANEL=a1                                          # 6. 因子研究
 make research-study P4_STUDY=events P4_PANEL=a1                          #    与事件研究
-make research-fit P4_PANEL=a1 P4_VERSION=scorer_v1_0                     # 7. 定权
-make research ARGS="eval scorer --panel a1 --rules data/research/runs/<run_id>/scorer_v1_0.json"   # 8. 评估
+make research-fit P4_PANEL=a1 P4_VERSION=scorer_v1_1                     # 7. 定权
+make research ARGS="eval scorer --panel a1 --rules data/research/runs/<run_id>/scorer_v1_1.json"   # 8. 评估
 ```
 
-- **定权的结果先当影子**：把第 7 步写出的 `scorer_v1_0.json` 放进 `packages/quant/src/quant/rules/`，重建镜像，
-  设 `MARKET_SCORER_SHADOW=scorer_v1_0`。影子只计算、落库、对照，不影响线上分数。换成线上版本（`MARKET_SCORER_LIVE`）由人决定。
+- **面板的终点不要往后挪**：面板从 2020-01-01 开始时，终点晚于约 2026-12-23，按比例切出来的开发区就会越过登记过的终点
+  （2025-07-31 12:00 UTC），研究命令会拒绝运行。遇到时换更早的 `P4_TO`，不要为此打开留出集。
+- **新版评分先当影子**：`scorer_v1_0` 已经随包自带，设 `MARKET_SCORER_SHADOW=scorer_v1_0` 再重启行情服务就开始并行
+  （默认不开）。自己新拟合的，先把第 7 步写出的文件放进 `packages/quant/src/quant/rules/` 并重建镜像。
+  影子只计算、落库、对照，不影响线上分数。换成线上版本（`MARKET_SCORER_LIVE`）由人决定。
   扣掉留出集后不足 730 天时 `fit` 直接拒绝；入选因子太少时只出报告、不写规则文件，原因在报告里。
 - **回灌基线**（可选，让新库更早有标准化值）：
 
@@ -1764,18 +1830,28 @@ make research ARGS="eval scorer --panel a1 --rules data/research/runs/<run_id>/s
   make p4-import-baseline P4_FILE=data/exchange/baseline.jsonl
   ```
 
-  只含 27 个可回灌的因子，只填空格，线上算过的格原样保留。旁边那份说明文件要一起带上，没有它会被拒收。
-  回灌之后同一格再重算，标准化值会和之前不同；最近一次回灌的时刻与文件记在行情库里。
+  面板的因子集版本要与服务当前用的一致，否则整份拒收：P6 换了因子集，之前算的面板不能用，要换一个面板标识重跑第 5 步再导出。
+  只含 32 个可回灌的因子，只填空格，线上算过的格原样保留。旁边那份说明文件要一起带上，没有它会被拒收。
+  回灌会改变之后的线上分数（标准化用的历史变长了），同一格再重算也会和之前不同；最近一次回灌的时刻与文件记在行情库里。
 - **线上面板给研究用**：`make p4-export P4_FROM=2026-12-01 P4_TO=2026-12-08 P4_OUT=data/exchange/live.jsonl`，
   再 `make research ARGS="import market-panel data/exchange/live.jsonl"`。
 - **核对两条回放**：`make market-p4 ARGS="replay-diff --bars data/exchange/bars --out data/exchange/diff.jsonl"`，
   把行情库的分钟数据与导出的小时数据在重叠区间各放一遍，逐条列出差异与原因。
 - **初始组合库**：`make research ARGS="pivots init --panel a1 --out data/exchange/combos.jsonl"`，用长回放的拐点把每周一的组合重估从头补算一遍，
   只用开发区。文件与报告**只供查看，属于样本内**，不会导进行情库；线上的组合库由行情服务每周自己重估。
-- **长回放样本的事后表现**：`make market-p4 ARGS="outcomes-import --events data/exchange/p2/events.jsonl --bars data/exchange/bars"`，
-  算完整份替换上一批回放样本，**会写 `market.db`**。页面上它们归「回放」一栏，与线上样本分开，没有同期基准。
+- **长回放样本的事后表现**：要另外导出、回放一份只到开发区终点的历史，不能用上面第 2、3 步的目录：
+
+  ```bash
+  make research ARGS="export bars --to 2025-07-31T12:00 --out data/exchange/bars-dev"
+  make long-replay P4_BARS=data/exchange/bars-dev P4_OUT=data/exchange/p2-dev
+  make market-p4 ARGS="outcomes-import --events data/exchange/p2-dev/events.jsonl --bars data/exchange/bars-dev"
+  ```
+
+  算完整份替换上一批回放样本，**会写 `market.db`**。内容越过终点的、或早先导出没写终点的文件整份拒收；窗口跨过终点的样本不算。
+  页面上它们归「回放」一栏，与线上样本分开，只和自己那段历史的同期基准比。
 - **用新规则补算历史分数**：`make market-p4 ARGS="rescore --rules <目录>/scorer_v1_0.json --from 2026-12-01 --to 2026-12-08"`，
-  只追加标着「回放」的行，线上算过的分数不动；文件名必须是「版本名.json」。
+  只追加标着「回放」的行，线上算过的分数不动；文件名必须是「版本名.json」。评分卡用虚线画这些分数，并注明是事后补算。
+  升级到新因子集之前落库的格没有新因子，会被跳过，所以刚升级时补不出多少。
 - 回补前请让 15 分钟与 1 小时的 K 线从同一天开始；15 分钟较晚时，早段的事件没有现价，汇总里的 `limits` 会写明。
 
 **在服务器上跑**：两个容器共用 `/exchange` 卷，上面的 `data/exchange/` 换成 `/exchange/`：
@@ -1809,14 +1885,17 @@ dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jso
 
 #### 规则文件
 
-规则随镜像打包。改规则有两种做法：改仓库里的文件重建镜像；或者把一整套规则挂进容器，用 `MARKET_P4_RULES_DIR` 指过去。
-后者**只读那个目录、不会退回镜像自带的**，九个文件要齐；缺了哪个，依赖它的部分就停用，服务本身照常启动：
+规则随镜像打包。改规则有两种做法：改仓库里的文件重建镜像；或者把一整套规则放进 `ops/rules/` 下的一个目录，用 `MARKET_P4_RULES_DIR` 指过去
+（做法见「[调阈值与按服务的环境变量](#调阈值与按服务的环境变量)」）。
+后者**只读那个目录、不会退回镜像自带的**，下表里的文件都要放进去；缺了哪个，依赖它的部分就停用，服务本身照常启动：
 
 | 文件 | 包内位置 | 缺了会停用 |
 | --- | --- | --- |
 | `feeds_v1.json` | `services/market/src/market/p4/rules/` | 整个 P4 |
-| `factors_v1.json` | `packages/quant/src/quant/rules/` | 因子面板、评分、疑似拐点，以及导出面板与回灌基线的命令 |
+| `factors_v2.json` | `packages/quant/src/quant/rules/` | 因子面板、评分、疑似拐点，以及导出面板与回灌基线的命令 |
+| `factors_v1.json` | 同上 | 绑定它的评分版本；现在的线上版本 `scorer_v0_1` 就是 |
 | `scorer_<版本>.json` | 同上 | 评分（影子版本的文件缺了只停影子） |
+| `evidence_v1.json` | 同上 | 什么都不停，只是页面上的「长历史检验」显示未知 |
 | `outcomes_v1.json` | 同上 | 哨兵事后表现 |
 | `pivot_models_v1.json` | 同上 | 疑似拐点 |
 | `suspect_v1.json` | `services/market/src/market/p4/rules/` | 疑似拐点 |
@@ -1833,8 +1912,7 @@ dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jso
 接口是 `GET /api/history/index` 与 `GET /api/history/<块名>?at=<毫秒>`，都要登录，默认能回看 30 天、每个会话每分钟 600 次。
 卡片上标的是内容生成的时刻；看 7 天以前的时刻时，内容最多会早 5 分钟，页面横幅会说明。
 
-体量只用本机联调约 70 分钟的真实块外推过：压缩后合计约 21 MB / 天，按上面的抽稀一年后稳定在 500 MB 左右，不含 P3 的 `panorama`
-（它默认 5 分钟才存一份）。**实际数字要等上线 7 天后量出来再改写这一段。**
+本机实测，还没开始抽稀的头几天每天约 47–48 MB（含限频到 5 分钟一份的 `panorama`）。7 天后开始抽稀，**一年后稳定在多少待实测**。
 
 #### 管理后台
 
@@ -1860,7 +1938,7 @@ dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jso
 | 变量 | 说明 |
 | --- | --- |
 | `MARKET_P4_ENABLED` | 总开关，默认开。关掉后行情服务的行为与 P2 相同 |
-| `MARKET_SCORER_LIVE` / `MARKET_SCORER_SHADOW` | 线上与影子评分的规则文件名（不带 `.json`） |
+| `MARKET_SCORER_LIVE` / `MARKET_SCORER_SHADOW` | 线上与影子评分的规则文件名（不带 `.json`）。线上默认 `scorer_v0_1`；影子默认空，可填 `scorer_v1_0`，两者不能相同 |
 | `MARKET_P4_RULES_DIR` | 规则覆盖目录，见上面的「规则文件」 |
 | `MARKET_P4_PANEL_SETTLE_S`、`MARKET_LSRATIO_INTERVAL_S`、`MARKET_CALENDAR_INTERVAL_S` | 整点后多久算面板；多空比与日历的采集周期 |
 | `MARKET_MACRO_SOURCES` | 启用的宏观来源：`qqq`、`bitview`、`bea`、`fed`、`bls`，默认前四个。留空等于全部关闭 |
@@ -1879,7 +1957,7 @@ dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jso
 | 链上已实现盈亏、币天销毁 | Bitview | 「链上数据：Bitview (bitview.space)，CC BY 4.0」。必须署名；合计与分位是本站算的 |
 | GDP、个人收入与支出（PCE）日程 | 美国经济分析局 | 「日程来源：…」，注明来源机构 |
 | 议息会议日程 | 美联储官网 | 同上 |
-| CPI、非农、PPI 日程 | 美国劳工统计局 | **默认不启用**：要在 `MARKET_MACRO_SOURCES` 里加 `bls` 并填 `MARKET_HTTP_CONTACT`。不启用时 CPI 与非农用内置兜底表，标「日程未校验」 |
+| CPI、非农、PPI 日程 | 美国劳工统计局 | **默认不启用**：要在 `MARKET_MACRO_SOURCES` 里加 `bls` 并填 `MARKET_HTTP_CONTACT`。不启用时 CPI、非农与 PPI 用内置兜底表；2027 年的 36 个日期已对照官方年度日程原文，页面写明是内置日程和对照的日期，没对照过的行才标「日程未校验」 |
 | 纳指代理 | 币安 QQQUSDT 永续，备用 Bybit 同名合约 | 小字写明「非纳斯达克官方行情」，周末与休市时段的读数来自永续盘口 |
 | 稳定币总市值 | 公开汇总接口 | **许可未确认**：因子 `E_stable_chg_7d` 照算但不计分（`license_cleared=false`） |
 | 多空比、K 线、持仓量、费率、DVOL | 币安、Bybit、OKX、Coinbase、Deribit、Hyperliquid 的公开只读接口 | 用于收费产品的再分发条款未核实 |
@@ -1901,16 +1979,20 @@ dc exec market python -m market.p4 import-baseline --file /exchange/baseline.jso
 
 单个因子的 IC 常见量级是 0.02–0.08（经验判断，没有用本项目的数据验证）。所以 63 天证明不了什么，20 次事件里「胜率 65%」和抛硬币分不开。
 
-- **`scorer_v0_1` 的权重与方向是预设的，没有回测依据**。拿 2020-01 至 2025-07 的长历史检验，它对之后 24 小时收益的 IC 只有 0.011
-  （\|t\| 0.73，11,875 格，有效样本约 1,979），和 0 分不开。
-- **用全量长历史定权的结果是「不产出新版本」**：24 小时窗口上只有 3 个因子过了准入门槛，受单因子与单族上限限制最多凑到 60 分，
-  不满 80 分就不写规则文件。所以现在没有影子版本，仓库里也没有任何回测定权的版本。没有为此放宽门槛，留出集一次都没有打开。
+- **`scorer_v0_1` 的权重与方向是预设的；拿历史检验过，不显著**。2020-01 至 2025-07 的长历史上，它对之后 24 小时收益的 IC 只有 0.011
+  （\|t\| 0.73，11,875 格，有效样本约 1,979），和 0 分不开；4 小时是 −0.018，72 小时是 0.036，也都不显著。
+- **P4 当时的定权没有产出新版本**：24 小时窗口上只有 3 个因子过了准入门槛，最多凑到 60 分，不满 80 分就不写规则文件。
   数字见「[P4 集成联调记录](#p4-集成联调记录2026-12-23本机非-docker)」。
+- **P6 换了因子归级规则重新定权，产出了 `scorer_v1_0`，只供影子对照**：`F_cvd_px_gap`、`P_basis_z30`、`V_atr_pct_4h`、`S_div_active` 各 20 分，
+  加 20 分沿用预设的小权重因子。24 小时 IC 0.069（t 4.47），但这是**样本内**的数字：权重就是在这段历史上定的，页面上也这样写明。
+  有三处站不稳：`V_atr_pct_4h` 刚好压着多重检验的门槛（q 0.0925，门槛 0.10）；`P_basis_z30` 没过这道校正（q 0.18）；
+  `S_div_active` 是换了归级规则才入选的，而归级规则是看过一部分结果之后定的。留出集一次都没有打开。
 - **展示分级**：样本不足 30 不显示胜率，30–99 标「低置信」，100 及以上才正常显示；胜率旁边一定有样本数与区间。
 - **疑似拐点目前没有显示出稳定的预测力**：在本机行情库副本（最近约两个月）上，M1 触发 52 次，精度 29%（区间 18%–42%），是基准率的 0.80 倍，
   比基准还低；M2–M4 一个真实样本都没有；240 个条件组合没有一个达到激活门槛。页面照实显示。
+  M4 要费率、基差、DVOL 三个条件同时成立，长历史里高点只触发过 6 次、低点 4 次，按现在的定义很难攒够样本。
   长历史（2020-01 至 2025-07）的样本内结果好看一些：M1 高点 115 次、精度 43%（35%–53%），低点 124 次、52%（43%–60%），是基准率的 1.5 与 1.4 倍；
-  但规则是看着历史定的；条件组合逐周重估，291 周里只有一个组合激活过（5 周），最后一周一个都没有。两边对不上，以线上累计的样本为准。
+  但规则是看着历史定的；没有拿 2025-07-31 之后的历史去补样本，那会动用留出集。条件组合逐周重估，291 周里只有一个组合激活过（5 周），最后一周一个都没有。两边对不上，以线上累计的样本为准。
 - **疑似拐点只数「收盘之后才确认」的拐点**：创新高（新低）的那根 K 线收盘时就被当场确认的，结论当时已经看得见，精度、基准率、重选阈值与组合统计都不计。
   长历史里两个方向各有 33 行属于这一类。早先把它们也算作命中，数字偏高：M1 高点是 54%（1.8 倍）、低点 58%（1.5 倍），
   M3 高点 47%（1.5 倍）；剔除后分别是 43%、52% 与 37%（1.3 倍）。组合库的多重检验把见顶与见底合在一起校正（一周 240 个假设）。
@@ -1991,10 +2073,11 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **全量回补只在本机、本机的出口 IP 上跑过一次**（结果见上面的联调记录），部署机上与行情服务共用出口时的限流表现未知。
   Deribit 与稳定币接口没有公布限流数值。
 - **留出集（2025-07-31 之后）没有打开过**，因子研究、事件研究、定权与初始组合库的数字全部来自开发区，样本外表现未知。
-- **官方日程**：劳工统计局带上联系方式后是否放行、页面真实结构都没有见过；兜底表里 CPI 与非农共 24 行没有对照原文；
+- **官方日程**：劳工统计局带上联系方式后是否放行、页面真实结构都没有见过；兜底表里 2027 年非农、CPI、PPI 的日期对照过官方原文，
+  但那份原文不写时刻：36 行里只有 4 行的 08:30（美东）有出处，其余 32 行按同一固定时刻填；
   2027 年末次议息会议的日期各处说法不一；美联储的 `calendar.json` 没有文档，随时可能变。
 - **许可**：各交易所行情与稳定币数据用于收费产品的条款没有核实；Bitview 的可用性没有承诺，许可文本上线前要重读一遍。
-- **归档体量**是约 70 分钟样本的外推；`panorama` 的限频没有用真实数据试过。
+- **归档抽稀之后的稳定体量**没有量过，现在只有头几天未抽稀的数字。
 
 ### P4 上线观察项
 
@@ -2003,19 +2086,19 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 | 观察项 | 怎么看 | 何时 | 结果 |
 | --- | --- | --- | --- |
 | `opt.*`、`ls.*`、`p2.*` 的实际点数 ≥ 应有点数的 99% | 行情库的点序列表，缺口对照日志 | 连续 7 天 | 待填 |
-| 归档库的实际体量 | `dc exec relay ls -l /archive` | 满 7 天 | 待填（本机头 24 小时 47 MB，1.1 万份快照；之前按 70 分钟外推的 21 MB / 天偏低） |
+| 归档库的实际体量 | `dc exec relay ls -l /archive` | 满 7 天 | 待填（本机未抽稀时每天 47–48 MB，头 24 小时 1.1 万份快照） |
 | 管理后台看到的来源地址、隧道访问是否正常 | 上面的步骤 2–5 | 部署当天 | 待填 |
 | 评分覆盖率何时越过 60% | 评分卡，或 `dc logs market` | 每天 | 本机用已有两个月数据的库：启动时补算的那一格 39%，4 小时后 85%，8 小时后稳定在 89%。全新的库待填 |
 | 官方日程页是否放行 | 启用 `bls` 后看数据源健康与日历条目，第一次要人工核对日期 | 启用当天 | 待填 |
 | 回补时各来源的限流表现 | `research backfill` 的日志与 `research status` | 部署机首次全量回补 | 待填（本机一次的参考数字见联调记录） |
 | 数据源许可的书面确认 | — | 对外收费之前 | 待填 |
-| 影子评分并行 ≥ 60 天 | 评分卡的影子对照 | 有影子版本之后 | 待填 |
+| 影子评分并行 ≥ 60 天 | 评分卡的影子对照 | 设了 `MARKET_SCORER_SHADOW` 之后才开始累计 | 待填 |
 
 ### P4 已知限制
 
 - **上线初期评分多半显示「数据不足」**：全新库第一格的覆盖率只有 39%；结构序列就位后推算约 55%，仍低于 60% 的门槛，
   要等期权、费率、持仓与纳指几路积累起来，或回灌基线。门槛没有为此调低。稳定币因子不计分，所以覆盖率最高 96%。
-- **裸 POC 因子要 12 周的 1 分钟历史**，默认只回补 63 天；按现有的行情库要到 2027 年 1 月中旬才有值。本地可以调大 `MARKET_BACKFILL_DAYS`，compose 没有传这个变量。
+- **裸 POC 因子要 12 周的 1 分钟历史**：P6 起默认回补 98 天，补完就有值；把 `MARKET_BACKFILL_DAYS` 调到 91 天以下，可能凑不满 12 个完整周，就要等行情库自己攒够。
 - **行情服务停机或电脑休眠跨过整点时，恢复后会补上那几格 `p2.*`**（日志 `structure_feed_filled`），只补当时面板还没落库、也没写过的格，
   用的数据截到那个整点为止。仍会缺的是：从零重建期间的格、主序列 K 线没补齐的格、停机期间没采到的 DVOL 分位，
   以及醒着等满 58 轮（约 58 分钟）仍没恢复好的格；这些只能靠长回放补。
@@ -2103,11 +2186,196 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 
 ### P5 已知限制
 
-- **休眠期间的成交流、强平与持仓量细节补不回来**，见「[本机常驻](#本机常驻升级与休眠)」。
+- **休眠期间的强平、Bybit / OKX 的逐分钟主动买卖量与持仓量细节补不回来**（P6 起 Coinbase 的会补），见「[本机常驻](#本机常驻升级与休眠)」。
 - **合着盖子的夜里，回补要拖过几轮才跑完时**，补算最多等它 10 分钟，这几格的 5 个持仓量因子可能为空，其中计分的只有 `P_oi_px_quadrant`（权重 4）。
 - **币安断线正好跨过正式整点时**，评分会晚到约 58 分钟，到时按手上的数据算，不再回头改。
 - **妖币雷达醒来后的下一轮**最长可能要等 10 分钟；连续停用超过 8 天，中间那些窗口的事后表现不补。
 - **`python -m squeeze once` 在两所都连不上时退出码是 1**（以前是 0）。
+
+## P6：准确性、历史证据与自动化检查
+
+规格见 [docs/09-P6-实现规格.md](docs/09-P6-实现规格.md)。这一期不加新页面，做三件事：把缺的数据补齐、让分数和提醒说得清依据、把检查做成一条命令：
+
+- **行情采集**：Coinbase 断线缺的分钟从公开逐笔成交补回；OKX 缺分钟时改用官方小时值；期权链与现货订单簿每小时留一份原件。见「[行情采集](#行情采集)」。
+- **评分的历史证据**：因子表多一列「长历史检验」，写明这个因子拿 2020 年以来的历史检验过、结果如何；影子版本与线上版本并排对照。见「[评分与历史证据](#评分与历史证据)」。
+- **哨兵**：急涨急跌会写明放量还是缩量，强平放量会写明被平的主要是多头还是空头（触发条件没变）；
+  新增链上亏损、稳定币变动两条宏观提醒，和一条链上提醒（聪明钱加减仓）。
+- **妖币雷达 v0.3**：两所合并前先比价，价差过大的单独列出；每条信号与同期 BTC、同所平均比较；打分输入留存下来，可以离线换规则重算。见「[妖币雷达 v0.3](#妖币雷达-v03)」。
+- **链上与全景图**：已追踪的地址分五组对照多空，并列出近 1 小时、24 小时的净变化；全景图画出还没收盘的 K 线、加仓均价，箱体可选周期。口径见「[P3 数据口径说明](#p3-数据口径说明)」。
+- **挂单墙**写明这次实际看到的价格范围；**持仓归因**的币本位按张数算，涨价不再被当成平仓。
+- **中继**：登录名额被刷满时，老用户仍有预留名额；日志更少；自带压测工具。
+- **自动化检查**：`make verify` 一条命令跑完静态检查与测试，推送前有泄漏检查，GitHub Actions 跑同一份脚本。见「[测试与检查](#测试与检查)」。
+
+### P6 升级须知
+
+**四个服务要同批升级，先备份。** 写入口按契约版本精确匹配，只换其中一个，版本对不上的块会被拒收（HTTP 422）。
+步骤照「[更新版本](#更新版本)」（Docker）或「[本机常驻](#本机常驻升级与休眠)」。一定要重建镜像：行情容器多了一个只读挂载点。Docker 部署要 Compose 2.24 或更新，先用 `docker compose version` 看一眼。
+
+这次升版的块有十个：
+
+| 块 | 版本 | 块 | 版本 |
+| --- | --- | --- | --- |
+| `range` | 1.0 → 1.1 | `liq_est` | 1.0 → 1.1 |
+| `pivots` | 1.1 → 1.2 | `squeeze` | 1.1 → 1.2 |
+| `derivatives` | 1.1 → 1.2 | `score` | 1.0 → 1.1 |
+| `panorama` | 1.0 → 1.1 | `sentinel_stats` | 1.0 → 1.1 |
+| `hl_positions` | 1.0 → 1.1 | `chain_sentinel_stats` | 1.0 → 1.1 |
+
+库结构在第一次启动时自动升级：
+
+| 库 | 版本 | 加了什么 | 旧程序还能打开吗 |
+| --- | --- | --- | --- |
+| `market.db` | 3 → 4 | Coinbase 回补与 OKX 小时值的表 | 不能，拒绝启动 |
+| `squeeze.db` | 2 → 3 | 打分输入、每轮价格、同期基准 | 不能，拒绝启动 |
+| `relay.db` | 2 → 3 | 登录记录的索引 | 能，只打一条告警 |
+| `chain.db` | 2（不变） | — | 能 |
+| `market_raw.db` | 新建，1 | 期权链与订单簿的原始归档 | 旧程序不读它 |
+
+- **回滚**只能用升级前的备份恢复 `market.db` 与 `squeeze.db`，备份之后的数据会丢。
+- `market.db` 升级时别的进程还开着它就会拒绝启动（日志 `db_upgrade_blocked`）：先停掉链上服务与其他正在读它的命令。
+  Docker 部署在「更新版本」那段命令的 `dc up -d --no-build` 之前先执行 `dc stop market chain`。启动后仍看到这条日志，就 `dc stop chain`，
+  等行情服务记下 `db_migrated`，再 `dc start chain`。
+- **自己改过规则文件的**，升级前先补齐，否则服务拒绝启动或停用对应部分：
+  - `sentinels_v1.json`：`price_spike` 与 `liq_burst` 的新参数；
+  - `macro_sentinels_v1.json`：现在必须是四条规则；
+  - `chain_sentinels_v1.json`：新增 `hl_smart_adjust`；
+  - `MARKET_P4_RULES_DIR` 指向的目录：补 `factors_v2.json` 与 `evidence_v1.json`；
+  - `SQUEEZE_RULES_PATH` 指向旧规则的：缺比价门槛，服务能启动但不比价（日志 `dual_price_check_off`）。
+- 哨兵与妖币雷达的规则换了版本，**事后表现与阶段表现从零累计**，攒满样本之前不显示数字。
+- 行情服务第一次启动会先补 63 天历史并开始出块，再在后台补到 98 天；补完后结构状态从零重建一次，历史事件只落库、不推送。
+- 升级后给旧的妖币信号补同期基准（可选，会访问外网；中断了可以重跑）：
+
+  ```bash
+  make squeeze-benchfill ARGS=--dry-run     # 只数还缺多少，不联网、不写库
+  make squeeze-benchfill
+  ```
+
+### P6 新命令
+
+检查类的命令（`verify`、`coverage`、`verify-e2e`、`hooks`、`leak-scan`、`audit`）见「[测试与检查](#测试与检查)」。
+下面这些都用 `ARGS` 带参数，不知道有哪些参数时用 `ARGS=--help`；路径里不要带空格。
+
+| 命令 | 作用 |
+| --- | --- |
+| `make squeeze-rescore [ARGS="--rules <文件> --days 30"]` | 用留存的打分输入离线重算，与线上逐值核对；给 `--rules` 就看换一套规则后的变化。只读，服务运行时可用 |
+| `make squeeze-benchfill [ARGS=--dry-run]` | 给旧信号补同期基准，只填空值。要先用新版服务启动过一次 |
+| `make market-raw-replay ARGS="--at 2026-12-25T03:00"` | 从原始归档取回某一刻的期权链，重算期权块；加 `--book binance` 或 `--book coinbase` 改看订单簿。只读，时刻按 UTC |
+| `make macro-release-probe ARGS="--kind nfp"` | 等到下一次公布，每 30 秒问一次官方接口，量出多久能取到新值（`nfp` / `cpi` / `ppi`）。`--once` 只问一次 |
+| `make relay-loadtest [ARGS="--levels 100 --hold-s 65 --fetch"]` | 中继压测：自己起一套临时的，不碰正在跑的那套 |
+| `make research-evidence`、`make research-scorer-diff` | 见「[P4 新命令](#p4-新命令)」 |
+
+部署后在容器里跑，去掉 `make` 直接写模块名，例如 `dc exec squeeze python -m squeeze.rescore`、`dc exec market python -m market.raw_replay --db sqlite:////data/market_raw.db --at 2026-12-25T03:00`
+（这条命令不读环境变量里的归档库地址，容器里要用 `--db` 写明）。
+
+### P6 新环境变量
+
+全部可选，都有默认值，写在 `ops/.env`（部署）或 `.env.dev`（本地）。
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `RELAY_LOGIN_RESERVED_LIMIT` | `60` | 全局登录名额用满后，留给老用户网段的名额；必须为正 |
+| `RELAY_INGEST_ACCESS_LOG` | `false` | 写入口成功的请求要不要打访问日志；失败的一律照打 |
+| `SQUEEZE_INPUTS_INTERVAL_S` | `3600` | 打分输入多久留存一份；`0` 不留 |
+| `SQUEEZE_INPUTS_DAYS` | `180` | 打分输入保留多少天 |
+| `MARKET_BACKFILL_DAYS` | `98`（原来 63） | 回补多少天的 1 分钟 K 线；compose 现在会传 |
+| `MARKET_COINBASE_BACKFILL_DAYS` | `30` | Coinbase 缺的分钟最多往回补多少天；`0` 关闭 |
+| `MARKET_RAW_ARCHIVE_DB_URL` | `data/market_raw.db`，容器里 `/data/market_raw.db` | 原始归档写到哪个库；留空不归档 |
+| `MARKET_RAW_ARCHIVE_INTERVAL_S` / `MARKET_RAW_ARCHIVE_DAYS` | `3600` / `400` | 每类快照多久存一份、保留多少天 |
+| `MARKET_CHAIN_DB_URL` | 空 | 让因子面板只读链上库，算六个链上因子。容器里填 `sqlite:////chain/chain.db`，本地填 `sqlite:///data/chain.db` |
+
+只在 `ops/` 里用的：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `RELAY_MEM_LIMIT`、`SQUEEZE_MEM_LIMIT`、`MARKET_MEM_LIMIT`、`CHAIN_MEM_LIMIT` | `0` | 各容器的内存上限，如 `1g`；`0` 不限。超过时进程被杀掉、再自动重启 |
+| `BACKUP_MARKET_RAW` | `0` | `1` 时每七天备份一次原始归档 |
+| `BACKUP_AFTER_COMMAND` / `BACKUP_AFTER_TIMEOUT_S` | 空 / `3600` | 备份结束后执行的命令与最长时间，见「[备份](#备份)」 |
+| `BACKUP_NETWORK_MODE` | `none` | 备份容器的网络；要往外同步时设 `bridge` |
+| `MARKET_RULES_PATH`、`MARKET_STRUCTURE_RULES_PATH`、`MARKET_SENTINEL_RULES_PATH`、`MARKET_MACRO_SENTINEL_RULES_PATH`、`SQUEEZE_RULES_PATH` | 空 | 以前就有，现在 compose 会传进容器，见下一节 |
+
+### 调阈值与按服务的环境变量
+
+部署环境改规则不用重建镜像。把自己的规则文件放进 `ops/rules/`，容器里是只读的 `/rules`：
+
+```bash
+cp services/market/src/market/rules/v1.json ops/rules/market.json
+# 改数值，同时把 rule_version 换成自己的名字
+chmod 644 ops/rules/market.json                  # 容器以 uid 10001 运行，要让它读得到
+# 在 ops/.env 里写：MARKET_RULES_PATH=/rules/market.json
+dc up -d                                         # 第一次、以及改了环境变量之后
+dc restart market                                # 之后只改文件内容，重启就行
+```
+
+- 按目录覆盖的两组：`MARKET_P4_RULES_DIR=/rules/p4`（[要的文件都得放齐](#规则文件)）、`CHAIN_RULES_DIR=/rules/chain`（只放要改的那几份）。
+- `ops/rules/` 里自己放的文件不进版本库，`git pull` 不会冲突。它们也**不在备份里**，要自己留一份。
+- **compose 没有列出的变量**，写进按服务的文件：`ops/.env.market`、`ops/.env.chain`、`ops/.env.squeeze`、`ops/.env.backup`，格式与 `ops/.env` 相同，
+  没有就不用建。需要 Docker Compose 2.24 或更新。同一个变量两边都有时，以 `ops/.env` 与 compose 里的为准。改完执行 `dc up -d`，`restart` 不会重读变量。
+  中继没有这种文件。
+
+### 行情采集
+
+- **Coinbase 逐笔回补**：后台单独运行，等 K 线第一遍补齐后开始，最近的缺口优先。每一段先与同一时间的 1 分钟 K 线成交量比对，
+  合计差超过 1% 就整段不写、6 小时后再试。随时可以停，重启后接着补。首次补满 30 天要请求几万次，推算约 14 小时，待实测。
+- **OKX 官方小时值**：某个小时的分钟不齐时，持仓归因改用交易所公布的小时买卖量；只有最近约 25 小时，写入前要与 K 线成交量对得上（差不超过 1%）。
+- **Bybit 没有历史可补**：它不提供主动买卖量的历史接口，停机期间的就是缺了。
+- **「0 笔成交」不等于没有成交**：某一分钟收到 0 笔、而 K 线显示有量时，按没有数据处理，不当成净量为 0。晚到的成交会并进原来那一分钟并重写。
+- **原始归档**：期权链与币安、Coinbase 的现货订单簿每小时各存一份原件，存在单独的 `market_raw.db`。
+  这些数据事后取不回来，以后改了算法可以用它重算核对。写不进时只记日志、5 分钟后再试，不影响行情。
+- **挂单墙与持仓归因**的新口径见「[P1 数据口径说明](#p1-数据口径说明)」。
+
+### 评分与历史证据
+
+- **线上分数没有变**：线上仍是 `scorer_v0_1`。因子面板换成了 60 个因子的新集合，每个评分版本只取自己绑定的那些；在同一份历史面板上逐格对比过，两边相同。
+- **「长历史检验」这一列**拿 2020-01-01 至 2025-07-28 的 12,214 个正式格检验，之后的历史封存着没看。写法有这几种：
+
+  | 显示 | 意思 | 个数 |
+  | --- | --- | --- |
+  | 支持 | 有关系，方向与预设一致 | 1（`F_cb_premium`） |
+  | 有关联 | 有关系，但事先没有给它预设方向 | 8 |
+  | 方向相反 | 有关系，但方向与预设**相反** | 6 |
+  | 不显著 | 看不出关系 | 24 |
+  | 样本不足 | 历史太短，下不了结论 | 18 |
+  | 未检验 | 这个因子没有可检验的分值（3 个） | — |
+  | 未知 | 这份快照没有带检验结论，比如升级前的旧快照 | — |
+
+  个数按 `evidence_v1.json` 里的 57 个因子、线上版本 `scorer_v0_1` 的方向统计。
+- **显著不等于能赚钱**：效果都很小，而且没有计入手续费与滑点。整版评分 `scorer_v0_1` 的检验结果是不显著，
+  见「[P4 统计局限](#p4-统计局限)」。
+- **影子版本**：设 `MARKET_SCORER_SHADOW=scorer_v1_0` 后，评分卡里两版并排，写明「并行第几天 / 60 天」；已有结果的样本不满 30 个时只给个数、不给收益。
+- **哨兵的回放样本**也有了自己那段历史的同期基准。80 组事件检验里，只有「CVD 背离向上」之后 24 小时显著高于基准（多 0.61%）。
+- **六个链上因子**（来自 Hyperliquid 持仓与三所估算批次）只展示、权重为 0：历史太短，没法检验。默认不读，要设 `MARKET_CHAIN_DB_URL`。
+  读数算到整点后 1 小时才可用，超过 120 分钟记为过期。链上服务停着时没有值，起来后自动恢复。
+
+### 妖币雷达 v0.3
+
+- **比价**：同一代号在两所都上榜时，先按合约倍数换算再比价格，差超过 5%（`dual.max_price_diff_pct`）就不配对、不给「双所共振」标签，
+  列在双所比对下方的「未配对」表里。可能是同名不同币，也可能是同一个币因充提暂停等原因两所脱节，程序不分辨是哪一种。
+  评分、阶段与信号的口径和 v0.2 相同。
+- **缺数据**：某个因子有输入没取到，那一项按 0 分算，页面标「缺 N 项，分数偏低」，展开能看到是哪几项。
+- **同期基准**：每条信号的收益旁写着比同一窗口的 BTC、比同所当时评过分的合约（等权平均）多还是少。同所不足 10 个、或到期时剩不到八成有价格的，留空不写 0。
+  阶段表现里满 30 条样本才比较。
+- **离线重算**：打分输入默认每小时留一份、保留 180 天，用 `make squeeze-rescore` 重算。只含当时进入深扫的合约，看不出粗筛规则改动的影响。
+
+### P6 未核实项
+
+- **这一期还没有在常驻环境里升级过**：迁移、回补与补算只在库的副本上跑过，容器里也没有实测。体积、内存、回补耗时的数字都标着推算或待实测。
+- **Coinbase 补满 30 天**的全程没有跑完过，14 小时是推算。
+- **GitHub Actions**：每次推送的检查已在 GitHub 上跑通，一次约 15–17 分钟（2026-12-25 两次全过的实测，最慢的是覆盖率）；头几次推送里有两次因为测试本身的问题失败，都已修好。每周那份多浏览器检查还没有跑过。
+- **影子版本**只在行情库的副本上跑过，没有在线上并行过。
+- **官方数据公布后多久能取到**还没有量过：下一次非农是 2027-01-08，CPI 是 2027-01-13，到时用 `make macro-release-probe` 量。
+  劳工统计局的接口每天约限 25 次，脚本一次最多问 24 次，所以按默认间隔只能盯到公布后约 10 分半；公布当天 `--once` 自检最多用一次，它也占名额。
+- **宏观日程的时刻**：2027 年 36 个日期对照过原文，其中 32 行的 08:30（美东）没有逐行出处。
+- **链上连续 72 小时的覆盖率**没有量过，要升级后运行几天才有。
+
+### P6 已知限制
+
+- **每周的多浏览器任务现在必然失败**：`weekly.yml` 会跑 Firefox、WebKit 与手机尺寸，而 `web/playwright.config.ts` 目前只配了 Chromium。
+- **强平放量提醒里「相对 30 日均值几倍」暂时不会出现**：运行时只读近 7 天的强平数据，凑不够 30 日。触发条件不看它，不受影响。
+- **事后补算的历史分数目前几乎补不出来**：升级之前落库的格没有新因子，会被跳过。
+- **Bybit 的买卖量没有历史**，停机超过几分钟，那个小时的归因就缺。
+- **群体净变化**要链上服务连续运行满 1 小时、24 小时，才有对应窗口的数字，之前写「未知」。
+- **旧信号补的同期基准是近似的**：同所名单是重建的，历史费率取不到，已下架的合约缺失。
+- **妖币雷达的阶段表现不合并 v0.2 与 v0.3**：两版口径相同，但按版本分开统计。
 
 ## 环境变量
 
@@ -2135,15 +2403,17 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
   `SQUEEZE_BACKFILL_BUDGET_RATIO`（0.2，归因回填的总时间预算）、
   `SQUEEZE_BACKFILL_MAX_CONSECUTIVE_FAILURES`（3，同一所连续这么多条回填失败就跳过本轮其余的；交易所答复没有这个合约的不算）、
   `SQUEEZE_RETENTION_DAYS`（90，也是下限）、`SQUEEZE_STATUS_PATH`（`data/squeeze.status.json`，记上次成功采集与发布的时刻，留空不写）、
-  `SQUEEZE_SCAN_BUDGET_MARGIN`（0.2，启动时检查扫描时间预算，余量低于它只告警）。
+  `SQUEEZE_SCAN_BUDGET_MARGIN`（0.2，启动时检查扫描时间预算，余量低于它只告警）、
+  `SQUEEZE_INPUTS_INTERVAL_S`（3600，打分输入多久留存一份，0 不留）、`SQUEEZE_INPUTS_DAYS`（180，留多少天）。
   `SQUEEZE_HEALTH_MAX_AGE_S`（1800）只在 `ops/` 里用，建议不小于扫描间隔的 3 倍。
 - 中继加固：`RELAY_SSE_MAX_PER_SESSION`（4）、`RELAY_AUDIT_RETENTION_DAYS`（30）、`RELAY_AUDIT_PRUNE_INTERVAL_S`（3600）、
   `RELAY_AUDIT_RATE_LIMITED_MAX_IPS`（100）、`RELAY_INGEST_REPLAY_CACHE_SIZE`（1024）、
-  `RELAY_CLIENT_IP_WARNING_INTERVAL_S`（300）。
+  `RELAY_CLIENT_IP_WARNING_INTERVAL_S`（300）、`RELAY_LOGIN_RESERVED_LIMIT`（60）、`RELAY_INGEST_ACCESS_LOG`（false）。
 - 采集器：HTTP 超时 / 重试 / 退避、各交易所限流预算、并发、窗口长度等一批 `SQUEEZE_*`，
   见 [services/squeeze/src/squeeze/collectors/README.md](services/squeeze/src/squeeze/collectors/README.md)。
 
-注意：`ops/compose.yml` 只把规格第 8 节的变量传进容器；要在生产环境调上面这些可选变量，需要先在 compose 对应服务的 `environment` 里加一行。
+注意：写在 `ops/.env` 里的变量，只有 `ops/compose.yml` 列出来的才会传进容器（`ops/.env.example` 里有的都算）。其余的写进按服务的文件，例如
+`ops/.env.market`；中继没有这种文件，要先在 compose 里加一行。做法见「[调阈值与按服务的环境变量](#调阈值与按服务的环境变量)」。
 
 ## 集成联调记录（2026-12-19，本机，非 Docker）
 
@@ -2205,8 +2475,9 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - 币安 `/futures/data/*` 的「1000 次 / 5 分钟」是各端点分别计还是合并计；`takerlongshortRatio` 最新一行是否可能是未走完的周期。
 - 币安 `ticker/24hr`、`topLongShortPositionRatio`、`takerlongshortRatio` 的文档页没能完整读到，依据是官方 connector 仓库与真实响应。
 - OKX 的 `vol_24h_usd` 是 `volCcy24h × last` 的近似值；OKX 限流按「IP + instId」逐端点计，我们用的全局令牌桶默认值是保守估计。
-- **OKX 大户多空比与全体多空比的口径是否可比**：真实数据里 OKX 的 `ls_div` 普遍偏高，F5 在 OKX 上可能长期接近满分。
-- `sym` 去倍数前缀（`1000PEPE → PEPE`）没有逐个核对两所的币种映射，同名不同币不会被识别。
+- **OKX 大户多空比与全体多空比的口径是否可比**：早先担心 OKX 的 `ls_div` 普遍偏高、F5 长期接近满分，后来用一次真实扫描的数据核对，没有看到这种偏高；仍要多天样本才能下结论。
+- `sym` 去倍数前缀（`1000PEPE → PEPE`）没有逐个核对两所的币种映射。P6 起合并前先比价，价差超过 5% 的不配对，同名不同币会被拦下；
+  改过名、两所代号不同的同一个币仍识别不出来。
 - 代理路径（`SQUEEZE_HTTP_PROXY`，含 socks5）只验证了能按配置构造客户端，没有经真实代理发过请求。
 - 交易页外链格式（币安 `https://www.binance.com/zh-CN/futures/<inst_id>`、OKX `https://www.okx.com/zh-hans/trade-swap/<inst_id 小写>`）
   没有对照官方文档，也没有逐个打开验证。
@@ -2214,15 +2485,15 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 ### 妖币雷达（引擎）
 
 - **限流熔断与扫描预算没有对真实交易所触发过**：418 / 429 的主机级封禁、每所扫描超时、回填熔断都只由 respx 模拟与构造数据覆盖。
-
-- **归因回填没有对真实 K 线跑过**：需要信号满 4 小时以上，联调时只跑了一轮；逻辑只由构造数据的单元测试覆盖。
+- **归因回填**已在 2026-12-24 的本机常驻里对真实 K 线跑通（40 条信号、160 个窗口、0 错误），没有跑过更长时间。
+- **旧信号补算同期基准时用的同所名单是重建的**，只在一个时刻与真实名单对比过（币安 150 / 150、OKX 54 / 55 重合）。
 
 ### 中继
 
 - **Linux 上能否拿到真实客户端 IP 没有实测**：在 Docker Desktop 上，拿不到真实地址时确实会打 `client_ip_not_preserved`；
   compose 网络是否需要开 IPv6、宿主机 userland-proxy 是否改写源地址，都要在真实部署上确认（见「已知限制」）。
 - 写入口的防重放（同一签名在时间窗内不能第二次改变块）只有进程内缓存，中继重启后时间窗内的旧请求理论上可以再放一次。
-- 没有做压力测试：SSE 订阅者上限 2000、每订阅者队列 32 是估的默认值。
+- 压力测试只在本机做过（2,000 路实时通道没有断开，见 [services/relay/README.md](services/relay/README.md)），没有在 Linux 云主机上、也没有经 Caddy 压过。
 - 管理 CLI 与服务两个进程同时写 SQLite 依赖 WAL + `busy_timeout`，没有专门的跨进程并发测试
   （端到端测试里 CLI 与服务并发读写过同一个库，未见问题）。
 
@@ -2236,7 +2507,7 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 
 - **一轮扫描约 4 分钟**，瓶颈是币安 `/futures/data` 的限流预算（默认 2.5 次 / 秒）。信号的触发时刻与候选的更新时刻取的是本轮开始时刻，
   价格是随后取到的，两者最多相差几分钟。
-- **信号只在进入阶段时记**（规则 v0.2 起）：持续停留不再重复，同一标的同一阶段 6 小时内再次进入也不重复记。
+- **信号只在进入阶段时记**（规则 v0.2 起，现行 v0.3 相同）：持续停留不再重复，同一标的同一阶段 6 小时内再次进入也不重复记。
   第一次入围深扫、或离开超过 30 分钟后再入围，按进入处理：停留时长从雷达看到它算起，之前待了多久不知道。
   首次运行、升级后第一轮、某所中断超过 30 分钟后的第一轮只记基线，不出信号，页面上也暂时没有停留时长。
 - **某一轮只有部分请求失败时**，缺的评分项按 0 分算，当轮显示的分数和阶段会偏低。雷达不会据此认为标的离开了原阶段（最多等 30 分钟），
@@ -2251,8 +2522,9 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
   服务端的契约模型仍是严格模式（多余字段会被写入口拒绝）。
 - **ETag 等于 payload 的哈希**：payload 完全相同而只有 `generated_ms` 变了时条件请求仍是 304，
   但中继会在 200 / 304 上都带 `X-Generated-Ms`，前端据此更新数据年龄，不会误报过期。
-- **全局登录限速**（默认 300 次 / 10 分钟）可以被多 IP 的攻击者刷满，导致所有人暂时无法登录；限速状态在内存里，重启清零。
-  这是规格 5.1 定下的基线，本期不改；被刷满时中继会打 `login_rate_limited`（`scope=global`）告警日志，并触发 `ops_login_global_limited` 运维告警。
+- **全局登录限速**（默认 300 次 / 10 分钟）可以被多 IP 的攻击者刷满，这时没登录过的人暂时登不进来；限速状态在内存里，重启清零。
+  近 30 天成功登录过的网段（IPv4 按 /24、IPv6 按 /48）另有每个窗口 60 次的预留名额（`RELAY_LOGIN_RESERVED_LIMIT`），
+  但攻击者与老用户同网段时仍能挤占。被刷满时中继会打 `login_rate_limited`（`scope=global`）告警日志，并触发 `ops_login_global_limited` 运维告警。
   需要更强的防护请在 Caddy 之前加一层按 IP 限速（Caddy 标准镜像不带限速模块）或接 CDN / WAF。
   接 CDN / WAF 时必须把它的回源网段（空格分隔）填进 `ops/.env` 的 `CDN_TRUSTED_RANGES`：不填的话登录限速按 CDN 节点计数，
   同一节点后面的用户会互相挤占名额，而且没有告警。Cloudflare 还要设 `CDN_CLIENT_IP_HEADER=CF-Connecting-IP`。
@@ -2273,7 +2545,7 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **归因回填放弃**的窗口（超过 `SQUEEZE_BACKFILL_GIVE_UP_H` 后再取一次仍算不出结果，或交易所答复没有这个合约）会记 `backfill_given_up`
   日志并落库，本轮 `run.errors` 里有一条汇总；过期后请求失败的每轮接着试，直到信号触发后约 8 天。页面上把「未到期」「待回填」「无法回填」三种情况分开标明。
 - **`RELAY_CODE_PEPPER` 不能轮换**。
-- **库结构**：`market.db`、`chain.db`、`squeeze.db`、`relay.db` 都带版本号，新版本自动逐级升级。旧版本遇到更新的前三个库会拒绝启动
+- **库结构**：`market.db`、`chain.db`、`squeeze.db`、`relay.db` 都带版本号，新版本自动逐级升级（各库现在的版本见「[P6 升级须知](#p6-升级须知)」）。旧版本遇到更新的前三个库会拒绝启动
   （不能直接回退，见「更新版本」）；遇到更新的 `relay.db` 只告警并继续运行。实际只支持 SQLite，其他后端只会补建缺的表。
 - **写入口的网络隔离不彻底**：compose 里中继同时在 edge 与 ingest 两张网上且写入口监听 `0.0.0.0`，Caddy 容器在网络层能连到写入口端口，
   靠来源 IP 白名单与 HMAC 签名两层兜底。
@@ -2282,4 +2554,3 @@ Coinbase 12 分钟，其余 3 分钟以内。每条 A 级序列自它的可回�
 - **备份默认写在同一台机器上**，异地同步需要自己配置；`ops/.env` 不在备份里，要另外保存。
 - 中继收到 SIGTERM 优雅关闭后以 143 退出（uvicorn 的信号重放行为），不是 0。
 - 前端没有做路由级拆包与表格虚拟滚动（P0 数据量下不需要）；时间按浏览器本地时区显示。
-- `.gitignore` 是否把该忽略的都忽略了（`data/`、`.env*`、两份不入库的文档）没有在本次联调里实际验证：联调全程不做任何 git 操作。

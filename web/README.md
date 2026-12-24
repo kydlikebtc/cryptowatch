@@ -2,7 +2,7 @@
 
 Vite 8 + React 19 + TypeScript 6（strict）+ zod 4 + react-router 8（声明式模式），pnpm 管理依赖。
 接口约定见 `../docs/03-P0-实现规格.md` 第 2、5、6 节、`../docs/04-P1-实现规格.md` 第 3、4、6 节
-与 `../docs/05-P2-实现规格.md` 第 2、7 节。
+与 `../docs/05-P2-实现规格.md` 第 2、7 节，之后各期见文末对应的小节。
 
 ## 常用命令
 
@@ -11,10 +11,13 @@ pnpm install
 pnpm dev          # 开发服务器，/api 代理到 http://127.0.0.1:8080（可用 VITE_RELAY_TARGET 覆盖）
 pnpm dev:mock     # 不需要中继：vite 中间件返回 ../tests/fixtures/contract/*.json
 pnpm test         # vitest + 覆盖率（门槛：行 / 语句 / 函数 80%，分支 70%）
+pnpm test:quick   # 只跑 vitest、不算覆盖率，改代码时用
 pnpm lint         # eslint（strictTypeChecked，零警告）
 pnpm build        # tsc -b && vite build → dist/
 pnpm e2e          # Playwright 端到端（需要先 pnpm build；仓库根的 make e2e 会自动构建）
 ```
+
+提交前在仓库根跑 `make verify`（含本目录的静态检查、构建与测试）；改了页面再跑 `make verify-e2e`，它把端到端用例分组并行。
 
 ### 端到端测试（`e2e/`）
 
@@ -187,10 +190,6 @@ mock/            开发用假中继（只在 vite serve 时加载）
 
 ## 未核实项
 
-- 中继的实时价通道在写前端时尚未实现，以下是按规格第 4 节做的假设：SSE `event: price` 的 data 与
-  `GET /api/price?symbol=BTC` 的 200 响应体都是 `{symbol, price, ts_ms}`；还没有价格时返回 `503 {"error":"no_data"}`。
-  只用 `pnpm dev:mock` 的假中继验证过，未与真实中继联调。
-
 - `/api/me` 的 `expires_at` 实际是 ISO-8601 UTC 字符串（已与中继联调）；前端仍兼容毫秒、秒，`label` 允许为 null。
 - 只在 Chrome 里跑过端到端；Safari、Firefox 与真机未测。
 - 提醒在端到端里用浏览器真实的 Web Locks 验证过两个标签页只响一声；系统通知用的是替身，真实的授权弹窗、听感、
@@ -227,5 +226,25 @@ mock/            开发用假中继（只在 vite serve 时加载）
 
 未核实：
 
-- 只用契约样例与真实中继联调过，没有接过行情服务实际发布的 `score / sentinel_stats` 块。
+- 行情服务真实发布的 `score / sentinel_stats` 块通过了这里的 zod 校验（见根目录 README 的 P4 集成联调记录），那是 1.0 版；
+  P6 升到 1.1 之后，新字段只用契约样例看过。
 - 端到端只在本机 Chrome 里跑过；Playwright 自带的 Chromium、Safari、Firefox 与真机未测。
+
+## P6：界面上的变化
+
+接口约定见 `../docs/09-P6-实现规格.md`。旧快照（回放、升级前的归档）没有新字段时，各处写「没有记录」或「未知」，不写 0。
+
+- **评分抽屉**（`score/`）：因子表多一列「长历史检验」，写支持、有关联（没有预设方向）、方向相反、不显著、样本不足、未检验或未知，小字是下结论的那个窗口
+  （`evidenceModel.ts`、`FactorTable.tsx`）；「方向相反」「不显著」照样写出来，不只靠颜色。影子版本与线上版本并排一张表，写明并行第几天
+  （`ShadowTrackTable.tsx`），样本不足时只给个数。近 30 日曲线里的虚线是事后补算的分数，不参与最低最高与百分位。
+- **哨兵体检**（`sentinel-stats/`）：回放一栏与自己那段历史的同期基准比；旧快照与旧的导入没有基准，照实说明。
+- **全景图**（`panorama/`）：
+  - 最右边虚线描边的是还没收盘的 K 线（`model/live.ts`），1 小时视图没有；
+  - 箱体框可选 1H、4H、双、关，默认关（`model/rangeBox.ts`）；加仓均价层默认开；
+  - 缩到头再往外滚三次换到更长的周期（`widen.ts`）；价格范围有 ±3 / 5 / 10 / 20 / 35% 五个预设。
+- **链上持仓**（`chain/hl/`）：五个群体的多空对照（`TagGroups.tsx`）与近 1 小时、24 小时的净变化（`GroupFlows.tsx`）；窗口没攒满写「未知」。
+- **现货卡**（`terminal/SpotCard.tsx`）：挂单墙写明「本次只看到 ±x%」，旧快照写「范围未知」。
+- **妖币页**（`squeeze/`）：双所比对多一列价差，价差过大的单独一张「未配对」表；因子缺数据写「缺 N 项，分数偏低」；
+  信号与阶段表现写比同期 BTC、同所平均多还是少，取不到写「—」，样本不满 30 个写「样本不足」。
+
+未核实：Firefox、WebKit 与手机尺寸还没有配进 `playwright.config.ts`，端到端只跑 Chromium 内核。
