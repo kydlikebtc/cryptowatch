@@ -56,7 +56,8 @@ _log = get_logger(__name__)
 QQQ: Final = "QQQ"
 BYBIT_BASE_URL: Final = "https://api.bybit.com"
 _KLINE_PATH: Final = "/v5/market/kline"
-_RET_OK, _RET_RATE_LIMITED = "0", "10006"
+_RET_OK = "0"
+_RETRYABLE_CODES = frozenset({"10000", "10006", "10016"})  # 服务端超时、限流、服务内部错误
 _BYBIT_MAX_LIMIT: Final = 1000
 _CLOSE_GRACE_MS: Final = 3_000
 """收盘后再等多久才认它已收盘：只能靠本机时钟判断，与现有交易所采集器的余量相同。"""
@@ -120,7 +121,7 @@ class BybitQqqClient:
         params: dict[str, str | int] = {
             "category": "linear", "symbol": f"{QQQ}USDT", "interval": code, "limit": limit + 1,
         }  # fmt: skip
-        body = await self._http.get_json(self._url, params, group=GROUP, check=_check_rate_limit)
+        body = await self._http.get_json(self._url, params, group=GROUP, check=_check_retryable)
         rows = as_list(_unwrap(body).get("list"), "bybit QQQ kline")
         deadline = self._clock.now_ms() - _CLOSE_GRACE_MS - step_ms
         bars = (_parse_bar(row, interval) for row in rows)
@@ -128,9 +129,9 @@ class BybitQqqClient:
         return closed[-limit:]
 
 
-def _check_rate_limit(body: Any) -> None:
-    if isinstance(body, dict) and str(body.get("retCode")) == _RET_RATE_LIMITED:
-        raise RetryableResponseError(f"业务限流 {_RET_RATE_LIMITED}")
+def _check_retryable(body: Any) -> None:
+    if isinstance(body, dict) and str(body.get("retCode")) in _RETRYABLE_CODES:
+        raise RetryableResponseError(f"可重试的业务错误 {body.get('retCode')}")
 
 
 def _unwrap(body: object) -> Mapping[str, Any]:

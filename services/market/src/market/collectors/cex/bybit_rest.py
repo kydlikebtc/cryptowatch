@@ -109,4 +109,4 @@ class BybitRestCollector(RestBase):
 
     def _check_retryable(self, body: Any) -> None:
         if isinstance(body, dict) and str(body.get("retCode")) in self._opt.bybit_retryable_codes:
-            raise RetryableResponseError(f"业务限流 {body.get('retCode')}")
+            raise RetryableResponseError(f"可重试的业务错误 {body.get('retCode')}")

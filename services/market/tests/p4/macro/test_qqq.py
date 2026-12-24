@@ -79,6 +79,11 @@ async def test_bybit_errors(bybit: BybitQqqClient) -> None:
     with pytest.raises(HttpRequestError):
         await bybit.fetch_klines_htf("perp", "QQQ", "1h", 10)
     assert route.call_count - before == 2  # 限流业务码按退避重试
+    route = respx.get(BYBIT).respond(json={"retCode": 10016, "retMsg": "svc error"})
+    before = route.call_count
+    with pytest.raises(HttpRequestError):
+        await bybit.fetch_klines_htf("perp", "QQQ", "1h", 10)
+    assert route.call_count - before == 2  # 服务端内部错误同样重试
     short = [["1798012800000", "671.18"]]
     respx.get(BYBIT).respond(json={"retCode": 0, "result": {"list": short}, "time": 1})
     with pytest.raises(ResponseFormatError):

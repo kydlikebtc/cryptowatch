@@ -142,6 +142,20 @@ async def test_prices_spot_only_and_total_failure(settings: Settings, load: Any)
 
 
 @respx.mock
+@pytest.mark.parametrize("code", [10000, 10016])  # 服务端超时、服务内部错误
+async def test_server_side_errors_are_retried(settings: Settings, load: Any, code: int) -> None:
+    broken = {"retCode": code, "retMsg": "svc error: Get kline failed", "result": {}, "time": 1}
+    route = respx.get(TICKERS, params=LINEAR).mock(
+        side_effect=[
+            httpx.Response(200, json=broken),
+            httpx.Response(200, json=load("bybit", "tickers_linear")),
+        ]
+    )
+    assert (await _collector(settings).fetch_oi("BTC")).oi_base == 33454.818
+    assert route.call_count == 2
+
+
+@respx.mock
 async def test_business_error_and_retryable_code(settings: Settings, load: Any) -> None:
     respx.get(TICKERS, params={"category": "linear", "symbol": "NOPEUSDT"}).respond(
         json=load("bybit", "tickers_invalid_symbol")

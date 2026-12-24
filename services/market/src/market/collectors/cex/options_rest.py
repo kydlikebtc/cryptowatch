@@ -28,7 +28,8 @@ class CexRestOptions:
             （`Settings.limit_for("binance")`），请求消耗 = 权重 ÷ 该值；取值保证
             `rps × 60 × 该值` 不超过官方每分钟权重上限的一半（现货 6000、合约 2400）。
         bybit_kline_page: Bybit K 线每页根数（官方上限 1000）。
-        bybit_retryable_codes: Bybit HTTP 200 但需要稍后重试的业务码（10006 = 触发频率限制）。
+        bybit_retryable_codes: Bybit HTTP 200 但需要稍后重试的业务码
+            （10000 = 服务端超时，10006 = 触发频率限制，10016 = 服务内部错误）。
         okx_candle_page: OKX `history-candles` 每页根数（官方上限 100）。
         okx_retryable_codes: OKX HTTP 200 但需要稍后重试的业务码（50011 = 限流）。
         coinbase_candle_page: Coinbase K 线每次请求的最大根数（官方上限 300，超出整个请求被拒）。
@@ -53,7 +54,7 @@ class CexRestOptions:
     binance_fapi_weight_per_token: float = 2.0
     binance_dapi_weight_per_token: float = 2.0
     bybit_kline_page: int = 1000
-    bybit_retryable_codes: tuple[str, ...] = ("10006",)
+    bybit_retryable_codes: tuple[str, ...] = ("10000", "10006", "10016")
     okx_candle_page: int = 100
     okx_retryable_codes: tuple[str, ...] = ("50011",)
     coinbase_candle_page: int = 300

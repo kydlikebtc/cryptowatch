@@ -38,6 +38,7 @@ from chain.domain import CexVenue, DataRes, MmrTier, OiPoint, RatioKind, RatioPo
 from netkit import (
     DEFAULT_GROUP,
     ExchangeApiError,
+    HttpRequestError,
     HttpStatusError,
     Params,
     RateLimitedError,
@@ -60,6 +61,10 @@ _KLINE_INTERVAL: Final[Mapping[DataRes, str]] = MappingProxyType({"5m": "5", "1h
 _KINDS: Final[tuple[RatioKind, ...]] = ("all_account",)
 _RET_OK: Final = "0"
 _RET_RATE_LIMITED: Final = "10006"
+_ENDPOINT_FAULTS: Final = frozenset({"10000", "10016"})
+"""服务端超时、服务内部错误：只是这一个接口此刻坏了，交易所本身连得上。"""
+_RETRYABLE_CODES: Final = _ENDPOINT_FAULTS | {_RET_RATE_LIMITED}
+"""HTTP 仍是 200，稍后重试即可的业务码。"""
 _HTTP_BANNED: Final = 403
 _BAN_MS: Final = 10 * MINUTE_MS
 _MS_PER_S: Final = 1000
@@ -215,15 +220,25 @@ class BybitRest(CexRestBase):
         return {**closes, **opens}
 
     async def _list(self, path: str, params: Params) -> list[Any]:
-        """GET 并拆开统一外壳 `{retCode, retMsg, result: {list}}`。"""
+        """GET 并拆开统一外壳 `{retCode, retMsg, result: {list}}`。
+
+        每次尝试都有应答、最后仍是接口故障码时抛 `ExchangeApiError`；`HttpRequestError` 只留给
+        连不上与被限流，上层据此决定要不要放下整所。
+        """
         self._raise_if_banned(path)
+        check = _RetryCheck()
         try:
             raw = await self._http.get_json(
-                f"{self._base_url}{path}", params, group=DEFAULT_GROUP, check=_check_retryable
+                f"{self._base_url}{path}", params, group=DEFAULT_GROUP, check=check
             )
         except HttpStatusError as exc:
             self._note_ban(exc)
             raise
+        except HttpRequestError as exc:
+            if check.fault is None or check.answered < exc.attempts:
+                raise
+            message = f"{path} 业务错误 {check.fault}：尝试 {exc.attempts} 次仍未恢复"
+            raise ExchangeApiError(message, path=path, code=check.fault) from exc
         body = as_mapping(raw, path)
         code = str(body.get("retCode"))
         if code != _RET_OK:
@@ -260,6 +275,19 @@ def _price_at(prices: Mapping[int, float], ts_ms: int) -> float:
     return prices[min(prices, key=lambda known: abs(known - ts_ms))]
 
 
-def _check_retryable(body: Any) -> None:
-    if isinstance(body, dict) and str(body.get("retCode")) == _RET_RATE_LIMITED:
-        raise RetryableResponseError(f"业务限流 {_RET_RATE_LIMITED}")
+class _RetryCheck:
+    """一次请求的响应检查：遇到可重试的业务码就要求重试。
+
+    `answered` 是有应答的次数（超时、5xx、429 不会走到这里），`fault` 是最近一次应答的接口故障码。
+    """
+
+    def __init__(self) -> None:
+        self.answered = 0
+        self.fault: str | None = None
+
+    def __call__(self, body: Any) -> None:
+        self.answered += 1
+        code = str(body.get("retCode")) if isinstance(body, dict) else ""
+        self.fault = code if code in _ENDPOINT_FAULTS else None
+        if code in _RETRYABLE_CODES:
+            raise RetryableResponseError(f"可重试的业务错误 {code}")

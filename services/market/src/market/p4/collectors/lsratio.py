@@ -120,7 +120,7 @@ def parse_bybit(body: object, what: str = _BYBIT_PATH) -> Ratios:
 
 def _check_bybit(body: Any) -> None:
     if isinstance(body, dict) and str(body.get("retCode")) in _OPT.bybit_retryable_codes:
-        raise RetryableResponseError(f"业务限流 {body.get('retCode')}")
+        raise RetryableResponseError(f"可重试的业务错误 {body.get('retCode')}")
 
 
 @dataclass(frozen=True, slots=True)
