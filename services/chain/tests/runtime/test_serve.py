@@ -20,6 +20,7 @@ from chain.errors import RuleFileError
 from chain.runtime import states, wiring
 from chain.runtime.notify_ops import NotifyRunner, undelivered_events
 from chain.runtime.parts import Sources
+from chain.runtime.prune_watch import PRUNE_OK_KEY
 from chain.runtime.serve import serve
 from chain.runtime.service import Service
 from chain.runtime.tuning import Tuning
@@ -109,6 +110,7 @@ async def test_once_publishes_every_block_and_leaves_state(tmp_path: Path) -> No
     store = open_store(settings.db_url)
     assert store.positions("BTC")[0].size_base == 150
     assert store.load_calc_state(states.KEY_MOVES) is not None
+    assert store.get_meta(PRUNE_OK_KEY) is None, "只跑一轮的不清理，不给它设起点"
     store.close()
     assert json.loads((tmp_path / "status.json").read_text())["published_ms"] == clock.now_ms()
 
@@ -177,6 +179,7 @@ async def test_run_collects_publishes_and_stops_cleanly(tmp_path: Path) -> None:
     assert store.positions("BTC")
     assert len(store.big_trades("BTC", 0, 2**60)) == 1
     assert len(store.oi_points("binance", "BTC", "5m", 0, 2**60)) > 8_000
+    assert store.get_meta(PRUNE_OK_KEY) == str(clock.now_ms()), "从没记过的，启动时设为起点"
     store.close()
     assert sources.hl is not None
     assert sources.hl.stream.base.closed == 1  # type: ignore[attr-defined]

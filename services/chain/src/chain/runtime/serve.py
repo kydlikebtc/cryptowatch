@@ -13,7 +13,7 @@ from chain.ports import BigTradeStream
 from chain.rules import ChainRules, load_chain_rules
 from chain.rules.outcomes import load_chain_outcome_rules
 from chain.runtime.parts import Sources
-from chain.runtime.scheduler import keep_running, run_every
+from chain.runtime.scheduler import keep_running, run_by_clock, run_every
 from chain.runtime.tuning import Tuning
 from chain.runtime.wiring import (
     App,
@@ -144,9 +144,12 @@ def _background(app: App) -> list[tuple[str, _Job]]:
     jobs: list[tuple[str, _Job]] = [
         ("cex_feed", lambda: app.feed.run(app.service.slow_round)),
         ("big_flush", lambda: _every(tuning.flush_interval_s, parts.big.flush)),
-        ("prune", lambda: _every(tuning.prune_interval_s, app.maintenance.prune)),
+        ("prune", lambda: run_by_clock(
+            app.maintenance.prune, name="prune", clock=app.clock,
+            interval_s=tuning.prune_interval_s, first_s=tuning.prune_first_s,
+        )),
         *((f"big_{stream.venue}", _consumer(app, stream)) for stream in app.sources.big),
-    ]
+    ]  # fmt: skip
     if app.calibrator is not None:
         calibrator = app.calibrator
         jobs.append(("liq_calibrate", lambda: _every(_CALIBRATE_CHECK_S, calibrator.tick)))
@@ -176,6 +179,7 @@ async def _run_forever(
     app: App, settings: Settings, stop: asyncio.Event, halted: threading.Event
 ) -> bool:
     await _restore(app)
+    await app.maintenance.begin()
     tasks: list[asyncio.Task[Any]] = [
         asyncio.create_task(keep_running(name, job, restart_s=app.tuning.restart_s), name=name)
         for name, job in _background(app)

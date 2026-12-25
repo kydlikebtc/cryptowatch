@@ -39,6 +39,7 @@ from chain.runtime.outbox import Outbox, PublisherLike
 from chain.runtime.outcomes_part import OutcomesPart
 from chain.runtime.panorama_part import PanoramaPart
 from chain.runtime.parts import Board, HlSources, Sources
+from chain.runtime.prune_watch import PruneWatch
 from chain.runtime.sentinel_context import MarketContext
 from chain.runtime.sentinel_part import SentinelPart
 from chain.runtime.service import Cadence, Parts, Service
@@ -290,6 +291,19 @@ def _build_parts(
     )  # fmt: skip
 
 
+def _build_feed(
+    settings: Settings, rules: ChainRules, tuning: Tuning, clock: Clock, sources: Sources,
+    store: ChainStore,
+) -> CexFeed:  # fmt: skip
+    return CexFeed(
+        sources.cex, store, symbol=settings.symbol, rules=rules.cex,
+        mmr_refresh_h=rules.liq_est.mmr_refresh_h, interval_s=settings.cex_interval_s,
+        repair_interval_s=tuning.cex_repair_interval_s, clock=clock,
+        error_chars=tuning.error_chars, poll_limit_s=tuning.cex_poll_limit_s,
+        first_repair_s=tuning.cex_first_repair_s, taker_ready_s=tuning.taker_ready_s,
+    )  # fmt: skip
+
+
 def _build_calibrator(
     settings: Settings, rules: ChainRules, tuning: Tuning, clock: Clock, sources: Sources,
     store: ChainStore, halted: Callable[[], bool],
@@ -328,27 +342,24 @@ def build_app(
     parts = _build_parts(
         settings, rules, outcome_rules, tuning, clock, sources, store, notify, halted, persist
     )
-    feed = CexFeed(
-        sources.cex, store, symbol=settings.symbol, rules=rules.cex,
-        mmr_refresh_h=rules.liq_est.mmr_refresh_h, interval_s=settings.cex_interval_s,
-        repair_interval_s=tuning.cex_repair_interval_s, clock=clock,
-        error_chars=tuning.error_chars, poll_limit_s=tuning.cex_poll_limit_s,
-        first_repair_s=tuning.cex_first_repair_s, taker_ready_s=tuning.taker_ready_s,
-    )  # fmt: skip
+    feed = _build_feed(settings, rules, tuning, clock, sources, store)
     outbox = Outbox(publisher, clock)
     runner = None if notify is None else notify[0]
+    watch = PruneWatch(
+        store, clock, interval_s=tuning.prune_interval_s, first_s=tuning.prune_first_s
+    )
     health = HealthBoard(
         sources=sources,
         market_configured=settings.market_db_url is not None,
         cex_errors=lambda: feed.errors,
-        extra=lambda: (*outbox.health(), *(() if runner is None else runner.health())),
+        extra=lambda: (*outbox.health(), *watch.health(), *(runner.health() if runner else ())),
     )
     service = Service(
         parts=parts, health=health, outbox=outbox, board=Board(),
         cadence=Cadence(settings.interval_s, settings.cex_interval_s), tuning=tuning, clock=clock,
         hl_enabled=settings.hl_enabled, status_path=settings.status_path,
     )  # fmt: skip
-    maintenance = Maintenance(store, rules, parts.hl, clock, settings.retention_days)
+    maintenance = Maintenance(store, rules, parts.hl, clock, settings.retention_days, watch)
     calibrator = _build_calibrator(settings, rules, tuning, clock, sources, store, halted)
     return App(
         rules, tuning, clock, sources, store, service, feed, maintenance, runner, calibrator

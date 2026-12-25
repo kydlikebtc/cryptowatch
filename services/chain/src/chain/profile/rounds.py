@@ -12,6 +12,7 @@ from chain.profile.walk import is_perp_fill, walk
 from chain.rules import ProfileRules
 
 __all__ = [
+    "FOLLOWED_TAGS",
     "Round",
     "build_profile",
     "build_profile_from",
@@ -24,6 +25,8 @@ __all__ = [
 
 _DAY_MS: Final = 86_400_000
 _HOUR_MS: Final = 3_600_000
+FOLLOWED_TAGS: Final[frozenset[HlTag]] = frozenset({"smart", "weak"})
+"""动向事件按这两种标签报，所以空仓时画像也要接着刷新。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +166,8 @@ def select_targets(
 ) -> tuple[str, ...]:
     """这一轮该做画像增量的地址，按优先级排列，至多 `select.max_addresses` 个。
 
-    候选 = 热层 ∪ 排行榜近月盈利 / 亏损两端各 `leaderboard_top_n` / `leaderboard_bottom_n` 个；
+    候选 = 热层 ∪ 排行榜近月盈利 / 亏损两端各 `leaderboard_top_n` / `leaderboard_bottom_n` 个 ∪ 带
+    `smart` / `weak` 标签的（空仓也算：再开仓时动向事件要用这个标签；久不交易的刷新后自己会掉）；
     从未画像的在前（按名义额降序），其后是距上次超过 `refresh_h` 小时的（最旧的在前）；
     刚更新过的不列。规则版本变了的视同到期。
     """
@@ -228,7 +232,8 @@ def _candidates(addresses: Sequence[HlAddress], rules: ProfileRules) -> tuple[Hl
     losers = [row for pnl, _, row in ranked if pnl < 0][: rules.select.leaderboard_bottom_n]
     winners = [row for pnl, _, row in reversed(ranked) if pnl > 0][: rules.select.leaderboard_top_n]
     hot = [row for row in addresses if row.tier == "hot"]
-    return tuple({row.address: row for row in (*hot, *winners, *losers)}.values())
+    followed = [row for row in addresses if row.tag in FOLLOWED_TAGS]
+    return tuple({row.address: row for row in (*hot, *winners, *losers, *followed)}.values())
 
 
 def _pct(part: float, whole: float) -> float | None:

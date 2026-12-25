@@ -156,6 +156,21 @@ def test_candidates_are_the_hot_layer_and_both_ends_of_the_leaderboard() -> None
     assert set(select_targets(rows, (), NOW_MS, rules)) == {_addr(i) for i in (1, 2, 3, 5)}
 
 
+def test_followed_tags_stay_candidates_after_closing() -> None:
+    """平了仓又不在排行榜两端的：常盈利 / 常亏损的照样刷新，否则再开仓时报的是几周前的标签。"""
+    rows = [
+        make_address_row(1, tier="tail", tag="smart", btc_ntl_usd=0.0),
+        make_address_row(2, tier="cold", tag="weak", btc_ntl_usd=None),
+        make_address_row(3, tier="tail", tag="neutral"),
+        make_address_row(4, tier="tail", tag="mm"),
+        make_address_row(5, tier="tail"),
+    ]
+    old = [make_profile(_addr(i), as_of_ms=NOW_MS - (24 + i) * HOUR) for i in range(1, 5)]
+    assert select_targets(rows, old, NOW_MS, RULES) == (_addr(2), _addr(1))
+    fresh = [make_profile(_addr(i), as_of_ms=NOW_MS - HOUR) for i in range(1, 5)]
+    assert select_targets(rows, fresh, NOW_MS, RULES) == (), "没超期的照样不排"
+
+
 def test_small_leaderboard_ends_do_not_mix_signs() -> None:
     rows = [make_address_row(1, tier="cold", month_pnl_usd=5.0), make_address_row(2, tier="cold")]
     assert select_targets(rows, (), NOW_MS, RULES) == (_addr(1),)

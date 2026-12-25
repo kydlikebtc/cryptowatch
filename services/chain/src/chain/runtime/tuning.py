@@ -49,7 +49,10 @@ class Tuning:
         liq_confirm_parallel, liq_confirm_event_share: 同时最多查几条；每分钟最多用 `event` 类配额的
             多大一份（桶里过半空闲时不受限）。
         liq_recover_h: 重启后找回多久以内没确认的疑似强平。
-        profile_queue_s, prune_interval_s: 重排待画像名单、清理过期行的间隔。
+        profile_queue_s: 重排待画像名单的间隔。
+        prune_first_s, prune_interval_s: 启动后多久第一次清理过期行并折叠旧明细，之后隔多久一次，
+            都按墙上时钟。第一次留出半小时：升级后要先数一遍明细行数，核对没有丢数据。连着两个间隔
+            没做成会报出来，见 `PruneWatch`。
         cex_repair_interval_s: 隔多久核对一遍 CEX 历史有没有缺口、有就补上。
         cex_poll_limit_s: 一所一轮取数的总时限：一所连不上不许拖住另外两所的计算。
         cex_first_repair_s: 启动后第一次计算之前最多等补历史多久。
@@ -97,6 +100,7 @@ class Tuning:
     liq_confirm_event_share: float = 0.5
     liq_recover_h: float = 24.0
     profile_queue_s: float = 900.0
+    prune_first_s: float = 1_800.0
     prune_interval_s: float = 21_600.0
     cex_repair_interval_s: float = 21_600.0
     cex_poll_limit_s: float = 90.0

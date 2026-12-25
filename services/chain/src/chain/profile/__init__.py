@@ -3,6 +3,7 @@
 from chain.profile.compaction import Folded, fold_market_makers
 from chain.profile.folding import fold_hours
 from chain.profile.rounds import (
+    FOLLOWED_TAGS,
     Round,
     build_profile,
     build_profile_from,
@@ -15,6 +16,7 @@ from chain.profile.rounds import (
 from chain.profile.service import ProfileService
 
 __all__ = [
+    "FOLLOWED_TAGS",
     "Folded",
     "ProfileService",
     "Round",

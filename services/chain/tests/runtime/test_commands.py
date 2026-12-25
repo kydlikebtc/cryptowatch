@@ -17,7 +17,7 @@ from chain.calc.liq_est import CalibrationResult
 from chain.collectors import cex as cex_sources
 from chain.collectors import hl as hl_sources
 from chain.config import ConfigError
-from chain.domain import BudgetMinute, SmokeResult
+from chain.domain import BudgetMinute, HlProfile, SmokeResult
 from chain.runtime import cli, commands, states, tools
 from chain.runtime.maintenance import Maintenance
 from chain.runtime.replay import REPLAY_BLOCKS, ReplayError, load_fixtures, replay, restamp
@@ -318,6 +318,37 @@ async def test_profile_queue_is_filled_from_the_registry() -> None:
     store.upsert_addresses([make_address_row(1), make_address_row(2, tier="cold")])
     assert await app.maintenance.queue_profiles() == 1
     assert await Maintenance(store, RULES, None, clock, 220).queue_profiles() == 0
+
+
+async def test_profile_queue_log_tells_how_old_the_tags_are(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def logged() -> dict[str, Any]:
+        found = [r for r in caplog.records if r.getMessage() == "hl_profile_queue_replaced"]
+        return dict(vars(found[-1])["ctx"])
+
+    caplog.set_level("INFO")
+    clock, store = clock_at(), MemoryChainStore()
+    app = make_app(clock, store, FakePublisher(), sources=make_sources(clock))
+    rows = [
+        make_address_row(1, tier="tail", tag="smart"),
+        make_address_row(2, tier="tail", tag="weak"),
+        make_address_row(3, tier="hot"),
+        make_address_row(4, tier="hot"),
+        make_address_row(5, tier="cold"),
+    ]
+    store.upsert_addresses(rows)
+    await app.maintenance.queue_profiles()
+    assert logged() == {"addresses": 4, "tagged_due": 0, "oldest_h": None}, "都没做过画像"
+    ages = {1: 30.0, 2: 3.0, 3: 42.6, 5: 900.0}  # 小时；5 号不是候选，多旧都不算
+    version = RULES.profiles.rule_version
+    store.upsert_profiles([
+        HlProfile(synthetic_address(i), 30, NOW_MS - round(h * HOUR_MS), 0, None, 0.0, 0.0, 0,
+                  None, 0, None, version, NOW_MS)
+        for i, h in ages.items()
+    ])  # fmt: skip
+    await app.maintenance.queue_profiles()
+    assert logged() == {"addresses": 3, "tagged_due": 1, "oldest_h": 42.6}
 
 
 def test_seed_switch_message_is_actionable() -> None:
