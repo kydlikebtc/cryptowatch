@@ -6,7 +6,7 @@ const COLORS = 8;
 
 export interface CategoryStyle extends LadderCategory {
   /**
-   * 色号。未发生 / 已发生两侧各自从头取色：八个色够每一侧用，也和全景图里同一类别的颜色一致。
+   * 色号。参考价位 / 已发生两侧各自从头取色：八个色够每一侧用，也和全景图里同一类别的颜色一致。
    * 颜色只是辅助，条目与开关上都有文字。
    */
   readonly color: number;

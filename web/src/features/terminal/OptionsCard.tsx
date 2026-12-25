@@ -23,7 +23,7 @@ function Summary({ block }: { readonly block: OptionsBlock }) {
   return (
     <dl className="stats stats--row">
       <Stat label="DVOL">{fmtRatio(block.dvol)}</Stat>
-      <Stat label="25Δ 偏度 (7 日)" title="IV(25Δ put) − IV(25Δ call)，正值表示看跌期权更贵">
+      <Stat label="25Δ 偏度 (7 日)" title="IV(25Δ put) − IV(25Δ call)，正值表示看跌期权更贵；在 7 日前后两个交割日之间按剩余时间插值，只有一侧时取那一个">
         <span className={`tone-${toneOf(block.skew_25d_7d)}`}>{fmtSigned(block.skew_25d_7d, 2)}</span>
       </Stat>
       <Stat label="P/C (OI)">{fmtRatio(block.pc_ratio_oi)}</Stat>

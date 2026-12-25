@@ -8,10 +8,10 @@ import { isLegacyDerivatives } from "./legacyDerivatives.ts";
 import { OI_FLOW_KEYS, OI_FLOW_LABEL, flowSegments } from "./oiFlow.ts";
 import { venueName } from "./venues.ts";
 
-/** 没有成交流（CVD）的场所：归因永远为空；其余场所归因为空表示历史还不够。 */
+/** 没有成交流（CVD）的场所：归因永远为空；其余场所归因为空，是近 24 个整点小时里可归因的不够多（刚接入、断过线都会这样）。 */
 const NO_FLOW_VENUES: ReadonlySet<string> = new Set(["hyperliquid"]);
 
-const SHORT_HISTORY = "OI 快照或主动买卖量的历史还不够，无法归因";
+const SHORT_HISTORY = "近 24 个整点小时里，持仓与买卖量都有数的不到 20 个，先不归因";
 const NO_FLOW = "该场所没有成交流（CVD），无法归因";
 const MISSING_HINT = "合计里没有算上它，数字会比平时小";
 
@@ -131,7 +131,7 @@ export function OiCard() {
       title="全所 OI"
       className="panel--flush"
       note={(block) =>
-        `持仓量统一为单边口径（一张合约只算一次）：Bybit 取单边字段，Hyperliquid 接口值是多空两侧之和，已除以 2。归因口径：逐小时按 价↑OI↑=开多、价↓OI↓=平多、价↓OI↑=开空、价↑OI↓=平空 累计 |ΔOI|，小时涨跌按该小时开盘到收盘算；该小时 CVD 与价格反向记为不明。OKX 某小时的逐分钟买卖量不全时，改用交易所公布的小时值；币本位按张数的变化算、再折成币，不把价格涨跌算成开平仓。Hyperliquid 暂无成交流。${totalNote(block)}归因合计只含有成交流的场所。`
+        `持仓量统一为单边口径（一张合约只算一次）：Bybit 取单边字段，Hyperliquid 接口值是多空两侧之和，已除以 2。归因口径：逐小时按 价↑OI↑=开多、价↓OI↓=平多、价↓OI↑=开空、价↑OI↓=平空 累计 |ΔOI|，小时涨跌按该小时开盘到收盘算；价格没动、或 CVD 与价格反向的小时记为不明；归因只到上一个整点，Δ24h 则算到最新一刻，两者不必相等。OKX 某小时的逐分钟买卖量不全时，改用交易所公布的小时值；币本位按张数的变化算、再折成币，不把价格涨跌算成开平仓。Hyperliquid 暂无成交流。${totalNote(block)}归因合计只含有成交流的场所。`
       }
     >
       {(block) => (

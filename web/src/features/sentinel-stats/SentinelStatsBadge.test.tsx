@@ -188,6 +188,24 @@ describe("哨兵体检抽屉", () => {
     expect(within(dialog).getByRole("region", { name: "线上" })).not.toHaveTextContent(note);
   });
 
+  it("说明写清从哪儿算起：收益从触发价算，最大有利 / 不利才从之后的 K 线看；基准同样有门槛", async () => {
+    const { dialog } = await openDrawer(SPIKE);
+    const note = dialog.querySelector(".panel__note");
+    expect(note).toHaveTextContent("收益从触发时的价格算到窗口末的收盘价");
+    expect(note).toHaveTextContent("最大有利、最大不利从触发后第一根完整的 15 分钟 K 线看起");
+    expect(note).toHaveTextContent("基准不满 30 个时点只显示个数，「相对同期基准」也不给");
+    expect(note).not.toHaveTextContent("从触发后第一根完整的 15 分钟 K 线算起");
+  });
+
+  it("线上基准刚从头攒：抽屉里相对同期基准留空，不说成没有基准", async () => {
+    const baseline = envelope.payload.baseline.map((row) => (row.source === "live" ? { ...row, n: 5 } : row));
+    const { dialog } = await openDrawer(SPIKE, { services: withPayload({ baseline }) });
+    const live = within(dialog).getByRole("region", { name: "线上" });
+    const edge = within(live).getByRole("row", { name: /相对同期基准/ });
+    expect(within(edge).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["—", "—", "—", "—"]);
+    expect(live).not.toHaveTextContent("没有同期基准");
+  });
+
   it("口径小字里中文之间没有多余的空格", async () => {
     const { dialog } = await openDrawer(SPIKE);
     expect(dialog.querySelector(".panel__note")?.textContent).not.toMatch(/[。，」] /);

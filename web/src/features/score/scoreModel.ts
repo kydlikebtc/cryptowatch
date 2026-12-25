@@ -100,13 +100,26 @@ export const REASON_TEXT: Readonly<Record<FactorReason, string>> = {
   not_connected: "数据源未接入",
 };
 
+/** 只看个别交易所的因子：名称里看不出来，与全所合计对不上时会被当成算错。 */
+const SCOPE_TEXT: Readonly<Record<string, string>> = {
+  P_oi_chg_4h: "持仓只算 Bybit",
+  P_oi_chg_24h: "持仓只算 Bybit",
+  P_oi_px_quadrant: "持仓只算 Bybit",
+  P_oi_to_vol: "Bybit 持仓 ÷ 币安成交额",
+};
+
+/** 因子用的是哪家的数据；不需要特别说明的返回 null。 */
+export function scopeText(factorId: string): string | null {
+  return SCOPE_TEXT[factorId] ?? null;
+}
+
 const CATEGORY_TEXT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   P_oi_px_quadrant: {
     open_long: "多头开仓",
     close_long: "多头平仓",
     open_short: "空头开仓",
     close_short: "空头平仓",
-    unknown: "变化太小，不判断",
+    unknown: "价格与主动买卖不同向，不判断",
   },
   S_va_pos: { above: "价值区上方", inside: "价值区内", below: "价值区下方" },
   S_wave_phase: { none: "无阶段", ...PHASE_LABEL },
@@ -163,9 +176,18 @@ export function rawText(row: FactorRow): string {
   return format === undefined ? `${plain(row.raw, 2)} ${row.raw_unit}` : format(row.raw);
 }
 
+/** 读数来自「当前的箱体」的因子：没有箱体时就没有新读数，服务端会把它归到输入过期或无数据。 */
+const BOX_FACTORS: ReadonlySet<string> = new Set(["S_range_pos_4h", "S_box_age_rel"]);
+const NO_BOX = "当前没有箱体，或没有新读数";
+
+function reasonText(id: string, reason: FactorReason): string {
+  const boxless = BOX_FACTORS.has(id) && (reason === "stale_input" || reason === "no_data");
+  return boxless ? NO_BOX : REASON_TEXT[reason];
+}
+
 /** 标准化值；取不到时写原因，不写 0。 */
 export function normText(row: FactorRow): string {
-  if (row.reason !== null) return REASON_TEXT[row.reason];
+  if (row.reason !== null) return reasonText(row.id, row.reason);
   return row.norm === null ? "按类别" : plain(row.norm, 2);
 }
 

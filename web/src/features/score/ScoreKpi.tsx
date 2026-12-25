@@ -38,15 +38,17 @@ function AgeTag({ view }: { readonly view: ScoreBlockView }) {
   );
 }
 
-function RangeText({ range }: { readonly range: ScoreRange | null }) {
+/** 最低到最高只由这么多个正式分数得出：刚上线那几天只有几个，不写出来会被当成整 30 天的范围。 */
+function RangeText({ range, cells }: { readonly range: ScoreRange | null; readonly cells: number }) {
   if (range === null) return <span>近 30 日 还没有正式分数</span>;
-  const tail = `第 10–90 百分位 ${fmtRatio(range.p10, 0)} 至 ${fmtRatio(range.p90, 0)}`;
+  const tail = `${cells} 个正式分数的第 10–90 百分位 ${fmtRatio(range.p10, 0)} 至 ${fmtRatio(range.p90, 0)}`;
   return (
     <span title={tail}>
       近 30 日{" "}
       <Num>
         {fmtSigned(range.min, 0)} 至 {fmtSigned(range.max, 0)}
       </Num>
+      {` · ${cells} 格`}
     </span>
   );
 }
@@ -82,7 +84,7 @@ function Details({ block }: { readonly block: ScoreBlock }) {
       <span title="核心层因子里有数据的权重占比">
         核心层 <Num>{shareText(live.core_coverage)}</Num>
       </span>
-      <RangeText range={block.range_30d} />
+      <RangeText range={block.range_30d} cells={block.history.length} />
       <PreviewText preview={block.preview} />
       {live.conflict.reason === null ? null : (
         <span className="scorecard__conflict" role="note">

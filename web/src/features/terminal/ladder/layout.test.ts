@@ -172,7 +172,7 @@ describe("buildLadder · 排布", () => {
     expect(buildLadder({ ...input, enabled: new Set<string>() }, CONFIG).rows).toEqual([]);
   });
 
-  it("「已发生」一侧与「未发生」一侧各自独立限额，落在同一行", () => {
+  it("「已发生」一侧与「参考价位」一侧各自独立限额，落在同一行", () => {
     const upcoming = Array.from({ length: 7 }, (_, i) => item(100_010 + i, "a", 50 + i));
     const past = [item(100_020, "p", 50)];
     const layout = buildLadder({ upcoming, past, price: null, bucketUsd: 50 }, CONFIG);

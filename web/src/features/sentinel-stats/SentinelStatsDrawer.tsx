@@ -53,7 +53,7 @@ interface SourceColumnProps {
   readonly note: string;
   readonly row: StatsRow | null;
   readonly period: StatsPeriod;
-  readonly windows: readonly number[];
+  readonly block: SentinelStatsBlock;
 }
 
 /** 有顺向收益却没有基准差：这段时间没有可比的基准（旧快照，或早先导入、没带基准的回放样本）。 */
@@ -61,7 +61,7 @@ function lacksBaseline(row: StatsRow | null): boolean {
   return row?.by_window.some((w) => w.avg_ret_pct !== null && w.edge_pct === null) ?? false;
 }
 
-function SourceColumn({ label, note, row, period, windows }: SourceColumnProps) {
+function SourceColumn({ label, note, row, period, block }: SourceColumnProps) {
   const headingId = useId();
   return (
     <section className="shealth__col" aria-labelledby={headingId}>
@@ -80,7 +80,11 @@ function SourceColumn({ label, note, row, period, windows }: SourceColumnProps) 
           {period === "30d" ? PERIOD_LABEL["30d"] : ""}没有{label}样本
         </p>
       ) : (
-        <StatsTable label={`${label} · ${PERIOD_LABEL[period]}`} windows={windows} lines={statsTable(row, windows)} />
+        <StatsTable
+          label={`${label} · ${PERIOD_LABEL[period]}`}
+          windows={block.windows_h}
+          lines={statsTable(row, block.windows_h, block.baseline)}
+        />
       )}
     </section>
   );
@@ -99,8 +103,8 @@ function Method({ directional, windows, ruleVersion }: MethodProps) {
     directional
       ? "「顺向」指价格朝事件提示的方向走；顺向占比下面的小字是 95% 区间，按互不重叠的次数计算，次数越少区间越宽。相对同期基准 = 平均顺向收益减去同一时期不看任何信号的平均收益（按方向折算）；线上与回放各减自己那段历史的。"
       : "这类事件没有方向，不统计顺向占比与顺向收益，只看幅度。",
-    "从触发后第一根完整的 15 分钟 K 线算起，窗口走完才计入，数据不全的不计入；",
-    `已回填不满 ${SAMPLE_GATES.minN} 次只显示次数，不满 ${SAMPLE_GATES.okN} 次记「低置信」。`,
+    "收益从触发时的价格算到窗口末的收盘价；最大有利、最大不利从触发后第一根完整的 15 分钟 K 线看起；窗口走完才计入，数据不全的不计入；",
+    `已回填不满 ${SAMPLE_GATES.minN} 次只显示次数，不满 ${SAMPLE_GATES.okN} 次记「低置信」；基准不满 ${SAMPLE_GATES.minN} 个时点只显示个数，「相对同期基准」也不给。`,
     "「扎堆占比」是与上一次触发间隔小于窗口的比例，越高说明样本越不独立。",
     `口径为自定基线（${ruleVersion}）。`,
   ].join("");
@@ -170,7 +174,7 @@ export function SentinelStatsDrawer({ event, view, nowMs, onClose }: SentinelSta
               note={note}
               row={stats[id][period]}
               period={period}
-              windows={block.windows_h}
+              block={block}
             />
           ))}
         </div>

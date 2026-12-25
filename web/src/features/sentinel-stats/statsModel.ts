@@ -173,8 +173,19 @@ function lines<T extends { readonly window_h: number }>(
   }));
 }
 
-/** 一栏里的完整表：样本数在最前、分级在最后，中间是统计。 */
-export function statsTable(row: StatsRow, windows: readonly number[]): readonly StatsLine[] {
+/** 基准时点太少的窗口，减出来的差值同样不可信：只清掉差值，别的统计不受影响。块里没有对应基准行的照旧。 */
+function dropThinEdge(row: StatsRow, baseline: readonly BaselineRow[]): readonly WindowStats[] {
+  const same = baseline.filter((item) => item.source === row.source && item.period === row.period);
+  const thin = new Set(same.filter((item) => item.n < SAMPLE_GATES.minN).map((item) => item.window_h));
+  return row.by_window.map((w) => (thin.has(w.window_h) ? { ...w, edge_pct: null } : w));
+}
+
+/** 一栏里的完整表：样本数在最前、分级在最后，中间是统计。`baseline` 传整个块的基准，这里自己挑同期的。 */
+export function statsTable(
+  row: StatsRow,
+  windows: readonly number[],
+  baseline: readonly BaselineRow[],
+): readonly StatsLine[] {
   const specs: readonly (readonly [string, Render<WindowStats>])[] = [
     ["已回填", (w) => plain(fmtInt(w.filled))],
     ["互不重叠", (w) => plain(fmtInt(w.n_eff))],
@@ -182,14 +193,19 @@ export function statsTable(row: StatsRow, windows: readonly number[]): readonly 
     ["扎堆占比", (w) => plain(fmtShare(w.cluster_share_pct))],
     ["样本分级", (w) => plain(TAG_TEXT[w.sample_tag])],
   ];
-  return lines(specs, row.by_window, windows);
+  return lines(specs, dropThinEdge(row, baseline), windows);
+}
+
+/** 基准同样要攒够个数才给数字，否则一两个时点就能写出「上涨占比 100%」。 */
+function baselineCell(render: Render<BaselineRow>): Render<BaselineRow> {
+  return (row) => (row.n < SAMPLE_GATES.minN ? NONE : render(row));
 }
 
 const BASELINE: readonly (readonly [string, Render<BaselineRow>])[] = [
   ["时点数", (b) => plain(fmtInt(b.n))],
-  ["上涨占比", (b) => plain(fmtShare(b.up_share_pct))],
-  ["平均收益", (b) => signed(b.avg_ret_pct)],
-  ["平均涨跌幅", (b) => plain(fmtPct(b.avg_abs_ret_pct, { signed: false }))],
+  ["上涨占比", baselineCell((b) => plain(fmtShare(b.up_share_pct)))],
+  ["平均收益", baselineCell((b) => signed(b.avg_ret_pct))],
+  ["平均涨跌幅", baselineCell((b) => plain(fmtPct(b.avg_abs_ret_pct, { signed: false })))],
 ];
 
 function baselineOf(block: SentinelStatsBlock, period: StatsPeriod, source: StatsSource): readonly BaselineRow[] {

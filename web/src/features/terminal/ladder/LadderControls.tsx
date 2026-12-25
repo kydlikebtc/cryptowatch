@@ -1,7 +1,7 @@
 import type { LadderSide } from "../../../contract/index.ts";
 import type { CategoryStyle } from "./categories.ts";
 
-const SIDE_LABEL: Readonly<Record<LadderSide, string>> = { upcoming: "未发生", past: "已发生" };
+const SIDE_LABEL: Readonly<Record<LadderSide, string>> = { upcoming: "参考价位", past: "已发生" };
 const SIDE_ORDER: readonly LadderSide[] = ["upcoming", "past"];
 
 export interface CategoryBarProps {
@@ -17,7 +17,7 @@ function buttonClass({ color, estimate, stale }: CategoryStyle): string {
 
 /**
  * 类别开关：点一下隐藏 / 显示该类别的全部条目。
- * 按「未发生 / 已发生」两侧分组；色标、虚线（推算类）与压暗（数据过期）和条目上的一致。
+ * 按「参考价位 / 已发生」两侧分组；色标、虚线（推算类）与压暗（数据过期）和条目上的一致。
  */
 export function CategoryBar({ categories, counts, off, onToggle }: CategoryBarProps) {
   const sides = SIDE_ORDER.filter((side) => categories.some((category) => category.side === side));

@@ -68,3 +68,23 @@ describe("现货卡 · Coinbase 买卖量", () => {
     expect(screen.queryByText(/不可回补/)).not.toBeInTheDocument();
   });
 });
+
+describe("现货卡 · 说明与算法一致", () => {
+  it("挂单墙是买卖两侧各前三；「持续」的门槛是上一轮不少于本轮的一成", async () => {
+    await renderCard(withRow("binance", { walls: [WALL], wall_covered_pct: 2.56 }));
+    const note = screen.getByText(/单位 BTC。净买入/);
+    expect(note).toHaveTextContent("买卖两侧各取前三");
+    expect(note).toHaveTextContent("上一轮订单簿同一价位的挂单不少于本轮的一成");
+    expect(within(venue("币安")).getByText("持续")).toHaveAttribute("title", "上一轮同一价位的挂单不少于本轮的一成");
+  });
+
+  it("基线是平均每小时净量乘 24，不是几个完整窗口的平均", async () => {
+    await renderCard(envelope);
+    for (const days of [7, 30]) {
+      expect(stat(venue("币安"), `${days} 日基线`)).toHaveAttribute(
+        "title",
+        `近 ${days} 天里数据完整的小时，平均每小时净量 × 24`,
+      );
+    }
+  });
+});

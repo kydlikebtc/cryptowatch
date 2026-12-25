@@ -68,6 +68,22 @@ test("窄屏（375px）下点开已发生一侧的条目：明细占满整行，
   await logout(page);
 });
 
+test("窄屏（375px）：梯度图两侧的列标题都放得下，不折行", async ({ page }) => {
+  await page.setViewportSize(NARROW_VIEWPORT);
+  await replayMarket(env, { prices: 1 });
+  await openTerminal(page);
+  const ladder = card(page, "价格梯度图");
+  const heads = ladder.locator(".ladder__cols > span");
+  await expect(heads).toHaveText(["已发生", /^价位/, "参考价位"]);
+  await heads.first().scrollIntoViewIfNeeded();
+  const [left, right] = [await heads.first().boundingBox(), await heads.last().boundingBox()];
+  if (left === null || right === null) throw new Error("量不到梯度图列标题的位置");
+  // 折成两行时高度会翻倍；左列「已发生」只有三个字，拿它当一行的高度。
+  expect(Math.abs(left.height - right.height)).toBeLessThanOrEqual(1);
+  expect(right.x + right.width).toBeLessThanOrEqual(NARROW_VIEWPORT.width);
+  await logout(page);
+});
+
 test("推来一条发生已久的未见事件（重启补算带出来的）：列表里多一条，但不高亮", async ({ page }) => {
   await replayMarket(env, { keepTimes: true });
   await openTerminal(page);

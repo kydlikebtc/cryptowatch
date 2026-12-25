@@ -38,7 +38,7 @@ const LADDER = fixture("ladder") as LadderFixture;
 const RANGE = fixture("range") as RangeFixture;
 const PIVOTS = fixture("pivots") as PivotsFixture;
 const SENTINELS = fixture("sentinels") as SentinelsFixture;
-/** 梯度图的全部条目：未发生一侧 + 已发生一侧。 */
+/** 梯度图的全部条目：参考价位一侧 + 已发生一侧。 */
 const LADDER_ITEMS = [...LADDER.payload.upcoming, ...LADDER.payload.past];
 const PIVOT_GROUPS = ["小级别拐点", "中级别拐点", "大级别拐点"] as const;
 /** 60 秒节奏的块：延迟阈值 1.5× = 90s，过期阈值 3× = 180s；取两个阈值之间与之上的年龄。 */
@@ -249,7 +249,7 @@ test("梯度图已发生一侧有条目：都落在已发生一列，读屏描�
     .map((text) => Number(text.replace("+", "")))
     .reduce((sum, hidden) => sum + hidden, 0);
   expect(drawn + folded).toBe(LADDER.payload.past.length);
-  // 已发生的条目带着发生时刻：读屏描述以「刚刚 / N 分钟前 / N 小时前 / N 天前」结尾；未发生的没有。
+  // 已发生的条目带着发生时刻：读屏描述以「刚刚 / N 分钟前 / N 小时前 / N 天前」结尾；参考价位的没有。
   for (const chip of await pastChips.all()) {
     await expect(chip).toHaveAttribute("aria-label", /(刚刚|前)$/);
   }

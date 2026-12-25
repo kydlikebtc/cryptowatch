@@ -83,7 +83,7 @@ function BasisBody({ basis }: { readonly basis: BasisInfo }) {
       </div>
       <BasisSpark basis={basis} />
       <dl className="stats">
-        <Cell label="30 日 z 值" title="(当前 − 30 日均值) ÷ 30 日标准差；历史不足 30 日时为空">
+        <Cell label="30 日 z 值" title="(当前 − 30 日均值) ÷ 30 日标准差；近 30 日的历史不到九成时为空">
           {orAccumulating(basis.z30, (v) => fmtSigned(v, 2))}
         </Cell>
         <Cell label="30 日均值 / 标准差">
@@ -92,7 +92,7 @@ function BasisBody({ basis }: { readonly basis: BasisInfo }) {
         <Cell label="Δ1h / Δ4h / Δ24h" title="较 1 / 4 / 24 小时前的变化，百分点">
           {delta(basis.d1)} / {delta(basis.d4)} / {delta(basis.d24)}
         </Cell>
-        <Cell label="24h 区间">
+        <Cell label="24h 区间" title="每 5 分钟取一点的最低与最高，不是逐分钟极值">
           {pct(basis.min24_pct)} ~ {pct(basis.max24_pct)}
         </Cell>
       </dl>
@@ -114,7 +114,7 @@ export function BasisCard() {
       card="basis"
       title="永续基差"
       note={(block) =>
-        `基差 = 永续标记价 ÷ 现货价 − 1；当前值与 30 日均值 / z 值、折线的历史同为标记价口径（标记价 1 分钟 K 线收盘）。告警为自定基线：基差绝对值与 30 日 z 值同时越过阈值才触发，分告警 / 强告警两级，阈值见规则 ${block.rule_version}；${alertNote(block)}。折线中的虚线是 30 日均值。`
+        `基差 = 永续标记价 ÷ 现货价 − 1；当前值与 30 日均值 / z 值、折线的历史同为标记价口径（标记价 1 分钟 K 线收盘，历史每 5 分钟取一点）。告警为自定基线：基差绝对值与 30 日 z 值同时越过阈值才触发，分告警 / 强告警两级，阈值见规则 ${block.rule_version}；${alertNote(block)}。折线中的虚线是 30 日均值。`
       }
     >
       {(block) => <BasisBody basis={block.basis} />}

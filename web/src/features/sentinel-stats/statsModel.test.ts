@@ -119,9 +119,9 @@ describe("默认周期", () => {
 });
 
 describe("按窗口的表", () => {
-  const labels = (row: StatsRow) => statsTable(row, block.windows_h).map((line) => line.label);
+  const labels = (row: StatsRow) => statsTable(row, block.windows_h, block.baseline).map((line) => line.label);
   const cells = (row: StatsRow, label: string) =>
-    statsTable(row, block.windows_h).find((line) => line.label === label)?.cells ?? [];
+    statsTable(row, block.windows_h, block.baseline).find((line) => line.label === label)?.cells ?? [];
 
   it("有方向：胜率带区间，收益带正负号，每个窗口一格", () => {
     const row = found(SPIKE).live["30d"]!;
@@ -133,6 +133,28 @@ describe("按窗口的表", () => {
     expect(cells(row, "样本分级").map((c) => c.text)).toEqual(["低置信", "低置信", "低置信", "低置信"]);
   });
 
+  it.each([
+    [0, "—"],
+    [29, "—"],
+    [30, "+0.57%"],
+  ] as const)("同期基准只有 %i 个时点：相对同期基准写 %s，别的统计照给", (n, edge) => {
+    const row = found(SPIKE).live["30d"]!;
+    const baseline = block.baseline.map((item) => ({ ...item, n }));
+    const lines = statsTable(row, block.windows_h, baseline);
+    const cell = (label: string) => lines.find((line) => line.label === label)?.cells[2]?.text;
+    expect(cell("相对同期基准")).toBe(edge);
+    expect(cell("平均顺向收益")).toBe("+0.29%");
+  });
+
+  it("旧快照没有这个来源的基准行：服务端给了差值就照写", () => {
+    const row = found(SPIKE).live["30d"]!;
+    const live = block.baseline.filter((item) => item.source === "live");
+    // 回放的基准只有 1 个时点，不能拿来判断线上这一行。
+    const others = live.map((item) => ({ ...item, source: "replay" as const, n: 1 }));
+    const edge = statsTable(row, block.windows_h, others).find((line) => line.label === "相对同期基准");
+    expect(edge?.cells[2]?.text).toBe("+0.57%");
+  });
+
   it("无方向：没有胜率、顺向收益、基准差这几行", () => {
     const shown = labels(found(PHASE).live["30d"]!);
     expect(shown).toContain("平均涨跌幅");
@@ -142,7 +164,7 @@ describe("按窗口的表", () => {
 
   it("样本不足的窗口：统计全是占位符，绝不显示 0；样本数照实写", () => {
     const row = found(BREAKOUT).live["30d"]!;
-    for (const line of statsTable(row, block.windows_h)) {
+    for (const line of statsTable(row, block.windows_h, block.baseline)) {
       const texts = line.cells.map((cell) => cell.text);
       if (line.label === "已回填") expect(texts).toEqual(["12", "12", "11", "8"]);
       else if (line.label === "样本分级") expect(new Set(texts)).toEqual(new Set(["样本不足"]));
@@ -167,6 +189,18 @@ describe("基准表", () => {
     const none = { source: "live", period: "30d", n: 0, ...blank } as const;
     const empty = { ...block, baseline: block.windows_h.map((window_h) => ({ ...none, window_h })) };
     expect(baselineTable(empty, "30d", "live").map((line) => line.cells[0]!.text)).toEqual(["0", "—", "—", "—"]);
+  });
+
+  it.each([
+    [1, ["1", "—", "—", "—"]],
+    [29, ["29", "—", "—", "—"]],
+    [30, ["30", "100%", "+0.86%", "0.86%"]],
+  ] as const)("时点数 %i：不满 30 个只给个数，不给百分比", (n, expected) => {
+    const thin = { source: "live", period: "30d", n, up_share_pct: 100, avg_ret_pct: 0.86, avg_abs_ret_pct: 0.86 } as const;
+    const few = { ...block, baseline: block.windows_h.map((window_h) => ({ ...thin, window_h })) };
+    const [first] = few.windows_h.map((_, i) => baselineTable(few, "30d", "live").map((line) => line.cells[i]!));
+    expect(first!.map((cell) => cell.text)).toEqual(expected);
+    if (n < 30) expect(first![2]!.tone).not.toBe("up");
   });
 
   it("线上与回放各取各的，不混在一起", () => {

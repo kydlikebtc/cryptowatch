@@ -81,7 +81,7 @@ function WallList({ walls, coveredPct }: { readonly walls: readonly Wall[]; read
               </span>
               <span
                 className={`wall__tag wall__tag--${wall.persistence}`}
-                title={wall.persistence === "stable" ? "上一轮同价位已存在" : "本轮新出现"}
+                title={wall.persistence === "stable" ? "上一轮同一价位的挂单不少于本轮的一成" : "本轮新出现"}
               >
                 {wall.persistence === "stable" ? "持续" : "新"}
               </span>
@@ -104,10 +104,10 @@ function SpotVenue({ row }: { readonly row: SpotRow }) {
         <Stat label="主动买 / 卖">
           <Flow value={row.buy_24h_btc} signed={false} /> / <Flow value={row.sell_24h_btc} signed={false} />
         </Stat>
-        <Stat label="7 日基线" title="过去 7 个完整 24h 窗口的日均净量">
+        <Stat label="7 日基线" title="近 7 天里数据完整的小时，平均每小时净量 × 24">
           <Flow value={row.base_7d_btc} />
         </Stat>
-        <Stat label="30 日基线" title="过去 30 个完整 24h 窗口的日均净量">
+        <Stat label="30 日基线" title="近 30 天里数据完整的小时，平均每小时净量 × 24">
           <Flow value={row.base_30d_btc} />
         </Stat>
         <Stat label="速率 1h / 4h / 24h" title="主动净买入速率，BTC / 小时">
@@ -133,7 +133,7 @@ export function SpotCard() {
       card="spot"
       title="现货主动净买卖"
       note={(block) =>
-        `单位 BTC。净买入 = 主动买 − 主动卖；「同一时段」里净买入不到成交量的 ${EVEN_PCT}% 算买卖差不多（自定基线）。集中区 = 等宽价格桶内主动净量绝对值前三；挂单墙 = 现价附近按固定价位聚合的挂单量前三（桶宽与范围为自定基线，规则 ${block.rule_version}）；买墙标在桶的下沿、卖墙标在桶的上沿；「持续」= 上一轮订单簿同一价位已有相当规模的挂单，否则记「新」；订单簿过期时不显示挂单墙。Coinbase 溢价要求两所现货价时间对齐，否则留空。Coinbase 的买卖量来自实时成交流，断线缺的分钟会用公开逐笔成交补回，补齐之前显示「积累中」。`
+        `单位 BTC。净买入 = 主动买 − 主动卖；「同一时段」里净买入不到成交量的 ${EVEN_PCT}% 算买卖差不多（自定基线）。集中区 = 等宽价格桶内主动净量绝对值前三；挂单墙 = 现价附近按固定价位聚合的挂单量，买卖两侧各取前三（桶宽与范围为自定基线，规则 ${block.rule_version}）；买墙标在桶的下沿、卖墙标在桶的上沿；「持续」= 上一轮订单簿同一价位的挂单不少于本轮的一成，否则记「新」；订单簿过期时不显示挂单墙。Coinbase 溢价要求两所现货价时间对齐，否则留空。Coinbase 的买卖量来自实时成交流，断线缺的分钟会用公开逐笔成交补回，补齐之前显示「积累中」。`
       }
     >
       {(block) => (

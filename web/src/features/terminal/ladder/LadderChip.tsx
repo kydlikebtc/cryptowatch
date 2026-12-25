@@ -15,8 +15,8 @@ const SIDE_TEXT: Readonly<Record<LadderItem["side"], string>> = {
   resistance: "阻力",
   neutral: "中性",
 };
-/** 已确认拐点的类别 id（与服务端结构规则里的类别一致）：它的时刻是确认时刻，不是极值出现的时刻。 */
-const PIVOT_CAT = "pivot";
+/** 时刻不是「发生时刻」的类别（id 与服务端规则里的一致）：拐点是确认那一刻，大户强平是轮询发现那一刻。 */
+const TIME_LABEL: Readonly<Record<string, string>> = { pivot: "确认时间", hl_liq_past: "发现时间" };
 
 const STRENGTH_TEXT: Readonly<Record<LadderItem["strength"], string>> = { high: "强", med: "中" };
 
@@ -127,7 +127,7 @@ function DetailTip({ item, catName, nowMs }: Omit<LadderDetailProps, "pinned">) 
           {SIDE_TEXT[item.side]} · 强度{STRENGTH_TEXT[item.strength]} · 优先级 {item.priority}
         </DetailRow>
         {item.time_ms === null ? null : (
-          <DetailRow label={item.cat === PIVOT_CAT ? "确认时间" : "发生时间"}>
+          <DetailRow label={TIME_LABEL[item.cat] ?? "发生时间"}>
             <span className="num">{fmtDateTime(item.time_ms)}</span> · {fmtAge(nowMs - item.time_ms)}
           </DetailRow>
         )}

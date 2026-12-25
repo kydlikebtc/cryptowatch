@@ -46,7 +46,7 @@
   flex-wrap: wrap;
   gap: 0.35rem 1rem;
 }
-/* 一侧（未发生 / 已发生）的一组开关 */
+/* 一侧（参考价位 / 已发生）的一组开关 */
 .lcats__side {
   display: flex;
   flex-wrap: wrap;

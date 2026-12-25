@@ -84,6 +84,8 @@ describe("因子表的一格", () => {
   it("类别因子显示中文类别，不认识的原样显示", () => {
     expect(rawText(row({ id: "S_va_pos", raw: null, norm: null, cat: "above" }))).toBe("价值区上方");
     expect(categoryText("P_oi_px_quadrant", "close_short")).toBe("空头平仓");
+    // 不判断多半是价格与主动买卖反向，不是变化太小。
+    expect(categoryText("P_oi_px_quadrant", "unknown")).toBe("价格与主动买卖不同向，不判断");
     expect(categoryText("S_wave_phase", "none")).toBe("无阶段");
     expect(categoryText("S_breakout_state", "up.hot.golden.active")).toBe("向上破位 · 明显放量 · 黄金窗口内");
     expect(categoryText("S_breakout_state", "down.na.normal.failed")).toBe("向下破位 · 量能未知 · 已失败");
@@ -103,6 +105,14 @@ describe("因子表的一格", () => {
     ["disabled", "未启用"],
   ] as const)("缺标准化值时写原因 %s → %s，不写 0", (reason, text) => {
     expect(normText(row({ norm: null, reason }))).toBe(text);
+  });
+
+  it.each(["S_range_pos_4h", "S_box_age_rel"])("%s 没有读数：多半是当前没有箱体，不写成输入过期", (id) => {
+    for (const reason of ["stale_input", "no_data"] as const) {
+      expect(normText(row({ id, norm: null, reason }))).toBe("当前没有箱体，或没有新读数");
+    }
+    expect(normText(row({ id, norm: null, reason: "short_baseline" }))).toBe("积累中");
+    expect(normText(row({ id, norm: 0.5, reason: null }))).toBe("0.50");
   });
 
   it("有标准化值就显示；类别因子没有这个概念", () => {

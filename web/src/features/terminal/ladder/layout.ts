@@ -132,7 +132,7 @@ function byTimeDesc(a: LadderEntry, b: LadderEntry): number {
 }
 
 /**
- * 「已发生」一侧的一个桶：保留哪些条目与「未发生」一侧同一套规则（类别保底 + 优先级），
+ * 「已发生」一侧的一个桶：保留哪些条目与「参考价位」一侧同一套规则（类别保底 + 优先级），
  * 但显示顺序按发生时间从近到远——已经发生的事，越近的越该先看到。
  */
 export function arrangePast(entries: readonly LadderEntry[], max: number): LadderCell {

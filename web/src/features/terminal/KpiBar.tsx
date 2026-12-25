@@ -47,7 +47,7 @@ function VolKpi({ kpi }: { readonly kpi: OptionsKpi | null }) {
   return (
     <KpiCell
       label="期权波动率 DVOL"
-      title="Deribit DVOL 指数；偏度 = IV(25Δ put) − IV(25Δ call)，取最接近 7 日的交割日"
+      title="Deribit DVOL 指数；偏度 = IV(25Δ put) − IV(25Δ call)，在 7 日前后两个交割日之间按剩余时间插值，只有一侧时取那一个"
       value={fmtRatio(kpi?.dvol)}
       sub={
         <>
@@ -100,7 +100,7 @@ function PullKpi({ pull }: { readonly pull: MaxpainPull }) {
   return (
     <KpiCell
       label="痛点磁吸"
-      title="磁吸 = 距痛点的 ATR 倍数 × 临近权重 × 该交割日 OI 占比（自定基线）；负值表示向下牵引"
+      title="磁吸 = 距痛点的 ATR 倍数 × 临近权重 × 该交割日 OI 占比（自定基线），取 7 天内到期、持仓最大的交割日；负值表示向下牵引"
       value={<span className={`tone-${toneOf(pull.pull)}`}>{fmtSigned(pull.pull, 3)}</span>}
       sub={
         <>

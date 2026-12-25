@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -26,10 +29,10 @@ function rowKinds(): string[] {
 }
 
 describe("终端页 · 价格梯度图", () => {
-  it("两侧都排出来：左「已发生」、右「未发生」，步长随跨度自适应", async () => {
+  it("两侧都排出来：左「已发生」、右「参考价位」，步长随跨度自适应", async () => {
     await renderTerminal();
     const card = panel("价格梯度图");
-    // 59 条未发生 + 10 条已发生，全部落在现价 ±15% 内。
+    // 59 条参考价位 + 10 条已发生，全部落在现价 ±15% 内。
     expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("每档 $500 · 69 条 · 现价 ±15% 内");
     expect(within(card).getByTestId("ladder-price-row")).toHaveTextContent("现价97,412.50快照价");
     expect(card).toHaveTextContent("自定基线");
@@ -67,6 +70,17 @@ describe("终端页 · 价格梯度图", () => {
     );
     const tip = within(card).getByRole("tooltip");
     expect(tip).toHaveTextContent(/确认时间\d{2}-\d{2} \d{2}:\d{2} · 12 天前/);
+    expect(tip).not.toHaveTextContent("发生时间");
+  });
+
+  it("HL 大户强平的时间是发现时刻：明细里写「发现时间」，不写成「发生时间」", async () => {
+    const user = userEvent.setup();
+    await renderTerminal({ chain_ladder: blockFixture("chain_ladder") });
+    const card = panel("价格梯度图");
+    await user.click(within(card).getByRole("button", { name: /现价 ±\d+% 外|显示全部/ }));
+    await user.hover(within(card).getAllByRole("button", { name: /^HL (多头|空头)被强平，/ })[0]!);
+    const tip = within(card).getByRole("tooltip");
+    expect(tip).toHaveTextContent(/发现时间\d{2}-\d{2} \d{2}:\d{2}/);
     expect(tip).not.toHaveTextContent("发生时间");
   });
 
@@ -114,7 +128,7 @@ describe("终端页 · 价格梯度图", () => {
     const card = panel("价格梯度图");
     const toggles = within(card).getByRole("group", { name: "类别开关" });
     expect(within(toggles).getAllByRole("button")).toHaveLength(8);
-    expect(toggles).toHaveTextContent(/未发生.*动态箱体.*已发生.*背离与套单.*已确认拐点.*破位与目标/);
+    expect(toggles).toHaveTextContent(/参考价位.*动态箱体.*已发生.*背离与套单.*已确认拐点.*破位与目标/);
     const wall = within(toggles).getByRole("button", { name: /现货挂单墙/ });
     expect(wall).toHaveAttribute("aria-pressed", "true");
     expect(wall).toHaveTextContent("10");
@@ -144,7 +158,7 @@ describe("终端页 · 价格梯度图", () => {
     expect(tip).toHaveTextContent("裸 POC（月）99,850");
     expect(tip).toHaveTextContent("周期月线");
     expect(tip).toHaveTextContent("阻力 · 强度强 · 优先级 84");
-    // 未发生的条目没有发生时间与方向。
+    // 参考价位的条目没有发生时间与方向。
     expect(tip).not.toHaveTextContent("发生时间");
     await user.unhover(chip);
     expect(within(card).queryByRole("tooltip")).not.toBeInTheDocument();
@@ -196,7 +210,7 @@ describe("终端页 · 价格梯度图 · 视野截断", () => {
     await renderTerminal({ ladder: withPayload({ view_pct: 3 }) });
     const card = panel("价格梯度图");
     const meta = within(card).getByTestId("ladder-meta");
-    // 现价 97,412.5 的 ±3% 是 94,490.1 – 100,334.9：未发生 42 条 + 已发生 7 条在内，其余 20 条在外。
+    // 现价 97,412.5 的 ±3% 是 94,490.1 – 100,334.9：参考价位 42 条 + 已发生 7 条在内，其余 20 条在外。
     expect(meta).toHaveTextContent("每档 $250 · 49 条");
     expect(meta).toHaveTextContent("现价 ±3% 外另有 20 条");
     expect(within(card).queryByText("大级别低点")).not.toBeInTheDocument();
@@ -244,6 +258,58 @@ describe("终端页 · 价格梯度图 · 旧版 payload", () => {
     expect(within(card).getByTestId("ladder-meta")).toHaveTextContent(`${legacy.payload.upcoming.length} 条`);
     expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("现价 ±15% 内");
     expect(card).not.toHaveTextContent("已发生");
-    expect(within(card).getByRole("group", { name: "类别开关" })).not.toHaveTextContent("未发生");
+    expect(within(card).getByRole("group", { name: "类别开关" })).not.toHaveTextContent("参考价位");
+  });
+});
+
+/** 说明里写了几天、几个的，和规则文件对一遍：规则改了而文字没改，这里会红。 */
+function rules(relative: string): unknown {
+  return JSON.parse(readFileSync(resolve(process.cwd(), "../services", relative), "utf8")) as unknown;
+}
+
+describe("终端页 · 价格梯度图 · 口径文字", () => {
+  it("右列叫「参考价位」：扫过的、收回过的价位仍会列，不说「未发生」「尚未触及」", async () => {
+    await renderTerminal();
+    const card = panel("价格梯度图");
+    expect(card.querySelector(".ladder__cols")).toHaveTextContent(/^已发生价位 · 距现价参考价位$/);
+    expect(card).not.toHaveTextContent(/未发生|尚未触及/);
+    expect(card).toHaveTextContent("右列是当前仍在参考的价位，其中只有裸 POC 与未命中的目标位是此后没再碰过的");
+  });
+
+  it("左列各类留多久写全，数字与规则文件一致", async () => {
+    interface StructureRules {
+      readonly pivots: { readonly show: number };
+      readonly divergence: { readonly keep_h: number };
+      readonly traps: { readonly track_h: number };
+      readonly ladder: { readonly past_max_age_h: number };
+    }
+    const market = rules("market/src/market/rules/structure_v1.json") as StructureRules;
+    const chain = rules("chain/src/chain/rules/chain_ladder_v1.json") as { readonly past_window_h: number };
+    const hl = rules("chain/src/chain/rules/hl_calc_v1.json") as {
+      readonly events: { readonly max_smart: number; readonly max_liq: number };
+    };
+    const liqEst = rules("chain/src/chain/rules/liq_est_v1.json") as { readonly swept: { readonly max_items: number } };
+    await renderTerminal({ chain_ladder: blockFixture("chain_ladder") });
+    const card = panel("价格梯度图");
+    for (const text of [
+      `破位与目标位留 ${market.ladder.past_max_age_h / 24} 天`,
+      `拐点每级只列最近 ${market.pivots.show} 个`,
+      `背离出结论后留 ${market.divergence.keep_h} 小时`,
+      `套单进场满 ${market.traps.track_h} 小时后不再列`,
+      `左列最多列近 ${chain.past_window_h} 小时`,
+      // 条数先满的话覆盖不到 72 小时：聪明钱动向常常只有几小时。
+      `聪明钱动向只有最近 ${hl.events.max_smart} 条`,
+      `大户强平 ${hl.events.max_liq} 条`,
+      `已扫的估算带 ${liqEst.swept.max_items} 条`,
+    ]) {
+      expect(card).toHaveTextContent(text);
+    }
+  });
+
+  it("时间说明：拐点是确认时刻，HL 强平是发现时刻，其余才是发生时刻", async () => {
+    await renderTerminal();
+    expect(panel("价格梯度图")).toHaveTextContent(
+      "已确认拐点的时间是确认时刻（极值本身更早），HL 大户强平是发现时刻（实际略早），其余为发生时刻",
+    );
   });
 });

@@ -9,6 +9,7 @@ import {
   pointsText,
   pointsTone,
   rawText,
+  scopeText,
   shareText,
 } from "./scoreModel.ts";
 
@@ -34,12 +35,14 @@ function Row({ row, tested }: { readonly row: FactorRow; readonly tested: boolea
   const evidence = factorEvidence(row, tested);
   const seen = row.as_of_ms === null ? "没有可用的输入" : `最新输入 ${fmtDateTime(row.as_of_ms)}`;
   const covered = row.coverage === null ? "" : ` · 窗口覆盖 ${shareText(row.coverage)}`;
+  const scope = scopeText(row.id);
   const missing = row.reason === null ? "" : " tone-na";
   return (
     <tr className="tbl__row">
       <th scope="row" className="tbl__td tbl__td--left tbl__sticky" title={`${row.id} · ${seen}${covered}`}>
         {row.label}
         <span className="scorecard__family">{FAMILY_TEXT[row.family]}</span>
+        {scope === null ? null : <span className="scorecard__sub">{scope}</span>}
         {row.parity === "proxy" ? (
           <span className="ptag scorecard__proxy" title="长历史用的是近似口径，与线上不完全相同">
             历史口径不同

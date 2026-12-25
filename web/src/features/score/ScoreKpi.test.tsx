@@ -54,6 +54,19 @@ describe("评分卡", () => {
     expect(card).toHaveTextContent("+41 偏多");
   });
 
+  it("近 30 日区间带上格数：只有几格时一眼看得出来；悬停的百分位同样写明", async () => {
+    const first = await renderKpi();
+    expect(first.card).toHaveTextContent(`· ${block.history.length} 格`);
+    first.unmount();
+    for (const n of [1, 8]) {
+      const { card, unmount } = await renderKpi(withPayload({ history: block.history.slice(-n) }));
+      const range = within(card).getByText(/近 30 日/);
+      expect(range).toHaveTextContent(new RegExp(`近 30 日 .+ 至 .+ · ${n} 格$`));
+      expect(range).toHaveAttribute("title", expect.stringContaining(`${n} 个正式分数的第 10–90 百分位`));
+      unmount();
+    }
+  });
+
   it("没有分数时显示「数据不足」与覆盖率，不出现 0 分", async () => {
     const { card } = await renderKpi(withLive(NO_SCORE, { range_30d: null, history: [], preview: null }));
     expect(card.querySelector(".kpi__value")).toHaveTextContent(/^数据不足$/);
@@ -168,6 +181,20 @@ describe("口径与局限抽屉", () => {
     expect(within(scored).getByRole("row", { name: /^稳定币市值/ })).toHaveTextContent("许可未确认，不计");
     const missing = block.factors.filter((row) => row.reason === "not_connected").length;
     expect(within(dialog).getAllByText("数据源未接入")).toHaveLength(missing);
+  });
+
+  it("持仓类因子写明只算 Bybit，比值写明分子分母各是哪家；别的因子不加", async () => {
+    const { dialog } = await openDrawer();
+    const scopes: Readonly<Record<string, string>> = {
+      P_oi_chg_4h: "持仓只算 Bybit",
+      P_oi_chg_24h: "持仓只算 Bybit",
+      P_oi_px_quadrant: "持仓只算 Bybit",
+      P_oi_to_vol: "Bybit 持仓 ÷ 币安成交额",
+    };
+    for (const [id, text] of Object.entries(scopes)) {
+      expect(dialog.querySelector(`th[title^="${id} "]`), id).toHaveTextContent(text);
+    }
+    expect(within(dialog).getAllByText(/只算 Bybit|Bybit 持仓/)).toHaveLength(Object.keys(scopes).length);
   });
 
   it("因子表多一列长历史检验：方向相反与不显著都有文字，表上方有图例", async () => {

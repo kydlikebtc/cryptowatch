@@ -33,10 +33,15 @@ describe("全所 OI 卡 · 24h 归因", () => {
     expect(coinm).toHaveTextContent("开空为主");
   });
 
-  it("币本位归因为空是历史还不够，不是没有成交流", async () => {
+  it("币本位归因为空是可归因的小时不够，不是没有成交流", async () => {
     await renderCard(withRow("binance_coinm", { flow_24h: null, verdict: null }));
     expect(row("binance_coinm")).toHaveTextContent("积累中");
     expect(row("binance_coinm")).not.toHaveTextContent("无成交流");
+    const flow = row("binance_coinm").querySelector<HTMLElement>(".oi__flow")!;
+    expect(within(flow).getByText("积累中")).toHaveAttribute(
+      "title",
+      "近 24 个整点小时里，持仓与买卖量都有数的不到 20 个，先不归因",
+    );
   });
 
   it("Hyperliquid 没有成交流", async () => {
@@ -48,6 +53,8 @@ describe("全所 OI 卡 · 24h 归因", () => {
     await renderCard(envelope);
     const note = screen.getByText(/持仓量统一为单边口径/);
     expect(note).toHaveTextContent("Hyperliquid 暂无成交流");
+    expect(note).toHaveTextContent("归因只到上一个整点");
+    expect(note).toHaveTextContent("价格没动、或 CVD 与价格反向的小时记为不明");
     expect(note).toHaveTextContent("OKX 某小时的逐分钟买卖量不全时，改用交易所公布的小时值");
     expect(note).toHaveTextContent("币本位按张数的变化算");
     expect(note).not.toHaveTextContent("币本位与 Hyperliquid 暂无成交流");

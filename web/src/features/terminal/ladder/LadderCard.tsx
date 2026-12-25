@@ -168,7 +168,7 @@ function LadderBody({ merged, staleSide }: LadderBodyProps) {
           <span>
             价位<span className="ladder__colsub"> · 距现价</span>
           </span>
-          <span>未发生结构</span>
+          <span>参考价位</span>
         </div>
         {layout.rows.length === 0 ? (
           <p className="ladder__empty tone-na">{emptyText(block, layout)}</p>
@@ -180,10 +180,11 @@ function LadderBody({ merged, staleSide }: LadderBodyProps) {
   );
 }
 
+/** 左列各类留多久，数字来自服务端的规则文件（测试里逐个对过，规则改了这里也要改）。 */
 const MARKET_NOTE =
-  "行情侧：左列是已经发生的结构（拐点、破位、背离与套单），右列是尚未触及的价位，优先级为月 > 周 > 日，POC > VAH / VAL，期权按该交割日 OI 占比。";
+  "行情侧：左列是已经发生的结构（拐点、破位、背离与套单）：破位与目标位留 30 天；拐点每级只列最近 5 个，同样不早于 30 天；背离出结论后留 72 小时，已失效的不列；套单进场满 72 小时后不再列。右列是当前仍在参考的价位，其中只有裸 POC 与未命中的目标位是此后没再碰过的；优先级为月 > 周 > 日，POC > VAH / VAL，期权按该交割日 OI 占比。";
 const CHAIN_NOTE =
-  "链上侧：HL 清算密集位、成本带与大户强平是已跟踪地址的实测；虚线框的条目（清算估算带、CEX 估算批次）是用公开数据推算的，不是交易所的实际持仓或强平价；聪明钱动向为实验规则。";
+  "链上侧：左列最多列近 72 小时，条数满了就只留最近的（聪明钱动向只有最近 40 条，活跃时只覆盖一两个小时；大户强平 20 条；已扫的估算带 60 条）；HL 清算密集位、成本带与大户强平是已跟踪地址的实测；虚线框的条目（清算估算带、CEX 估算批次）是用公开数据推算的，不是交易所的实际持仓或强平价；聪明钱动向为实验规则。";
 
 /** 卡片底部的口径：只说在场的那几侧。 */
 function noteText({ block, sideOf, ruleVersions }: MergedLadder): string {
@@ -194,7 +195,7 @@ function noteText({ block, sideOf, ruleVersions }: MergedLadder): string {
     sides.has("market") ? MARKET_NOTE : "",
     sides.has("chain") ? CHAIN_NOTE : "",
     sides.size > 1 ? "现价、桶宽与视野以行情侧为准。" : "",
-    `条目优先级为自定基线${versions}。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐；左列同一档里按发生时间从近到远排。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），其余为发生时刻。`,
+    `条目优先级为自定基线${versions}。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐；左列同一档里按发生时间从近到远排。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），HL 大户强平是发现时刻（实际略早），其余为发生时刻。`,
   ].join("");
 }
 
