@@ -31,6 +31,7 @@ from market.runtime.trade_fill_plan import (
     blocked_windows,
     check_flows,
     plan_window,
+    spans,
 )
 from market.runtime.trade_tape import Tape, TapeError, TapeReader
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS
@@ -109,16 +110,32 @@ class TradeFiller:
         self._skipped: tuple[tuple[Window, int], ...] = ()
         self._failures = 0
         self._cooldown_s = 0.0
-        self._rejection: str | None = None
+        self._mismatched: frozenset[int] = frozenset()  # 与实时桶对不上、还没弄清的分钟，要报
+        self._isolated: frozenset[int] = frozenset()  # 已知只是自身有问题的分钟，再对不上也不报
         self._outage: str | None = None
         self._last_ok_ms: int | None = None
 
     def health(self) -> tuple[SourceHealth, ...]:
-        """最近一批被拒收、或连续失败时给一条「不可用」；正常为空。"""
-        problem = self._outage or self._rejection
+        """请求连续失败、或补回的成交与实时桶对不上时给一条「不可用」；正常为空。
+
+        只是与交易所 1m K 线总量对不上的不算：成交取全了，数据源是通的，到点重试多半还是同样的数。
+        那一段不写入，留 `trade_fill_rejected` 日志与批次记录。
+
+        `last_ok_ms` 是最近一次没有问题的时刻（见 `_went_through`），告警按它离现在多久判断中断。
+        """
+        problem = self._problem()
         if problem is None:
             return ()
         return (SourceHealth(_HEALTH_SOURCE, ok=False, last_ok_ms=self._last_ok_ms, error=problem),)
+
+    def _problem(self) -> str | None:
+        if self._outage is not None or not self._mismatched:
+            return self._outage
+        return (
+            "补回的成交与实时成交流对不上，取数或解析可能有错："
+            f"{len(spans(self._mismatched))} 段共 {len(self._mismatched)} 分钟暂不写入，"
+            f"每 {self.policy.retry_h:g} 小时重试"
+        )
 
     def wait_s(self, result: StepResult) -> float:
         """这一步之后隔多久做下一步。请求节奏由采集器的限速器管，做成了就紧接着做下一批。"""
@@ -138,19 +155,48 @@ class TradeFiller:
 
     async def step(self) -> StepResult:
         """找一批缺口并补上。不抛异常（任务被取消除外）。"""
+        was_ok = self._problem() is None
         try:
             plan = await asyncio.to_thread(self._plan)
             result = StepResult.IDLE if plan is None else await self._fill(plan)
         except Exception as exc:  # 回补出任何问题都不许影响行情主流程
-            return self._failed(exc)
-        self._failures, self._cooldown_s, self._outage = 0, 0.0, None
+            result = self._failed(exc)
+        else:
+            self._went_through(result)
+        self._log_health(result, was_ok)
         return result
+
+    def _went_through(self, result: StepResult) -> None:
+        """一步走通了：失败次数归零；没有未了结的问题时，把「最近一次正常」推到现在。
+
+        没有缺口可补也算正常：没有要取的就谈不上中断，不推的话，闲了几小时之后头一次连续失败会被
+        当成断了几小时。只与 K 线总量对不上的同样算，成交是取全了的；成交没取全的（SKIPPED）不算。
+        """
+        self._failures, self._cooldown_s, self._outage = 0, 0.0, None
+        if not self._mismatched and result is not StepResult.SKIPPED:
+            self._last_ok_ms = self._clock.now_ms()
+
+    def _log_health(self, result: StepResult, was_ok: bool) -> None:
+        """健康在好坏之间变了才记一条，写明是哪一步变的、还有哪几段没弄清。"""
+        problem = self._problem()
+        if (problem is None) == was_ok:
+            return
+        log = _log.info if problem is None else _log.warning
+        log(
+            "trade_fill_health_changed", venue=self._venue, ok=problem is None, step=result.name,
+            problem=problem, last_ok_ms=self._last_ok_ms,
+            live_mismatches=[(item.start_ms, item.end_ms) for item in spans(self._mismatched)],
+            isolated=[(item.start_ms, item.end_ms) for item in spans(self._isolated)],
+        )  # fmt: skip
 
     def _plan(self) -> _Plan | None:
         now_ms = self._clock.now_ms()
         start_ms, end_ms = self.policy.start_ms(now_ms), self.policy.end_ms(now_ms)
         key = (self._venue, _MARKET, self._symbol, start_ms, end_ms)
         gaps = self._store.flow_gap_minutes(*key)
+        # 已经不缺的、滑出回补范围的，没有什么要弄清的了
+        self._mismatched = self._mismatched.intersection(gaps)
+        self._isolated = self._isolated.intersection(gaps)
         if not gaps:
             return None
         latest = now_ms + round(self.policy.skip_h * HOUR_MS)  # 再晚就是时钟往回跳过，不认
@@ -233,21 +279,36 @@ class TradeFiller:
             now_ms + round(self.policy.retry_h * HOUR_MS),
         )  # fmt: skip
         written = self._store.commit_trade_fill(batch, self._buckets(tape, check))
+        self._judge(check)
         log = _log.info if check.ok else _log.warning
         log(
             "trade_fill_done" if check.ok else "trade_fill_rejected",
             venue=self._venue, start_ms=window.start_ms, end_ms=window.end_ms, written=written,
             trades=trades, requests=tape.requests, overlap_minutes=check.overlap_minutes,
             overlap_dev_pct=check.overlap_dev_pct, volume_dev_pct=check.volume_dev_pct,
+            live_ok=check.live_ok, proves_source=check.proves_source,
+            reported=len(spans(self._mismatched)),
             gap_minutes_left=plan.gaps - written,
         )  # fmt: skip
-        if not check.ok:
-            self._rejection = (
-                f"成交回补与已有数据对不上，已拒收一批，{self.policy.retry_h:g} 小时后重试"
-            )
-            return StepResult.REJECTED
-        self._rejection, self._last_ok_ms = None, now_ms
-        return StepResult.FILLED
+        return StepResult.FILLED if check.ok else StepResult.REJECTED
+
+    def _judge(self, check: FillCheck) -> None:
+        """按这一批与实时桶的比对，更新哪些分钟还没弄清。
+
+        按分钟记而不按批次记：重试时相邻的缺口会并成一批，批次的边界每次可能不同。
+
+        - 对不上：报这一批缺的分钟。全都已知只是自身有问题的不重报，否则每次到点重试都会报一次又
+          恢复；只要夹着一分钟新的，就整批都报。
+        - 对得上，而且足以证明数据源是好的：之前对不上的那些分钟是它们自身有问题。
+        - 对得上但证明不了（附近没有可比的，或买卖几乎相等），只更新这一批自己。
+        """
+        minutes = frozenset(check.targets)
+        if check.live_ok:
+            others = self._mismatched - minutes
+            self._isolated |= others if check.proves_source else frozenset()
+            self._mismatched = frozenset() if check.proves_source else others
+        elif not minutes <= self._isolated:
+            self._mismatched |= minutes
 
     def _buckets(self, tape: Tape, check: FillCheck) -> Sequence[TradeBucket]:
         if not check.ok:

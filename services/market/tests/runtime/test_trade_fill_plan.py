@@ -13,6 +13,7 @@ from market.runtime.trade_fill_plan import (
     blocked_windows,
     check_flows,
     plan_window,
+    spans,
 )
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS
 
@@ -85,6 +86,16 @@ def test_only_unexpired_batches_block_and_a_clock_step_does_not_block_forever() 
     )
 
 
+def test_minutes_are_grouped_into_touching_stretches() -> None:
+    assert spans(frozenset()) == ()
+    scattered = frozenset({_ago(98), _ago(100), _ago(99), _ago(90), _ago(88)})
+    assert spans(scattered) == (
+        Window(_ago(100), _ago(97)),
+        Window(_ago(90), _ago(89)),
+        Window(_ago(88), _ago(87)),
+    )
+
+
 # ------------------------------------------------------------ 起点
 def test_the_range_starts_at_the_configured_days() -> None:
     assert FillPolicy(days=30).start_ms(NOW) == END - 30 * DAY_MS
@@ -135,7 +146,7 @@ def test_overlap_deviation_of_exactly_one_percent_is_accepted(buy: float, ok: bo
     bars = (_live(_ago(101), 60.0, 40.0), bar(_ago(100), 10.0))
     flows = {_ago(101): _flow(buy, 40.0), _ago(100): _flow(6.0, 4.0)}
     check = check_flows(bars, flows, GAP, (), POLICY)
-    assert check.ok is ok
+    assert (check.ok, check.live_ok) == (ok, ok)
 
 
 def test_swapped_sides_are_caught_even_though_the_totals_match() -> None:
@@ -146,11 +157,31 @@ def test_swapped_sides_are_caught_even_though_the_totals_match() -> None:
     assert not check.ok
 
 
+@pytest.mark.parametrize(
+    ("live", "ours", "proves"),
+    [
+        ((50.5, 49.5), (50.5, 49.5), False),  # 买卖之差正好 1%
+        ((50.51, 49.49), (50.51, 49.49), True),
+        ((49.49, 50.51), (49.49, 50.51), True),
+        ((50.2, 49.8), (49.8, 50.2), False),  # 方向弄反了，照样比得过
+        ((60.0, 40.0), (40.0, 60.0), False),
+        ((0.0, 0.0), (0.0, 0.0), False),  # 那一分钟没有成交
+    ],
+)
+def test_only_minutes_with_a_clear_side_prove_the_source(
+    live: tuple[float, float], ours: tuple[float, float], proves: bool
+) -> None:
+    bars = (_live(_ago(101), *live), bar(_ago(100), 10.0))
+    flows = {_ago(101): _flow(*ours), _ago(100): _flow(6.0, 4.0)}
+    assert check_flows(bars, flows, GAP, (), POLICY).proves_source is proves
+
+
 @pytest.mark.parametrize(("vol", "ok"), [(10.1, True), (10.11, False)])
 def test_volume_deviation_against_the_bars(vol: float, ok: bool) -> None:
     check = check_flows((bar(_ago(100), 10.0),), {_ago(100): _flow(vol, 0.0)}, GAP, (), POLICY)
     assert check.ok is ok
-    assert (check.overlap_minutes, check.overlap_dev_pct) == (0, None)
+    assert (check.overlap_minutes, check.overlap_dev_pct, check.live_ok) == (0, None, True)
+    assert not check.proves_source
 
 
 def test_live_minutes_that_disagree_with_their_own_bar_are_not_a_yardstick() -> None:

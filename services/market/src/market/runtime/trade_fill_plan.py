@@ -18,6 +18,7 @@ __all__ = [
     "blocked_windows",
     "check_flows",
     "plan_window",
+    "spans",
 ]
 
 _RETENTION_MARGIN_MS: Final = HOUR_MS
@@ -118,6 +119,13 @@ def blocked_windows(
     )
 
 
+def spans(minutes: frozenset[int]) -> tuple[Window, ...]:
+    """把一些整分钟按首尾相接并成几段，从早到晚。"""
+    starts = sorted(ms for ms in minutes if ms - MINUTE_MS not in minutes)
+    ends = sorted(ms + MINUTE_MS for ms in minutes if ms + MINUTE_MS not in minutes)
+    return tuple(Window(start, end) for start, end in zip(starts, ends, strict=True))
+
+
 def plan_window(
     gaps: Sequence[int], blocked: Sequence[Window], policy: FillPolicy
 ) -> Window | None:
@@ -156,6 +164,11 @@ class FillCheck:
             百分比（买卖方向弄反也查得出来），没有可比的为 None。
         volume_dev_pct: 要写入的分钟，成交量合计与交易所 1m K 线合计的偏差，百分数。
         untrusted: 标着完整、却与自己那根 K 线对不上的实时桶，不当尺子用。
+        live_ok: 没有与实时完整桶对不上（附近没有可比的也算）。为假说明取数或解析可能有错；为真而
+            `ok` 为假，就只是与 K 线总量对不上。
+        proves_source: 与实时桶对得上，而且那几分钟买卖之差占合计超过 `max_dev_pct`：买卖方向弄反时
+            偏差是这个差的两倍，必然过不了，所以能证明取数与解析是好的。
+        ok: 两把尺子都过了，可以写入。
     """
 
     targets: tuple[int, ...]
@@ -163,6 +176,8 @@ class FillCheck:
     overlap_dev_pct: float | None
     volume_dev_pct: float
     untrusted: tuple[int, ...]
+    live_ok: bool
+    proves_source: bool
     ok: bool
 
 
@@ -172,12 +187,22 @@ def _dev_pct(diff: float, base: float) -> float:
     return round(diff / base * _PCT, _DEV_DIGITS)
 
 
+def _sides(bars: Sequence[Bar1m]) -> tuple[float, float]:
+    """实时桶的主动买、主动卖合计。"""
+    return sum(bar.buy_base or 0.0 for bar in bars), sum(bar.sell_base or 0.0 for bar in bars)
+
+
+def _skew_pct(bars: Sequence[Bar1m]) -> float:
+    """买卖之差占合计的百分比；没有桶或没有成交时为 0。"""
+    buy, sell = _sides(bars)
+    return _dev_pct(abs(buy - sell), buy + sell)
+
+
 def _overlap(bars: Sequence[Bar1m], flows: Mapping[int, MinuteFlow]) -> float | None:
     if not bars:
         return None
     ours = [flows.get(bar.open_ms, MinuteFlow()) for bar in bars]
-    live_buy = sum(bar.buy_base or 0.0 for bar in bars)
-    live_sell = sum(bar.sell_base or 0.0 for bar in bars)
+    live_buy, live_sell = _sides(bars)
     diff = abs(sum(flow.buy_base for flow in ours) - live_buy) + abs(
         sum(flow.sell_base for flow in ours) - live_sell
     )
@@ -220,9 +245,14 @@ def check_flows(
     )
     expected = sum(bar.vol_base for bar in targets)
     volume_dev = _dev_pct(abs(got - expected), expected)
-    ok = volume_dev <= policy.max_dev_pct and (
-        overlap_dev is None or overlap_dev <= policy.max_dev_pct
-    )
+    live_ok = overlap_dev is None or overlap_dev <= policy.max_dev_pct
     return FillCheck(
-        tuple(bar.open_ms for bar in targets), len(trusted), overlap_dev, volume_dev, untrusted, ok
+        targets=tuple(bar.open_ms for bar in targets),
+        overlap_minutes=len(trusted),
+        overlap_dev_pct=overlap_dev,
+        volume_dev_pct=volume_dev,
+        untrusted=untrusted,
+        live_ok=live_ok,
+        proves_source=live_ok and _skew_pct(trusted) > policy.max_dev_pct,
+        ok=live_ok and volume_dev <= policy.max_dev_pct,
     )
