@@ -74,9 +74,10 @@
   user-select: all;
 }
 
-/* 用户代理、错误详情这类长文本允许换行，不把表格撑出去。 */
+/* 用户代理、错误详情这类长文本允许换行，不把表格撑出去；也不能被别的列挤成竖条，屏幕窄时表格自己横向滚动。 */
 .cell--wrap {
   display: inline-block;
+  min-width: 16rem;
   max-width: 32rem;
   overflow-wrap: anywhere;
   white-space: normal;

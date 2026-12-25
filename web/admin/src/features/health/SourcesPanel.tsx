@@ -17,7 +17,10 @@ function columns(nowMs: number): readonly Column<HealthSource>[] {
       render: (row) => (row.last_ok_ms === null ? "从未成功" : <When ms={row.last_ok_ms} nowMs={nowMs} />),
     },
     { header: "耗时", align: "right", render: (row) => fmtDuration(row.latency_ms) },
-    { header: "错误", render: (row) => <span className="cell--wrap">{row.error ?? DASH}</span> },
+    {
+      header: "错误",
+      render: (row) => (row.error === null ? DASH : <span className="cell--wrap">{row.error}</span>),
+    },
   ];
 }
 

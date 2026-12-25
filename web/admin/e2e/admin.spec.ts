@@ -5,6 +5,9 @@ const TOKEN = process.env["E2E_ADMIN_TOKEN"] ?? "";
 const PUBLIC = `http://127.0.0.1:${process.env["E2E_PUBLIC_PORT"] ?? ""}`;
 const HTTP_NO_CONTENT = 204;
 const HTTP_UNAUTHORIZED = 401;
+const PHONE = { width: 390, height: 844 } as const;
+/** 窄于这个宽度，一行只排得下几个字，一格就能占满整屏。 */
+const MIN_TEXT_PX = 200;
 
 /** 收集脚本异常与 CSP 拦截；登录前的 401 是正常的，不算。 */
 function watchProblems(page: Page): readonly string[] {
@@ -81,6 +84,19 @@ test("数据健康与规则版本能读到真实块；深链接登录后留在�
   await expect(page.getByText("已退出登录。")).toBeVisible();
   expect((await page.request.get("/admin/api/codes")).status()).toBe(HTTP_UNAUTHORIZED);
   expect(problems).toEqual([]);
+});
+
+test("手机宽度：长文本列不被挤成竖条，表格自己横向滚动，整页不横滚", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await signIn(page);
+  // 前面的用例发过码：发码记录一定带细节（登录记录的细节是空的，不能拿来量）。
+  const audit = page.getByRole("region", { name: "管理操作审计" });
+  const detail = audit.getByRole("row", { name: /发码/ }).first().locator(".cell--wrap");
+  await expect(detail).toBeVisible();
+  const width = await detail.evaluate((cell) => cell.getBoundingClientRect().width);
+  expect(width).toBeGreaterThanOrEqual(MIN_TEXT_PX);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBe(0);
 });
 
 test("公开端口上没有任何管理路由", async ({ page }) => {
