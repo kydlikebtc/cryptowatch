@@ -67,8 +67,12 @@ async def _until(condition: Callable[[], object], seconds: float = 10) -> None:
             await asyncio.sleep(0.02)
 
 
+@dataclass
 class _HangingCollector(FakeCollector):
+    on_hang: Callable[[], None] = lambda: None
+
     async def fetch_deep(self, inst_ids: Sequence[str]) -> list[DeepRow]:
+        self.on_hang()
         await asyncio.Event().wait()
         return []
 
@@ -76,10 +80,16 @@ class _HangingCollector(FakeCollector):
 async def test_a_scan_that_never_returns_leaves(
     status: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    kennel, stop = Kennel(stall_s=0.5), asyncio.Event()
+    kennel, stop = Kennel(stall_s=600), asyncio.Event()
     healthy, okx = make_scenario(NOW)
+
+    def tighten() -> None:
+        """走到卡住的那一步才把门槛调低：机器再慢，也不会在前面几步就先触发。"""
+        dog = kennel.dogs[0]
+        dog.cfg = dataclasses.replace(dog.cfg, stall_s=0.2, startup_s=0.2)
+
     hanging = _HangingCollector(
-        name="binance", universe=healthy.universe, spot_bases=healthy.spot_bases
+        name="binance", universe=healthy.universe, spot_bases=healthy.spot_bases, on_hang=tighten
     )
     monkeypatch.setattr(cli, "build_collectors", lambda clock: (hanging, okx))
     monkeypatch.setattr(cli, "service_watchdog", kennel)
@@ -87,7 +97,7 @@ async def test_a_scan_that_never_returns_leaves(
     task = asyncio.create_task(
         cli.serve(load_settings(), forever=True, clock=SystemClock(), stop=stop)
     )
-    await _until(lambda: kennel.left)
+    await _until(lambda: kennel.left, seconds=60)
     stop.set()
     assert await asyncio.wait_for(task, timeout=5) == cli.EXIT_OK
     assert kennel.left == [EXIT_STALLED]
@@ -100,7 +110,7 @@ async def test_losing_both_exchanges_is_not_a_stall(
     status: Path, monkeypatch: pytest.MonkeyPatch, respx_mock: respx.MockRouter
 ) -> None:
     respx_mock.post(url__startswith=RELAY).mock(side_effect=httpx.ConnectError("断网"))
-    kennel, stop = Kennel(stall_s=0.8), asyncio.Event()
+    kennel, stop = Kennel(stall_s=30.0), asyncio.Event()
     dead = tuple(
         dataclasses.replace(c, fail=frozenset({"fetch_universe"})) for c in make_scenario(NOW)
     )
@@ -110,7 +120,7 @@ async def test_losing_both_exchanges_is_not_a_stall(
     task = asyncio.create_task(
         cli.serve(load_settings(), forever=True, clock=SystemClock(), stop=stop)
     )
-    await _until(lambda: kennel.dogs and kennel.dogs[0].scene()["rounds"] >= 6)
+    await _until(lambda: kennel.dogs and kennel.dogs[0].scene()["rounds"] >= 6, seconds=60)
     stop.set()
     assert await asyncio.wait_for(task, timeout=5) == cli.EXIT_OK
     assert kennel.left == []

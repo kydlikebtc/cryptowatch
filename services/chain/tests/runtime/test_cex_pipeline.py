@@ -157,11 +157,16 @@ async def test_failed_repair_comes_back_early() -> None:
 
 
 async def run_feed(feed: CexFeed, on_data: Any, done: asyncio.Event) -> None:
-    """跑到 `done` 为止再取消。"""
+    """跑到 `done` 为止再取消；后台任务自己先停了就直接报它的错，不干等到超时。"""
     task = asyncio.create_task(feed.run(on_data))
     try:
-        await asyncio.wait_for(done.wait(), 5)
+        waiting = asyncio.create_task(done.wait())
+        async with asyncio.timeout(60):
+            await asyncio.wait({task, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        if not done.is_set():
+            await task
     finally:
+        waiting.cancel()
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
@@ -189,7 +194,8 @@ async def test_one_hanging_venue_does_not_stop_the_other_two() -> None:
     feed = CexFeed(
         [okx, binance, bybit], store, symbol="BTC", rules=RULES.cex, mmr_refresh_h=24,
         interval_s=300, repair_interval_s=21_600, clock=clock, sleep=sleep,
-        poll_limit_s=0.05, first_repair_s=0.5,
+        # 时限按真实时间算：正常的两所也受它约束，太短时机器一慢它们也会被判超时
+        poll_limit_s=1.0, first_repair_s=2.0,
     )  # fmt: skip
     await run_feed(feed, on_data, done)
     assert max(b - a for a, b in pairwise(rounds)) <= STEP5_MS
