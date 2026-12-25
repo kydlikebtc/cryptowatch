@@ -37,6 +37,7 @@ from market.runtime.p2.states import load_states
 from market.runtime.tuning import Tuning
 from market.sentinel.registry import Registry, RuleSpec
 from market.sentinel.types import RULE_IDS, Candidate, EngineCfg, RuleCfg, Snapshot
+from market.storage import StorageError
 from market.storage.repo import MarketRepo, open_repo
 
 MIN = 60_000
@@ -338,3 +339,63 @@ def test_rebuild_marks_history_events_as_backfilled_and_pushes_none(rig: Rig) ->
     assert stored
     flagged = rig.store.backfilled_event_ids([event.id for event in stored])
     assert set(flagged) == {event.id for event in stored if event.ts_ms <= END}
+
+
+def test_sleeping_does_not_look_like_an_outage_of_every_source(rig: Rig) -> None:
+    """合盖期间每次短暂唤醒都会跑一轮：网络没通、最近一次成功在睡前，不算数据源中断。
+
+    醒来之后真的一直取不到，从恢复的那一轮起满触发线再报，只报一次。
+    """
+    asleep_ms = END + 60 * MIN
+    down = SourceHealth("deribit.rest", ok=False, last_ok_ms=asleep_ms)
+    rig.pipeline.run(P2Inputs(asleep_ms, price_at(MINUTES), health=(replace(down, ok=True),)))
+    naps = [asleep_ms + gap * MIN for gap in (6, 21, 103)]
+    woke = asleep_ms + 144 * MIN
+    reported = {}
+    for now_ms in (*naps, *(woke + n * MIN for n in range(10))):
+        result = rig.pipeline.run(P2Inputs(now_ms, price_at(MINUTES), health=(down,)))
+        assert result.failed == ()
+        for event in result.new_events:
+            if event.rule_id == "data_health":
+                reported[now_ms] = event.lines[0]
+    assert list(reported) == [woke + 6 * MIN]
+    assert "已 6 分钟没有成功响应" in reported[woke + 6 * MIN]
+
+
+def _outages(rig: Rig, now_ms: int, down: SourceHealth) -> list[str]:
+    """跑一轮，返回这一轮报出的数据源中断。"""
+    result = rig.pipeline.run(P2Inputs(now_ms, price_at(MINUTES), health=(down,)))
+    assert result.failed == ()
+    return [event.lines[0] for event in result.new_events if event.rule_id == "data_health"]
+
+
+def test_a_clock_set_back_does_not_hide_an_outage(rig: Rig) -> None:
+    """钟快了 6 小时又校正回来：旧读数落在未来，照用就要 6 小时后才报得出来。"""
+    base_ms = END + 300 * MIN
+    down = SourceHealth("bybit.rest", ok=False, last_ok_ms=base_ms + 6 * HOUR)
+    assert _outages(rig, base_ms + 6 * HOUR, down) == []
+    reported = {n: said for n in range(1, 12) if (said := _outages(rig, base_ms + n * MIN, down))}
+    assert list(reported) == [7]
+    assert "已 6 分钟没有成功响应" in reported[7][0]
+
+
+def test_a_round_that_fails_to_read_still_counts_as_being_awake(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """醒来第一轮读库失败：中断仍从那一轮算起，不能推迟到读得出来的那一轮。"""
+    asleep_ms = END + 700 * MIN
+    down = SourceHealth("coinbase.rest", ok=False, last_ok_ms=asleep_ms)
+    assert _outages(rig, asleep_ms, replace(down, ok=True)) == []
+    woke = asleep_ms + 60 * MIN
+
+    def locked(*args: Any) -> Any:
+        raise StorageError("库被锁住了")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LiveFrames, "frame", locked)
+        for n in range(3):
+            with pytest.raises(StorageError):
+                rig.pipeline.run(P2Inputs(woke + n * MIN, price_at(MINUTES), health=(down,)))
+    reported = {n: said for n in range(3, 12) if (said := _outages(rig, woke + n * MIN, down))}
+    assert list(reported) == [6]
+    assert "已 6 分钟没有成功响应" in reported[6][0]

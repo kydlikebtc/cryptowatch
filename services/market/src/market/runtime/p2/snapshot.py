@@ -40,6 +40,7 @@ class Extras:
     基差、强平与期权痛点（见 `history_extras`）；重建与补算里没有。
 
     Attributes:
+        health_since_ms: 数据源中断最早从哪一刻算起，见 `Snapshot`；没有这个下限为 None。
         macro: 经济日历与刚公布时刻的行情；没有日历为 None。
         kinds: 这些部分实际具备的数据种类（liq / basis / options / health / macro 的子集）。
     """
@@ -50,6 +51,7 @@ class Extras:
     liq: tuple[LiqBucket, ...] = ()
     expiry_stats_prev: tuple[ExpiryStat, ...] = ()
     health: tuple[SourceHealth, ...] = ()
+    health_since_ms: int | None = None
     macro: MacroFacts | None = None
     kinds: frozenset[DataKind] = frozenset()
 
@@ -77,6 +79,7 @@ def carry_live(walked: Snapshot | None, live: Snapshot | None) -> Snapshot | Non
         liq=live.liq,
         expiry_stats_prev=live.expiry_stats_prev,
         health=live.health,
+        health_since_ms=live.health_since_ms,
         macro=live.macro,
     )
 
@@ -193,6 +196,7 @@ def build_snapshot(
         liq=extras.liq,
         expiry_stats_prev=extras.expiry_stats_prev,
         health=extras.health,
+        health_since_ms=extras.health_since_ms,
         ended_breakouts=out.ended_breakouts,  # 只含本步的，不沿用上一轮
         macro=extras.macro,
     )

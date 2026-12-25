@@ -10,8 +10,9 @@
 先全部算完再动库，在一个事务里用这一批整份替换上一批——新旧规则版本的样本不混放，写到一半失败时旧的还在。
 
 **留出集的封条**：开发区终点（`dev_end_ms`，2025-07-31）之后的历史一次都不许看，而页面上的统计人人看得到。
-所以汇总里没有这个标记的旧文件、或内容越过了终点的文件，整份拒收，不是挑出能用的收下；没越过的，也只收
-触发 + 窗口不晚于终点的样本，收益算到留出集里去的同样不收。
+终点以登记的为准（随包的证据文件），文件自己写的不算数。汇总或 K 线清单里没有这个标记、自称的终点比
+登记的晚、或内容越过了终点，整份拒收，不是挑出能用的收下；没越过的，也只收触发 + 窗口不晚于终点的
+样本，收益算到留出集里去的同样不收。
 
 **基准**：同一段历史、同一份 K 线，把全部正式格也算一遍，先于样本存好（见 `outcomes_replay`）。
 """
@@ -22,13 +23,13 @@ import argparse
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
 from common.clock import Clock
 from common.logging import get_logger
 from market.config import Settings
+from market.p4._dev_end import day_text, registered_dev_end, seal_problem
 from market.p4._exchange_io import ExchangeFileError, load_export, read_checked
 from market.p4.outcomes_baseline import MARKET, VENUE
 from market.p4.outcomes_replay import measure, save_replay_baseline
@@ -57,7 +58,6 @@ __all__ = ["ReplayImport", "import_outcomes", "run_outcomes_import_command"]
 
 _log = get_logger(__name__)
 _TF: Final = "15m"
-_MS_PER_S: Final = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,60 +89,72 @@ def _read_summary(events: Path) -> ReplaySummary:
         raise ExchangeFileError(f"{path.name}: {exc}") from exc
 
 
-def _read_events(path: Path, symbol: str) -> tuple[ReplaySummary, tuple[OutcomeEvent, ...]]:
+def _read_events(
+    path: Path, symbol: str, dev_end_ms: int
+) -> tuple[ReplaySummary, tuple[OutcomeEvent, ...], int]:
+    """（汇总，全部事件，开发区终点）；先验封条，再打开事件文件。"""
     summary = _read_summary(path)
     note = summary.files.get(path.name)
     if note is None:
         raise ExchangeFileError(f"{path.name} 不是长回放的产物: 汇总里没有这个文件")
     if summary.symbol != symbol:
         raise ExchangeFileError(f"回放属于 {summary.symbol}，当前标的是 {symbol}")
+    end_ms = _sealed_end(path.name, summary, dev_end_ms)
     events = read_checked(path, decode_event, note.rows, note.checksum)
     if any(event.source != "replay" for event in events):
         raise ExchangeFileError(f"{path.name} 里混进了线上事件")
-    return summary, events
+    late = sum(event.ts_ms > end_ms for event in events)
+    if late:
+        raise ExchangeFileError(
+            f"{path.name} 越过了开发区终点 {day_text(end_ms)}（其后的事件 {late} 条），整份拒收；"
+            "请把导出截止到开发区终点再回放"
+        )
+    return summary, events, end_ms
 
 
-def _sealed_end(name: str, summary: ReplaySummary, events: Sequence[OutcomeEvent]) -> int:
-    """开发区终点；没有登记、或内容越过了它就拒收。
+def _sealed_end(name: str, marked: ReplaySummary | Manifest, dev_end_ms: int) -> int:
+    """说明文件自称的开发区终点，已经核对过不晚于登记的那一个。
+
+    Args:
+        name: 说明文件属于谁，写进报错。
+        dev_end_ms: 登记的开发区终点。
 
     Raises:
         ExchangeFileError: 见模块说明「留出集的封条」。
     """
-    end_ms = summary.dev_end_ms
-    if end_ms is None:
+    problem = seal_problem(name, marked, dev_end_ms)
+    if problem is not None or marked.dev_end_ms is None:
         raise ExchangeFileError(
-            f"{name} 的汇总里没有开发区终点（dev_end_ms），看不出是否混进了留出集；"
-            "请重新导出并回放：research export bars → market.p4 long-replay"
+            f"{name} {problem}；请把导出截止到登记的终点，再重新回放："
+            "research export bars → market.p4 long-replay"
         )
-    late = sum(event.ts_ms > end_ms for event in events)
-    if summary.past_dev_end or late:
-        raise ExchangeFileError(
-            f"{name} 越过了开发区终点 {_day(end_ms)}（回放到 {_day(summary.to_ms)}，"
-            f"其后的事件 {late} 条），整份拒收；请把导出截止到开发区终点再回放"
-        )
-    return end_ms
-
-
-def _day(ts_ms: int) -> str:
-    return datetime.fromtimestamp(ts_ms / _MS_PER_S, UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return marked.dev_end_ms
 
 
 def _is_label_series(entry: SeriesFile) -> bool:
     return (entry.venue, entry.market, entry.tf) == (VENUE, MARKET, _TF)
 
 
-def _read_bars(directory: Path, summary: ReplaySummary) -> tuple[Manifest, tuple[Bar, ...]]:
+def _read_bars(
+    directory: Path, summary: ReplaySummary, dev_end_ms: int
+) -> tuple[Manifest, tuple[Bar, ...]]:
     """收益用的 15m 条；必须与回放出自同一份导出，否则触发价与后续走势对不上。"""
-    export = load_export(directory, _is_label_series)
-    if export.manifest.data_hash != summary.data_hash:
+    manifest = load_export(directory, lambda _entry: False).manifest
+    _sealed_end(f"{directory.name} 的清单", manifest, dev_end_ms)  # 先验封条，再打开序列文件
+    if manifest.data_hash != summary.data_hash:
         raise ExchangeFileError(
-            f"{directory} 与事件不是同一份导出: {export.manifest.data_hash[:12]} ≠ "
+            f"{directory} 与事件不是同一份导出: {manifest.data_hash[:12]} ≠ "
             f"{summary.data_hash[:12]}"
         )
-    bars = export.bars.get((VENUE, MARKET, _TF), ())
+    bars = load_export(directory, _is_label_series).bars.get((VENUE, MARKET, _TF), ())
     if not bars:
         raise ExchangeFileError(f"{directory} 里没有 {VENUE}.{MARKET}.{_TF} 的 K 线")
-    return export.manifest, bars
+    if bars[-1].close_ms > dev_end_ms:  # 清单的区间也是文件自己写的，最后以内容为准
+        raise ExchangeFileError(
+            f"{directory} 的 K 线到 {day_text(bars[-1].close_ms)}，"
+            f"越过了登记的开发区终点 {day_text(dev_end_ms)}，整份拒收"
+        )
+    return manifest, bars
 
 
 def _filled(
@@ -170,18 +182,23 @@ def _filled(
 
 
 def import_outcomes(
-    store: P4Store, rules: OutcomeRules, events_file: Path, bars_dir: Path, *, now_ms: int
-) -> ReplayImport:
+    store: P4Store, rules: OutcomeRules, events_file: Path, bars_dir: Path, *, now_ms: int,
+    dev_end_ms: int | None = None,
+) -> ReplayImport:  # fmt: skip
     """核对、回填并整份替换库里的回放样本。
+
+    Args:
+        dev_end_ms: 登记的开发区终点；缺省取随包发布的证据文件。命令行一律用缺省值，另传只供测试。
 
     Raises:
         ExchangeFileError: 文件不完整、不是同一份导出、标的不符、越过开发区终点，
             或一个窗口都没算出来。以上都发生在写库之前。
+        RulesError: 证据文件读不到，不知道登记的终点是哪一刻。
         StorageError: 写库失败，旧样本原样保留；重跑即可。
     """
-    summary, events = _read_events(events_file, store.symbol)
-    end_ms = _sealed_end(events_file.name, summary, events)
-    manifest, bars = _read_bars(bars_dir, summary)
+    registered_ms = registered_dev_end() if dev_end_ms is None else dev_end_ms
+    summary, events, end_ms = _read_events(events_file, store.symbol, registered_ms)
+    manifest, bars = _read_bars(bars_dir, summary, registered_ms)
     wanted = [event for event in events if event.cat not in rules.exclude_cats]
     items, skipped = _filled(wanted, bars, manifest.to_ms, end_ms, rules)
     if not items:
@@ -197,7 +214,8 @@ def import_outcomes(
     _log.info(
         "replay_outcomes_imported", file=events_file.name, data_hash=summary.data_hash,
         rule_versions=summary.rule_versions, outcomes_version=rules.rule_version,
-        from_ms=summary.from_ms, to_ms=summary.to_ms, dev_end_ms=end_ms, events=found.events,
+        from_ms=summary.from_ms, to_ms=summary.to_ms, dev_end_ms=end_ms,
+        registered_dev_end_ms=registered_ms, events=found.events,
         excluded=found.excluded, rows=found.rows, replaced=found.replaced, skipped=found.skipped,
         baseline_n={f"{h}h": sums.n for h, sums in baseline.windows.items()},
     )  # fmt: skip

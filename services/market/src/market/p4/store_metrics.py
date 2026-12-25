@@ -86,6 +86,12 @@ class MetricsRepo:
         found = self._db.read("p4_latest_ts", lambda conn: conn.execute(stmt).scalar_one())
         return None if found is None else int(found)
 
+    def first_ts(self, metric: str) -> int | None:
+        """该序列最早一个点的 `ts_ms`；还没有点为 None。"""
+        stmt = select(func.min(_M.c.ts_ms)).where(_M.c.metric == metric, _M.c.symbol == self.symbol)
+        found = self._db.read("p4_first_ts", lambda conn: conn.execute(stmt).scalar_one())
+        return None if found is None else int(found)
+
     def kv_get(self, key: str) -> str | None:
         """取一个键的值；没有为 None。"""
         stmt = select(_K.c.value).where(_K.c.key == key)

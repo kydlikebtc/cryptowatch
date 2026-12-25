@@ -54,6 +54,7 @@
         "decide_pivot_rows": "(self, rows: 'Sequence[PivotRow]') -> 'int'",
         "factor_row": "(self, ts_ms: 'int') -> 'tuple[FactorValue, ...]'",
         "factor_series": "(self, factor_id: 'str', version: 'int', start_ms: 'int', end_ms: 'int', *, official_only: 'bool') -> 'tuple[FactorValue, ...]'",
+        "first_ts": "(self, metric: 'str') -> 'int | None'",
         "giveups": "(self) -> 'tuple[Giveup, ...]'",
         "insert_giveups": "(self, giveups: 'Sequence[Giveup]') -> 'int'",
         "insert_outcomes": "(self, outcomes: 'Sequence[Outcome]') -> 'int'",

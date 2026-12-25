@@ -213,3 +213,30 @@ async def test_the_older_backfill_gives_way_to_a_requested_rerun(
     await _serve_until(days, _sources(venues, clock), clock, lambda: len(asked) >= 4)
     assert answers == [(False, True)]
     assert asked[:4] == [(63, 0), (98, 63), (63, 0), (98, 63)]
+
+
+async def test_a_retry_of_the_recent_backfill_gives_way_to_a_requested_rerun(
+    settings: Settings, venues: Venues, clock: ManualClock, relay: Relay, calcs: CalcSpy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """第一遍没补齐，过一会儿自己重试；重试到一半休眠醒来，立刻让路给要求的那一遍。"""
+    keepers: list[BackfillKeeper] = []
+    answers: list[tuple[bool, bool]] = []
+
+    class Keeper(BackfillKeeper):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **{**kwargs, "retry_s": kwargs["retry_s"] / 6000})
+            keepers.append(self)
+
+    async def fake_backfill(*_: object, **kwargs: Any) -> BackfillReport:
+        before = kwargs["give_way"]()
+        if len(answers) == 1:
+            keepers[0].rerun()
+        answers.append((before, kwargs["give_way"]()))
+        return BackfillReport(failed=1, stopped=answers[-1][1])
+
+    monkeypatch.setattr(cli, "BackfillKeeper", Keeper)
+    monkeypatch.setattr(cli, "run_backfill", fake_backfill)
+    near = settings.model_copy(update={"backfill_days": 30})
+    await _serve_until(near, _sources(venues, clock), clock, lambda: len(answers) >= 3)
+    assert answers[:3] == [(False, False), (False, True), (False, False)]

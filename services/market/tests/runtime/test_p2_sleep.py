@@ -411,6 +411,19 @@ def test_a_source_that_was_already_down_is_not_reported_again_after_a_swap(
     assert carry_live(None, live) is None
 
 
+def test_the_starting_point_of_an_outage_survives_a_swap(sentinel_cfg: EngineCfg) -> None:
+    """刚醒来就换上补算的状态：中断从哪算起跟着健康一起沿用，不然当场又按墙钟报出来。"""
+    down = (SourceHealth("okx.rest", ok=False, last_ok_ms=NOW - 8 * HOUR),)
+    has: frozenset[DataKind] = frozenset({"health"})
+    live = Snapshot(NOW, "BTC", None, has, health=down, health_since_ms=NOW - 5 * MIN)
+    walked = Snapshot(NOW - 14 * MIN, "BTC", None, frozenset({"structure"}))
+    swapped = carry_live(walked, live)
+    assert swapped is not None
+    assert swapped.health_since_ms == NOW - 5 * MIN
+    now = replace(live, ts_ms=NOW + MIN)
+    assert len(data_health(now, swapped, sentinel_cfg.rules["data_health"])) == 1
+
+
 async def test_restored_states_are_on_disk_before_the_next_round_runs(rig: Rig) -> None:
     """从零重建要几十秒：换上就写库，别等跑完一轮，免得这中间睡着或重启又白做。"""
     await rig.p2.prepare(NOW, wait=True)

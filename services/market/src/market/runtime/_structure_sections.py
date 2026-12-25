@@ -21,6 +21,7 @@ from typing import Final
 
 from common.logging import configure, get_logger
 from market.domain_p2 import TIMEFRAME_MS, BarAgg
+from market.p4._dev_end import registered_dev_end, seal_problem
 from market.p4._exchange_io import load_export
 from market.p4._longframes import Freshness, LongFrames, LongSeries, build_series, keep_windows
 from market.p4._replay_rows import FrameSource
@@ -47,7 +48,6 @@ from market.runtime.p2.history import load_history
 from market.runtime.p2.runner import step_times
 from market.runtime.tuning import Tuning
 from market.sentinel.types import EngineCfg
-from quant.evidence import load_evidence
 from quant.exchange import Manifest, SeriesFile
 from quant.outcomes import OutcomeRules
 from quant.series import HOUR_MS, Bar
@@ -191,20 +191,16 @@ def _load(directory: Path, rules_json: str) -> LongSeries:
     return build_series(load_export(directory, lambda entry: _is_primary(entry, rules)), rules)
 
 
-def _check_sealed(manifest: Manifest, dev_end_ms: int) -> None:
+def _check_sealed(directory: Path, manifest: Manifest, dev_end_ms: int) -> None:
     """导出必须带着开发区终点，而且一根都没越过它。
 
     Raises:
         CompareError: 见模块说明。
     """
-    if manifest.dev_end_ms is None:
+    problem = seal_problem(directory.name, manifest, dev_end_ms)
+    if problem is not None:
         raise CompareError(
-            "导出的清单里没有登记开发区终点（dev_end_ms），看不出是否混进了留出集；请重新导出"
-        )
-    if manifest.past_dev_end or manifest.to_ms > dev_end_ms or manifest.dev_end_ms > dev_end_ms:
-        raise CompareError(
-            f"导出越过了登记的开发区终点 {dev_end_ms}，整份拒收；"
-            "请用 research export bars --to 2025-07-31T12:00 重新导出"
+            f"导出{problem}；请用 research export bars --to 2025-07-31T12:00 重新导出"
         )
 
 
@@ -294,9 +290,9 @@ def compare_dev(
         CompareError: 导出越界、没有登记终点或标的不符。
         ExchangeFileError: 导出不完整、内容与清单不符或没有主序列。
     """
-    end_ms = load_evidence().dev_end_ms if dev_end_ms is None else dev_end_ms
+    end_ms = registered_dev_end() if dev_end_ms is None else dev_end_ms
     manifest = load_export(directory, lambda _entry: False).manifest
-    _check_sealed(manifest, end_ms)  # 先验封条，再打开任何一条序列
+    _check_sealed(directory, manifest, end_ms)  # 先验封条，再打开任何一条序列
     if manifest.symbol != setup.symbol:
         raise CompareError(f"导出属于 {manifest.symbol}，当前标的是 {setup.symbol}")
     _log.info("structure_compare_started", section="dev", variants=len(setup.variants), jobs=jobs,

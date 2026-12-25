@@ -20,6 +20,7 @@ from market.calc.types_p2 import LadderExtras
 from market.domain import SourceHealth
 from market.domain_p2 import ExpiryStat, LiqBucket
 from market.ports import Store
+from market.runtime.p2.awake import AwakeWatch
 from market.runtime.p2.bootstrap import Restored
 from market.runtime.p2.context_note import ContextNote
 from market.runtime.p2.events import StoreEventLog
@@ -104,11 +105,16 @@ def _breakouts(states: P2States) -> tuple[BreakoutTrack, ...]:
 
 @dataclass(slots=True)
 class P2Pipeline:
-    """线上的 P2。`adopt` / `freeze` 在事件循环线程里调用，`run` 在计算线程里，不会同时进行。"""
+    """线上的 P2。`adopt` / `freeze` 在事件循环线程里调用，`run` 在计算线程里，不会同时进行。
+
+    Attributes:
+        pause_ms: 与上一轮相隔超过它，算自己中断过（见 `ledger.pause_limit_ms`）。
+    """
 
     runner: Runner
     store: Store
     frames: LiveFrames
+    pause_ms: int = 3 * MINUTE_MS
     _states: P2States | None = None
     _prev: Snapshot | None = None
     _meta: Meta | None = None
@@ -116,12 +122,14 @@ class P2Pipeline:
     _reset: bool = False
     _frozen: bool = False
     _walked_ms: int | None = None
+    _awake: AwakeWatch = field(init=False)
     _macro: MacroFeed = field(init=False)
     _liq_window: SlidingWindow[LiqBucket] = field(init=False)
     _note: ContextNote = field(init=False)
 
     def __post_init__(self) -> None:
         runner = self.runner
+        self._awake = AwakeWatch(self.pause_ms)
         self._macro = MacroFeed(self.store, runner.rules, runner.symbol, runner.macro)
         self._liq_window = liq_window(self.store, runner.symbol)
         self._note = ContextNote(self.store, runner.symbol)
@@ -194,7 +202,7 @@ class P2Pipeline:
         ]
         self.store.insert_expiry_stats(stats)
 
-    def _extras(self, inputs: P2Inputs) -> Extras:
+    def _extras(self, inputs: P2Inputs, health_since_ms: int | None) -> Extras:
         """P1 的块、强平桶、24 小时前的痛点、经济日历；读库失败只少那一样（记日志）。"""
         kinds: set[DataKind] = {"health"}
         liq: tuple[LiqBucket, ...] = ()
@@ -222,7 +230,8 @@ class P2Pipeline:
             options=inputs.options,
             liq=liq,
             expiry_stats_prev=expiry_prev,
-            health=inputs.health,
+            health=self._awake.on_this_clock(inputs.health, inputs.now_ms),
+            health_since_ms=health_since_ms,
             macro=macro,
             kinds=frozenset(kinds),
         )
@@ -303,9 +312,10 @@ class P2Pipeline:
             skipped = dict.fromkeys((BLOCK_RANGE, BLOCK_PIVOTS, BLOCK_SENTINELS), _NOT_READY)
             return P2Result(skipped=MappingProxyType(skipped))
         now_ms = inputs.now_ms
+        since_ms = self._awake.tick(now_ms)  # 先记下：后面读库失败，这一轮也是醒着的
         frame = self.frames.frame(now_ms, inputs.price)
         result = self.runner.run(
-            states, frame, self._extras(inputs), self._prev, StoreEventLog(self.store),
+            states, frame, self._extras(inputs, since_ms), self._prev, StoreEventLog(self.store),
             isolate=True, eager_profile=True,
         )  # fmt: skip
         self._states, self._prev, self._walked_ms = result.states, result.next_prev, now_ms

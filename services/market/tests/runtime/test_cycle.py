@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from market.storage.repo import MarketRepo, open_repo
 from publish import Publisher
 
 from .conftest import CalcSpy, Relay, Venues
+from .p2_fakes import FakeCalcs
 
 SIX = ["options", "derivatives", "structure", "market", "ladder", "macro"]
 MAIN = ["derivatives", "structure", "market", "ladder"]
@@ -309,3 +311,126 @@ async def test_unwritable_status_path_does_not_fail_the_cycle(
     report = await service(venues, repo, rules, clock, publisher, status_path=path).run_cycle()
     assert report.ok
     assert "status_write_failed" in caplog.text
+
+
+# ---------------------------------------------------------------- 一轮跑到一半机器睡着了
+class _Awake:
+    """单调钟：只在醒着时走，睡着的时间它不知道。"""
+
+    def __init__(self) -> None:
+        self.s = 700.0
+
+    def __call__(self) -> float:
+        return self.s
+
+    def spend(self, clock: ManualClock, seconds: float) -> None:
+        """醒着过了这么久：两只钟一起走。"""
+        self.s += seconds
+        clock.advance(round(seconds * 1000))
+
+
+def _asleep_after(clock: ManualClock, stage: str, asleep_ms: list[int]) -> Callable[[str], None]:
+    """做完 `stage` 这一步时墙钟往前跳（只跳一次）：睡着时进程不走，醒来接着跑同一轮。"""
+
+    def mark(done: str) -> None:
+        if done == stage and asleep_ms:
+            clock.advance(asleep_ms.pop())
+
+    return mark
+
+
+def _late_logs(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    return [r.ctx for r in caplog.records  # type: ignore[attr-defined]
+            if r.getMessage() == "cycle_published_late"]  # fmt: skip
+
+
+@pytest.mark.parametrize("stage", ["collect", "compute", "augment"])
+async def test_a_cycle_frozen_by_sleep_is_published_with_the_time_it_started(
+    venues: Venues, repo: MarketRepo, rules: MarketRules, clock: ManualClock,
+    publisher: Publisher, relay: Relay, calcs: CalcSpy, tmp_path: Path,
+    caplog: pytest.LogCaptureFixture, stage: str,
+) -> None:  # fmt: skip
+    """内容是睡前那一刻的：不能标成醒来的时刻，否则页面会把一小时前的数当成刚算的。"""
+    started_ms, awake = clock.now_ms(), _Awake()
+    sleep = _asleep_after(clock, stage, [56 * MINUTE_MS])
+    archived: list[int] = []
+    path = tmp_path / "market.status.json"
+
+    def mark(done: str) -> None:
+        awake.spend(clock, 1.5)  # 每一步醒着花 1.5 秒，发布之前共三步
+        sleep(done)
+
+    svc = service(venues, repo, rules, clock, publisher, status_path=path,
+                  mark=mark, monotonic=awake,
+                  archive=lambda now_ms, _names: archived.append(now_ms))  # fmt: skip
+
+    report = await svc.run_cycle()
+
+    assert report.ok  # 这一轮不作废：照常算、照常发
+    assert relay.names() == SIX
+    assert {b["generated_ms"] for b in relay.blocks} == {started_ms}
+    status = json.loads(path.read_text(encoding="utf-8"))
+    assert (status["cycle_ms"], status["published_ms"]) == (started_ms, started_ms)
+    assert archived == [started_ms]  # 归档、状态文件、信封说的是同一个时刻
+    (late,) = _late_logs(caplog)
+    assert late == {"started_ms": started_ms, "now_ms": started_ms + 3_364_500, "gap_s": 3364.5,
+                    "awake_s": 4.5, "limit_s": 120.0, "waited_rebuild": False}  # fmt: skip
+
+
+@pytest.mark.parametrize(("gap_ms", "late"), [(120_000, False), (120_001, True)])
+async def test_a_merely_slow_cycle_keeps_the_publish_time(
+    venues: Venues, repo: MarketRepo, rules: MarketRules, clock: ManualClock,
+    publisher: Publisher, relay: Relay, calcs: CalcSpy, caplog: pytest.LogCaptureFixture,
+    gap_ms: int, late: bool,
+) -> None:  # fmt: skip
+    """主周期 60 秒：慢到两个周期还算平常，超过才当成被冻住。"""
+    started_ms = clock.now_ms()
+    svc = service(venues, repo, rules, clock, publisher,
+                  mark=_asleep_after(clock, "collect", [gap_ms]))  # fmt: skip
+    assert (await svc.run_cycle()).ok
+    expected_ms = started_ms if late else started_ms + gap_ms
+    assert {b["generated_ms"] for b in relay.blocks} == {expected_ms}
+    assert bool(_late_logs(caplog)) is late
+
+
+async def test_generated_time_never_goes_backwards_across_a_sleep(
+    venues: Venues, repo: MarketRepo, rules: MarketRules, clock: ManualClock,
+    publisher: Publisher, relay: Relay, calcs: CalcSpy, caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    """合着盖子时会短暂醒几次，接连几轮都可能被冻住；中继按这个时刻排新旧，只许往前走。"""
+    sleeps = [0, 30 * MINUTE_MS, 56 * MINUTE_MS, 90_000]  # 从后往前用：先慢一轮，再连睡两轮
+    svc = service(venues, repo, rules, clock, publisher)
+    svc.mark = lambda stage: clock.advance(sleeps.pop()) if stage == "collect" else None
+    starts: list[int] = []
+    for _ in range(4):
+        starts.append(clock.now_ms())
+        assert (await svc.run_cycle()).published
+        clock.advance(1000)  # 被冻住的一轮早已过点：醒来之后下一轮马上开始
+    times = [b["generated_ms"] for b in relay.blocks if b["block"] == "market"]
+    assert times == [starts[0] + 90_000, starts[1], starts[2], starts[3]]
+    assert times == sorted(set(times))
+    assert [log["started_ms"] for log in _late_logs(caplog)] == starts[1:3]
+
+
+async def test_a_single_run_that_waited_for_the_rebuild_says_when_its_content_is_from(
+    make: Any, repo: MarketRepo, fake: FakeCalcs, relay: Relay, clock: ManualClock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    """`once` 会等状态重建几分钟，算的仍是开始那一刻：时刻照填开始，日志注明是在等重建。
+
+    这几分钟是醒着等的，`awake_s` 要算进去，不然看着像睡着了。
+    """
+    started_ms, awake = clock.now_ms(), _Awake()
+    svc = make(repo, fake)  # 等重建做完再算
+    svc.monotonic = awake
+    svc.mark = lambda done: awake.spend(clock, 300) if done == "prepare" else None
+    assert (await svc.run_cycle()).ok
+    assert {b["generated_ms"] for b in relay.blocks} == {started_ms}
+    (late,) = _late_logs(caplog)
+    assert late["waited_rebuild"] is True
+    assert (late["gap_s"], late["awake_s"]) == (300.0, 300.0)
+
+
+def test_late_publish_threshold_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="publish_late_cycles"):
+        Tuning(publish_late_cycles=0)

@@ -18,7 +18,7 @@ from market.runtime.p2.pipeline import P2Pipeline
 from market.runtime.tuning import MINUTE_MS, Tuning
 from market.storage import StorageError
 
-__all__ = ["LedgerWatch"]
+__all__ = ["LedgerWatch", "pause_limit_ms"]
 
 _log = get_logger(__name__)
 
@@ -27,6 +27,11 @@ _PAUSE_CYCLES = 3
 """线上隔了超过这么多个主周期没有推进才算断档：偶尔有一轮跑得慢、晚了一拍，不算。"""
 _MISSED_CYCLES = 2
 """主序列有一轮没取到时，最新一根 K 线会旧到两个主周期。"""
+
+
+def pause_limit_ms(tuning: Tuning, cycle_s: float) -> int:
+    """线上相邻两轮隔了超过多久才算中间断过（主机休眠、停机）。"""
+    return max(tuning.p2_pause_min * MINUTE_MS, round(_PAUSE_CYCLES * cycle_s * _S_MS))
 
 
 @dataclass(slots=True)
@@ -49,8 +54,7 @@ class LedgerWatch:
 
     @property
     def _limit_ms(self) -> int:
-        cycles_ms = round(_PAUSE_CYCLES * self.cycle_s * _S_MS)
-        return max(self.tuning.p2_pause_min * MINUTE_MS, cycles_ms)
+        return pause_limit_ms(self.tuning, self.cycle_s)
 
     @property
     def _fresh_ms(self) -> int:
@@ -112,8 +116,9 @@ class LedgerWatch:
     ) -> int | None:
         """账本定住期间，这一轮该补算到哪一刻；还不到时候为 None。
 
-        K 线到了眼前（说明网络通了）才要求回补：刚醒来就要求，多半整遍失败，要再等一小时。然后等
-        它跑完，最多 `p2_refill_wait_min` 分钟——有一家交易所连不上时，一遍回补要拖很久。
+        K 线到了眼前（说明网络通了）才要求回补：刚醒来就要求，多半整遍失败，而失败的一遍也算跑完，
+        缺口还没填上就会开始补算。然后等它跑完，最多 `p2_refill_wait_min` 分钟——有一家交易所连不上
+        时，一遍回补要拖很久。
         """
         if self._asked_ms is None:
             if not self._current:

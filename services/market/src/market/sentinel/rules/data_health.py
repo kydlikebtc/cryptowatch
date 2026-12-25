@@ -40,19 +40,22 @@ def _candidate(
     )
 
 
-def _down_ms(entry: SourceHealth, ts_ms: int, limit_ms: int) -> int | None:
-    """这个源在 `ts_ms` 时已中断多久；没断、从未成功过、或还没超过触发线返回 None。"""
+def _down_ms(entry: SourceHealth, snapshot: Snapshot, limit_ms: int) -> int | None:
+    """这个源到这份快照时已中断多久；没断、从未成功过、或还没超过触发线返回 None。
+
+    自己睡着的那段没有人去取，不算中断：从最近一次成功与恢复运行的那一轮里较晚的算起。
+    """
     if entry.ok or entry.last_ok_ms is None:
         return None
-    down_ms = ts_ms - entry.last_ok_ms
+    down_ms = snapshot.ts_ms - max(entry.last_ok_ms, snapshot.health_since_ms or 0)
     return down_ms if down_ms > limit_ms else None
 
 
 def data_health(
     snapshot: Snapshot, prev_snapshot: Snapshot | None, rule_cfg: RuleCfg
 ) -> list[Candidate]:
-    """数据源异常：某个 `health` 条目 `ok=false` 且距 `last_ok_ms` 已超过 `down_min` 分钟
-    （`last_ok_ms` 为 None 的不判——从未成功过说明还在启动）。
+    """数据源异常：某个 `health` 条目 `ok=false` 且已中断超过 `down_min` 分钟（从哪算起见
+    `_down_ms`；`last_ok_ms` 为 None 的不判——从未成功过说明还在启动）。
 
     **边沿触发**（规格 4.3「由正常变异常超过 5 分钟」，评审 S-10）：只在上一轮这个源还不算
     中断（正常、未满 `down_min`、或上一轮没有它）而这一轮超过触发线时出；持续异常期间不重复，
@@ -68,11 +71,11 @@ def data_health(
     already = {
         entry.source
         for entry in prev_snapshot.health
-        if _down_ms(entry, prev_snapshot.ts_ms, limit_ms) is not None
+        if _down_ms(entry, prev_snapshot, limit_ms) is not None
     }
     found: list[Candidate] = []
     for entry in snapshot.health:
-        down_ms = _down_ms(entry, snapshot.ts_ms, limit_ms)
+        down_ms = _down_ms(entry, snapshot, limit_ms)
         if down_ms is not None and entry.source not in already:
             found.append(_candidate(entry, down_ms, snapshot, rule_cfg))
     return found

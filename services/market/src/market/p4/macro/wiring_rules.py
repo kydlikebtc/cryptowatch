@@ -47,6 +47,11 @@ class PaceRules(RuleModel):
     timeout_s: PosInt = Field(description="一次采集最多多久；必须短于 check_s，由来源自己先超时")
     retry_base_s: PosInt = Field(description="第一次失败后隔多久再试，之后每次翻倍")
     retry_max_s: PosInt = Field(description="重试间隔的上限")
+    unreached_retry_s: PosInt = Field(
+        default=60,
+        description="根本没连上对方（请求没送出去，不占额度）时先隔多久再试；试满 retry_base_s "
+        "这么久还不行就回到上面的节奏",
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -55,6 +60,11 @@ class PaceRules(RuleModel):
         if self.retry_max_s < self.retry_base_s:
             raise ValueError("retry_max_s 不能小于 retry_base_s")
         return self
+
+    @property
+    def quick_tries(self) -> int:
+        """没连上时最多快试几次：总时长不超过原来第一次重试的间隔。"""
+        return self.retry_base_s // self.unreached_retry_s
 
     def retry_ms(self, failures: int) -> int:
         """连续失败 `failures` 次（≥ 1）之后，到下次尝试的间隔。"""

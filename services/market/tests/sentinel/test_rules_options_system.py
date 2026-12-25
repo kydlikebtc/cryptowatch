@@ -266,3 +266,25 @@ def test_data_health_reports_again_after_a_recovery(cfg: EngineCfg) -> None:
 def test_data_health_needs_a_previous_round(cfg: EngineCfg) -> None:
     """没有上一轮（进程刚起）时无从判断「刚越线」，不出。"""
     assert data_health(_down("binance.rest", 6), None, cfg.rule("data_health")) == []
+
+
+def test_time_spent_asleep_is_not_an_outage(cfg: EngineCfg) -> None:
+    """自己睡着没去取不算中断：从恢复运行的那一轮起算，判断与文案同一口径。"""
+    rule = cfg.rule("data_health")
+
+    def at(minutes: int) -> Snapshot:
+        found = (health("okx.rest", False, T0 - 8 * H),)
+        return snapshot(T0 + minutes * MIN, health=found, health_since_ms=T0)
+
+    assert data_health(at(0), snapshot(T0 - 8 * H), rule) == []
+    assert data_health(at(5), at(4), rule) == []
+    (cand,) = data_health(at(6), at(5), rule)
+    assert "已 6 分钟没有成功响应" in _text(cand)
+    assert ("已中断", "6 分钟") in cand.kv
+    assert data_health(at(7), at(6), rule) == []
+
+
+def test_a_success_after_the_resume_counts_from_the_success(cfg: EngineCfg) -> None:
+    found = (health("okx.rest", False, T0 - 2 * MIN),)
+    snap = snapshot(T0, health=found, health_since_ms=T0 - H)
+    assert data_health(snap, CALM, cfg.rule("data_health")) == []

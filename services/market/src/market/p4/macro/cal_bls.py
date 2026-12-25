@@ -24,7 +24,13 @@ from market.p4.macro.calendar import CalendarEntry, CalendarFeed
 from market.p4.macro.ettime import local_to_utc_ms, parse_clock, parse_us_date
 from market.p4.macro.htmltext import table_rows
 from market.p4.macro.ruleset import CalendarRules
-from market.p4.macro.transport import GROUP, MacroHttp, build_macro_http, contact_user_agent
+from market.p4.macro.transport import (
+    GROUP,
+    MacroHttp,
+    NotConnectedError,
+    build_macro_http,
+    contact_user_agent,
+)
 from netkit import CollectorError, HttpClient, ResponseFormatError, SourceHealth
 
 __all__ = ["DEFAULT_BASE_URL", "SOURCE", "BlsCalendar", "build_bls", "parse_schedule"]
@@ -82,7 +88,11 @@ class BlsCalendar:
         await self._http.aclose()
 
     async def fetch(self) -> CalendarFeed:
-        """逐页拉取；失败的那一类不进结果，三页全失败时抛最后一个错误。"""
+        """逐页拉取；失败的那一类不进结果。
+
+        三页全失败时抛最后一个错误，但只要有一页对方回应过就抛那一页的：额度已经用掉，不能报成
+        「没连上」，否则闸门会很快再试（这个站点每天只给约 25 次）。
+        """
         by_kind: dict[MacroEventKind, tuple[int, ...]] = {}
         last_error: CollectorError | None = None
         for kind, page in _PAGES.items():
@@ -92,7 +102,8 @@ class BlsCalendar:
                     await self._http.get_json(url, group=GROUP), self._zone
                 )
             except CollectorError as exc:
-                last_error = exc
+                if last_error is None or not isinstance(exc, NotConnectedError):
+                    last_error = exc
                 _log.warning("bls_page_failed", kind=kind, reason=str(exc))
         if not by_kind and last_error is not None:
             raise last_error

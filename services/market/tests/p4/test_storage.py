@@ -100,6 +100,15 @@ def test_first_written_point_wins(store: P4Store) -> None:
     assert store.latest_ts("dvol") is None
 
 
+def test_the_first_point_is_the_earliest_by_period_not_by_arrival(store: P4Store) -> None:
+    """后补进来的更早的点也算数；别的序列不掺进来。"""
+    store.insert_points({"ls.acct:bybit": [point(T0, 2.0)], "dvol": [point(T0 - DAY, 50.0)]})
+    assert store.first_ts("ls.acct:bybit") == T0
+    store.insert_points({"ls.acct:bybit": [point(T0 - HOUR, 2.1, lag_ms=DAY)]})
+    assert store.first_ts("ls.acct:bybit") == T0 - HOUR
+    assert store.first_ts("ls.top_pos:binance") is None
+
+
 def test_points_are_validated_against_the_registry(store: P4Store) -> None:
     with pytest.raises(KeyError):
         store.insert_points({"nope": [point(T0, 1.0)]})

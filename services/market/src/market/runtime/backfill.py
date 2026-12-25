@@ -319,10 +319,12 @@ async def run_backfill(
 
 
 _HEALTH_SOURCE = "market.backfill"
+_MAX_DOUBLINGS = 30
+"""重试间隔最多翻倍这么多次（早就超过封顶了）：不设上限，一直失败几十天后会大到算不出来。"""
 
 
 class _PassStoppedError(Exception):
-    """正在停机，这一遍回补没跑完。"""
+    """正在停机，或者让路给要求的那一遍，这一遍回补没跑完。"""
 
 
 class BackfillKeeper:
@@ -331,6 +333,10 @@ class BackfillKeeper:
     只在启动时跑一次的话，启动那一刻网络抖动、某序列被放弃、或运行中出现超过
     `catchup_max_min` 的缺口，都要等到下次重启才补——期间月线成交量分布、30 日基差统计一直
     是 null，而健康里看不到原因。已齐的分片只做一次条数检查，周期性重跑的开销很小。
+
+    没补齐时不等满 `interval_s`：先隔 `retry_s` 再试，之后每次翻倍，封顶 `interval_s`；补齐后恢复
+    原间隔。中继几分钟后就把「没补齐」当数据源中断告警，而最常见的原因只是睡醒那一刻网络还没通。
+    一直不行的分片很快就退回原来的节奏，不会被连着打。
 
     每一遍先补 1m K 线，再补未平仓量历史（`oi_history`，见 `market.runtime.oi_seed`），到这里就算
     跟上了（`caught_up`）；最后补更早的历史（`older`），它再久也没有谁在等。
@@ -342,12 +348,15 @@ class BackfillKeeper:
         clock: Clock,
         *,
         interval_s: float,
+        retry_s: float = 60.0,
         oi_history: Callable[[], Awaitable[Sequence[str]]] | None = None,
         older: Callable[[], Awaitable[BackfillReport]] | None = None,
     ) -> None:
         """
         Args:
-            run: 补一遍 1m K 线。
+            run: 补一遍 1m K 线；应当在 `overtaken` 变成 True 时让路。
+            interval_s: 补齐之后隔多久再跑一遍。
+            retry_s: 没补齐时第一次重试隔多久。
             oi_history: 补一遍未平仓量历史，返回没补上的场所；None 表示不补。
             older: 补更早的 1m K 线；应当在 `caught_up` 变成 False 时让路。None 表示没有这一段。
         """
@@ -355,10 +364,12 @@ class BackfillKeeper:
         self._oi_history = oi_history
         self._older = older
         self._clock = clock
-        self._interval_s = interval_s
+        self._interval_s, self._retry_s = interval_s, retry_s
         self._error: str | None = None
         self._last_ok_ms: int | None = None
         self._asked, self._served = 1, 0  # 要求过几遍（启动时就欠第一遍）、做到了第几遍
+        self._extra = False  # 正在跑的这一遍是不是自己加跑的（到点重跑、失败重试），没有谁在等
+        self._failures = 0  # 连续几遍没补齐
         self._wake = asyncio.Event()
 
     @property
@@ -370,6 +381,22 @@ class BackfillKeeper:
         走，之后也补不回来。
         """
         return self._served >= self._asked
+
+    @property
+    def overtaken(self) -> bool:
+        """自己加跑的那一遍跑到一半，又有人要求重跑：该停下让路，不然等着的人要多等一整遍。
+
+        有人在等的那一遍（启动后的第一遍、`rerun` 要求的）不让：让了只会从头再来，更晚跑完。
+        """
+        return self._extra and not self.caught_up
+
+    @property
+    def next_in_s(self) -> float:
+        """最近一遍之后隔多少秒再跑：补齐了是 `interval_s`，没补齐从 `retry_s` 起逐次翻倍。"""
+        if self._failures == 0:
+            return self._interval_s
+        doublings = min(self._failures - 1, _MAX_DOUBLINGS)
+        return min(self._interval_s, self._retry_s * 2.0**doublings)
 
     def rerun(self) -> None:
         """要求立刻再跑一遍（主机休眠醒来、网络恢复），不等它跑完；做没做完看 `caught_up`。
@@ -392,7 +419,7 @@ class BackfillKeeper:
         """补 K 线；返回问题说明，没有问题为 None。
 
         Raises:
-            _PassStoppedError: 正在停机，这一遍没跑完。
+            _PassStoppedError: 正在停机或让路，这一遍没跑完。
         """
         try:
             report = await self._run()
@@ -433,12 +460,36 @@ class BackfillKeeper:
         else:
             self._error, self._last_ok_ms = None, self._clock.now_ms()
 
+    def _start(self, asked: int) -> None:
+        """记下这一遍有没有人在等；有人要求的那一遍，失败次数从头数。
+
+        叫醒说明刚睡醒或网络刚恢复：睡着时攒下的次数说明不了现在，沿用的话这一遍再没补齐，要等
+        很久才试下一次。要求来自断档，本来就少，所以不会让一直不行的分片被连着打。
+        """
+        self._extra = asked == self._served
+        if not self._extra:
+            self._failures = 0
+
+    def _count(self) -> None:
+        """这一遍连同更早的历史都有了结论：数一数连续几遍没补齐，写明多久后再试。"""
+        if self._error is None:
+            self._failures = 0
+            return
+        self._failures += 1
+        _log.warning(
+            "backfill_incomplete", failures=self._failures, retry_in_s=self.next_in_s,
+            interval_s=self._interval_s, extra=self._extra, last_ok_ms=self._last_ok_ms,
+            error=self._error,
+        )  # fmt: skip
+
     async def run_once(self) -> None:
         """跑一次回补并记下结果。不抛异常（任务被取消除外）。"""
         asked = self._asked
+        self._start(asked)
         try:
             problems = (await self._bars_problem(), await self._oi_problem())
-        except _PassStoppedError:  # 没跑完说明不了什么，保留上一遍的结论
+        except _PassStoppedError:  # 没跑完说明不了什么，保留上一遍的结论与失败次数
+            _log.info("backfill_pass_stopped", overtaken=self.overtaken, failures=self._failures)
             return
         finally:
             self._served = asked
@@ -446,16 +497,17 @@ class BackfillKeeper:
         older = await self._older_problem()
         if older is not None:
             self._conclude((*problems, older))
+        self._count()
 
     async def run_forever(self, stop: asyncio.Event) -> None:
-        """循环到 `stop` 置位：跑一次、等 `interval_s`（被 `rerun` 叫醒就不等了）、再跑。"""
+        """循环到 `stop` 置位：跑一次、等 `next_in_s`（被 `rerun` 叫醒就不等了）、再跑。"""
         while not stop.is_set():
             self._wake.clear()
             await self.run_once()
             waits = [asyncio.ensure_future(event.wait()) for event in (stop, self._wake)]
             try:
                 await asyncio.wait(
-                    waits, timeout=self._interval_s, return_when=asyncio.FIRST_COMPLETED
+                    waits, timeout=self.next_in_s, return_when=asyncio.FIRST_COMPLETED
                 )
             finally:
                 for wait in waits:

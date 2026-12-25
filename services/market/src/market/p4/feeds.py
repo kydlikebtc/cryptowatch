@@ -59,7 +59,7 @@ class LsRatioRules(RuleModel):
     """多空比采集。"""
 
     points: Annotated[int, Field(ge=2, le=500)] = Field(
-        description="每次取最近几个 5 分钟点，多取的用来补上一两轮失败留下的洞"
+        description="每次至少取最近几个 5 分钟点，用来补上一两轮失败留下的洞；停得更久会自动多取"
     )
     rps: Pos = Field(description="每个来源自己的限速，次 / 秒")
     burst: PosInt

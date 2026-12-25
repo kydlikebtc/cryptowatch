@@ -230,8 +230,30 @@ class Service:
             held.add(BLOCK_SENTINELS)
         return {name: payload for name, payload in result.blocks.items() if name not in held}
 
-    def _envelopes(self, blocks: Mapping[str, Any]) -> tuple[BlockEnvelope[Any], ...]:
-        generated_ms = self.clock.now_ms()
+    def _generated_ms(self, started_ms: int, begun_s: float) -> int:
+        """信封上的时刻：平时是发布这一刻；这一轮中途被冻住过就填它开始的时刻。
+
+        主机休眠会把一轮冻在半路，醒来接着算、接着发：内容全是按开始那一刻取的，标成现在就等于把
+        一小时前的数说成刚算的。各轮前后相接，上一轮标的时刻不会晚于这一轮的开始，所以不会倒退。
+        """
+        now_ms = self.clock.now_ms()
+        limit_ms = self.tuning.publish_late_cycles * self.cadences.main_s * _MS_PER_S
+        if now_ms - started_ms <= limit_ms:
+            return now_ms
+        _log.warning(
+            "cycle_published_late",
+            started_ms=started_ms,
+            now_ms=now_ms,
+            gap_s=round((now_ms - started_ms) / _MS_PER_S, 1),
+            awake_s=round(self.monotonic() - begun_s, 1),  # 远小于 gap_s 是睡着了，接近则是真的慢
+            limit_s=limit_ms / _MS_PER_S,
+            waited_rebuild=self.p2_wait,  # `once` 会等状态重建几分钟，不是睡着
+        )
+        return started_ms
+
+    def _envelopes(
+        self, blocks: Mapping[str, Any], generated_ms: int
+    ) -> tuple[BlockEnvelope[Any], ...]:
         return tuple(
             build_envelope(
                 name,
@@ -317,10 +339,22 @@ class Service:
         )
         write_status(self.status_path, status)
 
+    def _log_done(self, report: CycleReport, result: ComputeResult, now_ms: int) -> None:
+        _log.info(
+            "cycle_done",
+            blocks=list(report.blocks),
+            failed=list(report.failed),
+            skipped=dict(result.skipped),
+            published=report.published,
+            new_events=0 if result.p2 is None else len(result.p2.new_events),
+            collect_errors=dict(report.collect_errors),
+            duration_ms=self.clock.now_ms() - now_ms,
+        )
+
     async def run_cycle(self) -> CycleReport:
         """跑一轮。采集 / 计算 / 发布各自的失败都不抛出，体现在 `CycleReport` 里。"""
         now_ms = self.clock.now_ms()
-        started_s = self.monotonic()
+        begun_s = started_s = self.monotonic()
         plan = self._plan(now_ms)
         collected = await self.p4.alongside(
             collect_round(self.sources, self.store, self.clock, plan, self.tuning), now_ms
@@ -340,7 +374,8 @@ class Service:
             self.p2.notify(result.p2.new_events)  # 只入队，不等发送
         sent = await self.p4.augment(now_ms, self._to_publish(result, now_ms), result.p2)
         self.mark("augment")
-        published = await self._publish(self._envelopes(sent), started_s)
+        envelopes = self._envelopes(sent, self._generated_ms(now_ms, begun_s))
+        published = await self._publish(envelopes, started_s)
         self.mark("publish")
         self.p4.after_publish(published)
         self.state = self._next_state(plan, collected, result, now_ms)
@@ -357,16 +392,7 @@ class Service:
             published=published,
             collect_errors=collected.errors,
         )
-        _log.info(
-            "cycle_done",
-            blocks=list(report.blocks),
-            failed=list(report.failed),
-            skipped=dict(result.skipped),
-            published=published,
-            new_events=0 if result.p2 is None else len(result.p2.new_events),
-            collect_errors=dict(collected.errors),
-            duration_ms=self.clock.now_ms() - now_ms,
-        )
+        self._log_done(report, result, now_ms)
         return report
 
 

@@ -10,8 +10,14 @@ import respx
 
 from common.clock import FixedClock
 from market.config import Settings
-from market.p4.macro.transport import GROUP, MacroHttp, build_macro_http, contact_user_agent
-from netkit import HttpRequestError, HttpStatusError, ResponseFormatError
+from market.p4.macro.transport import (
+    GROUP,
+    MacroHttp,
+    NotConnectedError,
+    build_macro_http,
+    contact_user_agent,
+)
+from netkit import HttpRequestError, HttpStatusError, RateLimitedError, ResponseFormatError
 
 URL = "https://example.test/page.htm"
 
@@ -70,6 +76,46 @@ async def test_network_errors_are_retried(http: Any) -> None:
     with pytest.raises(HttpRequestError):
         await http.get_json(URL, group=GROUP)
     assert route.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.ProxyError]
+)
+@respx.mock
+async def test_never_reaching_the_other_side_is_told_apart(http: Any, error: Any) -> None:
+    """每次尝试都停在建立连接这一步：请求没送出去，对方那边不占额度。"""
+    respx.get(URL).mock(side_effect=error("down"))
+    with pytest.raises(NotConnectedError) as caught:
+        await http.get_json(URL, group=GROUP)
+    assert (caught.value.path, caught.value.attempts) == ("/page.htm", 2)
+    assert str(caught.value) == str(caught.value.__cause__)
+
+
+@pytest.mark.parametrize(
+    "outcomes",
+    [
+        [httpx.Response(503), httpx.ConnectError("down")],
+        [httpx.ConnectError("down"), httpx.Response(503)],
+        [httpx.ConnectError("down"), httpx.ReadTimeout("slow")],
+        [httpx.ReadError("reset"), httpx.ConnectTimeout("down")],
+    ],
+)
+@respx.mock
+async def test_one_attempt_that_got_through_is_enough(http: Any, outcomes: list[Any]) -> None:
+    """有一次送出去了就可能占了额度，读超时也算；分不清的一律当送到了。"""
+    respx.get(URL).mock(side_effect=outcomes)
+    with pytest.raises(HttpRequestError) as caught:
+        await http.get_json(URL, group=GROUP)
+    assert not isinstance(caught.value, NotConnectedError)
+
+
+@respx.mock
+async def test_being_rate_limited_is_not_a_connection_problem(http: Any) -> None:
+    route = respx.get(URL).respond(429, headers={"Retry-After": "3600"})
+    for _ in range(2):  # 第二次还在封禁期里，没出网，但原因是限流
+        with pytest.raises(RateLimitedError):
+            await http.get_json(URL, group=GROUP)
+    assert route.call_count == 1
 
 
 def test_contact_user_agent() -> None:

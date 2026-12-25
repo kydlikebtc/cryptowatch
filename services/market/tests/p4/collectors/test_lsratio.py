@@ -25,6 +25,7 @@ from market.p4.feeds import load_feeds_rules
 from market.p4.storage import P4Store
 from market.runtime.testing import ManualClock
 from netkit import CollectorError, ExchangeApiError, ResponseFormatError
+from quant.series import Point
 
 FIXTURES = Path(__file__).resolve().parents[5] / "tests" / "fixtures" / "p4" / "lsratio"
 MIN = 60_000
@@ -140,6 +141,220 @@ async def test_a_hole_is_filled_by_the_next_round(
     points = store.points(TOP_POS, 0, 2**60)
     assert [p.avail_ms - RECORDED_MS for p in points] == [0, 0, 0, 15 * MIN, 15 * MIN, 15 * MIN]
     await source.aclose()
+
+
+# ---------------------------------------------------------------- 停过之后取多深
+STEP = 5 * MIN
+NEWEST = RECORDED_MS // STEP * STEP  # 录制那一刻接口给到的最新一个点（09:10）
+LIMIT = 500  # 两家每次最多给这么多
+
+
+class Exchange:
+    """两家的多空比接口：到此刻为止每 5 分钟一个点，给最近 `limit` 个。
+
+    `lost` 按接口登记交易所自己缺的点。
+    """
+
+    def __init__(self, clock: ManualClock) -> None:
+        self._clock = clock
+        self.lag_ms = 0
+        self.lost: dict[str, frozenset[int]] = {}
+        self.limits: dict[str, list[int]] = {TOP_URL: [], GLOBAL_URL: [], BYBIT_URL: []}
+        for url in self.limits:
+            respx.get(url).mock(side_effect=self._answer)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        url, limit = str(request.url.copy_with(query=None)), int(request.url.params["limit"])
+        self.limits[url].append(limit)
+        newest = (self._clock.now_ms() - self.lag_ms) // STEP * STEP
+        lost = self.lost.get(url, frozenset())
+        slots = (newest - n * STEP for n in range(limit + len(lost)))
+        stamps = [ts for ts in slots if ts not in lost][:limit]
+        if url == BYBIT_URL:
+            rows = [{"timestamp": str(ts), "buyRatio": "0.6", "sellRatio": "0.4"} for ts in stamps]
+            return httpx.Response(200, json={"retCode": 0, "result": {"list": rows}})
+        return httpx.Response(
+            200, json=[{"timestamp": ts, "longShortRatio": "1.5"} for ts in reversed(stamps)]
+        )
+
+
+def stored(store: P4Store, metric: str) -> list[int]:
+    return sorted(point.ts_ms for point in store.points(metric, 0, 2**60))
+
+
+def put(store: P4Store, metric: str, *stamps: int) -> None:
+    """早先正常采到的点：周期末就看到了。"""
+    store.insert_points({metric: [Point(ts, ts, 1.2, None) for ts in stamps]})
+
+
+def grid(start_ms: int, end_ms: int) -> list[int]:
+    return list(range(start_ms, end_ms + 1, STEP))
+
+
+@respx.mock
+async def test_after_a_long_sleep_each_series_reaches_back_as_far_as_it_missed(
+    deps: LsRatioDeps, store: P4Store, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """睡过 2 小时 25 分：各序列按自己最后一个点算，取到的点一律记「现在」才看到。"""
+    caplog.set_level("INFO")
+    venue = Exchange(clock)
+    put(store, TOP_POS, *grid(NEWEST - 40 * STEP, NEWEST - 29 * STEP))
+    put(store, BYBIT_ACCT, *grid(NEWEST - 40 * STEP, NEWEST - 5 * STEP))
+    binance, bybit = build_lsratio_sources(deps, "BTC")
+    await binance.collect(clock.now_ms())
+    await bybit.collect(clock.now_ms())
+
+    assert venue.limits == {TOP_URL: [29], GLOBAL_URL: [12], BYBIT_URL: [12]}  # 空库照旧取 12 个
+    assert stored(store, TOP_POS) == grid(NEWEST - 40 * STEP, NEWEST)
+    fresh = store.points(TOP_POS, NEWEST - 29 * STEP, 2**60)
+    assert (len(fresh), {point.avail_ms for point in fresh}) == (29, {RECORDED_MS})
+    (why,) = [vars(r)["ctx"] for r in caplog.records if r.message == "lsratio_reaching_back"]
+    assert (why["metric"], why["limit"], why["usual"]) == (TOP_POS, 29, 12)
+    assert why["missing_since_ms"] == NEWEST - 28 * STEP
+    for source in (binance, bybit):
+        await source.aclose()
+
+
+@respx.mock
+@pytest.mark.parametrize("last_n", [LIMIT + 1, 3 * LIMIT])
+async def test_reaching_back_stops_at_what_one_request_can_return(
+    last_n: int, deps: LsRatioDeps, store: P4Store, clock: ManualClock
+) -> None:
+    venue = Exchange(clock)
+    for metric in (TOP_POS, BYBIT_ACCT):
+        put(store, metric, NEWEST - last_n * STEP)
+    binance, bybit = build_lsratio_sources(deps, "BTC")
+    await binance.collect(clock.now_ms())
+    await bybit.collect(clock.now_ms())
+    assert venue.limits == {TOP_URL: [LIMIT], GLOBAL_URL: [12], BYBIT_URL: [LIMIT]}
+    for metric in (TOP_POS, BYBIT_ACCT):
+        assert stored(store, metric)[1:] == grid(NEWEST - (LIMIT - 1) * STEP, NEWEST)
+    for source in (binance, bybit):
+        await source.aclose()
+
+
+@respx.mock
+async def test_a_hole_behind_the_newest_point_is_filled_too(
+    deps: LsRatioDeps, store: P4Store, clock: ManualClock
+) -> None:
+    """请求在睡前就发出、醒来重试成功：只取回最近几个，前面仍空着一段。下一轮接着补，补完就不再多取。"""
+    venue = Exchange(clock)
+    put(store, TOP_POS, *grid(NEWEST - 60 * STEP, NEWEST - 40 * STEP))
+    put(store, TOP_POS, *grid(NEWEST - 11 * STEP, NEWEST))
+    binance, _ = build_lsratio_sources(deps, "BTC")
+    clock.advance(STEP)
+    await binance.collect(clock.now_ms())
+    assert stored(store, TOP_POS) == grid(NEWEST - 60 * STEP, NEWEST + STEP)
+    clock.advance(STEP)
+    await binance.collect(clock.now_ms())
+    assert venue.limits[TOP_URL] == [41, 12]
+    await binance.aclose()
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("last_n", "first_limit"),
+    [
+        pytest.param(LIMIT - 1, LIMIT - 1, id="睡前最后一点下一轮就滑出范围"),
+        pytest.param(LIMIT + 40, LIMIT, id="早已在范围之外"),
+    ],
+)
+async def test_a_hole_longer_than_one_request_is_still_filled_as_far_as_it_reaches(
+    last_n: int, first_limit: int, deps: LsRatioDeps, store: P4Store, clock: ManualClock
+) -> None:
+    """范围里只剩醒来取回的那几个点时，不能把它们当成序列的开始：更早就有点，中间空着的都算缺。"""
+    venue = Exchange(clock)
+    put(store, TOP_POS, *grid(NEWEST - 700 * STEP, NEWEST - last_n * STEP))
+    put(store, TOP_POS, *grid(NEWEST - 11 * STEP, NEWEST))
+    binance, _ = build_lsratio_sources(deps, "BTC")
+    for _ in range(3):  # 第一轮没有更新的点，只问不写；第二轮新点到了一起写；第三轮不再多取
+        await binance.collect(clock.now_ms())
+        clock.advance(STEP)
+    assert venue.limits[TOP_URL] == [first_limit, LIMIT, 12]
+    reached = grid(NEWEST - (LIMIT - 2) * STEP, NEWEST + 2 * STEP)
+    assert stored(store, TOP_POS) == [
+        *grid(NEWEST - 700 * STEP, NEWEST - last_n * STEP), *reached,
+    ]  # fmt: skip
+    await binance.aclose()
+
+
+@respx.mock
+async def test_old_points_only_go_in_together_with_a_newer_one(
+    deps: LsRatioDeps, store: P4Store, clock: ManualClock
+) -> None:
+    """因子取「最后看到的点」。刚重启时最新的点库里已经有了，此刻补进旧点，它们反而成了最后看到的：
+
+    整点的面板会把几小时前的多空比当成现在的。等下一个新点到了再一起写。
+    """
+    Exchange(clock)
+    put(store, TOP_POS, *grid(NEWEST - 60 * STEP, NEWEST - 40 * STEP), NEWEST)
+    before = stored(store, TOP_POS)
+    binance, _ = build_lsratio_sources(deps, "BTC")
+    await binance.collect(clock.now_ms())
+    assert stored(store, TOP_POS) == before
+    clock.advance(STEP)
+    await binance.collect(clock.now_ms())
+    assert stored(store, TOP_POS) == grid(NEWEST - 60 * STEP, NEWEST + STEP)
+    assert store.points(TOP_POS, 0, 2**60)[-1].ts_ms == NEWEST + STEP
+    await binance.aclose()
+
+
+@respx.mock
+async def test_a_point_the_exchange_never_had_is_asked_for_only_once(
+    deps: LsRatioDeps, store: P4Store, clock: ManualClock
+) -> None:
+    """交易所自己缺的点永远补不上：问过一次就记住，不然之后 41 小时每轮都取几百个。"""
+    venue = Exchange(clock)
+    lost = frozenset(grid(NEWEST - 45 * STEP, NEWEST - 43 * STEP))
+    venue.lost = {TOP_URL: lost}
+    put(store, TOP_POS, NEWEST - 60 * STEP, *grid(NEWEST - 30 * STEP, NEWEST))
+    binance, _ = build_lsratio_sources(deps, "BTC")
+    for _ in range(3):
+        clock.advance(STEP)
+        await binance.collect(clock.now_ms())
+    assert venue.limits[TOP_URL] == [61, 12, 12]
+    assert set(grid(NEWEST - 60 * STEP, NEWEST + 3 * STEP)) - set(stored(store, TOP_POS)) == lost
+    await binance.aclose()
+
+
+@respx.mock
+async def test_a_point_lost_in_one_series_is_still_fetched_for_the_other(
+    deps: LsRatioDeps, store: P4Store, clock: ManualClock
+) -> None:
+    """两条都空着同一段，交易所只缺大户持仓比的：不能因为问过大户的，就当全体账户比也没有。"""
+    venue = Exchange(clock)
+    hole = grid(NEWEST - 45 * STEP, NEWEST - 43 * STEP)
+    venue.lost = {TOP_URL: frozenset(hole)}
+    have = [ts for ts in grid(NEWEST - 60 * STEP, NEWEST) if ts not in hole]
+    put(store, TOP_POS, *have)
+    put(store, GLOBAL_ACCT, *have)
+    binance, _ = build_lsratio_sources(deps, "BTC")
+    for _ in range(2):
+        clock.advance(STEP)
+        await binance.collect(clock.now_ms())
+    assert venue.limits == {TOP_URL: [47, 12], GLOBAL_URL: [47, 12], BYBIT_URL: []}
+    whole = grid(NEWEST - 60 * STEP, NEWEST + 2 * STEP)
+    assert stored(store, GLOBAL_ACCT) == whole
+    assert stored(store, TOP_POS) == [ts for ts in whole if ts not in hole]
+    await binance.aclose()
+
+
+@respx.mock
+async def test_a_late_newest_point_is_not_a_hole(
+    deps: LsRatioDeps, store: P4Store, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """最新的点会晚 7 分钟才出现，这是常态：照旧取 12 个，也不记日志。"""
+    caplog.set_level("INFO")
+    venue = Exchange(clock)
+    venue.lag_ms = 7 * MIN
+    put(store, TOP_POS, *grid(NEWEST - 60 * STEP, NEWEST - 2 * STEP))
+    binance, _ = build_lsratio_sources(deps, "BTC")
+    for _ in range(3):
+        clock.advance(STEP)
+        await binance.collect(clock.now_ms())
+    assert venue.limits[TOP_URL] == [12, 12, 12]
+    assert "lsratio_reaching_back" not in caplog.text
+    await binance.aclose()
 
 
 @respx.mock

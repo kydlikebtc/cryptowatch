@@ -114,6 +114,8 @@ class Snapshot:
         expiry_stats_prev: `maxpain_shift.lookback_h` 小时前（容差内最近）那次期权计算的各交割日
             痛点与持仓；没有为空。
         health: 全部数据源的健康。
+        health_since_ms: 数据源「已中断多久」最早从哪一刻算起：最近一次恢复运行的那一轮，自己睡着的
+            那段不算（见 `runtime.p2.awake`）；没有中断过为 None。
         ended_breakouts: **本轮刚结束**的破位跟踪及其最终视图（评审 L-03 后补的可选字段）。
             跟踪结束那一轮 `range_block` 里已经没有这次破位，结束那根 K 线上记下的 TP 命中 /
             破位失败只能从这里读到；只含本轮的，不沿用上一轮。
@@ -135,6 +137,7 @@ class Snapshot:
     liq: tuple[LiqBucket, ...] = ()
     expiry_stats_prev: tuple[ExpiryStat, ...] = ()
     health: tuple[SourceHealth, ...] = ()
+    health_since_ms: int | None = None
     ended_breakouts: tuple[EndedBreakout, ...] = ()
     macro: MacroFacts | None = None
 

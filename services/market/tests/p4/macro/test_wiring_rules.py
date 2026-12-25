@@ -67,6 +67,17 @@ def test_pace_limits() -> None:
         PaceRules(check_s=60, timeout_s=50, retry_base_s=60, retry_max_s=30)
 
 
+def test_quick_retries_fit_inside_the_first_retry() -> None:
+    """快试的总时长不超过原来第一次重试的间隔；旧的外部规则文件没有这个字段，用缺省值。"""
+    paces = load_wiring_rules().paces
+    assert paces.onchain.unreached_retry_s == 60
+    assert [pace.quick_tries for pace in (paces.qqq, paces.onchain, paces.calendar)] == [1, 5, 15]
+    never = PaceRules(
+        check_s=60, timeout_s=50, retry_base_s=30, retry_max_s=30, unreached_retry_s=60
+    )
+    assert never.quick_tries == 0  # 原来就比它密，不用快试
+
+
 def test_retry_delay_doubles_up_to_the_cap() -> None:
     pace = PaceRules(check_s=60, timeout_s=50, retry_base_s=100, retry_max_s=350)
     assert [pace.retry_ms(n) for n in (1, 2, 3, 4, 500)] == [

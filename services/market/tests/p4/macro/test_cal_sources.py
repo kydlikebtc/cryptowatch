@@ -21,7 +21,7 @@ from market.p4.macro.cal_fed import (
 )
 from market.p4.macro.calendar import CalendarFeed
 from market.p4.macro.ruleset import MacroV2Rules
-from market.p4.macro.transport import MacroHttp
+from market.p4.macro.transport import MacroHttp, NotConnectedError
 from netkit import CollectorError, HttpStatusError, ResponseFormatError
 
 BEA_URL = "https://apps.bea.gov/API/signup/release_dates.json"
@@ -283,6 +283,29 @@ async def test_bls_all_pages_denied(bls: BlsCalendar, load_text: Any) -> None:
     denied = httpx.Response(403, html="<h2>Access Denied</h2>")
     _mock_bls(load_text, cpi=denied, empsit=denied, ppi=denied)
     with pytest.raises(HttpStatusError):
+        await bls.fetch()
+
+
+@pytest.mark.parametrize("answered", ["cpi", "empsit", "ppi"])
+@respx.mock
+async def test_bls_reports_the_page_that_was_answered(
+    bls: BlsCalendar, load_text: Any, answered: str
+) -> None:
+    """三页里有一页对方回应过，就已经用掉额度：不能报成「没连上」，否则会被很快重试。"""
+    for name, route in _mock_bls(load_text).items():
+        if name == answered:
+            route.mock(return_value=httpx.Response(403))
+        else:
+            route.mock(side_effect=httpx.ConnectError("down"))
+    with pytest.raises(HttpStatusError):
+        await bls.fetch()
+
+
+@respx.mock
+async def test_bls_with_no_network_at_all(bls: BlsCalendar, load_text: Any) -> None:
+    for route in _mock_bls(load_text).values():
+        route.mock(side_effect=httpx.ConnectError("down"))
+    with pytest.raises(NotConnectedError):
         await bls.fetch()
 
 

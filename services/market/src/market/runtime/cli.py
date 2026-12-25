@@ -232,9 +232,10 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
     )  # fmt: skip
     days, gate_days = settings.backfill_days, min(settings.backfill_days, tuning.backfill_gate_days)
     keeper = BackfillKeeper(
-        lambda: fill(days=gate_days),
+        lambda: fill(days=gate_days, give_way=lambda: keeper.overtaken),
         rt.clock,
         interval_s=tuning.backfill_interval_s,
+        retry_s=tuning.backfill_retry_s,
         oi_history=seeder.run,
         older=None if days <= gate_days else lambda: fill(
             days=days, older_than_days=gate_days, give_way=lambda: not keeper.caught_up

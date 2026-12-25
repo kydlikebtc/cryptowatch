@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from contract import RangeBlock, parse_envelope
@@ -44,6 +45,15 @@ async def test_p1_blocks_keep_flowing_while_states_are_rebuilt_in_the_background
     assert list(second.blocks) == ["derivatives", "structure", "market", "range", "pivots",
                                    "sentinels", "ladder"]  # fmt: skip
     assert load_states(file_repo, structure_rules) is not None
+
+
+async def test_the_pause_limit_follows_the_tuning(
+    make: Any, repo: MarketRepo, fake: FakeCalcs
+) -> None:
+    """「自己中断过」的界与断档补算用同一个：两处不一致，会一处当睡着、另一处当醒着。"""
+    service = make(repo, fake, tuning=replace(TUNING, p2_pause_min=9))
+    assert service.p2 is not None
+    assert service.p2.pipeline.pause_ms == 9 * MIN
 
 
 async def test_first_ready_cycle_publishes_all_nine_blocks_and_saves_states(

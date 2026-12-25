@@ -21,6 +21,7 @@ from market.runtime.cycle import Cadences, Service, retention_ms
 from market.runtime.inputs import structure_start_ms
 from market.runtime.p2.bootstrap import Bootstrap
 from market.runtime.p2.calcs import Calcs, default_calcs
+from market.runtime.p2.ledger import pause_limit_ms
 from market.runtime.p2.live import LiveFrames, LiveParams
 from market.runtime.p2.pipeline import P2Pipeline
 from market.runtime.p2.pivot_contexts import LIVE_SETTLE_MS, PivotContexts
@@ -260,6 +261,7 @@ def build_p2(
         Runner(calcs, structure, cfg, symbol, macro=p2_rules.macro, contexts=live),
         store,
         LiveFrames(store, structure, symbol, bars, params),
+        pause_ms=pause_limit_ms(tuning, settings.interval_s),
     )
     bootstrap = Bootstrap(Runner(calcs, structure, cfg, symbol, contexts=settled), store, tuning)
     return P2Service(pipeline, bootstrap, store, tuning, submit, cycle_s=settings.interval_s)

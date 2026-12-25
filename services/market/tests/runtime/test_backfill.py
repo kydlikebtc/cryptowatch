@@ -656,3 +656,130 @@ async def test_an_older_run_that_gave_way_or_crashed(clock: ManualClock) -> None
         assert keeper.caught_up
         seen.append(keeper.health()[0].error if keeper.health() else None)
     assert seen == [None, "更早的历史回补异常中止：RuntimeError，稍后自动重试", None]
+
+
+# ---------------------------------------------------------------- 没补齐时的重试节奏
+class Passes:
+    """一遍遍的结果：`outcomes` 按顺序给，给完了就一直失败；`until` 遍之后停机。"""
+
+    def __init__(self, stop: asyncio.Event, until: int, *outcomes: BackfillReport) -> None:
+        self.runs = 0
+        self._stop, self._until, self._outcomes = stop, until, outcomes
+
+    async def __call__(self) -> BackfillReport:
+        self.runs += 1
+        if self.runs >= self._until:
+            self._stop.set()
+        done = self.runs <= len(self._outcomes)
+        return self._outcomes[self.runs - 1] if done else BackfillReport(failed=1)
+
+
+async def test_an_unfinished_pass_is_retried_soon_then_less_and_less_often(
+    clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """没补齐先隔 `retry_s` 再试，之后翻倍，封顶原来的间隔：一直不行的分片不会被连着打。"""
+    stop = asyncio.Event()
+    run = Passes(stop, 5)
+    keeper = BackfillKeeper(run, clock, interval_s=0.005, retry_s=0.001)
+    with caplog.at_level(logging.WARNING):
+        await asyncio.wait_for(keeper.run_forever(stop), timeout=2)
+    said = _logged(caplog, "backfill_incomplete")
+    assert [(item["failures"], item["retry_in_s"]) for item in said] == [
+        (1, 0.001), (2, 0.002), (3, 0.004), (4, 0.005), (5, 0.005),
+    ]  # fmt: skip
+    assert "1 个分片失败" in said[0]["error"]
+
+
+async def test_a_finished_pass_goes_back_to_the_usual_interval(clock: ManualClock) -> None:
+    stop = asyncio.Event()
+    run = Passes(stop, 99, BackfillReport(failed=1), BackfillReport())
+    keeper = BackfillKeeper(run, clock, interval_s=3600, retry_s=0.001)
+    loop = asyncio.ensure_future(keeper.run_forever(stop))
+    await asyncio.sleep(0.05)
+    assert (run.runs, keeper.health()) == (2, ())  # 补齐之后不再急着跑第三遍
+    stop.set()
+    await asyncio.wait_for(loop, 2)
+
+
+async def test_a_retry_after_months_of_failures_still_has_a_delay(clock: ManualClock) -> None:
+    keeper = BackfillKeeper(Passes(asyncio.Event(), 9999), clock, interval_s=3600)
+    for _ in range(1100):  # 翻倍不封顶的话，这时已经大到算不出来
+        await keeper.run_once()
+    assert keeper.next_in_s == 3600
+
+
+async def test_the_older_part_is_retried_soon_too(clock: ManualClock) -> None:
+    async def bars() -> BackfillReport:
+        return BackfillReport()
+
+    outcomes = [BackfillReport(failed=2), BackfillReport(stopped=True)]
+
+    async def older() -> BackfillReport:
+        return outcomes.pop(0)
+
+    keeper = BackfillKeeper(bars, clock, interval_s=3600, older=older)
+    await keeper.run_once()
+    assert keeper.next_in_s == 60
+    await keeper.run_once()  # 中途让路不算没补齐
+    assert keeper.next_in_s == 3600
+
+
+async def test_retries_do_not_change_what_caught_up_means(clock: ManualClock) -> None:
+    """重试是自己加跑的，没有人在等：`caught_up` 一直为真，P2 的补算不会因它推迟。"""
+    seen: list[bool] = []
+
+    async def run() -> BackfillReport:
+        seen.append(keeper.caught_up)
+        return BackfillReport(failed=1)
+
+    keeper = BackfillKeeper(run, clock, interval_s=3600)
+    for _ in range(3):
+        await keeper.run_once()
+        seen.append(keeper.caught_up)
+    assert seen == [False, True, True, True, True, True]
+
+
+async def test_being_woken_up_starts_the_count_over(clock: ManualClock) -> None:
+    """叫醒说明网络刚回来：睡着时攒下的失败次数说明不了现在，这一遍再没补齐也只等 `retry_s`。"""
+    keeper = BackfillKeeper(Passes(asyncio.Event(), 9999), clock, interval_s=3600)
+    for _ in range(4):
+        await keeper.run_once()
+    assert keeper.next_in_s == 480
+    keeper.rerun()
+    await keeper.run_once()
+    assert keeper.next_in_s == 60
+
+
+async def test_a_retry_gives_way_to_a_requested_rerun(clock: ManualClock) -> None:
+    """醒来时重试那一遍正跑到一半：不让路的话，等着这次重跑的 P2 要多等它一整遍。"""
+    stop = asyncio.Event()
+    seen: list[tuple[bool, bool]] = []
+
+    async def run() -> BackfillReport:
+        if len(seen) == 1:  # 第二遍是自己加跑的重试，跑到一半被叫醒
+            keeper.rerun()
+        seen.append((keeper.overtaken, keeper.caught_up))
+        if len(seen) == 3:
+            stop.set()
+            return BackfillReport()
+        return BackfillReport(failed=1, stopped=keeper.overtaken)
+
+    keeper = BackfillKeeper(run, clock, interval_s=3600, retry_s=0.001)
+    await asyncio.wait_for(keeper.run_forever(stop), timeout=2)
+    assert seen == [(False, False), (True, False), (False, False)]
+    assert (keeper.caught_up, keeper.health()) == (True, ())
+
+
+async def test_a_pass_someone_waits_for_never_gives_way(clock: ManualClock) -> None:
+    """启动后的第一遍、叫醒后的那一遍是有人等的：跑到一半又被要求重跑，也照样跑完。"""
+    seen: list[bool] = []
+
+    async def run() -> BackfillReport:
+        keeper.rerun()
+        seen.append(keeper.overtaken)
+        return BackfillReport()
+
+    keeper = BackfillKeeper(run, clock, interval_s=3600)
+    await keeper.run_once()
+    await keeper.run_once()
+    assert seen == [False, False]

@@ -184,7 +184,7 @@ def test_no_range_block_means_no_ladder_inputs(
         {"p2_step_min": 7}, {"p2_step_min": 30}, {"p2_step_min": 0}, {"p2_catchup_gap_min": 0},
         {"p2_rebuild_retry_s": 0}, {"p2_history_dvol_stale_h": -1}, {"notify_close_s": 0},
         {"collect_budget_ratio": 0}, {"publish_budget_ratio": 2}, {"backfill_interval_s": 0},
-        {"backfill_gap_retry_h": 0},
+        {"backfill_retry_s": 0}, {"backfill_gap_retry_h": 0},
         {"catchup_max_min": 0}, {"spot_pair_max_skew_s": 0},
     ],
 )  # fmt: skip

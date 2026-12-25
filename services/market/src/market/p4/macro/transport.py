@@ -2,6 +2,9 @@
 
 `netkit.HttpClient` 只认 JSON；官方日程页是 HTML，这里用 `TextClient` 把非 JSON 的 200 响应包成
 一个 JSON 字符串，`get_json` 于是直接返回页面文字，不必另写一套限流与重试。
+
+`netkit` 把断网、读超时、5xx 都报成同一种 `HttpRequestError`。这里要把「根本没连上」单独认出来
+（`NotConnectedError`）：没送出去的请求不占对方的额度，可以早点再试（见 `gate.py`）。
 """
 
 from __future__ import annotations
@@ -21,27 +24,62 @@ from netkit import (
     DEFAULT_GROUP,
     HealthTracker,
     HttpClient,
+    HttpRequestError,
+    Params,
+    RateLimitedError,
     RenewingClient,
     RetryPolicy,
     TokenBucket,
 )
 
-__all__ = ["GROUP", "MacroHttp", "Sleep", "TextClient", "build_macro_http", "contact_user_agent"]
+__all__ = [
+    "GROUP",
+    "MacroHttp",
+    "MacroHttpClient",
+    "NotConnectedError",
+    "Sleep",
+    "TextClient",
+    "build_macro_http",
+    "contact_user_agent",
+]
 
 Sleep = Callable[[float], Awaitable[None]]
 GROUP: Final = DEFAULT_GROUP
 
 _PLACEHOLDER_PREFIX: Final = "CHANGE_ME"
 _CONTACT_RE: Final = re.compile(r"[\x21-\x7e]+(?:@|://)[\x21-\x7e]+")
+_NOT_CONNECTED: Final = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+)
+"""一定没把请求送到对方的几种报错：解析 / 握手失败、连不上、没等到空闲连接、代理没接通。"""
+
+
+class NotConnectedError(HttpRequestError):
+    """每次尝试都停在建立连接这一步：请求没有送出去，不占对方的额度。"""
 
 
 class TextClient(RenewingClient):
-    """`get()` 遇到非 JSON 的 200 响应时，把正文包成 JSON 字符串；其余响应原样返回。"""
+    """`get()` 遇到非 JSON 的 200 响应时，把正文包成 JSON 字符串；其余响应原样返回。
+
+    `sent` 数有几个请求可能送到了对方那里：只有明确没连上的不算，读超时、被取消这类说不清的都算。
+    """
+
+    sent: int = 0
 
     async def get(
         self, url: httpx.URL | str, *, params: Any = None, **kwargs: Any
     ) -> httpx.Response:
-        response = await super().get(url, params=params, **kwargs)
+        try:
+            response = await super().get(url, params=params, **kwargs)
+        except _NOT_CONNECTED:
+            raise
+        except BaseException:
+            self.sent += 1
+            raise
+        self.sent += 1
         is_json = "json" in response.headers.get("Content-Type", "").casefold()
         if response.status_code != httpx.codes.OK or is_json:
             return response
@@ -51,6 +89,30 @@ class TextClient(RenewingClient):
             content=json.dumps(response.text).encode(),
             request=response.request,
         )
+
+
+class MacroHttpClient(HttpClient):
+    """与 `HttpClient` 相同，只多认一种失败：每次尝试都没连上时抛 `NotConnectedError`。"""
+
+    def __init__(self, client: TextClient, **options: Any) -> None:
+        super().__init__(client, **options)
+        self._text = client
+
+    async def get_json(self, url: str, params: Params | None = None, **options: Any) -> Any:
+        """见 `HttpClient.get_json`。
+
+        Raises:
+            NotConnectedError: 重试用完，而且没有一次把请求送出去。
+        """
+        before = self._text.sent
+        try:
+            return await super().get_json(url, params, **options)
+        except RateLimitedError:  # 封禁期内也没出网，但那是对方要求的，不能当没连上
+            raise
+        except HttpRequestError as exc:
+            if self._text.sent != before:
+                raise
+            raise NotConnectedError(str(exc), path=exc.path, attempts=exc.attempts) from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +162,7 @@ def build_macro_http(
         ),
         headers={"User-Agent": user_agent if user_agent is not None else s.http_user_agent},
     )
-    return HttpClient(
+    return MacroHttpClient(
         client,
         source=source,
         # 这些来源没有「单个标的不存在」这种 4xx：404 就是路径或序列改名，要算数据源失败。

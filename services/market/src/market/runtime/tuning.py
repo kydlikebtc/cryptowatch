@@ -52,8 +52,11 @@ class Tuning:
         publish_budget_ratio: 发布阶段的截止时刻 = 本轮开始 + 主周期 × 该比例；到点还没发出去的
             信封被丢弃（下一轮会发更新的），保证发布不拖慢下一轮采集。
         publish_min_budget_s: 采集 / 计算已经把时间用完时，发布至少还能用多少秒。
+        publish_late_cycles: 发布时墙钟比这一轮开始晚了超过多少个主周期，就当这一轮中途被冻住过
+            （多半是主机休眠）：内容照发，`generated_ms` 改填这一轮开始的时刻。
         backfill_interval_s: 常驻模式下隔多久重跑一次回补（已齐的分片只做条数检查）：补上启动时
             失败的分片与运行中超过 `catchup_max_min` 的缺口。
+        backfill_retry_s: 一遍没补齐时先隔多久再试，之后每次翻倍，封顶 `backfill_interval_s`。
         catchup_max_min: 每轮增量拉 1m K 线时最多往回补多少分钟；更长的缺口交给 backfill。
         htf_atr_factor: 1h / 4h K 线拉取根数 = `atr_period` × 该倍数（Wilder 平滑需要预热）。
         snap_fresh_cycles: 最新价格快照 / 订单簿超过多少个主周期就视为缺失；高周期 K 线在
@@ -114,7 +117,9 @@ class Tuning:
     cycle_budget_ratio: float = 0.9
     publish_budget_ratio: float = 0.95
     publish_min_budget_s: float = 2.0
+    publish_late_cycles: float = 2.0
     backfill_interval_s: float = 3600.0
+    backfill_retry_s: float = 60.0
     catchup_max_min: int = 1440
     htf_atr_factor: int = 10
     snap_fresh_cycles: float = 3.0
@@ -160,10 +165,16 @@ class Tuning:
             raise ValueError("需要 0 < collect_budget_ratio ≤ cycle_budget_ratio")
         if not self.cycle_budget_ratio <= self.publish_budget_ratio <= 1:
             raise ValueError("需要 cycle_budget_ratio ≤ publish_budget_ratio ≤ 1")
-        seconds = (self.publish_min_budget_s, self.backfill_interval_s, self.backfill_gap_retry_h)
+        seconds = (
+            self.publish_min_budget_s,
+            self.backfill_interval_s,
+            self.backfill_retry_s,
+            self.backfill_gap_retry_h,
+        )
         if min(seconds) <= 0:
             raise ValueError(
-                "publish_min_budget_s、backfill_interval_s 与 backfill_gap_retry_h 必须为正"
+                "publish_min_budget_s、backfill_interval_s、backfill_retry_s 与 "
+                "backfill_gap_retry_h 必须为正"
             )
         positives = (
             self.catchup_max_min,
@@ -179,6 +190,8 @@ class Tuning:
             raise ValueError("Tuning 的整数参数必须为正")
         if self.book_prev_max_cycles <= 0 or self.spot_pair_max_skew_s <= 0:
             raise ValueError("book_prev_max_cycles 与 spot_pair_max_skew_s 必须为正")
+        if self.publish_late_cycles <= 0:
+            raise ValueError("publish_late_cycles 必须为正")
         self._check_oi_seed()
         self._check_p2()
 
