@@ -185,6 +185,23 @@ def test_both_targets_in_one_round_give_two_candidates(cfg: EngineCfg) -> None:
     assert keys == [f"target_hit:4h:{BOX_START}:tp1", f"target_hit:4h:{BOX_START}:tp2"]
 
 
+def test_a_target_reached_after_the_break_failed_says_so(cfg: EngineCfg) -> None:
+    prev = _snap(one=broken(breakout(-1, tp1_hit=True, failed=True)))
+    now = _snap(one=broken(breakout(-1, tp1_hit=True, tp2_hit=True, failed=True)))
+    (cand,) = target_hit(now, prev, cfg.rule("target_hit"))
+    assert "此前已判破位失败，价格是失败之后才到的" in cand.lines
+    assert dict(cand.kv)["触及时点"] == "破位失败之后"
+
+
+def test_a_target_reached_on_the_bar_that_fails_came_first(cfg: EngineCfg) -> None:
+    """同一根 K 线里影线先摸到目标、收盘才回到箱内：到达在前，不算失败之后。"""
+    prev = _snap(broken(breakout(1, age_h=3.0)))
+    now = _snap(broken(breakout(1, age_h=4.0, tp1_hit=True, failed=True)))
+    (cand,) = target_hit(now, prev, cfg.rule("target_hit"))
+    assert "失败" not in _text(cand)
+    assert dict(cand.kv)["触及时点"] == "破位确认之后"
+
+
 def test_targets_already_hit_or_not_hit_stay_quiet(cfg: EngineCfg) -> None:
     rule = cfg.rule("target_hit")
     hit = _snap(broken(breakout(1, tp1_hit=True)))

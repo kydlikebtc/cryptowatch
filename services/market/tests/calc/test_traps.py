@@ -19,7 +19,7 @@ from market.calc.state_codec import dump_state, load_state
 from market.calc.states import NO_CURSOR, TrapState
 from market.calc.types_p2 import TrapCtx
 from market.domain import OiSnap, Venue
-from market.domain_p2 import BarAgg, Trap
+from market.domain_p2 import BarAgg, PartialFlow, Trap
 from market.rules.structure_model import StructureRules
 
 from .pdt_bars import RULES, H, mk, oi_at, open_ms, with_rules
@@ -102,6 +102,56 @@ def test_negative_net_buy_means_short() -> None:
 def test_no_trap_when(kwargs: dict[str, Any], why: str) -> None:
     _, found = scene(**kwargs)
     assert found == (), why
+
+
+def partial(net: float, gap_vol: float, minutes: int = 238) -> tuple[TrapState, tuple[Trap, ...]]:
+    """进场那根只有 `minutes` 分钟带买卖量：已知净量 `net`，其余分钟共成交 `gap_vol`。"""
+    entry = replace(
+        perp(ENTRY, 100.0, None), partial_flow=PartialFlow(net, gap_vol, minutes)
+    )  # fmt: skip
+    bars = [*(perp(i) for i in range(ENTRY)), entry]
+    return traps.rebuild("binance", bars, TrapCtx(oi_snaps([*BASE, 10.0]), ()), TR)
+
+
+@pytest.mark.parametrize(("net", "side"), [(20.0, "long"), (-20.0, "short")])
+def test_a_small_flow_gap_that_cannot_flip_the_side_still_counts(net: float, side: str) -> None:
+    _, (trap,) = partial(net, gap_vol=1.5)
+    assert (trap.side, trap.net_base) == (side, net)
+    assert trap.flow_coverage == pytest.approx(238 / 240)
+    assert (trap.zone_lo, trap.zone_hi, trap.status) == (95.0, 105.0, "open")
+
+
+@pytest.mark.parametrize(
+    ("net", "gap_vol", "minutes", "why"),
+    [
+        (20.0, 20.0, 238, "缺口全是反方向的话刚好抵平，判不了"),
+        (-12.0, 72.8, 239, "缺口比净量大，方向可能反过来"),
+        (20.0, 1.5, 215, "覆盖不到九成"),
+        (0.0, 0.0, 239, "已知净量恰为 0"),
+    ],
+)
+def test_a_flow_gap_that_could_change_the_answer_is_skipped(
+    net: float, gap_vol: float, minutes: int, why: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("INFO"):
+        _, found = partial(net, gap_vol, minutes)
+    assert found == (), why
+    assert "trap_skipped_no_side" in caplog.text
+
+
+def test_flow_coverage_exactly_at_the_floor_is_enough() -> None:
+    _, (trap,) = partial(20.0, gap_vol=19.9, minutes=216)  # 216 / 240 = bars.min_coverage
+    assert trap.flow_coverage == TR.bars.min_coverage
+
+
+def test_a_bar_with_full_flow_carries_no_coverage_note() -> None:
+    _, (trap,) = scene()
+    assert trap.flow_coverage is None
+
+
+def test_a_trap_judged_from_partial_flow_survives_a_restart() -> None:
+    state, _ = partial(20.0, gap_vol=1.5)
+    assert load_state(TrapState, dump_state(state)) == state
 
 
 def test_needs_enough_oi_samples() -> None:

@@ -1,4 +1,4 @@
-"""P6 新增的读写：官方小时主动买卖量、成交回补。"""
+"""P6 新增的读写：官方小时主动买卖量、成交回补、残缺桶改标。"""
 
 from __future__ import annotations
 
@@ -6,14 +6,26 @@ from collections.abc import Sequence
 from dataclasses import asdict, replace
 from typing import Final, cast
 
-from sqlalchemy import Connection, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Select,
+    and_,
+    bindparam,
+    case,
+    exists,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from common.logging import get_logger
 from market.domain import MarketKind, TradeBucket, Venue
-from market.domain_p6 import FillStatus, TakerHour, TradeFillBatch
+from market.domain_p6 import FillStatus, ShortBucket, TakerHour, TradeFillBatch
 from market.storage.db import Db, upsert
-from market.storage.models import TradeBucketRow, table_of
+from market.storage.models import Bar1mRow, TradeBucketRow, table_of
 from market.storage.models_p6 import TakerHourRow, TradeFillRow
 
 __all__ = ["P6Repo"]
@@ -22,6 +34,20 @@ _log = get_logger(__name__)
 _HOURS: Final = table_of(TakerHourRow)
 _FILLS: Final = table_of(TradeFillRow)
 _BUCKETS: Final = table_of(TradeBucketRow)
+_BARS: Final = table_of(Bar1mRow)
+_MINUTE_KEY: Final = ("venue", "market", "symbol", "open_ms")
+_MINUTE_MS: Final = 60_000
+
+# 所在的回补批次里每一分钟都是逐笔补回来的：编号连续、一笔不少，比 K 线少是那根 K 线自己偏大。
+# 改标了再补也还是这个数，单独一分钟又过不了比对，会隔几小时拒收一次。批次里夹着实时流写的桶时
+# 分不清是哪一个，照常核对。
+_REFILLED: Final = exists().where(
+    *(_FILLS.c[name] == _BUCKETS.c[name] for name in ("venue", "market", "symbol")),
+    _FILLS.c.status == "done",
+    _FILLS.c.start_ms <= _BUCKETS.c.open_ms,
+    _FILLS.c.end_ms > _BUCKETS.c.open_ms,
+    _FILLS.c.written * _MINUTE_MS >= _FILLS.c.end_ms - _FILLS.c.start_ms,
+)
 
 
 def _insert_missing(conn: Connection, bucket: TradeBucket) -> int:
@@ -41,8 +67,31 @@ def _insert_missing(conn: Connection, bucket: TradeBucket) -> int:
     return int(conn.execute(stmt).rowcount)
 
 
+def _short_buckets(
+    span: ColumnElement[bool], min_share: float, min_base: float
+) -> Select[int, float]:
+    """`span` 里标着完整、但比同分钟 1m K 线少得超过门槛的桶：（开盘时刻, 少多少），升序。"""
+    short = (_BARS.c.vol_base - (_BUCKETS.c.buy_base + _BUCKETS.c.sell_base)).label("short")
+    same_minute = and_(*(_BARS.c[name] == _BUCKETS.c[name] for name in _MINUTE_KEY))
+    return (
+        select(_BUCKETS.c.open_ms, short)
+        .select_from(_BUCKETS.join(_BARS, same_minute))
+        .where(
+            span,
+            _BUCKETS.c.complete.is_(True),
+            _BUCKETS.c.trades > 0,
+            _BARS.c.buy_base.is_(None),
+            # 用 CASE 固定先后：几乎每一行都止于第一个条件，不必逐行去查批次
+            case(
+                (short <= func.max(min_share * _BARS.c.vol_base, min_base), False), else_=~_REFILLED
+            ),
+        )
+        .order_by(_BUCKETS.c.open_ms)
+    )
+
+
 class P6Repo:
-    """`market.ports_p6` 里两个存储协议的实现（缺口查询在 `BarsRepo`）。"""
+    """`market.ports_p6` 里几个存储协议的实现（缺口查询在 `BarsRepo`）。"""
 
     _db: Db
 
@@ -108,3 +157,41 @@ class P6Repo:
         if written < len(buckets):
             _log.info("trade_fill_kept_existing", offered=len(buckets), written=written)
         return written
+
+    # ------------------------------------------------------------ 残缺桶
+    def distrust_short_buckets(
+        self,
+        venue: Venue,
+        market: MarketKind,
+        symbol: str,
+        start_ms: int,
+        end_ms: int,
+        *,
+        min_share: float,
+        min_base: float,
+    ) -> tuple[ShortBucket, ...]:
+        """见 `market.ports_p6.BucketAuditStore`。"""
+        series = and_(
+            _BUCKETS.c.venue == venue, _BUCKETS.c.market == market, _BUCKETS.c.symbol == symbol
+        )
+        span = and_(series, _BUCKETS.c.open_ms >= start_ms, _BUCKETS.c.open_ms < end_ms)
+        stmt = _short_buckets(span, min_share, min_base)
+
+        def find(conn: Connection) -> tuple[ShortBucket, ...]:
+            return tuple(ShortBucket(int(ms), float(base)) for ms, base in conn.execute(stmt))
+
+        def mark(conn: Connection) -> tuple[ShortBucket, ...]:
+            found = find(conn)
+            if found:
+                conn.execute(
+                    update(_BUCKETS)
+                    .where(series, _BUCKETS.c.open_ms == bindparam("minute"))
+                    .values(complete=False),
+                    [{"minute": item.open_ms} for item in found],
+                )
+            return found
+
+        # 平时一个都没有：先只读看一眼，不为空才占写锁（在写事务里重找一遍，以那时为准）
+        if not self._db.read("short_buckets", find):
+            return ()
+        return self._db.write("distrust_short_buckets", mark)

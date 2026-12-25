@@ -3,7 +3,9 @@
 纯函数、只用已收盘 K 线；每个场所（`rules.traps.venues`）一份状态。
 - 触发：某根 4H 的 OI 增量（收盘时 OI − 开盘时 OI，取自 `ctx.oi`）≥ 该所此前 `oi_base_days` 天
   4H OI 增量的 `oi_pctl` 分位（样本少于 `oi_min_samples` 根不判；样本只取这根之前的）。
-  该根永续主动净买 > 0 判多单、< 0 判空单（缺买卖量或恰为 0 不判）；成本区 = 该根 [low, high]。
+  该根永续主动净买 > 0 判多单、< 0 判空单（恰为 0 不判）；成本区 = 该根 [low, high]。
+  缺了几分钟买卖量的，只有缺口改变不了方向时才判：带买卖量的分钟占比 ≥ `bars.min_coverage`，
+  且已知净买的绝对值大于缺口那几分钟的总成交量（全算成反方向也翻不过来）；否则不判。
 - 跟踪：之后任一 4H 收盘落到成本区之外——对该方向不利（多单收在下方 / 空单收在上方）→ `trapped`，
   但离开那根 `vol_rel < exit_vol`（或基线不足）先标 `tentative`，之后再有一根不利收盘转 `trapped`；
   有利方向离开 → `in_profit`。状态可以来回变化（回到区内不改状态）。
@@ -15,8 +17,10 @@
 实现细节：
 - K 线开 / 收盘时刻的 OI 只取**不晚于该时刻**的最近一条快照（容差内）：比「时间上最近」更严，
   这样入参里带着更晚的快照时结果也不变（无未来函数）。
-- 分位数用线性插值；触发还要求 OI 增量 > 0（OI 在减少不是进场）。达到阈值但缺买卖量的那根
-  如实跳过并记日志（Bybit / OKX 没有历史买卖量时就是这种情况）。
+- 分位数用线性插值；触发还要求 OI 增量 > 0（OI 在减少不是进场）。达到阈值但判不出方向的那根
+  如实跳过并记日志（Bybit / OKX 停机期间的逐分钟买卖量补不回来，就是这种情况）。
+- 按缺口判出来的那笔，`net_base` 只含有买卖量的分钟，`flow_coverage` 记下占比，页面与提醒的明细
+  里写明；买卖量齐全的为 None。
 - 成本区含边界：收盘价恰在 `zone_lo` / `zone_hi` 上算区内。
 - 强度比值 = |进场后 `strength_bars` 根现货主动净量之和| ÷ 现货同周期**单根**均量（进场前
   `vol_base_days` 天，至少 `vol_min_bars` 根），即规格的「3 根内现货 CVD ÷ 均量」，分母不乘根数。
@@ -130,7 +134,19 @@ def _track(trap: Trap, bar: BarAgg, feed: _Feed, cfg: TrapRules) -> Trap:
     return replace(trap, status=status, status_ms=bar.close_ms, prev_status=trap.status)
 
 
-def _detect(venue: Venue, feed: _Feed, index: int, cfg: TrapRules) -> Trap | None:
+def _side_net(bar: BarAgg, min_coverage: float) -> float | None:
+    """能定方向的主动净买量；缺口可能让方向反过来、或没有买卖量时为 None。"""
+    if bar.net_base is not None:
+        return bar.net_base
+    known, coverage = bar.partial_flow, bar.flow_coverage
+    if known is None or coverage is None or coverage < min_coverage:
+        return None
+    return known.net_base if abs(known.net_base) > known.gap_vol_base else None
+
+
+def _detect(
+    venue: Venue, feed: _Feed, index: int, cfg: TrapRules, min_coverage: float
+) -> Trap | None:
     """`feed.bars[index]` 这根是否构成一笔新的集中进场；样本只取它之前的条。"""
     bar, delta = feed.bars[index], feed.deltas[index]
     if delta is None:
@@ -142,10 +158,14 @@ def _detect(venue: Venue, feed: _Feed, index: int, cfg: TrapRules) -> Trap | Non
     limit = percentile(samples, cfg.oi_pctl)
     if delta <= 0 or delta < limit:
         return None
-    net = bar.net_base
+    net = _side_net(bar, min_coverage)
     if net is None or net == 0:
+        known = bar.partial_flow
         _log.info("trap_skipped_no_side", venue=venue, bar_ms=bar.open_ms, oi_delta_base=delta,
-                  oi_limit_base=limit, has_flow=net is not None)  # fmt: skip
+                  oi_limit_base=limit, has_flow=bar.net_base is not None,
+                  flow_coverage=bar.flow_coverage, min_coverage=min_coverage,
+                  known_net_base=None if known is None else known.net_base,
+                  gap_vol_base=None if known is None else known.gap_vol_base)  # fmt: skip
         return None
     side: TrapSide = "long" if net > 0 else "short"
     trap = Trap(
@@ -165,19 +185,22 @@ def _detect(venue: Venue, feed: _Feed, index: int, cfg: TrapRules) -> Trap | Non
         status_ms=bar.close_ms,
         prev_status=None,
         expires_ms=bar.close_ms + round(cfg.track_h * HOUR_MS),
+        flow_coverage=bar.flow_coverage,
     )
     _log.info("trap_detected", key=trap.key, oi_delta_base=delta, oi_limit_base=limit,
-              oi_pctl=cfg.oi_pctl, samples=len(samples), net_base=net, zone_lo=bar.low,
-              zone_hi=bar.high)  # fmt: skip
+              oi_pctl=cfg.oi_pctl, samples=len(samples), net_base=net,
+              flow_coverage=bar.flow_coverage, zone_lo=bar.low, zone_hi=bar.high)  # fmt: skip
     return trap
 
 
-def _advance(state: TrapState, feed: _Feed, index: int, cfg: TrapRules) -> TrapState:
+def _advance(
+    state: TrapState, feed: _Feed, index: int, cfg: TrapRules, min_coverage: float
+) -> TrapState:
     """处理 `feed.bars[index]` 这一根：先更新跟踪中的套单，再看它自己是否构成新的进场。"""
     bar = feed.bars[index]
     tracked = tuple(_track(trap, bar, feed, cfg) for trap in state.open)
     gone = tuple(trap for trap in tracked if trap.status == "archived")
-    fresh = _detect(state.venue, feed, index, cfg)
+    fresh = _detect(state.venue, feed, index, cfg, min_coverage)
     return TrapState(
         venue=state.venue,
         cursor_ms=bar.open_ms,
@@ -211,7 +234,7 @@ def step(
         bars: **该场所**永续 4H 全部可用的已收盘聚合条，升序；只处理
             `open_ms > state.cursor_ms` 的条，更早的条用来算 OI 增量样本与成交量基线。
         ctx: 该场所的 OI 快照与现货聚合条。
-        rules: 结构规则（`rules.traps`）。
+        rules: 结构规则（`rules.traps`，以及买卖量覆盖下限 `rules.bars.min_coverage`）。
 
     Returns:
         `(新状态, state.open 里的全部套单)`，按 `entry_ms` 升序（不含已归档的）。
@@ -229,7 +252,7 @@ def step(
     first = len(bars) - len(todo)
     before = state
     for offset in range(len(todo)):
-        state = _advance(state, feed, first + offset, cfg)
+        state = _advance(state, feed, first + offset, cfg, rules.bars.min_coverage)
     known = {trap.key for trap in before.open}
     _log.debug(
         "traps_step",

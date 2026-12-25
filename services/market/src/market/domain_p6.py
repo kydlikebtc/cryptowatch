@@ -1,4 +1,4 @@
-"""P6 新增的领域类型：逐笔公开成交、官方小时主动买卖量、成交回补的批次记录。"""
+"""P6 新增的领域类型：逐笔公开成交、官方小时主动买卖量、成交回补的批次记录、残缺的成交流桶。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Literal
 
 from market.domain import MarketKind, Venue
 
-__all__ = ["FillStatus", "TakerHour", "TradeFillBatch", "TradePrint"]
+__all__ = ["FillStatus", "ShortBucket", "TakerHour", "TradeFillBatch", "TradePrint"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +45,19 @@ class TakerHour:
     @property
     def net_base(self) -> float:
         return self.buy_base - self.sell_base
+
+
+@dataclass(frozen=True, slots=True)
+class ShortBucket:
+    """标着完整、成交量却明显少于同一分钟 1m K 线的成交流桶：漏了成交。
+
+    Attributes:
+        open_ms: 哪一分钟。
+        short_base: 比 K 线少多少，标的币数量，恒为正。
+    """
+
+    open_ms: int
+    short_base: float
 
 
 FillStatus = Literal["done", "rejected"]

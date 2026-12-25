@@ -1,7 +1,7 @@
 """样例 ladder 的 P2 部分：`upcoming` 的箱体价位，`past` 的破位、已确认拐点、背离与套单成本区。
 
 条目全部由 range / pivots 样例块与背离、套单种子（同样进了 sentinels 样例）汇成。
-箱体进「未发生」一侧的口径（样例与计算器一致）：
+箱体进「参考价位」一侧的口径（样例与计算器一致）：
 - 有箱体的周期：上沿、VAH、POC、VAL、下沿五个价位，上下两个破位确认位，两个方向的 TP1 / TP2；
 - 破位后的周期：还没命中的 TP1 / TP2。
 """
@@ -177,7 +177,7 @@ def p2_categories() -> tuple[LadderCategory, ...]:
 
 
 def p2_upcoming(block: RangeBlock) -> tuple[LadderItem, ...]:
-    """`range` 类别的未发生条目。"""
+    """`range` 类别的参考价位。"""
     penalty = sd.RANGE_1H_PENALTY
     return (
         _box_items("4H", block.range_4h, 0)

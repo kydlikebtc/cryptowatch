@@ -8,10 +8,11 @@
   新箱体旁边还有旧破位在跟踪（`RangeInfo.prior_breakout`）时，它没命中的目标位以「前次」另列，
   并写明是哪个箱体的，免得与新箱体自己的 TP1 / TP2 混在一起。
 - 已发生 `breakout`：每次破位的确认位（时刻 = 破位那根收盘），以及已命中的 TP1 / TP2
-  （时刻 = 命中那根收盘）；方向取破位方向。
+  （时刻 = 命中那根收盘）；方向取破位方向。判失败之后才命中的，状态里写明「失败后才到达」。
 - 已发生 `pivot`：三级已确认拐点，时刻 = 确认时刻；高点方向 -1、低点 +1；同价位只留最大一级。
 - 已发生 `div_trap`：背离取第二个极值价、时刻 = 出现时刻，已失效（expired）的不出；
-  套单取成本区中点、时刻 = 进场那根收盘，方向 = 价格离开成本区的方向（还在区内为 0）。
+  套单取成本区中点、时刻 = 进场那根收盘，方向 = 价格离开成本区的方向（还在区内为 0）；
+  进场那根缺了几分钟买卖量的，明细里写明覆盖率。
 - 1H 的箱体与破位条目，优先级一律减 `range_1h_penalty`。
 """
 
@@ -41,6 +42,7 @@ from market.rules.structure_model import BreakoutRules, LadderP2Rules
 from market.sentinel.texts import (
     ACCUMULATING,
     DIVERGENCE_LABELS,
+    FLOW_COVERAGE,
     PIVOT_KIND_LABELS,
     PIVOT_LEVEL_LABELS,
     TF_LABELS,
@@ -217,9 +219,11 @@ def _upcoming(maker: _Maker, extras: LadderExtras) -> tuple[LadderItem, ...]:
 
 
 # ---------------------------------------------------------------- 已发生：破位与目标
-def _track_status(track: BreakoutTrack) -> str:
+def _track_status(track: BreakoutTrack, hit_ms: int | None = None) -> str:
+    """这次破位的现状；`hit_ms` 给目标位那一条用：判失败之后才碰到的要写明，免得读成走成了。"""
     if track.failed_ms is not None:
-        return "已失败"
+        late = hit_ms is not None and track.failed_ms < hit_ms
+        return "已失败（失败后才到达）" if late else "已失败"
     return "跟踪中" if track.ended_ms is None else "已结束"
 
 
@@ -230,16 +234,16 @@ def _track_items(maker: _Maker, track: BreakoutTrack) -> tuple[LadderItem, ...]:
         if track.vol_rel is None or track.vol_tag is None
         else f"{fmt_mult(track.vol_rel)}（{VOL_TAG_LABELS[track.vol_tag]}）"
     )
-    kv: Kv = (
+    base: Kv = (
         ("周期", tf),
         ("箱体", f"{fmt_usd(track.low)} – {fmt_usd(track.high)}"),
         ("量能", volume),
-        ("状态", _track_status(track)),
     )
     items = [
         maker.make(
             track.brk_px, _CAT_BREAKOUT, f"{tf} {_DIR_WORD[track.dir]}破位位", "破位确认位",
-            rules.breakout_priority - penalty, kv, time_ms=track.brk_ms, direction=track.dir,
+            rules.breakout_priority - penalty, (*base, ("状态", _track_status(track))),
+            time_ms=track.brk_ms, direction=track.dir,
         )
     ]  # fmt: skip
     targets = (("TP1", track.tp1, track.tp1_hit_ms), ("TP2", track.tp2, track.tp2_hit_ms))
@@ -249,7 +253,8 @@ def _track_items(maker: _Maker, track: BreakoutTrack) -> tuple[LadderItem, ...]:
         items.append(
             maker.make(
                 level, _CAT_BREAKOUT, f"{tf} {_BREAK_WORD[track.dir]} {name} 命中",
-                "破位目标位（已命中）", rules.target_hit_priority - penalty, kv,
+                "破位目标位（已命中）", rules.target_hit_priority - penalty,
+                (*base, ("状态", _track_status(track, hit_ms))),
                 time_ms=hit_ms, direction=track.dir,
             )
         )  # fmt: skip
@@ -306,12 +311,13 @@ def _trap_dir(trap: Trap) -> LadderDir:
 
 
 def _trap_item(maker: _Maker, trap: Trap) -> LadderItem:
-    status = TRAP_STATUS_LABELS[trap.status]
+    status, coverage = TRAP_STATUS_LABELS[trap.status], trap.flow_coverage
     kv: Kv = (
         ("场所", VENUE_LABELS[trap.venue]),
         ("成本区", f"{fmt_usd(trap.zone_lo)} – {fmt_usd(trap.zone_hi)}"),
         ("状态", status),
         ("强度", ACCUMULATING if trap.strength is None else TRAP_STRENGTH_LABELS[trap.strength]),
+        *(() if coverage is None else ((FLOW_COVERAGE, f"{coverage:.1%}"),)),
     )
     return maker.make(
         (trap.zone_lo + trap.zone_hi) / 2, _CAT_DIV_TRAP,

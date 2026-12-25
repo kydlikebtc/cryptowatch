@@ -6,6 +6,7 @@
 - 按**强平成交时间**归桶；一分钟走完再过 `grace_ms` 才产出，没有强平的分钟也产出（金额为 0）。
 - 桶只有在「整分钟连接在线、没有解码失败」时才 `complete=True`；断线期间与订阅后的第一个
   不完整分钟照常产出但 `complete=False`——那时的金额只是已知的下界，不许当成完整的 0。
+  「整分钟在线」要在线到这一分钟结束后再过 `grace_ms`：断在分钟边界上时，最后几条可能还在路上。
 - 已产出的分钟在 `revise_minutes` 内又来了迟到的强平、或事后才发现缺口，会**重发**一个修订桶
   （`Store.upsert_liq_buckets` 幂等，后写覆盖先写）；修订先攒 `revise_window_ms` 再发一次，
   见 `revisions`；再早的只能丢弃并计数。
@@ -172,14 +173,16 @@ def _mark(state: LiqAggState, from_ms: int, to_ms: int, cfg: LiqAggConfig) -> Li
 
 
 def set_offline(state: LiqAggState, from_ms: int, cfg: LiqAggConfig) -> LiqAggState:
-    """从 `from_ms`（最后一次确定收到报文的时刻）起数据不可信；重复调用保留最早的起点。
+    """`from_ms` 是最后一次确定收到报文的时刻；重复调用保留最早的起点。
 
-    `from_ms` 落在已产出的分钟里时，那些分钟排队修订重发；还没产出的在产出时再判定。
+    不可信的起点再往前推 `grace_ms`：那之前刚发生的强平可能还没推到就断了。
+    起点落在已产出的分钟里时，那些分钟排队修订重发；还没产出的在产出时再判定。
     """
     if state.offline_from is not None:
         return state
-    marked = _mark(state, from_ms, state.next_open - 1, cfg)
-    return replace(marked, offline_from=from_ms)
+    doubted_ms = from_ms - cfg.grace_ms
+    marked = _mark(state, doubted_ms, state.next_open - 1, cfg)
+    return replace(marked, offline_from=doubted_ms)
 
 
 def set_online(state: LiqAggState, now_ms: int, cfg: LiqAggConfig) -> LiqAggState:

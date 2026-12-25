@@ -44,7 +44,9 @@ class LadderCategory(FrozenModel):
         ),
     )
     name: str = Field(min_length=1, description="中文名")
-    side: LadderColumn = Field(description="该类别显示在「未发生」还是「已发生」一侧")
+    side: LadderColumn = Field(
+        description="该类别显示在「参考价位」（upcoming）还是「已发生」（past）一侧"
+    )
 
 
 class LadderItem(FrozenModel):
@@ -67,11 +69,12 @@ class LadderItem(FrozenModel):
     )
     time_ms: Ms | None = Field(
         default=None,
-        description="已发生条目的发生时刻（拐点确认、破位确认、背离出现、套单进场）；未发生为 null",
+        description="已发生条目的发生时刻（拐点确认、破位确认、背离出现、套单进场）；"
+        "参考价位为 null",
     )
     dir: LadderDir | None = Field(
         default=None,
-        description="已发生条目的方向：1 偏多 / 向上，-1 偏空 / 向下，0 无方向；未发生条目为 null",
+        description="已发生条目的方向：1 偏多 / 向上，-1 偏空 / 向下，0 无方向；参考价位为 null",
     )
 
 
@@ -84,7 +87,8 @@ class LadderBlock(FrozenModel):
     )
     categories: tuple[LadderCategory, ...]
     upcoming: tuple[LadderItem, ...] = Field(
-        description="未发生结构；按 price 降序，同价按 priority 降序"
+        description="参考价位：仍有参考意义的价位，可能已经到过或收回过；"
+        "按 price 降序，同价按 priority 降序"
     )
     past: tuple[LadderItem, ...] = Field(
         description="已发生结构；按 price 降序，同价按 time_ms 降序。每条必带 time_ms 与 dir"

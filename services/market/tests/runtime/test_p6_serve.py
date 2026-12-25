@@ -138,9 +138,12 @@ async def test_blocks_keep_coming_while_the_jobs_fail(
     for item in sources.rest:
         if isinstance(item, Coinbase | Okx):
             item.fail = {"fetch_trades_before", "fetch_taker_hours"}
-    await _serve_until(settings, sources, clock, lambda: relay.names().count("market") >= 3)
     coinbase = next(item for item in sources.rest if isinstance(item, Coinbase))
-    assert coinbase.called("fetch_trades_before")
+    # 成交回补等首遍 K 线补完才开始，隔几秒看一次，所以要等到它真的去取过
+    await _serve_until(
+        settings, sources, clock,
+        lambda: relay.names().count("market") >= 3 and bool(coinbase.called("fetch_trades_before")),
+    )  # fmt: skip
     with pytest.raises(CollectorError):
         await coinbase.fetch_trades_before("BTC", None, 1)
 

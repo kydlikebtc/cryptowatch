@@ -47,11 +47,18 @@ def test_value_is_exactly_what_the_factor_function_gives(world: World, booster: 
     assert out.value == direct.raw
     assert out.value == pytest.approx((math.log(1.1) - math.log(1.02)) * 100)
     assert (out.available, out.label) == (True, SPEC.label)
-    assert out.reading == "近 7 天比纳指强 7.6 个百分点；纳指用 QQQUSDT 永续代理，非官方行情"
+    assert (
+        out.reading
+        == "近 7 天比纳指强 7.6 个百分点（按对数收益）；纳指用 QQQUSDT 永续代理，非官方行情"
+    )
 
 
 @pytest.mark.parametrize(
-    ("btc", "words"), [(95_000.0, "比纳指弱 7.1 个百分点"), (102_100.0, "基本同步，相差 0.1 个")]
+    ("btc", "words"),
+    [
+        (95_000.0, "比纳指弱 7.1 个百分点（按对数收益）"),
+        (102_100.0, "基本同步，相差 0.1 个百分点（按对数收益）"),
+    ],
 )
 def test_wording_follows_the_sign(
     world: World, booster: QqqBooster, btc: float, words: str

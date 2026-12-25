@@ -58,6 +58,20 @@ def test_events_are_bucketed_by_trade_time_and_split_by_side() -> None:
     assert state.stats.events == 4
 
 
+@pytest.mark.parametrize(("lost_s", "complete"), [(2.999, False), (3.0, True), (10.0, True)])
+def test_a_minute_needs_the_connection_to_outlive_it_by_the_grace(
+    lost_s: float, complete: bool
+) -> None:
+    """强平要过一秒多才推到：连接断在一分钟刚结束时，那一分钟最后几条可能还在路上，不能算完整。"""
+    state, _ = _drain(_online(), T0 + CFG.grace_ms)
+    state = add(state, _event("a", T0 + 30_000, 1_500.0, long_side=True), CFG)
+    state = set_offline(state, T0 + MIN + round(lost_s * 1_000), CFG)
+
+    _, buckets = _drain(state, T0 + 2 * MIN + CFG.grace_ms)
+
+    assert [(b.open_ms, b.complete) for b in buckets] == [(T0, complete), (T0 + MIN, False)]
+
+
 def test_a_minute_is_held_back_until_the_grace_period_has_passed() -> None:
     state = _online()
     _, early = _drain(state, T0 + MIN + CFG.grace_ms - 1)

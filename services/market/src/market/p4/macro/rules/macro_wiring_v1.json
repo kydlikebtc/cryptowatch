@@ -15,9 +15,9 @@
   "internal_reason": "内部错误，本轮没有算出来",
   "booster": {
     "level_band_pp": 0.5,
-    "ahead": "近 {days} 天比纳指强 {value} 个百分点；纳指用 QQQUSDT 永续代理，非官方行情",
-    "behind": "近 {days} 天比纳指弱 {value} 个百分点；纳指用 QQQUSDT 永续代理，非官方行情",
-    "level": "近 {days} 天与纳指基本同步，相差 {value} 个百分点；纳指用 QQQUSDT 永续代理，非官方行情",
+    "ahead": "近 {days} 天比纳指强 {value} 个百分点（按对数收益）；纳指用 QQQUSDT 永续代理，非官方行情",
+    "behind": "近 {days} 天比纳指弱 {value} 个百分点（按对数收益）；纳指用 QQQUSDT 永续代理，非官方行情",
+    "level": "近 {days} 天与纳指基本同步，相差 {value} 个百分点（按对数收益）；纳指用 QQQUSDT 永续代理，非官方行情",
     "unavailable": {
       "default": "暂时算不出来",
       "no_data": "暂无数据：缺少 BTC 或纳指代理的价格",

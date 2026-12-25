@@ -31,6 +31,7 @@ __all__ = [
     "DivergenceVerdict",
     "ExpiryStat",
     "LiqBucket",
+    "PartialFlow",
     "Timeframe",
     "Trap",
     "TrapSide",
@@ -56,6 +57,25 @@ TIMEFRAME_MS: Final[Mapping[Timeframe, int]] = MappingProxyType(
 
 
 @dataclass(frozen=True, slots=True)
+class PartialFlow:
+    """一根聚合条里只有一部分分钟带买卖量时，已知的那一部分。
+
+    只给「容得下缺口」的判断用：缺口里的成交就算全是反方向，净量也只会偏 `gap_vol_base`，
+    所以 `|net_base| > gap_vol_base` 时净买的正负是确定的，否则不确定。
+
+    Attributes:
+        net_base: 有买卖量的那些分钟，主动净买入合计，标的币数量。
+        gap_vol_base: 缺买卖量的那些分钟，成交量合计，标的币数量；连 1m 条都没有的分钟不知道量，
+            不在里面（与买卖量齐全的条缺几根 1m 条时一样，只由覆盖度下限管着）。
+        minutes: 有买卖量的分钟数。
+    """
+
+    net_base: float
+    gap_vol_base: float
+    minutes: int
+
+
+@dataclass(frozen=True, slots=True)
 class BarAgg:
     """一根**已收盘**的任意周期聚合条（由 1m 条聚合，或由场所的高周期 K 线转换而来）。
 
@@ -71,6 +91,8 @@ class BarAgg:
             两者同时为 None 或同时有值。
         minutes: 实际参与聚合的 1m 条数；等于周期分钟数表示无缺口。由高周期 K 线转换来的条
             视为无缺口（等于周期分钟数）。
+        partial_flow: 只有一部分分钟带买卖量时，已知的那一部分；全部都带、或一分钟都没有时为 None。
+            它不影响 `buy_base` / `sell_base` / `net_base`：要求完整的计算照旧当作没有买卖量。
     """
 
     venue: Venue
@@ -86,6 +108,7 @@ class BarAgg:
     buy_base: float | None = None
     sell_base: float | None = None
     minutes: int = 0
+    partial_flow: PartialFlow | None = None
 
     @property
     def close_ms(self) -> int:
@@ -103,6 +126,13 @@ class BarAgg:
     def expected_minutes(self) -> int:
         """该周期应有的 1m 条数。"""
         return TIMEFRAME_MS[self.timeframe] // _MIN_MS
+
+    @property
+    def flow_coverage(self) -> float | None:
+        """带买卖量的分钟数 ÷ 周期分钟数；只在买卖量缺了一部分（`partial_flow` 有值）时给出。"""
+        if self.partial_flow is None:
+            return None
+        return self.partial_flow.minutes / self.expected_minutes
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,12 +250,15 @@ class Trap:
         zone_lo / zone_hi: 成本区 = 该 K 线的 [low, high]，美元。
         oi_delta_base: 该 K 线内的 OI 增量，标的币数量。
         oi_p90_base: 触发时该所近 30 天 4H OI 增量的分位阈值（规则 `oi_pctl`，默认 P90）。
-        net_base: 该 K 线永续主动净买量，标的币数量（符号决定 side）。
+        net_base: 该 K 线永续主动净买量，标的币数量（符号决定 side）；`flow_coverage` 有值时只含
+            有买卖量的那些分钟。
         strength / strength_ratio: 进场后 `strength_bars` 根内现货 CVD ÷ 均量及其分档；
             根数未满或缺现货买卖量时两者为 None。
         status / status_ms: 当前状态及其生效时刻（对应 4H K 线的收盘时刻）。
         prev_status: 上一个状态；刚出现时为 None。
         expires_ms: 归档时刻 = detected_ms + 跟踪期。
+        flow_coverage: 进场那根缺了几分钟买卖量、但缺口改变不了方向时，带买卖量的分钟占比；
+            买卖量齐全的为 None。
     """
 
     key: str
@@ -244,6 +277,7 @@ class Trap:
     status_ms: int
     prev_status: TrapStatus | None
     expires_ms: int
+    flow_coverage: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

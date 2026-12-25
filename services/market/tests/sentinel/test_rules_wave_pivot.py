@@ -164,6 +164,18 @@ def test_new_small_high_pivot(cfg: EngineCfg) -> None:
         assert part in text, part
 
 
+def test_the_age_is_told_by_the_bar_that_holds_the_extreme(cfg: EngineCfg) -> None:
+    """`extreme_ms` 是所在 K 线的开盘时刻：只能说那根 K 线何时开始，不能说成极值何时出现。"""
+    top = pivot("high", 99_900.0, T0 - 400 * H, T0 - 300 * H, swing_pct=None, swing_atr=None)
+    low = pivot("low", 93_100.0, T0 - 216 * H, T0)
+    prev = _pivot_snap(small=[OLD], mid=[top])
+    now = _pivot_snap(small=[OLD, NEW_HIGH], mid=[top, low])
+    small, mid = pivot_confirmed(now, prev, cfg.rule("pivot_confirmed"))
+    assert "极值所在的 4H K 线始于 20 小时前，确认于 4 小时前" in small.lines
+    assert "极值所在的日线 K 线始于 9.0 天前，确认于 0 小时前" in mid.lines
+    assert "极值出现在" not in _text(small) + _text(mid)
+
+
 def test_new_low_pivot_points_up(cfg: EngineCfg) -> None:
     low = pivot("low", 93_100.0, T0 - 3 * H, T0 - H, swing_pct=-5.8, swing_atr=6.2)
     prev, now = _pivot_snap(mid=[NEW_HIGH]), _pivot_snap(mid=[NEW_HIGH, low])

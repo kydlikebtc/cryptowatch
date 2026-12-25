@@ -266,6 +266,32 @@ def test_offline_window_marks_every_touched_minute_incomplete() -> None:
     assert after[T0 + 4 * MINUTE_MS].complete is True
 
 
+@pytest.mark.parametrize(("lost_s", "complete"), [(1.999, False), (2.0, True), (10.0, True)])
+def test_a_minute_needs_the_connection_to_outlive_it_by_the_grace(
+    lost_s: float, complete: bool
+) -> None:
+    """成交要过一会儿才推到：连接断在一分钟刚结束时，那一分钟最后几笔可能还在路上，不能算完整。"""
+    agg = _agg(T0)
+    agg.drain(T0 + MINUTE_MS + 2_000)
+    agg.add(_trade("a", T0 + MINUTE_MS + 30_000, 1.0))
+    agg.set_offline(T0 + 2 * MINUTE_MS + round(lost_s * 1000))
+    buckets = _by_open(agg.drain(T0 + 3 * MINUTE_MS + 2_000))
+    assert buckets[T0 + MINUTE_MS].complete is complete
+    assert buckets[T0 + 2 * MINUTE_MS].complete is False
+
+
+def test_a_minute_already_sent_as_complete_is_revised_when_the_drop_shows_up_later() -> None:
+    """静默要过一阵才发现：最后一条报文刚过分钟边界，那时上一分钟早已按完整发出去了。"""
+    agg = _agg(T0)
+    agg.drain(T0 + MINUTE_MS + 2_000)
+    agg.add(_trade("a", T0 + MINUTE_MS + 30_000, 1.0))
+    (sent,) = agg.drain(T0 + 2 * MINUTE_MS + 2_000)
+    assert (sent.open_ms, sent.complete) == (T0 + MINUTE_MS, True)
+    agg.set_offline(T0 + 2 * MINUTE_MS + 1_000)
+    revised = _by_open(agg.flush())[T0 + MINUTE_MS]
+    assert (revised.buy_base, revised.complete) == (1.0, False)
+
+
 def test_set_offline_keeps_the_earliest_start() -> None:
     agg = _agg(T0)
     agg.drain(T0 + MINUTE_MS + 2_000)
@@ -354,9 +380,9 @@ def test_anchor_and_reconnect_reset_the_expected_sequence() -> None:
     agg.add(_trade("102", T0 + MINUTE_MS + 1_500, 1.0, seq=102))
     assert agg.stats.seq_gaps == 0
 
-    agg.set_offline(T0 + 2 * MINUTE_MS + 1_000)
-    agg.set_online(T0 + 2 * MINUTE_MS + 2_000)
-    agg.add(_trade("500", T0 + 2 * MINUTE_MS + 3_000, 1.0, seq=500))  # 断线期间的缺口已按时间标记
+    agg.set_offline(T0 + 2 * MINUTE_MS + 5_000)
+    agg.set_online(T0 + 2 * MINUTE_MS + 6_000)
+    agg.add(_trade("500", T0 + 2 * MINUTE_MS + 7_000, 1.0, seq=500))  # 断线期间的缺口已按时间标记
     assert agg.stats.seq_gaps == 0
     buckets = _by_open(agg.drain(T0 + 4 * MINUTE_MS + 2_000))
     assert buckets[T0 + MINUTE_MS].complete is True

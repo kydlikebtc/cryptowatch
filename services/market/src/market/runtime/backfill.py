@@ -6,6 +6,9 @@
 有些分钟交易所自己就没有（撮合维护、K 线缺失）：拉取成功但仍不齐的分片记进 `GapMemory`，
 `backfill_gap_retry_h` 小时内不再重拉，否则每小时都白拉一遍。含当前时刻的那一片例外：它还在长。
 
+K 线补到哪里，就拿它核对哪里的成交流桶（见 `market.runtime.bucket_audit`）：漏了成交的改标不完整。
+放在回补里做，等着历史的计算与 Coinbase 的成交回补开始时，看到的已经是核对过的数据。
+
 常驻时分两段：近 `backfill_gate_days` 天连同未平仓量历史先补完，等着历史的
 计算就可以开始；更早的部分留在后面慢慢补，不耽误出块，要紧的事来了随时让路。
 """
@@ -22,6 +25,8 @@ from common.clock import Clock
 from common.logging import get_logger
 from market.domain import MarketKind, SourceHealth, Venue
 from market.ports import Collector, Klines1mSource, Store
+from market.ports_p6 import BucketAuditStore
+from market.runtime.bucket_audit import SETTLE_MIN, audit_buckets
 from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS, Tuning, floor_minute
 
 __all__ = ["BackfillKeeper", "BackfillReport", "GapMemory", "chunk_windows", "run_backfill"]
@@ -240,6 +245,27 @@ def _windows(
     return tuple((lo, hi) for lo, hi in windows if lo < split_ms)
 
 
+async def _audit(
+    store: Store, symbol: str, series: Sequence[_Series], days: int, older_than_days: int,
+    end_ms: int, tuning: Tuning,
+) -> None:  # fmt: skip
+    """核对刚补过的那一段里的成交流桶。出错只记日志：K 线已经补好，下一遍还会再查。"""
+    if not isinstance(store, BucketAuditStore):
+        return
+    for _, venue, market in series:
+        windows = _windows(venue, days, older_than_days, end_ms, tuning)
+        if not windows:
+            continue
+        lo, hi = windows[-1][0], min(windows[0][1], end_ms - SETTLE_MIN * MINUTE_MS)
+        try:
+            await asyncio.to_thread(audit_buckets, store, venue, market, symbol, lo, hi)
+        except Exception as exc:
+            _log.warning(
+                "bucket_audit_failed", venue=venue, market=market, error=type(exc).__name__,
+                detail=str(exc)[: tuning.error_chars],
+            )  # fmt: skip
+
+
 async def run_backfill(
     collectors: Sequence[Collector],
     store: Store,
@@ -253,7 +279,7 @@ async def run_backfill(
     older_than_days: int = 0,
     give_way: Callable[[], bool] = lambda: False,
 ) -> BackfillReport:
-    """回补所有支持 1m K 线的序列。不抛异常（任务被取消除外），结果看 `BackfillReport`。
+    """回补所有支持 1m K 线的序列，再核对同一段的成交流桶。不抛异常（取消除外），看返回值。
 
     Args:
         gaps: 已知源头就缺的分片；周期性重跑时传同一个，免得每次都白拉。不传就全部重试。
@@ -274,6 +300,8 @@ async def run_backfill(
         windows = _windows(venue, days, older_than_days, end_ms, tuning)
         await job.series(source, venue, market, windows)
     report = job.report
+    if not report.stopped:
+        await _audit(store, symbol, series, days, older_than_days, end_ms, tuning)
     _log.info(
         "backfill_done",
         series=report.series,

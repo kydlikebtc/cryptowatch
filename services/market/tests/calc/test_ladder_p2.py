@@ -305,6 +305,20 @@ def test_breakout_tracks_become_past_items_with_hit_targets() -> None:
     assert brk.side == "resistance"
 
 
+@pytest.mark.parametrize(
+    ("failed_h", "status"),
+    [(8.0, "已失败（失败后才到达）"), (5.0, "已失败"), (3.0, "已失败"), (None, "跟踪中")],
+)
+def test_a_target_reached_after_the_failure_is_marked(failed_h: float | None, status: str) -> None:
+    """命中在 5 小时前：失败更早的才算「失败后才到达」，同一根上失败的不算。"""
+    failed_ms = None if failed_h is None else NOW_MS - round(failed_h * HOUR_MS)
+    track = _track("4h", 1, brk_h=12.0, tp1_hit_ms=NOW_MS - 5 * HOUR_MS, failed_ms=failed_ms)
+    past = _by_label(p2_items(PRICE, _extras(breakouts=(track,))).past)
+    assert ("状态", status) in past["4H 上破 TP1 命中"].kv
+    plain = "跟踪中" if failed_h is None else "已失败"
+    assert ("状态", plain) in past["4H 向上破位位"].kv  # 破位那一条只说现状
+
+
 def test_breakout_status_text_and_1h_penalty() -> None:
     failed = _track(
         "1h", -1, brk_h=12.0, failed_ms=NOW_MS - 8 * HOUR_MS, ended_ms=NOW_MS - 2 * HOUR_MS
@@ -412,6 +426,13 @@ def test_trap_without_strength_says_so() -> None:
     trap = replace(_trap(), strength=None, strength_ratio=None)
     (item,) = p2_items(PRICE, _extras(traps=(trap,))).past
     assert ("强度", "积累中") in item.kv
+
+
+def test_trap_judged_from_partial_flow_states_its_coverage() -> None:
+    (item,) = p2_items(PRICE, _extras(traps=(replace(_trap(), flow_coverage=238 / 240),))).past
+    assert ("买卖量覆盖率", "99.2%") in item.kv
+    (plain,) = p2_items(PRICE, _extras(traps=(_trap(),))).past
+    assert "买卖量覆盖率" not in dict(plain.kv)
 
 
 # ---------------------------------------------------------------- 已发生：裁剪与排序

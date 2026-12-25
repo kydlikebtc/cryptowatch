@@ -38,6 +38,7 @@ __all__ = [
     "BASIS_ALERT_LABELS",
     "DEV_STATE_PHRASES",
     "DIVERGENCE_LABELS",
+    "FLOW_COVERAGE",
     "MACRO_KIND_LABELS",
     "PIVOT_KIND_LABELS",
     "PIVOT_LEVEL_LABELS",
@@ -64,6 +65,8 @@ VOL_TAG_LABELS: Final[Mapping[VolTag, str]] = MappingProxyType(
 )
 ACCUMULATING: Final = "积累中"
 """基线不足时代替数字的写法。"""
+FLOW_COVERAGE: Final = "买卖量覆盖率"
+"""套单明细里的一行，只在进场那根缺了几分钟买卖量时出现。"""
 DEV_STATE_PHRASES: Final[Mapping[DevState, str]] = MappingProxyType(
     {
         "above_vah": "现价在价值区上方",

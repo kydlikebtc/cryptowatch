@@ -20,7 +20,7 @@ from market.calc._bars import (
 )
 from market.calc.kpi import wilder_atr
 from market.domain import Bar1m, BarHtf
-from market.domain_p2 import TIMEFRAME_MS, TIMEFRAMES, BarAgg, Timeframe
+from market.domain_p2 import TIMEFRAME_MS, TIMEFRAMES, BarAgg, PartialFlow, Timeframe
 
 H = 3_600_000
 D = 24 * H
@@ -151,6 +151,30 @@ def test_flow_is_none_when_any_minute_lacks_it() -> None:
     (agg,) = aggregate_bars(bars, "1h", until_ms=T0 + H, min_coverage=0.9)
     assert (agg.buy_base, agg.sell_base, agg.net_base) == (None, None, None)
     assert agg.vol_base == pytest.approx(120.0)
+
+
+def test_partial_flow_splits_the_known_net_from_the_unknown_volume() -> None:
+    bars = minutes(T0, 60)
+    bars[17] = bar(bars[17].open_ms, vol=7.0, buy=None, sell=None)
+    (agg,) = aggregate_bars(bars, "1h", until_ms=T0 + H, min_coverage=0.9)
+    assert agg.net_base is None  # 要求完整的地方（背离等）照旧当作没有
+    assert agg.partial_flow == PartialFlow(net_base=59 * 1.0, gap_vol_base=7.0, minutes=59)
+    assert agg.flow_coverage == pytest.approx(59 / 60)
+
+
+def test_missing_bars_lower_the_flow_coverage_too() -> None:
+    bars = [b for i, b in enumerate(minutes(T0, 60)) if i not in (10, 11)]
+    bars[20] = bar(bars[20].open_ms, buy=None, sell=None)
+    (agg,) = aggregate_bars(bars, "1h", until_ms=T0 + H, min_coverage=0.9)
+    assert agg.flow_coverage == pytest.approx(57 / 60)
+
+
+def test_no_partial_flow_when_every_or_no_minute_has_it() -> None:
+    (full,) = aggregate_bars(minutes(T0, 60), "1h", until_ms=T0 + H, min_coverage=0.9)
+    assert (full.partial_flow, full.flow_coverage) == (None, None)
+    bare = [bar(b.open_ms, buy=None, sell=None) for b in minutes(T0, 60)]
+    (none,) = aggregate_bars(bare, "1h", until_ms=T0 + H, min_coverage=0.9)
+    assert (none.partial_flow, none.flow_coverage) == (None, None)
 
 
 def test_week_and_day_buckets() -> None:

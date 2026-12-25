@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from market.config import Settings
 from market.domain import Bar1m, MarketKind, TradeBucket
+from market.runtime.bucket_audit import audit_buckets
 from market.runtime.sources import Sources
 from market.runtime.testing import FakeSpotVenue, ManualClock
 from market.runtime.trade_fill import StepResult, TradeFiller, build_trade_filler
@@ -218,15 +219,64 @@ async def test_refreshing_the_bars_does_not_excuse_wrong_trades(
     assert _ago(60) not in _buckets(repo)
 
 
-async def test_a_false_complete_bucket_is_logged_and_not_used_as_a_yardstick(
+async def test_a_short_bucket_next_to_the_gap_is_not_a_yardstick_and_gets_filled_next(
     filler: TradeFiller, repo: MarketRepo, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """断流前最后一分钟：标着完整，量却只有 K 线的十分之一。改标不完整，下一批补齐。"""
     _seed(repo, 120, 5, gaps=range(60, 67))
     repo.upsert_trade_buckets([live_bucket(_ago(67), buy=1.0, sell=0.0, trades=1)])
     with caplog.at_level(logging.INFO):
         assert await filler.step() is StepResult.FILLED
     assert _logged(caplog, "trade_fill_untrusted_live")[0]["minutes"] == [_ago(67)]
-    assert _buckets(repo)[_ago(67)] == (1.0, 0.0, 1, True)  # 不擅自改实时桶
+    [short] = _logged(caplog, "short_buckets_found")
+    assert (short["venue"], short["minutes"], short["short_base"]) == ("coinbase", 1, 9.0)
+    assert _buckets(repo)[_ago(67)] == (1.0, 0.0, 1, False)
+    assert _gaps(repo) == (_ago(67),)
+
+    assert await filler.step() is StepResult.FILLED
+    assert _buckets(repo)[_ago(67)] == (2 * SIZE, 2 * SIZE, 4, True)
+    assert await filler.step() is StepResult.IDLE
+
+
+async def test_a_bucket_larger_than_its_bar_is_only_logged(
+    filler: TradeFiller, repo: MarketRepo, caplog: pytest.LogCaptureFixture
+) -> None:
+    """交易所的 K 线自己偏小：重取成交也补不出别的数，改标只会来回拒收。"""
+    _seed(repo, 120, 5, gaps=range(60, 67))
+    repo.upsert_trade_buckets([live_bucket(_ago(67), buy=9.0, sell=5.0)])
+    with caplog.at_level(logging.INFO):
+        assert await filler.step() is StepResult.FILLED
+    assert _logged(caplog, "trade_fill_untrusted_live")[0]["minutes"] == [_ago(67)]
+    assert _logged(caplog, "short_buckets_found") == []
+    assert _buckets(repo)[_ago(67)] == (9.0, 5.0, 4, True)
+
+
+async def test_a_short_bucket_still_open_to_revision_is_not_marked(
+    filler: TradeFiller, repo: MarketRepo, caplog: pytest.LogCaptureFixture
+) -> None:
+    """比对的余量会伸进最近几分钟：那里的实时桶还可能修订，先不改标。"""
+    _seed(repo, 120, 1, gaps=[6])
+    repo.upsert_trade_buckets([live_bucket(_ago(5), buy=1.0, sell=0.0, trades=1)])
+    with caplog.at_level(logging.INFO):
+        assert await filler.step() is StepResult.FILLED
+    assert _logged(caplog, "trade_fill_untrusted_live")[0]["minutes"] == [_ago(5)]
+    assert _buckets(repo)[_ago(5)] == (1.0, 0.0, 1, True)
+
+
+async def test_a_refilled_minute_is_not_sent_back_by_the_audit(
+    filler: TradeFiller, repo: MarketRepo
+) -> None:
+    """整批合计对得上、其中一分钟比 K 线少几个百分点：成交是逐笔取全的，偏的是那根 K 线。
+
+    再改标的话，这一分钟会单独成一批、永远对不上，每隔几小时拒收一次。
+    """
+    _seed(repo, 120, 5, gaps=range(60, 80))
+    odd = _ago(70)
+    repo.upsert_bars_1m([bar(odd, vol=4 * SIZE * 1.04)])
+    assert await filler.step() is StepResult.FILLED
+    assert audit_buckets(repo, "coinbase", "spot", SYMBOL, _ago(120), _ago(5)) == ()
+    assert _buckets(repo)[odd] == (2 * SIZE, 2 * SIZE, 4, True)
+    assert await filler.step() is StepResult.IDLE
 
 
 async def test_a_broken_stretch_is_set_aside_and_the_rest_goes_on(

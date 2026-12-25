@@ -6,6 +6,8 @@
 - 同一分钟内按成交 id 去重（重连后交易所可能重放）。
 - 桶只有在「整分钟连接在线 + 序号无缺口 + 没有解码失败」时才 `complete=True`；
   断线、缺口期间的分钟照常产出但 `complete=False`，量是「已知的下界」，不许当成完整的 0。
+  「整分钟在线」要在线到这一分钟结束后再过 `grace_ms`：成交推过来有延迟，断在分钟边界上时
+  最后几笔可能还在路上。
 - 已产出的分钟在 `revise_minutes` 内如果又来了迟到成交、或事后才发现缺口，会**重发**一个修订桶
   （`Store.upsert_trade_buckets` 幂等，后写覆盖先写）。修订先攒 `revise_window_ms` 再发一次，
   见 `revisions`；再早的迟到成交只能丢弃并计数。
@@ -139,11 +141,14 @@ class TradeAggregator:
 
     # ------------------------------------------------------------ 连接状态
     def set_offline(self, from_ms: int) -> None:
-        """从 `from_ms`（最后一次确定收到报文的时刻）起数据不可信；重复调用保留最早的起点。"""
+        """`from_ms` 是最后一次确定收到报文的时刻；重复调用保留最早的起点。
+
+        不可信的起点再往前推 `grace_ms`：那之前刚成交的可能还没推到就断了。
+        """
         if self._offline_from is not None:
             return
-        self._offline_from = from_ms
-        self._mark(from_ms, self._next_open - 1)
+        self._offline_from = from_ms - self._cfg.grace_ms
+        self._mark(self._offline_from, self._next_open - 1)
 
     def set_online(self, now_ms: int) -> None:
         """订阅确认：把断线区间标成缺口，并重置序号基准（区间内的丢失已按时间标记）。"""

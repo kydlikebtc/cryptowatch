@@ -20,7 +20,8 @@ from market.config import Settings
 from market.domain import Bar1m, MarketKind, SourceHealth, TradeBucket, Venue
 from market.domain_p6 import FillStatus, TradeFillBatch
 from market.ports import Klines1mSource
-from market.ports_p6 import TradeFillStore, TradeHistorySource
+from market.ports_p6 import BucketAuditStore, TradeFillStore, TradeHistorySource
+from market.runtime.bucket_audit import audit_buckets
 from market.runtime.sources import Sources
 from market.runtime.trade_fill_plan import (
     FillCheck,
@@ -44,8 +45,11 @@ _ERROR_CHARS: Final = 200
 _READY_POLL_S: Final = 5.0
 
 
-class FillStore(TradeFillStore, Protocol):
-    """回补用到的读写：缺口与批次之外，还要读 1m 条来比对，发现 K 线存旧了就重写。"""
+class FillStore(TradeFillStore, BucketAuditStore, Protocol):
+    """回补用到的读写：缺口与批次之外，还要读 1m 条来比对，发现 K 线存旧了就重写。
+
+    比对时发现附近有漏了成交的桶，也当场改标。
+    """
 
     def bars_1m(
         self, venue: Venue, market: MarketKind, symbol: str, start_ms: int, end_ms: int
@@ -174,7 +178,19 @@ class TradeFiller:
         check = self._check(tape, window, lo, hi)
         if check.volume_dev_pct > self.policy.max_dev_pct and await self._refresh_bars(lo, hi):
             check = self._check(tape, window, lo, hi)
-        return self._settle(plan, tape, check)
+        result = self._settle(plan, tape, check)
+        if check.untrusted:
+            self._distrust(check.untrusted, lo, hi)
+        return result
+
+    def _distrust(self, minutes: Sequence[int], lo: int, hi: int) -> None:
+        """记下对不上 K 线的实时桶；其中漏了成交的改标不完整，下一批就会把它们补上。"""
+        _log.warning(
+            "trade_fill_untrusted_live", venue=self._venue, minutes=list(minutes),
+            reason="标着完整，但与同一分钟的 1m K 线成交量对不上，不拿来比对",
+        )  # fmt: skip
+        settled_ms = min(hi, self.policy.end_ms(self._clock.now_ms()))
+        audit_buckets(self._store, self._venue, _MARKET, self._symbol, lo, settled_ms)
 
     def _check(self, tape: Tape, window: Window, lo: int, hi: int) -> FillCheck:
         """拿取回的成交与库里的比。取成交要几十秒，所以这时才读库：期间实时流补上的就不必再写。"""
@@ -217,11 +233,6 @@ class TradeFiller:
             now_ms + round(self.policy.retry_h * HOUR_MS),
         )  # fmt: skip
         written = self._store.commit_trade_fill(batch, self._buckets(tape, check))
-        if check.untrusted:
-            _log.warning(
-                "trade_fill_untrusted_live", venue=self._venue, minutes=list(check.untrusted),
-                reason="标着完整，但与同一分钟的 1m K 线成交量对不上，不拿来比对",
-            )  # fmt: skip
         log = _log.info if check.ok else _log.warning
         log(
             "trade_fill_done" if check.ok else "trade_fill_rejected",

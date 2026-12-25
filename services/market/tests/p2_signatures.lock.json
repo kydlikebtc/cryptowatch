@@ -113,12 +113,14 @@
      "vol_base: float",
      "buy_base: float | None = None",
      "sell_base: float | None = None",
-     "minutes: int = 0"
+     "minutes: int = 0",
+     "partial_flow: PartialFlow | None = None"
     ],
     "methods": {
      "close_ms": "property -> int",
      "net_base": "property -> float | None",
-     "expected_minutes": "property -> int"
+     "expected_minutes": "property -> int",
+     "flow_coverage": "property -> float | None"
     }
    },
    "CalcStateRecord": {
@@ -186,6 +188,14 @@
      "total_usd": "property -> float"
     }
    },
+   "PartialFlow": {
+    "fields": [
+     "net_base: float",
+     "gap_vol_base: float",
+     "minutes: int"
+    ],
+    "methods": {}
+   },
    "Trap": {
     "fields": [
      "key: str",
@@ -203,7 +213,8 @@
      "status: TrapStatus",
      "status_ms: int",
      "prev_status: TrapStatus | None",
-     "expires_ms: int"
+     "expires_ms: int",
+     "flow_coverage: float | None = None"
     ],
     "methods": {}
    }

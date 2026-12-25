@@ -95,7 +95,7 @@ def _pivot() -> SentinelSeed:
             f"4H 高点 {fmt_usd(point.price)} 已确认：自该极值的回撤达到 {need}",
             f"相对上一个已确认拐点 {fmt_pct(point.swing_pct)}，"
             f"折合 {fmt_mult(point.swing_atr)} ATR",
-            f"极值出现在 {age_h:.0f} 小时前，确认于 0 小时前",
+            f"极值所在的 4H K 线始于 {age_h:.0f} 小时前，确认于 0 小时前",
             *board_lines,
         ),
         (

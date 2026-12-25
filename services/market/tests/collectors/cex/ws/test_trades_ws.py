@@ -134,6 +134,25 @@ async def test_disconnect_marks_the_gap_and_replayed_trades_are_not_double_count
     assert len(connect.urls) == 2
 
 
+async def test_the_last_minute_before_a_drop_right_after_it_ends_is_not_complete() -> None:
+    """断在分钟边界上：最后收到的报文已属于下一分钟，但上一分钟末尾的成交还没推到就断了。"""
+    clock = ManualClock(T0 - 90_000)
+    first = FakeConn(
+        clock,
+        [
+            Msg(ACK, T0 - 90_000),
+            Msg(_trade_msg(("a", T0 + 30_000, "Buy", "1")), T0 + 30_100),
+            Msg(ACK, T0 + MINUTE_MS + 300),  # 心跳应答之类：没有成交，但连接还活着
+            Drop("reset by peer", T0 + MINUTE_MS + 400),
+        ],
+    )
+    second = FakeConn(clock, [Msg(ACK, T0 + 70_000), Jump(T0 + 2 * MINUTE_MS + 2_500)])
+    buckets, _ = await _collect(_stream(FakeConnect(clock, [first, second]), clock), 4)
+    by_open = {b.open_ms: b for b in buckets}
+    assert by_open[T0].buy_base == 1.0
+    assert by_open[T0].complete is False
+
+
 async def test_minutes_spent_offline_are_emitted_incomplete_and_health_reports_the_reason() -> None:
     clock = ManualClock(T0 - 30_000)
     first = FakeConn(

@@ -13,7 +13,8 @@
      库里历史的第一根通常落在桶中间，那个残缺的首桶也按这条丢弃；
    - 达到覆盖度的桶：open 取第一根现存条的开盘价，close 取最后一根现存条的收盘价，high / low 取
      现存条的极值，成交量为现存条之和（**不按比例放大**），`minutes` 记下实际条数；
-   - 主动买卖量：桶内只要有一根 1m 条缺买卖量，该桶的 `buy_base` / `sell_base` 就都是 None。
+   - 主动买卖量：桶内只要有一根 1m 条缺买卖量，该桶的 `buy_base` / `sell_base` 就都是 None；
+     其余分钟的净量与缺口的成交量另记在 `partial_flow`，给容得下小缺口的判断用（套单的方向）。
 4. 输入必须是同一序列（场所 + 市场 + 标的）、按 `open_ms` 严格升序、`open_ms` 为整分钟；否则抛
    `ValueError`（这是调用方的编程错误，不是数据缺口）。
 
@@ -28,7 +29,7 @@ from typing import Final
 
 from market.calc.states import AtrState
 from market.domain import Bar1m, BarHtf
-from market.domain_p2 import TIMEFRAME_MS, BarAgg, Timeframe
+from market.domain_p2 import TIMEFRAME_MS, BarAgg, PartialFlow, Timeframe
 
 __all__ = [
     "MINUTE_MS",
@@ -85,6 +86,15 @@ def _check_input(bars: Sequence[Bar1m], min_coverage: float) -> None:
         prev_ms = bar.open_ms
 
 
+def _partial_flow(chunk: Sequence[Bar1m]) -> PartialFlow | None:
+    """缺了一部分买卖量的桶里已知的那部分；一分钟都没有时为 None。"""
+    nets = [net for b in chunk if (net := b.net_base) is not None]
+    if not nets:
+        return None
+    gap_vol = sum(b.vol_base for b in chunk if b.net_base is None)
+    return PartialFlow(net_base=sum(nets), gap_vol_base=gap_vol, minutes=len(nets))
+
+
 def _fold(chunk: Sequence[Bar1m], timeframe: Timeframe, start_ms: int) -> BarAgg:
     first, last = chunk[0], chunk[-1]
     has_flow = all(b.buy_base is not None and b.sell_base is not None for b in chunk)
@@ -102,6 +112,7 @@ def _fold(chunk: Sequence[Bar1m], timeframe: Timeframe, start_ms: int) -> BarAgg
         buy_base=sum(b.buy_base or 0.0 for b in chunk) if has_flow else None,
         sell_base=sum(b.sell_base or 0.0 for b in chunk) if has_flow else None,
         minutes=len(chunk),
+        partial_flow=None if has_flow else _partial_flow(chunk),
     )
 
 

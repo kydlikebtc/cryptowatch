@@ -1,4 +1,4 @@
-"""P6 新增的端口：公开成交翻页、小时主动买卖量、它们的存储，以及停流时没交出的修订桶。
+"""P6 新增的端口：公开成交翻页、小时主动买卖量、它们的存储、残缺桶的核对，以及停流时没交出的修订桶。
 
 约定同 `market.ports`：全部 `runtime_checkable`，运行时按能力判断；采集失败抛
 `netkit.CollectorError` 的子类。`Store` 的方法清单在地基阶段定稿，新增的读写另立协议，
@@ -11,9 +11,10 @@ from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from market.domain import MarketKind, TradeBucket, Venue
-from market.domain_p6 import TakerHour, TradeFillBatch, TradePrint
+from market.domain_p6 import ShortBucket, TakerHour, TradeFillBatch, TradePrint
 
 __all__ = [
+    "BucketAuditStore",
     "TakerHourSource",
     "TakerHourStore",
     "TradeFillStore",
@@ -73,6 +74,29 @@ class TakerHourStore(Protocol):
         self, venue: Venue, market: MarketKind, symbol: str, start_ms: int, end_ms: int
     ) -> tuple[TakerHour, ...]:
         """开盘时刻落在 `[start_ms, end_ms)` 内的，升序。"""
+        ...
+
+
+@runtime_checkable
+class BucketAuditStore(Protocol):
+    """能拿 1m K 线核对成交流桶的存储。"""
+
+    def distrust_short_buckets(
+        self,
+        venue: Venue,
+        market: MarketKind,
+        symbol: str,
+        start_ms: int,
+        end_ms: int,
+        *,
+        min_share: float,
+        min_base: float,
+    ) -> tuple[ShortBucket, ...]:
+        """把 `[start_ms, end_ms)` 里漏了成交的完整桶改标不完整，返回这次改了哪些，升序。
+
+        只看比同分钟 1m K 线**少**的，差值要大于 `max(min_share × K 线量, min_base)`；K 线自带
+        买卖量、没有 K 线、桶里一笔成交都没有、逐笔补回来的都不动。重复执行没有新动作。
+        """
         ...
 
 

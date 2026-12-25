@@ -6,7 +6,12 @@ from collections.abc import Mapping
 
 from market.domain_p2 import Trap
 from market.sentinel.rules._shared import fmt_qty, fmt_size, fmt_span
-from market.sentinel.texts import TRAP_SIDE_LABELS, TRAP_STATUS_LABELS, VENUE_LABELS
+from market.sentinel.texts import (
+    FLOW_COVERAGE,
+    TRAP_SIDE_LABELS,
+    TRAP_STATUS_LABELS,
+    VENUE_LABELS,
+)
 from market.sentinel.types import Snapshot
 
 __all__ = ["known_traps", "trap_kv", "trap_name", "venue_lead"]
@@ -35,7 +40,8 @@ def trap_name(trap: Trap) -> str:
 
 
 def trap_kv(trap: Trap, symbol: str) -> tuple[tuple[str, str], ...]:
-    """一笔套单的基本明细。"""
+    """一笔套单的基本明细；进场那根缺了几分钟买卖量的，净量后面写明覆盖率。"""
+    coverage = trap.flow_coverage
     return (
         ("场所", VENUE_LABELS[trap.venue]),
         ("方向", TRAP_SIDE_LABELS[trap.side]),
@@ -43,5 +49,6 @@ def trap_kv(trap: Trap, symbol: str) -> tuple[tuple[str, str], ...]:
         ("OI 增量", fmt_qty(trap.oi_delta_base, symbol)),
         ("OI 增量分位阈值", fmt_size(trap.oi_p90_base, symbol)),
         ("永续主动净量", fmt_qty(trap.net_base, symbol)),
+        *(() if coverage is None else ((FLOW_COVERAGE, f"{coverage:.1%}"),)),
         ("当前状态", TRAP_STATUS_LABELS[trap.status]),
     )

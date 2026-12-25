@@ -49,6 +49,14 @@ def test_new_long_trap(cfg: EngineCfg) -> None:
         assert part in text, part  # 成本区、OI 增量、分位阈值、增量 ÷ 阈值、主动净量
 
 
+def test_a_trap_judged_from_partial_flow_states_its_coverage(cfg: EngineCfg) -> None:
+    fresh = replace(trap("long", venue="bybit"), flow_coverage=238 / 240)
+    (cand,) = new_trap(snapshot(traps=(fresh,)), _before(), cfg.rule("new_trap"))
+    assert dict(cand.kv)["买卖量覆盖率"] == "99.2%"
+    (plain,) = new_trap(snapshot(traps=(trap("long"),)), _before(), cfg.rule("new_trap"))
+    assert "买卖量覆盖率" not in dict(plain.kv)  # 齐全的不写，文案与以前一样
+
+
 def test_new_short_trap_points_down(cfg: EngineCfg) -> None:
     fresh = trap("short", venue="bybit")
     (cand,) = new_trap(snapshot(traps=(fresh,)), _before(), cfg.rule("new_trap"))

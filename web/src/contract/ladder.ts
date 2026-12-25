@@ -35,9 +35,9 @@ export const LadderItemSchema = z.object({
   amount_m: z.number().nullable(),
   /** 悬停明细，[键, 值] 对。 */
   kv: z.array(z.tuple([z.string(), z.string()])),
-  /** 已发生条目的发生时刻；未发生条目为 null。 */
+  /** 已发生条目的发生时刻；参考价位为 null。 */
   time_ms: EpochMs.nullable().default(null),
-  /** 已发生条目的方向：1 偏多 / 向上，-1 偏空 / 向下，0 无方向；未发生条目为 null。 */
+  /** 已发生条目的方向：1 偏多 / 向上，-1 偏空 / 向下，0 无方向；参考价位为 null。 */
   dir: Dir3Schema.nullable().default(null),
 });
 export type LadderItem = z.infer<typeof LadderItemSchema>;

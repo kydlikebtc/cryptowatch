@@ -43,8 +43,10 @@ def _lines(level: PivotLevel, point: PivotPoint, snapshot: Snapshot) -> tuple[st
         lines.append(
             f"相对上一个已确认拐点 {fmt_pct(point.swing_pct)}，折合 {fmt_mult(point.swing_atr)} ATR"
         )
+    # `extreme_ms` 是极值所在 K 线的开盘时刻，不是极值出现的时刻：日线可差近一天，周线可差近七天
+    where = f" {frame}" if frame.isascii() else frame
     lines.append(
-        f"极值出现在 {fmt_age(snapshot.ts_ms - point.extreme_ms)}前，"
+        f"极值所在的{where} K 线始于 {fmt_age(snapshot.ts_ms - point.extreme_ms)}前，"
         f"确认于 {fmt_age(snapshot.ts_ms - point.confirmed_ms)}前"
     )
     return (*lines, *context_lines(point.context, snapshot.symbol))

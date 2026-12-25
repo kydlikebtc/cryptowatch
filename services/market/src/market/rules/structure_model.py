@@ -65,7 +65,10 @@ class PrimarySeries(RuleModel):
 class BarsRules(RuleModel):
     """K 线聚合。"""
 
-    min_coverage: Coverage = Field(description="桶内现存 1m 条数占比低于它就不产出该条")
+    min_coverage: Coverage = Field(
+        description="桶内现存 1m 条数占比低于它就不产出该条；"
+        "套单在买卖量有缺口时判方向，带买卖量的分钟占比也不能低于它"
+    )
 
 
 class RangeTfRules(RuleModel):
