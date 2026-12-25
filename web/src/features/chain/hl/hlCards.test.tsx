@@ -194,7 +194,9 @@ describe("HlCostBandsCard", () => {
       .cost_bands!.filter((band) => band.state_code === "at_price")
       .map((band) => ({ ...band, add_1h_usd_m: null, sub_1h_usd_m: null }));
     await renderChain(<HlCostBandsCard />, { hl_positions: hlEnvelope({ cost_bands: [...bands] }) });
-    expect(screen.getByTestId("band-flow")).toHaveTextContent("加仓 — · 减仓 —");
+    expect(screen.getByTestId("band-flow")).toHaveTextContent(
+      "加减仓暂缺：这一小时里有一段没有持续观测",
+    );
   });
 
   it("没有仓位时写明，不留空表", async () => {

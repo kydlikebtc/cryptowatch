@@ -24,7 +24,7 @@ function LiqEventItem({ event, nowMs }: { readonly event: HlLiqEvent; readonly n
         <time
           className="smove__time"
           dateTime={new Date(event.ts_ms).toISOString()}
-          title={`发现于 ${fmtDateTime(event.ts_ms)}，实际强平略早`}
+          title={`发现于 ${fmtDateTime(event.ts_ms)}，实际强平更早`}
         >
           {fmtAge(nowMs - event.ts_ms)}
         </time>
@@ -102,7 +102,7 @@ export function HlLiqEventsCard() {
       title="HL 大户强平 · 实测"
       className="panel--chain"
       note={(block) =>
-        `Hyperliquid 没有公开的全市场强平推送，这里只列能核实的；只是主动平仓的不算强平。时间是发现时刻，实际略早。识别门槛为自定基线（${block.rule_version}）。`
+        `Hyperliquid 没有公开的全市场强平推送，这里只列能核实的；只是主动平仓的不算强平。时间是发现时刻：平时比实际晚几秒到十几分钟，服务休眠或断线之后可能晚几小时。识别门槛为自定基线（${block.rule_version}）。`
       }
     >
       {(block) => <LiqEventsBody block={block} />}

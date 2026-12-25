@@ -97,7 +97,7 @@ export const REASON_TEXT: Readonly<Record<FactorReason, string>> = {
   short_baseline: ACCUMULATING,
   zero_dispersion: "离散度为 0",
   disabled: "未启用",
-  not_connected: "数据源未接入",
+  not_connected: "暂无读数（未接入，或刚换规则版本）",
 };
 
 /** 只看个别交易所的因子：名称里看不出来，与全所合计对不上时会被当成算错。 */

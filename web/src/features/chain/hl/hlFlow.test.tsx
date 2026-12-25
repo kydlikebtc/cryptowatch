@@ -162,12 +162,14 @@ describe("HlLiqEventsCard", () => {
     expect(screen.getByTestId("evidence")).toHaveTextContent("不是全市场强平");
   });
 
-  it("时间是发现时刻：悬停与说明都写明实际略早", async () => {
+  it("时间是发现时刻：悬停与说明都写明实际更早", async () => {
     await renderChain(<HlLiqEventsCard />);
     const [event] = payload.liq_events;
     const time = screen.getAllByTestId("hl-liq-event")[0]!.querySelector("time");
-    expect(time).toHaveAttribute("title", `发现于 ${fmtDateTime(event!.ts_ms)}，实际强平略早`);
-    expect(panel("HL 大户强平 · 实测")).toHaveTextContent("时间是发现时刻，实际略早");
+    expect(time).toHaveAttribute("title", `发现于 ${fmtDateTime(event!.ts_ms)}，实际强平更早`);
+    expect(panel("HL 大户强平 · 实测")).toHaveTextContent(
+      "时间是发现时刻：平时比实际晚几秒到十几分钟，服务休眠或断线之后可能晚几小时",
+    );
   });
 
   it("方式、盈亏、账户占比缺失时写「—」", async () => {

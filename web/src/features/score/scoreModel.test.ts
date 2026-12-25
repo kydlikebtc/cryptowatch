@@ -97,7 +97,7 @@ describe("因子表的一格", () => {
 
   it.each([
     ["short_baseline", "积累中"],
-    ["not_connected", "数据源未接入"],
+    ["not_connected", "暂无读数（未接入，或刚换规则版本）"],
     ["no_data", "无数据"],
     ["low_coverage", "覆盖不足"],
     ["stale_input", "输入过期"],

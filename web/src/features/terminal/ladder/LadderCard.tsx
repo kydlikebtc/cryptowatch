@@ -195,7 +195,7 @@ function noteText({ block, sideOf, ruleVersions }: MergedLadder): string {
     sides.has("market") ? MARKET_NOTE : "",
     sides.has("chain") ? CHAIN_NOTE : "",
     sides.size > 1 ? "现价、桶宽与视野以行情侧为准。" : "",
-    `条目优先级为自定基线${versions}。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐；左列同一档里按发生时间从近到远排。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），HL 大户强平是发现时刻（实际略早），其余为发生时刻。`,
+    `条目优先级为自定基线${versions}。每档每侧最多显示 ${perSideMax} 条：先保证每个类别出一条优先级最高的，再按优先级补齐；左列同一档里按发生时间从近到远排。默认只显示现价 ±${block.view_pct}% 内的条目（自定基线）。悬停或点击条目查看明细；已确认拐点的时间是确认时刻（极值本身更早），HL 大户强平是发现时刻（实际更早），其余为发生时刻。`,
   ].join("");
 }
 

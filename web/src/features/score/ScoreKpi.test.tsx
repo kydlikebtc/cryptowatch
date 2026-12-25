@@ -180,7 +180,7 @@ describe("口径与局限抽屉", () => {
     expect(funding).toHaveTextContent("2,190（回灌 83%）");
     expect(within(scored).getByRole("row", { name: /^稳定币市值/ })).toHaveTextContent("许可未确认，不计");
     const missing = block.factors.filter((row) => row.reason === "not_connected").length;
-    expect(within(dialog).getAllByText("数据源未接入")).toHaveLength(missing);
+    expect(within(dialog).getAllByText("暂无读数（未接入，或刚换规则版本）")).toHaveLength(missing);
   });
 
   it("持仓类因子写明只算 Bybit，比值写明分子分母各是哪家；别的因子不加", async () => {

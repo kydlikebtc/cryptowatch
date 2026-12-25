@@ -27,13 +27,20 @@ function rangeText(band: CostBand): string {
   return `${fmtLevel(band.lo)} – ${fmtLevel(band.hi)}`;
 }
 
-/** 现价所在带的补充行：近 1 小时在这条带里加了多少、减了多少。 */
+/** 现价所在带的补充行：近 1 小时在这条带里加了多少、减了多少；这一小时没有一直看着就写明暂缺。 */
 function FlowRow({ band }: { readonly band: CostBand }) {
+  const isUnknown = band.add_1h_usd_m === null && band.sub_1h_usd_m === null;
   return (
     <tr className="cband__flow">
       <td className="tbl__td tbl__td--left" colSpan={COLUMN_COUNT} data-testid="band-flow">
-        近 1 小时在现价带内：加仓 <span className="num">{fmtUsdM(band.add_1h_usd_m)}</span> · 减仓{" "}
-        <span className="num">{fmtUsdM(band.sub_1h_usd_m)}</span>
+        {isUnknown ? (
+          "近 1 小时在现价带内的加减仓暂缺：这一小时里有一段没有持续观测（刚启动、休眠或断线）"
+        ) : (
+          <>
+            近 1 小时在现价带内：加仓 <span className="num">{fmtUsdM(band.add_1h_usd_m)}</span> · 减仓{" "}
+            <span className="num">{fmtUsdM(band.sub_1h_usd_m)}</span>
+          </>
+        )}
       </td>
     </tr>
   );
