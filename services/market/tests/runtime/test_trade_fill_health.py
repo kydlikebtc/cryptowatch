@@ -122,15 +122,15 @@ def _batches(repo: MarketRepo) -> tuple[TradeFillBatch, ...]:
     return repo.fill_batches("coinbase", "spot", SYMBOL, 0, END)
 
 
-# ------------------------------------------------------------ 只与 K 线总量对不上
+# ------------------------------------------------------------ 只与 K 线对不上
 @pytest.mark.parametrize("live", [True, False], ids=["与实时桶一致", "附近没有实时桶"])
 async def test_a_batch_that_only_disagrees_with_the_bars_is_not_an_outage(
     filler: TradeFiller, repo: MarketRepo, clock: ManualClock,
     caplog: pytest.LogCaptureFixture, live: bool,
 ) -> None:  # fmt: skip
-    """成交取全了，偏的是总量：整段不写、留日志与批次记录，到点重试再被拒也一样。"""
+    """成交取全了，过半分钟的 K 线偏：整段不写、留日志与批次记录，到点重试再被拒也一样。"""
     _segment(repo, range(60, 63))
-    _segment(repo, range(200, 203), live=live, vol=VOL * 1.05)
+    _segment(repo, range(200, 205), live=live, vol=VOL * 1.05)  # 连两侧各 2 分钟：9 分钟里 5 分钟
     with caplog.at_level(logging.INFO):
         for results in ([FILLED, REJECTED, IDLE], [REJECTED, IDLE], [REJECTED, IDLE]):
             for expected in results:
@@ -194,13 +194,13 @@ async def test_a_segment_that_never_agrees_does_not_flap_once_the_source_is_prov
 ) -> None:  # fmt: skip
     """后来有一批与实时桶对上了：数据源是好的，只是那一段自己有问题，到点重试再被拒也不重报。"""
     _segment(repo, range(400, 403))
-    _segment(repo, range(500, 503), vol=VOL * 1.05)
+    _segment(repo, range(500, 505), vol=VOL * 1.05)
     _segment(repo, range(600, 603))
     _distort(tape, range(396, 408))
     assert await filler.step() is REJECTED
     assert not _only(filler.health()).ok
     with caplog.at_level(logging.INFO):
-        assert await filler.step() is REJECTED  # 只与 K 线总量对不上，与实时桶是一致的
+        assert await filler.step() is REJECTED  # 只与 K 线对不上，与实时桶是一致的
         assert filler.health() == ()
         assert await _steps(filler, 2) == [FILLED, IDLE]
         clock.advance(RETRY_MS)
@@ -223,9 +223,9 @@ async def test_a_segment_that_never_agrees_does_not_flap_once_the_source_is_prov
 async def test_a_retry_that_only_disagrees_with_the_bars_ends_the_report(
     filler: TradeFiller, repo: MarketRepo, tape: FakeTape, clock: ManualClock
 ) -> None:
-    """同一段重试时与实时桶对上了，只剩 K 线总量偏：按新结论算，不再报。"""
-    _segment(repo, range(60, 63), vol=VOL * 1.05)
-    _distort(tape, range(56, 68))
+    """同一段重试时与实时桶对上了，只剩 K 线偏：按新结论算，不再报。"""
+    _segment(repo, range(60, 65), vol=VOL * 1.05)
+    _distort(tape, range(56, 70))
     assert await filler.step() is REJECTED
     assert not _only(filler.health()).ok
     tape.size_of = _size
@@ -310,15 +310,15 @@ async def test_two_settled_segments_retried_together_stay_quiet(
 ) -> None:
     """两段先后都弄清了只是自身有问题，到点并成一批重试：里面没有新的分钟，不重报。"""
     await _isolate(filler, repo, tape)
-    _segment(repo, range(66, 68))
+    repo.upsert_trade_buckets([replace(b, complete=False) for b in _live(range(63, 65))])
     _segment(repo, range(500, 503))
-    _distort(tape, range(56, 73))
+    _distort(tape, range(56, 70))
     assert await filler.step() is REJECTED
     assert not _only(filler.health()).ok
     assert await _steps(filler, 2) == [FILLED, IDLE]
     clock.advance(RETRY_MS)
     assert await _steps(filler, 2) == [REJECTED, IDLE]
-    assert Window(_ago(67), _ago(59)) in [Window(b.start_ms, b.end_ms) for b in _batches(repo)]
+    assert Window(_ago(64), _ago(59)) in [Window(b.start_ms, b.end_ms) for b in _batches(repo)]
     assert filler.health() == ()
 
 

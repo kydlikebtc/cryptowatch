@@ -45,10 +45,10 @@ def test_the_latest_gap_comes_first() -> None:
     assert plan_window(gaps, (), POLICY) == Window(_ago(100), _ago(98))
 
 
-def test_neighbouring_gaps_share_one_batch_up_to_the_join_distance() -> None:
-    # 中间隔 5 分钟并在一批，隔 6 分钟不并
-    assert plan_window((_ago(105), _ago(100)), (), POLICY) == Window(_ago(105), _ago(99))
-    assert plan_window((_ago(106), _ago(100)), (), POLICY) == Window(_ago(100), _ago(99))
+def test_only_gaps_that_touch_share_one_batch() -> None:
+    """中间哪怕只隔着一分钟没缺的也分成两批：一批里每一分钟都得是补回来的，每小时核对才认得出。"""
+    assert plan_window((_ago(101), _ago(100)), (), POLICY) == Window(_ago(101), _ago(99))
+    assert plan_window((_ago(102), _ago(100)), (), POLICY) == Window(_ago(100), _ago(99))
 
 
 def test_a_long_gap_is_cut_into_batches_from_the_newest_end() -> None:
@@ -107,7 +107,16 @@ def test_the_range_keeps_clear_of_the_retention_edge() -> None:
     assert FillPolicy(days=10, retention_ms=30 * DAY_MS).start_ms(NOW) == END - 10 * DAY_MS
 
 
-@pytest.mark.parametrize("bad", [{"days": 0}, {"batch_min": 0}, {"max_dev_pct": 0.0}])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"days": 0},
+        {"batch_min": 0},
+        {"max_dev_pct": 0.0},
+        {"max_odd_pct": 0.0},
+        {"max_odd_pct": 100.0},
+    ],
+)
 def test_a_meaningless_policy_is_refused(bad: dict[str, float]) -> None:
     with pytest.raises(ValueError, match="FillPolicy"):
         FillPolicy(**{"days": 1, **bad})  # type: ignore[arg-type]
@@ -182,6 +191,60 @@ def test_volume_deviation_against_the_bars(vol: float, ok: bool) -> None:
     assert check.ok is ok
     assert (check.overlap_minutes, check.overlap_dev_pct, check.live_ok) == (0, None, True)
     assert not check.proves_source
+
+
+def _bars_with_odd(odd: dict[int, float]) -> tuple[Bar1m, ...]:
+    """`_ago(110)` 到 `_ago(100)` 共十分钟的 K 线，个别分钟的量改成给定的数。"""
+    return tuple(bar(t, odd.get(t, 10.0)) for t in minutes(_ago(110), _ago(100)))
+
+
+@pytest.mark.parametrize(("vol", "sign"), [(5.0, "K 线偏小"), (10.7, "K 线偏大")])
+def test_a_few_odd_bars_do_not_sink_the_batch(vol: float, sign: str) -> None:
+    """成交编号连续就是一笔不少；个别 K 线自己不准，偏大偏小都有，其余分钟逐位相等。"""
+    flows = {t: _flow(6.0, 4.0) for t in minutes(_ago(110), _ago(100))}
+    bars = _bars_with_odd({_ago(105): vol})
+    check = check_flows(bars, flows, Window(_ago(110), _ago(100)), (), POLICY)
+    assert check.ok, sign
+    assert (check.compared_minutes, check.odd_minutes) == (10, (_ago(105),))
+    assert check.volume_dev_pct > 0.6  # 合计偏差照记，只是不再凭它定去留
+
+
+@pytest.mark.parametrize(("odd", "ok"), [(5, True), (6, False)])
+def test_at_least_half_of_the_minutes_must_match_their_bars(odd: int, ok: bool) -> None:
+    """过半对不上就不像是个别 K 线的问题：多半是取数或解析错了，整批不写。"""
+    flows = {t: _flow(6.0, 4.0) for t in minutes(_ago(110), _ago(100))}
+    bars = _bars_with_odd({_ago(110 - i): 20.0 for i in range(odd)})
+    check = check_flows(bars, flows, Window(_ago(110), _ago(100)), (), POLICY)
+    assert (check.ok, check.live_ok, len(check.odd_minutes)) == (ok, True, odd)
+
+
+def test_wrong_trades_are_caught_even_when_the_total_happens_to_match() -> None:
+    """一半多、一半少，合计正好相等：只看合计会放过。"""
+    flows = {t: _flow(6.0, 4.0) for t in minutes(_ago(110), _ago(100))}
+    bars = _bars_with_odd({_ago(110 - i): 8.0 if i % 2 else 12.0 for i in range(10)})
+    check = check_flows(bars, flows, Window(_ago(110), _ago(100)), (), POLICY)
+    assert check.volume_dev_pct == 0.0
+    assert not check.ok
+
+
+def test_neighbours_vouch_for_a_single_minute() -> None:
+    """只缺一分钟、偏的又正是它的 K 线：两侧余量里的分钟都对得上，照样写。"""
+    flows = {t: _flow(6.0, 4.0) for t in minutes(_ago(102), _ago(97))}
+    bars = (
+        _live(_ago(102), 6.0, 4.0), _live(_ago(101), 6.0, 4.0), bar(_ago(100), 10.5),
+        _live(_ago(99), 6.0, 4.0), _live(_ago(98), 6.0, 4.0),
+    )  # fmt: skip
+    check = check_flows(bars, flows, Window(_ago(100), _ago(99)), (), POLICY)
+    assert check.ok
+    assert check.targets == check.odd_minutes == (_ago(100),)
+    assert (check.compared_minutes, check.overlap_minutes) == (5, 4)
+
+
+def test_minutes_nobody_traded_in_say_nothing_about_the_rest() -> None:
+    """两边都是 0 的分钟不算「对得上」，否则一堆空分钟会替错的数据作证。"""
+    bars = (bar(_ago(100), 5.0), *(bar(_ago(99 - i), 0.0) for i in range(5)))
+    check = check_flows(bars, {}, Window(_ago(100), _ago(94)), (), POLICY)
+    assert (check.compared_minutes, check.odd_minutes, check.ok) == (1, (_ago(100),), False)
 
 
 def test_live_minutes_that_disagree_with_their_own_bar_are_not_a_yardstick() -> None:

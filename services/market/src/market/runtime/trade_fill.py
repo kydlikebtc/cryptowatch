@@ -1,7 +1,8 @@
 """Coinbase 现货主动买卖量的回补：把断线、重启、以及接入之前的分钟补成完整桶。
 
 交易所的 1m K 线不带主动买卖量，只能从逐笔公开成交重算。独立的后台任务，每次只做一批：重新找出
-最近的缺口 → 取回那一段的全部成交 → 与附近的实时桶、与 1m K 线各比一次 → 都对得上才写入。
+最近的缺口 → 取回那一段的全部成交 → 与附近的实时桶、与 1m K 线各比一次 → 都过了才写入。
+成交编号连续就一笔不少，K 线只用来发现整批取错了：个别 K 线自己不准，那几分钟照样写。
 每批开始前都重新找缺口，所以刚发生的断档总排在陈年旧账前面；写入与批次记录在同一个事务里，
 随时可以中断，重启后从没补的地方接着来。
 """
@@ -118,8 +119,8 @@ class TradeFiller:
     def health(self) -> tuple[SourceHealth, ...]:
         """请求连续失败、或补回的成交与实时桶对不上时给一条「不可用」；正常为空。
 
-        只是与交易所 1m K 线总量对不上的不算：成交取全了，数据源是通的，到点重试多半还是同样的数。
-        那一段不写入，留 `trade_fill_rejected` 日志与批次记录。
+        只是与交易所 1m K 线对不上的不算：成交取全了，数据源是通的，到点重试多半还是同样的数。
+        过半分钟对不上的那一段不写入，留 `trade_fill_rejected` 日志与批次记录。
 
         `last_ok_ms` 是最近一次没有问题的时刻（见 `_went_through`），告警按它离现在多久判断中断。
         """
@@ -170,7 +171,7 @@ class TradeFiller:
         """一步走通了：失败次数归零；没有未了结的问题时，把「最近一次正常」推到现在。
 
         没有缺口可补也算正常：没有要取的就谈不上中断，不推的话，闲了几小时之后头一次连续失败会被
-        当成断了几小时。只与 K 线总量对不上的同样算，成交是取全了的；成交没取全的（SKIPPED）不算。
+        当成断了几小时。只与 K 线对不上的同样算，成交是取全了的；成交没取全的（SKIPPED）不算。
         """
         self._failures, self._cooldown_s, self._outage = 0, 0.0, None
         if not self._mismatched and result is not StepResult.SKIPPED:
@@ -222,7 +223,7 @@ class TradeFiller:
             )  # fmt: skip
             return StepResult.SKIPPED
         check = self._check(tape, window, lo, hi)
-        if check.volume_dev_pct > self.policy.max_dev_pct and await self._refresh_bars(lo, hi):
+        if check.odd_minutes and await self._refresh_bars(lo, hi, check):
             check = self._check(tape, window, lo, hi)
         result = self._settle(plan, tape, check)
         if check.untrusted:
@@ -248,18 +249,33 @@ class TradeFiller:
         )
         return check_flows(bars, tape.flows, window, done, self.policy)
 
-    async def _refresh_bars(self, lo: int, hi: int) -> bool:
+    async def _refresh_bars(self, lo: int, hi: int, check: FillCheck) -> bool:
         """重取这一段的 1m K 线，返回有没有哪根变了。
 
-        交易所出故障的那一两分钟，K 线刚收盘就去取会取到没写全的，库里也就一直是旧的。成交量对不上
-        时先排除这种情况，否则好的成交数据会被一根旧 K 线否掉。
+        交易所出故障的那一两分钟，K 线刚收盘就去取会取到没写全的，库里也就一直是旧的。有哪一分钟对
+        不上就先重取：旧 K 线多了会否掉好的成交数据，留在库里也会一直是错的。
+
+        `check` 已经够格写入时，重取失败只记日志：不为顺手改一根 K 线，丢掉几十次请求取回的成交。
+
+        Raises:
+            CollectorError: 重取失败，而这一批能不能写正要看重取的结果。
         """
         source = self._source
         if not isinstance(source, Klines1mSource):
             return False
         key = (self._venue, _MARKET, self._symbol, lo, hi)
         before = {bar.open_ms: bar.vol_base for bar in self._store.bars_1m(*key)}
-        fresh = await source.fetch_klines_1m(_MARKET, self._symbol, lo, hi)
+        try:
+            fresh = await source.fetch_klines_1m(_MARKET, self._symbol, lo, hi)
+        except CollectorError as exc:
+            if not check.ok:
+                raise
+            _log.warning(
+                "trade_fill_bars_recheck_failed", venue=self._venue, start_ms=lo, end_ms=hi,
+                odd_minutes=list(check.odd_minutes), error=type(exc).__name__,
+                detail=str(exc)[:_ERROR_CHARS],
+            )  # fmt: skip
+            return False
         changed = [bar.open_ms for bar in fresh if before.get(bar.open_ms) != bar.vol_base]
         if changed:
             self._store.upsert_bars_1m(fresh)
@@ -286,6 +302,7 @@ class TradeFiller:
             venue=self._venue, start_ms=window.start_ms, end_ms=window.end_ms, written=written,
             trades=trades, requests=tape.requests, overlap_minutes=check.overlap_minutes,
             overlap_dev_pct=check.overlap_dev_pct, volume_dev_pct=check.volume_dev_pct,
+            bars_compared=check.compared_minutes, odd_minutes=list(check.odd_minutes),
             live_ok=check.live_ok, proves_source=check.proves_source,
             reported=len(spans(self._mismatched)),
             gap_minutes_left=plan.gaps - written,

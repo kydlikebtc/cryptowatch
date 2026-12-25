@@ -180,10 +180,61 @@ async def test_a_batch_that_disagrees_with_the_bars_is_refused(
     assert _buckets(repo) == {}
 
 
+async def test_one_odd_bar_does_not_cost_the_whole_batch(
+    filler: TradeFiller, repo: MarketRepo, caplog: pytest.LogCaptureFixture
+) -> None:
+    """交易所有一根 K 线少了大半：成交编号连续，整段照样写入，那一分钟记在日志里。"""
+    _seed(repo, 120, 5, gaps=range(60, 80))
+    odd = _ago(70)
+    repo.upsert_bars_1m([bar(odd, vol=SIZE)])
+    with caplog.at_level(logging.INFO):
+        assert await filler.step() is StepResult.FILLED
+    [done] = _logged(caplog, "trade_fill_done")
+    assert (done["written"], done["bars_compared"], done["odd_minutes"]) == (20, 24, [odd])
+    assert _buckets(repo)[odd] == (2 * SIZE, 2 * SIZE, 4, True)
+    assert _gaps(repo) == ()
+    [batch] = repo.fill_batches("coinbase", "spot", SYMBOL, _ago(120), _ago(5))
+    assert (batch.status, batch.written) == ("done", 20)
+    assert batch.volume_dev_pct > 1  # 合计偏差留在记录里
+    assert filler.health() == ()
+
+
+async def test_a_live_minute_the_bar_overstates_is_filled_back(
+    filler: TradeFiller, repo: MarketRepo
+) -> None:
+    """实时收到的其实是全的，被偏大的 K 线误判成漏：重取的成交与它一样，写回完整，不再来回拒收。"""
+    _seed(repo, 120, 5, gaps=())
+    odd = _ago(60)
+    repo.upsert_bars_1m([bar(odd, vol=4 * SIZE * 1.05)])
+    assert len(audit_buckets(repo, "coinbase", "spot", SYMBOL, _ago(120), _ago(5))) == 1
+    assert _gaps(repo) == (odd,)
+    assert await filler.step() is StepResult.FILLED
+    assert _buckets(repo)[odd] == (2 * SIZE, 2 * SIZE, 4, True)
+    assert audit_buckets(repo, "coinbase", "spot", SYMBOL, _ago(120), _ago(5)) == ()
+    assert await filler.step() is StepResult.IDLE
+
+
+async def test_two_overstated_bars_minutes_apart_settle_after_one_refill(
+    filler: TradeFiller, repo: MarketRepo, clock: ManualClock
+) -> None:
+    """两根偏大的 K 线隔着几分钟：各补一次就了结，不会每小时改标、每 6 小时重补地来回翻。"""
+    _seed(repo, 120, 5, gaps=())
+    odd = (_ago(63), _ago(60))
+    repo.upsert_bars_1m([bar(t, vol=4 * SIZE * 1.05) for t in odd])
+    assert len(audit_buckets(repo, "coinbase", "spot", SYMBOL, _ago(120), _ago(5))) == 2
+    steps = [await filler.step() for _ in range(3)]
+    assert steps == [StepResult.FILLED, StepResult.FILLED, StepResult.IDLE]
+    for _ in range(round(POLICY.retry_h) + 1):
+        clock.advance(HOUR_MS)
+        assert audit_buckets(repo, "coinbase", "spot", SYMBOL, _ago(120), _ago(5)) == ()
+        assert not set(odd) & set(_gaps(repo))
+
+
 class _WithBars(FakeTape):
     """同一个采集器还能取 1m K 线（Coinbase 就是这样）。"""
 
     fresh_vol = 4 * SIZE
+    bars_error: CollectorError | None = None
 
     @property
     def kline_markets(self) -> frozenset[MarketKind]:
@@ -192,21 +243,65 @@ class _WithBars(FakeTape):
     async def fetch_klines_1m(
         self, market: MarketKind, symbol: str, start_ms: int, end_ms: int
     ) -> list[Bar1m]:
+        if self.bars_error is not None:
+            raise self.bars_error
         return [bar(t, self.fresh_vol) for t in minutes(start_ms, end_ms)]
 
 
-async def test_a_stale_bar_is_refreshed_before_judging_the_trades(
+async def test_stale_bars_are_refreshed_before_judging_the_trades(
     repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """断线那一刻存下的 K 线没写全：重取一次再比，不让它把好的成交数据否掉。"""
-    _seed(repo, 120, 5, gaps=(60, 61))
-    repo.upsert_bars_1m([bar(_ago(60), 1.0)])
+    """断线期间存下的 K 线过半没写全：重取一次再比，不让它们把好的成交数据否掉。"""
+    _seed(repo, 120, 5, gaps=range(60, 80))
+    stale = [_ago(m) for m in range(77, 59, -1)]
+    repo.upsert_bars_1m([bar(t, 1.0) for t in stale])
     filler = TradeFiller(_WithBars(EPOCH, clock.now_ms), repo, SYMBOL, clock, POLICY)
     with caplog.at_level(logging.INFO):
         assert await filler.step() is StepResult.FILLED
-    assert _logged(caplog, "trade_fill_bars_rechecked")[0]["changed"] == [_ago(60)]
+    assert _logged(caplog, "trade_fill_bars_rechecked")[0]["changed"] == stale
+    assert _logged(caplog, "trade_fill_done")[0]["odd_minutes"] == []
     [fixed] = repo.bars_1m("coinbase", "spot", SYMBOL, _ago(60), _ago(59))
     assert (fixed.vol_base, fixed.buy_base) == (4 * SIZE, 2 * SIZE)
+
+
+async def test_a_single_stale_bar_is_corrected_too(repo: MarketRepo, clock: ManualClock) -> None:
+    """只有一根旧的，合计差不到 1%，不重取也过得了：但那根旧 K 线会一直留在库里。"""
+    _seed(repo, 120, 5, gaps=range(60, 80))
+    repo.upsert_bars_1m([bar(_ago(70), 4 * SIZE * 0.9)])
+    filler = TradeFiller(_WithBars(EPOCH, clock.now_ms), repo, SYMBOL, clock, POLICY)
+    assert await filler.step() is StepResult.FILLED
+    [fixed] = repo.bars_1m("coinbase", "spot", SYMBOL, _ago(70), _ago(69))
+    assert fixed.vol_base == 4 * SIZE
+    [batch] = repo.fill_batches("coinbase", "spot", SYMBOL, _ago(120), _ago(5))
+    assert batch.volume_dev_pct == 0.0
+
+
+@pytest.mark.parametrize(
+    ("odd", "result"),
+    [(range(70, 71), StepResult.FILLED), (range(60, 80), StepResult.FAILED)],
+    ids=["已经够格写入", "要靠重取才知道"],
+)
+async def test_failing_to_refresh_the_bars(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture,
+    odd: range, result: StepResult,
+) -> None:  # fmt: skip
+    """重取 K 线失败：够格写入的批次照写，不白翻一遍；不够格的没法下结论，歇一会儿再试。"""
+    _seed(repo, 120, 5, gaps=range(60, 80))
+    repo.upsert_bars_1m([bar(_ago(m), 4 * SIZE * 1.1) for m in odd])
+    tape = _WithBars(EPOCH, clock.now_ms)
+    tape.bars_error = HttpRequestError("超时", path="/candles", attempts=3)
+    filler = TradeFiller(tape, repo, SYMBOL, clock, POLICY)
+    with caplog.at_level(logging.INFO):
+        assert await filler.step() is result
+    failed = _logged(caplog, "trade_fill_bars_recheck_failed")
+    if result is StepResult.FAILED:
+        assert failed == []
+        assert _ago(70) in _gaps(repo)
+        return
+    assert [(item["odd_minutes"], item["error"]) for item in failed] == [
+        ([_ago(70)], "HttpRequestError")
+    ]
+    assert _gaps(repo) == ()
 
 
 async def test_refreshing_the_bars_does_not_excuse_wrong_trades(
@@ -241,7 +336,7 @@ async def test_a_short_bucket_next_to_the_gap_is_not_a_yardstick_and_gets_filled
 async def test_a_bucket_larger_than_its_bar_is_only_logged(
     filler: TradeFiller, repo: MarketRepo, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """交易所的 K 线自己偏小：重取成交也补不出别的数，改标只会来回拒收。"""
+    """交易所的 K 线自己偏小：重取成交也补不出别的数，改标了只是白补一遍。"""
     _seed(repo, 120, 5, gaps=range(60, 67))
     repo.upsert_trade_buckets([live_bucket(_ago(67), buy=9.0, sell=5.0)])
     with caplog.at_level(logging.INFO):
@@ -266,9 +361,9 @@ async def test_a_short_bucket_still_open_to_revision_is_not_marked(
 async def test_a_refilled_minute_is_not_sent_back_by_the_audit(
     filler: TradeFiller, repo: MarketRepo
 ) -> None:
-    """整批合计对得上、其中一分钟比 K 线少几个百分点：成交是逐笔取全的，偏的是那根 K 线。
+    """其中一分钟比 K 线少几个百分点：成交是逐笔取全的，偏的是那根 K 线。
 
-    再改标的话，这一分钟会单独成一批、永远对不上，每隔几小时拒收一次。
+    再改标的话，每次核对都会把它打回不完整，几小时后重取一遍，写回的还是同一个数。
     """
     _seed(repo, 120, 5, gaps=range(60, 80))
     odd = _ago(70)

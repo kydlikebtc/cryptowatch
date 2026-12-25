@@ -39,8 +39,8 @@ _MINUTE_KEY: Final = ("venue", "market", "symbol", "open_ms")
 _MINUTE_MS: Final = 60_000
 
 # 所在的回补批次里每一分钟都是逐笔补回来的：编号连续、一笔不少，比 K 线少是那根 K 线自己偏大。
-# 改标了再补也还是这个数，单独一分钟又过不了比对，会隔几小时拒收一次。批次里夹着实时流写的桶时
-# 分不清是哪一个，照常核对。
+# 改标了再补也还是这个数，只会每隔几小时白补一遍，中间那几小时还一直标着不完整。批次里夹着实时流
+# 写的桶时分不清是哪一个，照常核对；现在一批只收首尾相接的缺口，正常不会夹着。
 _REFILLED: Final = exists().where(
     *(_FILLS.c[name] == _BUCKETS.c[name] for name in ("venue", "market", "symbol")),
     _FILLS.c.status == "done",

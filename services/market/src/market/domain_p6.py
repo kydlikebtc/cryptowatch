@@ -69,14 +69,16 @@ class TradeFillBatch:
 
     Attributes:
         start_ms / end_ms: 覆盖的分钟，左闭右开。
-        status: `done` 已写入；`rejected` 比对不过，整批没写。
+        status: `done` 已写入；`rejected` 整批没写：与实时完整桶对不上，或者连同两侧余量，过半分钟
+            与 1m K 线对不上。
         first_trade_id / last_trade_id: 用到的成交编号范围（含两侧用来比对的几分钟；闭区间，
             中间没有缺号）。
         trades: `[start_ms, end_ms)` 里的成交笔数。
         written: 实际写入的分钟数（已有完整桶的分钟不写）。
         overlap_minutes: 与实时完整桶比对了几分钟；附近没有可比的为 0。
         overlap_dev_pct: 与实时完整桶的合计偏差，百分数；没有可比的为 None。
-        volume_dev_pct: 与 1m K 线成交量的合计偏差，百分数。
+        volume_dev_pct: 与 1m K 线成交量的合计偏差，百分数。只作记录：交易所个别 K 线不准，
+            写入了的也可能不小。
         checked_ms: 做完这一批的时刻。
         retry_ms: 在这之前不再碰这一段。
     """
