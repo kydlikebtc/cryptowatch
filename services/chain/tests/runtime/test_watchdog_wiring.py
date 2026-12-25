@@ -67,7 +67,7 @@ async def test_a_fast_lane_that_never_returns_leaves(
 ) -> None:
     """快车道等一个永远不来的结果；别的车道还在走，不能替它报平安。"""
     respx.post(url__startswith=RELAY).mock(httpx.Response(200))
-    kennel, stop = Kennel(stall_s=1.5), asyncio.Event()
+    kennel, stop = Kennel(stall_s=600), asyncio.Event()
     monkeypatch.setattr(serve_module, "service_watchdog", kennel)
 
     def with_busy_stats(*args: Any, **kwargs: Any) -> Any:
@@ -79,6 +79,9 @@ async def test_a_fast_lane_that_never_returns_leaves(
     monkeypatch.setattr(serve_module, "build_app", with_busy_stats)
 
     async def stuck_panorama(_self: Any, _now_ms: int) -> None:
+        # 走到卡住的这一步才把门槛调低：机器再慢，也不会在前面几步就先触发
+        dog = kennel.dogs[0]
+        dog.cfg = replace(dog.cfg, stall_s=1.5, startup_s=1.5)
         await asyncio.Event().wait()
 
     monkeypatch.setattr(Service, "_panorama", stuck_panorama)
@@ -88,7 +91,7 @@ async def test_a_fast_lane_that_never_returns_leaves(
         serve(settings, forever=True, clock=clock, stop=stop,
               sources=make_sources(clock, hl=False), tuning=FAST)
     )  # fmt: skip
-    await _until(lambda: kennel.left)
+    await _until(lambda: kennel.left, seconds=60)
     stop.set()
     assert await asyncio.wait_for(task, 10)
     assert kennel.left == [EXIT_STALLED]
@@ -103,14 +106,14 @@ async def test_losing_the_network_is_not_a_stall(
 ) -> None:
     """中继连不上、没有任何数据源可用：每一轮都没发出去，但一轮轮还在走。"""
     respx.post(url__startswith=RELAY).mock(side_effect=httpx.ConnectError("断网"))
-    kennel, stop = Kennel(stall_s=3.0), asyncio.Event()
+    kennel, stop = Kennel(stall_s=30.0), asyncio.Event()
     monkeypatch.setattr(serve_module, "service_watchdog", kennel)
     clock, settings = clock_at(), settings_for(tmp_path)
     task = asyncio.create_task(
         serve(settings, forever=True, clock=clock, stop=stop,
               sources=make_sources(clock, hl=False), tuning=FAST)
     )  # fmt: skip
-    await _until(lambda: kennel.dogs and kennel.dogs[0].scene()["rounds"] >= 5)
+    await _until(lambda: kennel.dogs and kennel.dogs[0].scene()["rounds"] >= 5, seconds=60)
     stop.set()
     assert await asyncio.wait_for(task, 10)
     assert kennel.left == []

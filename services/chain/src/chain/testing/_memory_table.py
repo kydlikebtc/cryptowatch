@@ -34,7 +34,9 @@ class MemoryTable[RowT]:
 
     def select(self, where: Callable[[RowT], bool] = lambda _: True) -> tuple[RowT, ...]:
         """满足条件的行，按 `order` 升序。"""
-        return tuple(sorted((r for r in self._rows.values() if where(r)), key=self._order))
+        # 先复制再筛：别的线程可能正在写，边遍历边改会报错
+        rows = tuple(self._rows.values())
+        return tuple(sorted((r for r in rows if where(r)), key=self._order))
 
     def get(self, key: Any) -> RowT | None:
         """按主键取一行。"""
@@ -42,7 +44,7 @@ class MemoryTable[RowT]:
 
     def delete(self, where: Callable[[RowT], bool]) -> int:
         """删除满足条件的行，返回删除的行数。"""
-        doomed = [key for key, row in self._rows.items() if where(row)]
+        doomed = [key for key, row in tuple(self._rows.items()) if where(row)]
         for key in doomed:
             del self._rows[key]
         return len(doomed)

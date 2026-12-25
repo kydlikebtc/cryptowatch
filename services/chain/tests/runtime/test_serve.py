@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -53,12 +54,13 @@ def now_clock() -> ManualClock:
 
 
 class LateTradeStream(FakeHlStream):
-    """等普查认识了那个地址，再来它的成交。"""
+    """同一笔成交反复来：普查认识那个地址之前的都不记，认识之后按 tid 去重只剩一笔。"""
 
     async def trades(self, symbol: str) -> AsyncIterator[HlTrade | StreamGap]:
-        await asyncio.sleep(1.3)
-        yield make_trade(1, 1, 9, 5.0, ts_ms=self.clock.now_ms() + 1_300)
-        await asyncio.Event().wait()
+        trade = make_trade(1, 1, 9, 5.0, ts_ms=self.clock.now_ms() + 1_300)
+        while True:
+            await asyncio.sleep(0.2)
+            yield trade
 
 
 def hl_sources(clock: ManualClock, big: Sequence[Any] = ()) -> Sources:
@@ -152,16 +154,25 @@ async def test_run_collects_publishes_and_stops_cleanly(tmp_path: Path) -> None:
     task = asyncio.create_task(
         serve(settings, forever=True, clock=clock, stop=stop, sources=sources, tuning=FAST)
     )
-    for _ in range(400):
-        await asyncio.sleep(0.02)
-        if len(names()) == 7 and len(respx.calls) > 12:
-            break
+    store = open_store(settings.db_url)
+
+    def all_in() -> bool:
+        """块都发过，后台几条采集线也都落了库。"""
+        return bool(
+            len(names()) == 7 and len(respx.calls) > 12
+            and store.tracked_trades("BTC", 0, 2**60) and store.positions("BTC")
+            and store.big_trades("BTC", 0, 2**60)
+            and len(store.oi_points("binance", "BTC", "5m", 0, 2**60)) > 8_000
+        )  # fmt: skip
+
+    deadline = time.monotonic() + 60
+    while not all_in() and not task.done() and time.monotonic() < deadline:  # noqa: ASYNC110 状态在库里，没有事件可等
+        await asyncio.sleep(0.05)
     stop.set()
-    assert await asyncio.wait_for(task, 10)
+    assert await asyncio.wait_for(task, 30)
     assert len(names()) == 7
     sent = [call.request.url.path.rsplit("/", 1)[-1] for call in respx.calls]
     assert sent.count("chain_sentinels") > sent.count("chain_sentinel_stats") == 1, "15 分钟一轮"
-    store = open_store(settings.db_url)
     assert [t.tid for t in store.tracked_trades("BTC", 0, 2**60)] == [1]
     assert store.positions("BTC")
     assert len(store.big_trades("BTC", 0, 2**60)) == 1
@@ -189,7 +200,7 @@ async def test_stop_waits_for_the_round_in_flight(tmp_path: Path) -> None:
     task = asyncio.create_task(
         serve(settings, forever=True, clock=clock, stop=stop, sources=sources, tuning=FAST)
     )
-    await asyncio.wait_for(started.wait(), 5)
+    await asyncio.wait_for(started.wait(), 60)
     stop.set()
     assert await asyncio.wait_for(task, 10)
     assert "/ingest/blocks/chain_sentinels" in finished

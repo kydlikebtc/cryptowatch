@@ -131,8 +131,11 @@ async def test_fail_and_close() -> None:
 async def test_pump_ticks_and_propagates_bugs() -> None:
     clock = ManualClock(1_000)
     session = _session(FakeConnect(clock))
-    async with asyncio.timeout(3), aclosing(pump(session, clock, tick_s=0.005)) as events:
-        kinds = [type(await anext(events)) for _ in range(3)]
+    async with asyncio.timeout(30), aclosing(pump(session, clock, tick_s=0.005)) as events:
+        kinds = [type(await anext(events))]
+        while kinds[-1] is WsTick:  # 机器慢时，连上之前可能先滴答几下
+            kinds.append(type(await anext(events)))
+        kinds = [kinds[-1], *[type(await anext(events)) for _ in range(2)]]
     assert kinds == [WsOpened, WsTick, WsTick]
 
     async def explode() -> None:

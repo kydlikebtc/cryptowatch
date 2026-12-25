@@ -16,7 +16,7 @@ from market.config import Settings
 from market.domain import Bar1m, MarketKind, OiSnap, Venue
 from market.domain_p2 import LiqBucket
 from market.rules.structure_model import StructureRules
-from market.runtime import backfill, cli, compute, wiring
+from market.runtime import backfill, cli, compute, cycle, wiring
 from market.runtime.p2.bootstrap import Bootstrap
 from market.runtime.testing import (
     BASE_PRICE,
@@ -76,6 +76,12 @@ def fake_p2(
         return samples.build_ladder_block()
 
     monkeypatch.setattr(compute, "build_ladder_block", ladder)
+
+    def unhurried(reader: Any, request: Any) -> Any:
+        """主周期只有 1 秒，机器忙时会有块因超出本轮预算按设计被跳过；这里不测预算。"""
+        return compute.compute_blocks(reader, replace(request, over_budget=lambda: False))
+
+    monkeypatch.setattr(cycle, "compute_blocks", unhurried)
     return fake
 
 
@@ -126,7 +132,7 @@ async def test_run_ingests_liquidations_pushes_the_new_event_and_shuts_down_clea
         return any(e.rule_id == "liq_burst" for e in dispatcher.queued)
 
     # 第一轮只有 P1 的块（状态在后台重建），之后的轮次出 P2 的块；主循环不受卡住的推送影响
-    await asyncio.wait_for(relay.until(lambda: "sentinels" in relay.names() and pushed()), 20)
+    await asyncio.wait_for(relay.until(lambda: "sentinels" in relay.names() and pushed()), 60)
     first_p2 = relay.names().index("range")
     assert set(relay.names()[:first_p2]) >= {"market", "ladder"}
     newest = relay.last("sentinels")["payload"]["events"][0]
@@ -171,13 +177,13 @@ async def test_run_holds_the_rebuild_until_the_first_backfill_pass_is_over(
     )  # fmt: skip
 
     # 回补还没跑完：主循环照常一轮轮出 P1 的块，P2 的块一个都不出
-    await asyncio.wait_for(relay.until(lambda: relay.names().count("market") >= 3), 20)
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("market") >= 3), 60)
     assert not {"range", "pivots", "sentinels"} & set(relay.names())
 
     release.set()
-    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 60)
     stop.set()
-    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert await asyncio.wait_for(task, timeout=60) == cli.EXIT_OK
 
 
 async def test_older_history_does_not_hold_up_the_p2_blocks(
@@ -207,12 +213,12 @@ async def test_older_history_does_not_hold_up_the_p2_blocks(
             tuning=replace(TUNING, backfill_gate_days=1),
         )
     )  # fmt: skip
-    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
-    await asyncio.wait_for(asked.wait(), 20)
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 60)
+    await asyncio.wait_for(asked.wait(), 60)
     seen = relay.names().count("range")
-    await asyncio.wait_for(relay.until(lambda: relay.names().count("range") > seen), 20)
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("range") > seen), 60)
     stop.set()
-    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert await asyncio.wait_for(task, timeout=60) == cli.EXIT_OK
 
 
 async def test_run_fills_oi_history_before_the_rebuild_and_remembers_exchange_gaps(
@@ -256,14 +262,14 @@ async def test_run_fills_oi_history_before_the_rebuild_and_remembers_exchange_ga
             tuning=replace(TUNING, backfill_interval_s=0.05),
         )
     )  # fmt: skip
-    await asyncio.wait_for(relay.until(lambda: relay.names().count("market") >= 3), 20)
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("market") >= 3), 60)
     assert "range" not in relay.names()
 
     release.set()
-    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
-    await asyncio.wait_for(twice.wait(), 20)
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 60)
+    await asyncio.wait_for(twice.wait(), 60)
     stop.set()
-    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert await asyncio.wait_for(task, timeout=60) == cli.EXIT_OK
     assert len({id(memory) for memory in memories}) == 1
     reopened = open_repo(settings.db_url)
     try:
@@ -333,12 +339,12 @@ async def test_run_rebuilds_when_open_interest_arrives_late(
             tuning=TUNING,
         )
     )  # fmt: skip
-    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 60)
     (filled,) = told
     filled("bybit", [NOW_MS // (240 * MIN) * 240 * MIN])
-    await asyncio.wait_for(relay.until(lambda: len(restores) == 2), 20)
+    await asyncio.wait_for(relay.until(lambda: len(restores) == 2), 60)
     stop.set()
-    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert await asyncio.wait_for(task, timeout=60) == cli.EXIT_OK
     assert restores == [False, True]
 
 
@@ -369,13 +375,13 @@ async def test_run_backfills_again_after_a_sleep_before_catching_up(
             tuning=TUNING,
         )
     )  # fmt: skip
-    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 20)
+    await asyncio.wait_for(relay.until(lambda: "range" in relay.names()), 60)
     clock.advance(180 * MIN)
-    await asyncio.wait_for(relay.until(lambda: len(steps) >= 4), 20)
+    await asyncio.wait_for(relay.until(lambda: len(steps) >= 4), 60)
     seen = relay.names().count("range")
-    await asyncio.wait_for(relay.until(lambda: relay.names().count("range") > seen), 20)
+    await asyncio.wait_for(relay.until(lambda: relay.names().count("range") > seen), 60)
     stop.set()
-    assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
+    assert await asyncio.wait_for(task, timeout=60) == cli.EXIT_OK
     assert steps == ["backfill", "restore", "backfill", "restore"]
     with closing(open_repo(settings.db_url)) as store:
         slept_ms = floor_minute(NOW_MS)

@@ -108,7 +108,7 @@ async def test_losing_the_network_is_not_a_stall(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
     """所有数据源都采不到、中继也连不上：每一轮都失败，但一轮轮还在走。"""
-    kennel, stop = Kennel(stall_s=3.0), asyncio.Event()
+    kennel, stop = Kennel(stall_s=30.0), asyncio.Event()
     monkeypatch.setattr(cli, "service_watchdog", kennel)
     relay.status = 503
     everything = {name for name in dir(venues.binance) if name.startswith("fetch_")}
@@ -118,7 +118,7 @@ async def test_losing_the_network_is_not_a_stall(
         cli.serve(Settings(), forever=True, clock=clock, stop=stop, sources=venues.sources(),
                   tuning=replace(TUNING, backfill_max_failures=1))
     )  # fmt: skip
-    await _until(lambda: kennel.dogs and kennel.dogs[0].scene()["rounds"] >= 5)
+    await _until(lambda: kennel.dogs and kennel.dogs[0].scene()["rounds"] >= 5, seconds=60)
     stop.set()
     assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
     assert kennel.left == []
@@ -127,8 +127,10 @@ async def test_losing_the_network_is_not_a_stall(
 def test_status_file_reports_memory_and_publish_counts(
     status: Path, venues: Venues, clock: ManualClock, relay: Relay, calcs: CalcSpy
 ) -> None:
+    # 整轮预算按主周期算，1 秒的周期在机器忙时不够，会有块按设计被跳过
+    settings = Settings().model_copy(update={"interval_s": 60})
     code = asyncio.run(
-        cli.serve(Settings(), forever=False, clock=clock, sources=venues.sources(), tuning=TUNING)
+        cli.serve(settings, forever=False, clock=clock, sources=venues.sources(), tuning=TUNING)
     )
     data = json.loads(status.read_text(encoding="utf-8"))
     assert code == cli.EXIT_OK

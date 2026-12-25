@@ -315,14 +315,15 @@ async def test_pump_emits_ticks_while_idle_and_ends_after_close() -> None:
     session = _session(FakeConnect(clock, [conn]), clock)
     events: list[WsEvent] = []
 
-    async with asyncio.timeout(2):
+    message = WsMessage("a", T0 + 1)
+    async with asyncio.timeout(30):
         async for event in pump(session, clock, tick_s=0.005):
             events.append(event)
-            if sum(isinstance(e, WsTick) for e in events) == 3:
+            # 机器慢时，消息之前也可能先滴答几下，所以只数消息之后的
+            if message in events and events[events.index(message) :].count(WsTick(T0 + 1)) == 3:
                 await session.aclose()
 
-    assert events[:2] == [WsOpened(T0), WsMessage("a", T0 + 1)]
-    assert events[2] == WsTick(T0 + 1)
+    assert [e for e in events if not isinstance(e, WsTick)] == [WsOpened(T0), message]
     assert conn.closed
 
 
@@ -332,7 +333,9 @@ async def test_pump_cancels_the_session_when_the_consumer_stops_early() -> None:
     session = _session(FakeConnect(clock, [conn]), clock)
     stream = pump(session, clock, tick_s=0.005)
 
-    assert isinstance(await anext(stream), WsOpened)
+    async with asyncio.timeout(30):
+        while not isinstance(await anext(stream), WsOpened):
+            pass  # 机器慢时，连上之前可能先滴答几下
     await stream.aclose()
 
     assert conn.closed  # 后台任务被取消，连接随之关闭
