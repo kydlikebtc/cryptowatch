@@ -202,7 +202,7 @@ mock/            开发用假中继（只在 vite serve 时加载）
 ## 未核实项
 
 - `/api/me` 的 `expires_at` 实际是 ISO-8601 UTC 字符串（已与中继联调）；前端仍兼容毫秒、秒，`label` 允许为 null。
-- 日常的端到端只跑 Chromium 内核。Firefox、WebKit 与手机尺寸只在本机用旧版内核各跑通过 40 条；Safari 本身与真机未测。
+- 日常的端到端只跑 Chromium 内核。Firefox、WebKit 与手机尺寸由每周检查跑几组，2026-12-25 在 GitHub 上手动触发跑通过一次；Safari 本身与真机未测。
 - 提醒在端到端里用浏览器真实的 Web Locks 验证过两个标签页只响一声；系统通知用的是替身，真实的授权弹窗、听感、
   电脑真实休眠与标签页真实被冻结的情形没有实测，手机真机上也没有。通知弹不出时开关自动关掉并说明原因，不影响页面。
 - 端到端在本机用装好的 Chrome（`E2E_BROWSER_CHANNEL=chrome`）跑，在 GitHub 上用 Playwright 自带的 Chromium 跑。
