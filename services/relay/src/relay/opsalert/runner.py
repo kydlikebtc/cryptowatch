@@ -49,8 +49,11 @@ class OpsTiming:
     round_s: float = 30.0
     grace_s: float = 180.0
     """启动后先不判断：各服务可能也刚重启，等它们把块推上来。"""
-    asleep_s: float = 180.0
-    """两轮之间隔了这么久，说明整台机器睡过去了：醒来重新给一次宽限。"""
+    asleep_s: float = 60.0
+    """两轮之间隔了这么久，说明整台机器睡过去了：醒来重新给一次宽限。
+
+    取轮询间隔的两倍：合着盖子时系统每隔一两分钟会醒几秒，再宽就认不出这种短睡，会误报停更。
+    """
     heartbeat_s: float = 60.0
     heartbeat_timeout_s: float = 10.0
     close_s: float = 5.0

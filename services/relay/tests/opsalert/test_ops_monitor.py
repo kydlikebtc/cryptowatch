@@ -131,6 +131,16 @@ def test_waking_from_sleep_is_quiet(site: _Site, caplog: pytest.LogCaptureFixtur
     assert paused in logged(caplog)
 
 
+def test_short_naps_with_the_lid_closed_are_quiet(site: _Site) -> None:
+    """合着盖子时系统每隔一两分钟醒几秒：中继判断得了一轮，各服务却来不及把块推上来。"""
+    site.run(10)
+    for nap_s in (103, 62, 75):
+        site.clock.advance(s=nap_s)
+        site.sent.extend(site.monitor.tick())
+    assert site.run(10) == []
+    assert site.sent == []
+
+
 def test_service_that_never_wakes_is_still_reported(site: _Site) -> None:
     site.run(10)
     _sleep(site, 3)
@@ -223,7 +233,7 @@ def test_alerts_go_out_even_when_they_cannot_be_saved(
 def test_unreadable_store_is_retried_next_round(
     site: _Site, ops_store: OpsStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    site.clock.advance(s=GRACE_S)
+    site.run(GRACE_S / 60)  # 一轮一轮走完宽限期：一次跳过去会被当成睡眠
 
     def locked(_since_ms: int) -> object:
         raise DatabaseError("database is locked")

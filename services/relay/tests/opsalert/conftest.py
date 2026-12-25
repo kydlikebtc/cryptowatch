@@ -11,6 +11,7 @@ from relay.opsalert.facts import FactsReader
 from relay.opsalert.model import DiskState
 from relay.opsalert.monitor import OpsMonitor
 from relay.opsalert.rules import load_ops_rules
+from relay.opsalert.runner import OpsTiming
 from relay.opsalert.store import OpsStore
 from relay.runtime import Runtime
 
@@ -48,7 +49,7 @@ def new_monitor(runtime: Runtime, ops_store: OpsStore, roomy_disk: None) -> Moni
             runtime.clock,
             started_ms=started_ms,
             grace_s=GRACE_S,
-            asleep_s=GRACE_S,
+            asleep_s=OpsTiming().asleep_s,
             has_channels=has_channels,
         )
 
