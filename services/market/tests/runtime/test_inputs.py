@@ -122,6 +122,46 @@ def test_derivatives_inputs_cover_every_contract_venue(
     assert r.tolerance_ms == int(rules.funding.lookback_tolerance_min * MINUTE_MS)
 
 
+def _minutes_around(target_ms: int, venue: Venue = "bybit") -> list[Bar1m]:
+    """`target_ms` 前后各几分钟的永续 1 分钟条。"""
+    base = floor_minute(target_ms)
+    return [
+        make_bar(venue, "perp", "BTC", base + i * MINUTE_MS) for i in range(-3, 4)
+    ]  # fmt: skip
+
+
+def test_funding_price_four_hours_ago_falls_back_to_the_minute_bar(
+    repo: MarketRepo, rules: MarketRules
+) -> None:
+    """停过机：4 小时前没有价格快照，而 K 线已经补齐，就用那一刻收盘的那根。"""
+    target = NOW_MS - 4 * HOUR_MS
+    bars = _minutes_around(target)
+    repo.upsert_bars_1m(bars)
+    repo.insert_prices([PriceSnap("bybit", "BTC", NOW_MS, last_price=97_000.0)])
+    prices = {f.venue: f.prices for f in reader(repo, rules).funding()}
+
+    closes = {b.open_ms + MINUTE_MS: b.close for b in bars}
+    assert {p.ts_ms: p.last_price for p in prices["bybit"]} == {**closes, NOW_MS: 97_000.0}
+    assert [p.ts_ms for p in prices["bybit"]] == sorted(p.ts_ms for p in prices["bybit"])
+    assert prices["okx"] == ()  # 没有 K 线的场所照旧为空
+
+
+def test_funding_price_keeps_the_snapshot_when_there_is_one(
+    repo: MarketRepo, rules: MarketRules
+) -> None:
+    target = NOW_MS - 4 * HOUR_MS
+    repo.upsert_bars_1m(_minutes_around(target))
+    snap = PriceSnap("bybit", "BTC", target + 9 * MINUTE_MS, mark_price=96_000.0)
+    repo.insert_prices([snap])
+    assert {f.venue: f.prices for f in reader(repo, rules).funding()}["bybit"] == (snap,)
+
+    # 没有任何价格的快照不算数，照样用 K 线
+    empty = PriceSnap("bybit", "BTC", target, index_price=1.0)
+    repo.insert_prices([PriceSnap("bybit", "BTC", snap.ts_ms), empty])
+    prices = {f.venue: f.prices for f in reader(repo, rules).funding()}["bybit"]
+    assert any(p.last_price is not None for p in prices)
+
+
 def test_official_hours_reach_the_oi_inputs(repo: MarketRepo, rules: MarketRules) -> None:
     hour = NOW_MS - NOW_MS % HOUR_MS
     old, recent = (TakerHour("okx", "perp", "BTC", hour - h * HOUR_MS, 5.0, 4.0) for h in (30, 2))

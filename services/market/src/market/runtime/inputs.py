@@ -105,6 +105,10 @@ def _contiguous_tail(bars: Sequence[BarHtf], period_ms: int) -> tuple[BarHtf, ..
     return tuple(bars[start:])
 
 
+def _has_price(snap: PriceSnap) -> bool:
+    return snap.last_price is not None or snap.mark_price is not None
+
+
 @dataclass(frozen=True, slots=True)
 class Reader:
     """一轮计算的取数器（同步；在计算线程里用）。
@@ -235,11 +239,28 @@ class Reader:
                 venue=cast("FundingVenue", venue),
                 funding=self.store.funding_snaps(venue, self.symbol, long_start, self._end_ms),
                 oi=self.store.oi_snaps(venue, self.symbol, short_start, self._end_ms),
-                prices=self.store.price_snaps(venue, self.symbol, short_start, self._end_ms),
+                prices=self._funding_prices(venue, short_start),
             )
             # 契约里的费率场所名与领域场所名一致
             for venue in cast("tuple[Venue, ...]", FUNDING_VENUES)
         )
+
+    def _funding_prices(self, venue: Venue, start_ms: int) -> tuple[PriceSnap, ...]:
+        """近 4 小时的价格快照；4 小时前那一刻没有的，用本所永续 1 分钟条的收盘价补上。
+
+        快照只能现场采，停机期间的补不回来；K 线会回补，所以停过机之后靠它算 4 小时涨跌。
+        """
+        snaps = self.store.price_snaps(venue, self.symbol, start_ms, self._end_ms)
+        until_ms = self.now_ms - _H4 + self.tolerance_ms
+        if any(s.ts_ms <= until_ms and _has_price(s) for s in snaps):
+            return snaps
+        bars = self.store.bars_1m(venue, "perp", self.symbol, start_ms - MINUTE_MS, until_ms)
+        closes = tuple(
+            PriceSnap(venue, self.symbol, bar.open_ms + MINUTE_MS, last_price=bar.close)
+            for bar in bars
+        )
+        _log.debug("funding_price_from_bars", venue=venue, bars=len(closes), until_ms=until_ms)
+        return tuple(sorted((*closes, *snaps), key=lambda snap: snap.ts_ms))
 
     @property
     def tolerance_ms(self) -> int:

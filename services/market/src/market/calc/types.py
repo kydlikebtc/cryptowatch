@@ -67,6 +67,7 @@ class FundingInputs:
         funding: 近 24h（含容差）的费率快照，升序；最后一个是当前值。空表示本所没数据。
         oi: 近 4h（含容差）的 OI 快照，升序。
         prices: 近 4h（含容差）的价格快照，升序；价格取 last_price，没有则 mark_price。
+            4 小时前那一刻没有快照时，由取数方用本所永续 1 分钟条的收盘价补上。
     """
 
     venue: FundingVenue
