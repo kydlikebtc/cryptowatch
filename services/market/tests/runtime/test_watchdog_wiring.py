@@ -70,14 +70,21 @@ async def test_a_blocked_loop_leaves_with_the_last_stage_on_record(
     status: Path, venues: Venues, clock: ManualClock, relay: Relay, calcs: CalcSpy,
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:  # fmt: skip
-    """落完状态文件之后的同步代码把事件循环堵死：看门狗照样能发现。"""
-    kennel, stop, rounds = Kennel(stall_s=0.6), asyncio.Event(), []
+    """落完状态文件之后的同步代码把事件循环堵死：看门狗照样能发现。
+
+    走到堵住的那一步才把门槛调低，并一直堵到看门狗动手：机器再慢，也不会在前面几步就先触发。
+    """
+    kennel, stop, rounds = Kennel(stall_s=600), asyncio.Event(), []
     monkeypatch.setattr(cli, "service_watchdog", kennel)
 
     def block(path: Path, value: Any) -> bool:
         rounds.append(1)
         if len(rounds) == 1:
-            time.sleep(1.5)
+            dog = kennel.dogs[0]
+            dog.cfg = replace(dog.cfg, stall_s=0.2, startup_s=0.2)
+            deadline = time.monotonic() + 10
+            while not kennel.left and time.monotonic() < deadline:
+                time.sleep(0.02)
         return write_status(path, value)
 
     monkeypatch.setattr("market.runtime.cycle.write_status", block)
@@ -86,7 +93,7 @@ async def test_a_blocked_loop_leaves_with_the_last_stage_on_record(
         cli.serve(Settings(), forever=True, clock=clock, stop=stop, sources=venues.sources(),
                   tuning=TUNING)
     )  # fmt: skip
-    await _until(lambda: kennel.left)
+    await _until(lambda: kennel.left, seconds=60)
     stop.set()
     assert await asyncio.wait_for(task, timeout=10) == cli.EXIT_OK
     assert kennel.left == [EXIT_STALLED]
