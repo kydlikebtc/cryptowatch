@@ -76,8 +76,10 @@ def _band(
     chain: Sequence[_Lot], inputs: LiqEstInputs, rules: LiqEstRules, *, calibrated: bool
 ) -> SweptBand:
     first = chain[0].source
+    end_ms = max(item.source.ts_ms for item in chain)
+    prices = [item.source.px for item in chain]
     heaviest = max(chain, key=lambda item: (item.usd, item.source.px))
-    actual, is_lower = _actual_usd(first.ts_ms, first.side, inputs, rules)
+    actual, is_lower = _actual_usd((first.ts_ms, end_ms), first.side, inputs, rules)
     return SweptBand(
         ts_ms=first.ts_ms,
         px=heaviest.source.px,
@@ -89,20 +91,27 @@ def _band(
         else None,
         actual_usd_m=None if actual is None else round(actual / _USD_PER_M, _USD_M_DP),
         actual_lower_bound=is_lower,
+        end_ms=end_ms,
+        px_lo=min(prices),
+        px_hi=max(prices) + rules.bands.model_bin_usd,
     )
 
 
 def _actual_usd(
-    ts_ms: int, side: PositionSide, inputs: LiqEstInputs, rules: LiqEstRules
+    swept_ms: tuple[int, int], side: PositionSide, inputs: LiqEstInputs, rules: LiqEstRules
 ) -> tuple[float | None, bool]:
-    """触及前后 `actual_window_min` 分钟内同侧的实际强平额，以及它是不是下限。
+    """从开始扫到扫完、前后各加 `actual_window_min` 分钟的同侧实际强平额，以及它是不是下限。
 
+    窗口必须盖住整条带：模型预计额加总的是整条，最重的一档也常常不在第一个桶里。
     有逐分钟强平桶的场所用桶，没有的才用带价强平单。窗口内一条数据都没有时金额为 None。
+
+    Args:
+        swept_ms: （首桶时刻，末桶时刻），都是 5 分钟桶的结束时刻。
     """
     if inputs.liq_minutes is None:
         return None, False
     span_ms = rules.swept.actual_window_min * _MINUTE_MS
-    since_ms, until_ms = ts_ms - span_ms, ts_ms + span_ms
+    since_ms, until_ms = swept_ms[0] - span_ms, swept_ms[1] + span_ms
     streamed = {row.venue for row in inputs.liq_minutes}
     rows = [row for row in inputs.liq_minutes if since_ms <= row.open_ms < until_ms]
     orders = [
@@ -114,7 +123,8 @@ def _actual_usd(
         return None, False
     amounts = [row.long_usd if side == "long" else row.short_usd for row in rows]
     amounts += [order.size_base * order.price for order in orders if order.side == side]
-    return math.fsum(amounts), _is_lower_bound(rows, orders, streamed, 2 * span_ms // _MINUTE_MS)
+    minutes = (until_ms - since_ms) // _MINUTE_MS
+    return math.fsum(amounts), _is_lower_bound(rows, orders, streamed, minutes)
 
 
 def _is_lower_bound(

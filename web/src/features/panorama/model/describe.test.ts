@@ -98,8 +98,8 @@ describe("泳道明细", () => {
   it("时间泳道：净量、累计、OI、强平额（下限带 ≥）", () => {
     const [section] = describeCursor(input({ region: "cvd", price: null }));
     const rows = new Map(section!.rows);
-    expect([...rows.keys()]).toEqual(["本列主动净量", "CVD（视图内累计）", "三所 OI（单边）", "多头 / 空头被强平"]);
-    expect(rows.get("多头 / 空头被强平")).toContain("≥");
+    expect([...rows.keys()]).toEqual(["本列主动净量", "CVD（视图内累计）", "三所 OI（单边）", "多头 / 空头被强平（币安+Bybit）"]);
+    expect(rows.get("多头 / 空头被强平（币安+Bybit）")).toContain("≥");
     const none = { ...view, lanes: { ...view.lanes, oi_btc: view.lanes.oi_btc.map(() => null) } };
     const empty = describeCursor(input({ region: "oi", price: null }, { view: none }))[0]!;
     expect(new Map(empty.rows).get("三所 OI（单边）")).toBe("—");
@@ -188,7 +188,7 @@ describe("文字替代", () => {
     const text = summarize("BTC", "x", { ...view, candles: [], lanes }, null);
     expect(text).toContain("没有 K 线数据");
     expect(text).toContain("没有主动买卖数据");
-    expect(text).toContain("多头被强平 没有数据");
+    expect(text).toContain("币安+Bybit 多头被强平 没有数据");
     expect(heatText(view, "big")).toContain("实测");
   });
 

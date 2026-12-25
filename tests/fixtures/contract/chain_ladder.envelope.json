@@ -1,7 +1,7 @@
 {
   "block": "chain_ladder",
   "cadence_s": 60,
-  "content_hash": "fe9da644a13f649dc93c27de14ca7a51a1bbdd42b3e276e06a0e6f1ab09dd02b",
+  "content_hash": "7b58442be200c152386b529dc4e29cf6afb3fae3cad12cd6b1020112a1ba18ee",
   "generated_ms": 1797674400000,
   "payload": {
     "bucket_usd": 50.0,
@@ -101,7 +101,7 @@
           ],
           [
             "规则版本",
-            "cex-rules-v1"
+            "cex-rules-v2"
           ]
         ],
         "label": "Bybit多头批次（估算）",
@@ -135,7 +135,7 @@
           ],
           [
             "规则版本",
-            "cex-rules-v1"
+            "cex-rules-v2"
           ]
         ],
         "label": "币安多头批次（估算）",
@@ -169,7 +169,7 @@
           ],
           [
             "规则版本",
-            "cex-rules-v1"
+            "cex-rules-v2"
           ]
         ],
         "label": "币安方向不明批次（估算）",
@@ -403,7 +403,7 @@
           ],
           [
             "规则版本",
-            "cex-rules-v1"
+            "cex-rules-v2"
           ]
         ],
         "label": "币安多头批次（估算）",
@@ -497,7 +497,7 @@
           ],
           [
             "规则版本",
-            "cex-rules-v1"
+            "cex-rules-v2"
           ]
         ],
         "label": "币安空头批次（估算）",

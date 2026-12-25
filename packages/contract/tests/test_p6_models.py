@@ -33,6 +33,7 @@ from contract import (
     SqueezeCandidate,
     StageEdge,
     StagePerf,
+    SweptBand,
     TagGroup,
     TrackedBreakout,
     UnpairedRow,
@@ -363,6 +364,30 @@ def test_calibration_progress_constraints() -> None:
     _refuses(LiqCalibration, calibration, {"status": "calibrated"}, "blocked_by")
     done = {**calibration, "status": "calibrated", "progress": {**progress, "blocked_by": []}}
     assert LiqCalibration.model_validate(done).status == "calibrated"
+
+
+def test_swept_range_sample() -> None:
+    """一个桶扫完的与跨桶的都要有：跨桶的那条，最重一档不等于整段范围。"""
+    rows = build_liq_est_block().swept
+    assert {row.end_ms == row.ts_ms for row in rows} == {True, False}
+    for row in rows:
+        assert row.end_ms is not None
+        assert (row.end_ms - row.ts_ms) % (5 * 60_000) == 0
+        assert row.px_lo is not None
+        assert row.px_hi is not None
+        assert row.px_lo <= row.px < row.px_hi
+
+
+def test_swept_range_constraints() -> None:
+    row = _dump(build_liq_est_block().swept[0])
+    _refuses(SweptBand, row, {"end_ms": row["ts_ms"] - 1}, "end_ms")
+    _refuses(SweptBand, row, {"px_lo": None}, "同时")
+    _refuses(SweptBand, row, {"px_hi": None}, "同时")
+    for bad in ({"px_lo": row["px"] + 1}, {"px_hi": row["px"]}):
+        _refuses(SweptBand, row, bad, "最重一档")
+    kept = {k: v for k, v in row.items() if k not in {"end_ms", "px_lo", "px_hi"}}
+    old = SweptBand.model_validate(kept)
+    assert (old.end_ms, old.px_lo, old.px_hi) == (None, None, None), "不拿 ts_ms 与 px 冒充"
 
 
 # ---------------------------------------------------------------- 妖币雷达

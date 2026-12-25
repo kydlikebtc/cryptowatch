@@ -118,4 +118,31 @@ describe("LiqEstCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "显示全部 9 条已扫带" }));
     expect(screen.getAllByTestId("swept-band")).toHaveLength(9);
   });
+
+  it("已扫带的表头写明时间、价位与金额各是什么口径，触屏也点得开", async () => {
+    await renderChain(<LiqEstCard />);
+    const table = screen.getByRole("table", { name: "已扫的估算带" });
+    const heads = within(table).getAllByRole("columnheader");
+    expect(heads.map((h) => h.textContent)).toEqual(
+      expect.arrayContaining(["时间（开始扫）", "价位（最重一档）", "实际强平"]),
+    );
+    const actual = heads.find((h) => h.textContent === "实际强平")!;
+    expect(actual.title).toContain("从开始扫到扫完，前后各加 5 分钟");
+    for (const head of heads.filter((h) => h.title !== "")) {
+      expect(head.querySelector(".tip")).toHaveAttribute("aria-description", head.title);
+    }
+  });
+
+  it("跨桶扫完的带写出扫到几点与整段价位，一个桶扫完的不写", async () => {
+    await renderChain(<LiqEstCard />);
+    const rows = screen.getAllByTestId("swept-band");
+    const wide = payload.swept.findIndex((row) => row.end_ms !== null && row.end_ms > row.ts_ms);
+    expect(wide).toBeGreaterThanOrEqual(0);
+    rows.forEach((row, i) => {
+      if (i === wide) {
+        expect(row).toHaveTextContent(/扫到 \d\d:\d\d/);
+        expect(row).toHaveTextContent("96,650 – 96,850");
+      } else expect(row).not.toHaveTextContent("扫到");
+    });
+  });
 });

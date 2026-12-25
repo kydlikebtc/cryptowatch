@@ -6,6 +6,8 @@ import asyncio
 from dataclasses import replace
 from typing import Any
 
+import pytest
+
 from chain.calc.hl import LiqSuspect
 from chain.domain import BUDGET_CATEGORIES, HlLiqEventRow
 from chain.errors import StorageError
@@ -130,6 +132,42 @@ async def test_failed_queries_give_up_and_stay_suspected() -> None:
     assert watch.open_cases == 0
     assert saved == []
     assert len(info.base.called("fetch_fills")) == 2
+
+
+async def test_restored_steps_do_not_count_an_earlier_step_again() -> None:
+    """分步强平时重启：后一步的查询从前一步的时刻起算，不把前一步的成交再算一遍。"""
+    clock = clock_at()
+    info = FakeHlInfo(clock, FakeBudget(clock))
+    info.fills_by_address[A] = tuple(
+        make_fill(1, tid, "sell", size, 60, ts_ms=ts_ms, liq_user=A, liq_method="market")
+        for tid, size, ts_ms in ((1, 12, NOW_MS - 130_000), (2, 48, NOW_MS - 5))
+    )
+    first = replace(suspect(NOW_MS - 120_000).row, status="confirmed", size_base=12.0)
+    other = replace(suspect(NOW_MS - 1_000).row, address=synthetic_address(9), status="rejected")
+    watch, saved = watcher(info)
+    watch.restore([first, other, suspect().row], 2_700)
+    watch.retry()
+    await settle()
+    assert [(row.status, row.size_base) for row in saved] == [("confirmed", 48.0)]
+
+
+@pytest.mark.parametrize("earlier_ms", [None, NOW_MS - 3 * 2_700_000])
+async def test_a_restored_suspect_never_looks_back_further_than_the_limit(
+    earlier_ms: int | None,
+) -> None:
+    """没有前一条、或前一条在很久以前：仍只看固定的一段，不去翻更早的成交。"""
+    clock = clock_at()
+    info = FakeHlInfo(clock, FakeBudget(clock))
+    info.fills_by_address[A] = tuple(
+        make_fill(1, tid, "sell", size, 60, ts_ms=ts_ms, liq_user=A, liq_method="market")
+        for tid, size, ts_ms in ((1, 12, NOW_MS - 2_700_001), (2, 48, NOW_MS - 5))
+    )
+    before = () if earlier_ms is None else (replace(suspect(earlier_ms).row, status="rejected"),)
+    watch, saved = watcher(info)
+    watch.restore([*before, suspect().row], 2_700)
+    watch.retry()
+    await settle()
+    assert [(row.status, row.size_base) for row in saved] == [("confirmed", 48.0)]
 
 
 async def test_a_burst_of_suspects_is_confirmed_a_few_at_a_time_largest_first() -> None:

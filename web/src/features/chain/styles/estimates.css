@@ -195,6 +195,12 @@
 .eswept th {
   padding-inline: 0.45rem;
 }
+.eswept__sub {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.82em;
+  font-weight: 400;
+}
 
 @media (max-width: 420px) {
   .cvenues,

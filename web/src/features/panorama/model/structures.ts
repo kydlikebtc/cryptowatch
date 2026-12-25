@@ -5,7 +5,7 @@ import type { Rect, Span } from "../geometry/scale.ts";
 import { msToCol } from "../geometry/viewport.ts";
 
 /**
- * 结构线（梯度图「未发生」条目）与已发生标记（「已发生」条目）。纯函数。
+ * 结构线（梯度图「参考价位」条目）与已发生标记（「已发生」条目）。纯函数。
  * 输入是到手的梯度块（行情侧、链上侧，缺哪个就少哪个），这里只做拼接与换算，不改条目内容。
  */
 

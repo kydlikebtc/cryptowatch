@@ -17,7 +17,8 @@ __all__ = ["aggregate_hours"]
 
 _log = get_logger(__name__)
 _MINUTE_MS: Final = 60_000
-_HOUR_MS: Final = 60 * _MINUTE_MS
+_MINUTES: Final = 60
+_HOUR_MS: Final = _MINUTES * _MINUTE_MS
 _PCT: Final = 100.0
 
 
@@ -39,6 +40,10 @@ def aggregate_hours(
 
     整点 OI 优先取不晚于该整点的点（容差内最近的一个），期初没有时才用整点之后的；期末只认不晚于
     收盘时刻的点，所以一个小时的结果不会随之后到达的数据改变。
+
+    净量（`cvd_base`）按这个次序取：60 分钟都有买卖量用自己的成交流；缺任何一分钟就用官方 1 小时值；
+    没有官方值（Bybit，或 OKX 还没公布）才在 `cvd_min_minutes` 分钟以上时用残缺的成交流。
+    断流多半发生在行情最急的时候，缺两三分钟就可能连正负号都反过来；60 分钟齐全时两者只差舍入。
 
     Args:
         bars: 该所永续 1 分钟条，升序；窗口外的忽略。
@@ -67,6 +72,7 @@ def aggregate_hours(
         "cex_hours_aggregated", venue=venue, start_ms=start_ms, end_ms=end_ms, hours=len(hours),
         missing_hours=expected - len(hours), no_oi=sum(1 for h in hours if h.d_oi is None),
         no_cvd=sum(1 for h in hours if h.cvd_base is None),
+        official_net=sum(1 for at, g in grouped.items() if _uses_official(g, taker_net.get(at))),
     )  # fmt: skip
     return tuple(hours)
 
@@ -139,6 +145,16 @@ def _zone(pairs: Sequence[tuple[float, float]], rules: CexRules) -> CostZone | N
     return CostZone(lo, mid, hi)
 
 
+def _flow_nets(bars: Sequence[MktBar1m]) -> list[float]:
+    """带买卖量的各分钟净量；长度就是成交流的有效分钟数。"""
+    return [bar.net_base for bar in bars if bar.net_base is not None]
+
+
+def _uses_official(bars: Sequence[MktBar1m], taker_net: float | None) -> bool:
+    """这个小时的净量是不是取官方 1 小时值。"""
+    return taker_net is not None and len(_flow_nets(bars)) < _MINUTES
+
+
 def _hour(
     venue: CexVenue,
     open_ms: int,
@@ -149,8 +165,9 @@ def _hour(
 ) -> CexHour:
     volume = math.fsum(bar.vol_base for bar in bars)
     traded = [(bar.typical, bar.vol_base) for bar in bars]
-    nets = [bar.net_base for bar in bars if bar.net_base is not None]
+    nets = _flow_nets(bars)
     has_flow = len(nets) >= rules.hours.cvd_min_minutes
+    flow_net = math.fsum(nets) if has_flow else None
     buys = [(bar.typical, bar.buy_base) for bar in bars if bar.buy_base is not None]
     sells = [(bar.typical, bar.sell_base) for bar in bars if bar.sell_base is not None]
     vwap = weighted_mean(traded)
@@ -164,7 +181,7 @@ def _hour(
         close=bars[-1].close,
         vol_base=volume,
         vwap=bars[-1].close if vwap is None else vwap,
-        cvd_base=math.fsum(nets) if has_flow else taker_net,
+        cvd_base=taker_net if _uses_official(bars, taker_net) else flow_net,
         oi_start=None if first is None else first.oi_base,
         oi_end=None if last is None else last.oi_base,
         oi_res=_oi_res(first, last),

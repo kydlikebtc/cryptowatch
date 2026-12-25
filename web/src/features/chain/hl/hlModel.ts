@@ -160,9 +160,18 @@ export function bandDominantSide(band: CostBand): PositionSide | null {
   return null;
 }
 
-/** 动向事件的强平价：空值要说清是「还没确认」「接口不给」还是「已经没有仓位」。 */
+/**
+ * 已核对、但这一笔没有单独查过仓位：同一地址连着几笔时只查一次，结果记在最后一笔上。
+ * 查过的仓位一定有均价，所以拿均价是否为空来认。
+ */
+export function wasSkipped(event: SmartEvent): boolean {
+  return event.confirmed && event.pos_btc !== 0 && event.entry_px === null;
+}
+
+/** 动向事件的强平价：空值要说清是「还没确认」「没单独查」「接口不给」还是「已经没有仓位」。 */
 export function eventLiqText(event: SmartEvent): string {
   if (event.liq_px !== null) return fmtLevel(event.liq_px);
   if (event.pos_btc === 0) return DASH;
-  return event.confirmed ? "接口未给" : "待确认";
+  if (!event.confirmed) return "待确认";
+  return wasSkipped(event) ? "未查" : "接口未给";
 }

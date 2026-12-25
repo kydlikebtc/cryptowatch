@@ -37,7 +37,7 @@ function Retained({ item }: { readonly item: BatchItem }) {
       />
       <span className="num">{retained.value}</span>
       {retained.method === null ? null : (
-        <span className="tone-na" title="缺少主动买卖量，退化为之后的 OI 净变化 ÷ 规模，偏粗">
+        <span className="tone-na" title="方向不明，或减仓时缺主动买卖量：按之后的 OI 净变化估算，偏粗">
           {retained.method}
         </span>
       )}

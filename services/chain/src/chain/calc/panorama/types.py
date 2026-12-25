@@ -27,7 +27,8 @@ class PanoramaInputs:
         big_cells: 大额成交单元，升序。
         big_since_ms: 大额成交采集上线后的第一分钟；没有数据为 None（`big` 层为 null）。
         net_max_lag_ms: 净量的某条序列比最新的那条落后超过它就算停更，整条不参与。
-        net_min_cover_pct: 每条参与序列在一列里至少要有这么多比例的分钟，否则该列净量为 null。
+        net_min_cover_pct: 每条参与序列在一列里至少要有这么多比例的分钟，否则该列净量为 null；
+            强平泳道用同一个门槛，收全的分钟不够时没收到强平的那一侧为 null（收到的照给）。
         entries: 被追踪地址的加仓，按时刻升序；HL 停用为 None（`hl_entry` 为 null）。
         hl_mark_px: 发布时刻的 HL 标记价；取不到新鲜的为 None（`hl_entry` 为 null）。
         entries_since_ms: 窗口里最早一笔被追踪成交所在的分钟，加仓统计实际从它算起；没有成交、

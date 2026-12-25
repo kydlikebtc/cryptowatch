@@ -85,7 +85,7 @@ function flowText(view: PanoramaView): string {
     return sum === null ? "没有数据" : `${bound}${fmtUsdM(sum)}`;
   };
   const netText = net === null ? "没有主动买卖数据" : `主动净量合计 ${fmtBtc(net, { signed: true })} BTC`;
-  return `${netText}；${oiText(lanes.oi_btc)}；多头被强平 ${liq(lanes.liq_long_usd_m)}，空头被强平 ${liq(lanes.liq_short_usd_m)}。`;
+  return `${netText}；${oiText(lanes.oi_btc)}；币安+Bybit 多头被强平 ${liq(lanes.liq_long_usd_m)}，空头被强平 ${liq(lanes.liq_short_usd_m)}。`;
 }
 
 /** 一格的总量，用来找量最大的单元。 */
@@ -136,8 +136,8 @@ export const TABLE_COLUMNS = [
   "收",
   "主动净量 BTC",
   "三所 OI BTC",
-  "多头强平",
-  "空头强平",
+  "多头强平（币安+Bybit）",
+  "空头强平（币安+Bybit）",
 ] as const;
 
 function priceCells(candle: Candle | null): readonly string[] {

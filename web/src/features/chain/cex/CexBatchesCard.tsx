@@ -30,7 +30,7 @@ function LotSide(props: { readonly name: string; readonly btc: number; readonly 
 }
 
 const LOTS_HINT =
-  "把每个增仓小时都记一笔、再按之后的减仓分摊，得到还在场的数量；盈利占比 = 成本中值相对现价处于盈利的数量占比";
+  "把每个方向明确的增仓小时都记一笔、再按之后的减仓分摊，得到还在场的数量；盈利占比 = 成本中值相对现价处于盈利的数量占比";
 
 /** 在场 lot 汇总：含没有单独列出的小批次。 */
 function Lots({ lots }: { readonly lots: VenueLots }) {
@@ -116,7 +116,7 @@ export function CexBatchesCard() {
       title="CEX 估算批次"
       className="panel--est"
       note={(block) =>
-        `规模是小时内开平对冲之后的 OI 净增量，所以写「不少于」；方向指主动成交的一方，不代表谁在持有。成本区、留存、状态与置信度均为估算；减仓的小时缺主动买卖量时分不清平的是哪一边，按各批次剩余量摊到多空两侧，留存标「按 OI 净变化」。门槛为自定基线（${block.rule_version}），每小时收盘后更新一次。`
+        `规模是小时内开平对冲之后的 OI 净增量，所以写「不少于」；方向指主动成交的一方，不代表谁在持有。成本区、留存、状态与置信度均为估算；减仓的小时缺主动买卖量时分不清平的是哪一边，按各批次剩余量摊到多空两侧，留存标「按 OI 净变化」；涨跌与主动买卖量对不上的减仓小时不冲减，留存可能偏高。每所只单独列出规模最大的几个。门槛为自定基线（${block.rule_version}），每小时收盘后更新一次。`
       }
     >
       {(block) => <BatchesBody block={block} />}

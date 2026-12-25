@@ -50,7 +50,14 @@ def test_adjacent_bins_swept_in_consecutive_buckets_are_one_band() -> None:
         _lot(TS + 2 * STEP, 95_000.0, rel=55),
     )  # fmt: skip
     assert (band.ts_ms, band.px, band.rel) == (TS, 95_050.0, 70.0)
+    assert (band.end_ms, band.px_lo, band.px_hi) == (TS + 2 * STEP, 95_000.0, 95_150.0)
     assert band.model_usd_m is None
+
+
+def test_single_bin_swept_in_one_bucket_spans_just_that_bin() -> None:
+    (band,) = _swept(_lot(TS, 95_000.0))
+    assert (band.ts_ms, band.end_ms) == (TS, TS)
+    assert (band.px, band.px_lo, band.px_hi) == (95_000.0, 95_000.0, 95_050.0)
 
 
 @pytest.mark.parametrize(
@@ -87,6 +94,38 @@ def test_actual_amount_sums_the_ten_minutes_around_the_touch() -> None:
     assert band.actual_lower_bound is False
     (short,) = _swept(_lot(side="short"), liq_minutes=tuple(_rows("bybit")))
     assert short.actual_usd_m == pytest.approx(70 / 1e6, abs=1e-4)
+
+
+def _two_bucket_band(rows: list[LiqMinute], *orders: LiqOrder) -> SweptBand:
+    """最重的一档在第二个 5 分钟桶才被扫到的带：窗口应为首桶前 5 分钟到末桶后 5 分钟。"""
+    lots = (_lot(TS, 95_050.0), _lot(TS + STEP, 95_000.0, usd=5e6))
+    (band,) = _swept(*lots, liq_minutes=tuple(rows), liq_orders=orders)
+    assert (band.ts_ms, band.px, band.end_ms) == (TS, 95_000.0, TS + STEP)
+    return band
+
+
+def test_actual_amount_covers_the_whole_sweep_not_just_its_first_bucket() -> None:
+    """带是跨桶合成的：最重那一档扫到时的强平也要算进去，否则与整条带的模型额对不上。"""
+    rows = [LiqMinute("bybit", "BTC", TS + m * MIN, 2.0**(m + 6), 0.0, True, False)
+            for m in range(-6, 12)]  # fmt: skip
+    band = _two_bucket_band(rows)
+    # 窗口 [TS − 5 分钟, TS + 10 分钟)：两头各多给的一分钟都不算
+    assert band.actual_usd_m == pytest.approx(sum(2.0**k for k in range(1, 16)) / 1e6, abs=1e-4)
+    assert band.actual_lower_bound is False
+
+
+@pytest.mark.parametrize("count", [10, 14], ids=["only-first-bucket", "one-minute-short"])
+def test_minutes_missing_late_in_the_sweep_make_it_a_lower_bound(count: int) -> None:
+    """按整段 15 分钟核对：只有首桶前后的 10 分钟齐，不能当成收全了（末桶刚走完时就是这样）。"""
+    assert _two_bucket_band(_rows("bybit", -5, count)).actual_lower_bound is True
+    assert _two_bucket_band(_rows("bybit", -5, 15)).actual_lower_bound is False
+
+
+def test_priced_orders_are_taken_from_the_whole_sweep_too() -> None:
+    orders = (_order("okx", -6), _order("okx", -5), _order("okx", 9), _order("okx", 10))
+    band = _two_bucket_band(_rows("bybit", -5, 15, long=0.0), *orders)
+    assert band.actual_usd_m == pytest.approx(0.4)
+    assert band.actual_lower_bound is True
 
 
 @pytest.mark.parametrize(

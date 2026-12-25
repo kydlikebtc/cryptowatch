@@ -1,5 +1,5 @@
 {
-  "rule_version": "cex-rules-v1",
+  "rule_version": "cex-rules-v2",
   "oi_side_factor": { "binance": 1.0, "bybit": 1.0, "okx": 1.0 },
   "hours": { "cvd_min_minutes": 55, "atr_period": 14, "oi_tolerance_min": 5 },
   "baseline": { "window_days": 30, "percentile": 90, "min_oi_pct": 0.5, "min_hours": 360 },

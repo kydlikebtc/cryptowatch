@@ -312,7 +312,7 @@
     },
     "HlLiqEvent": {
       "additionalProperties": false,
-      "description": "被追踪地址的一次**已确认**强平。",
+      "description": "被追踪地址的一次**已确认**强平。大仓位常分几步强平，分在几轮发现的各为一条，金额互不重复。",
       "properties": {
         "addr_id": {
           "description": "地址的稳定标识：小写地址 sha256 的前 12 位",
@@ -408,7 +408,7 @@
           "type": "number"
         },
         "ts_ms": {
-          "description": "UTC Unix 毫秒",
+          "description": "发现的时刻（查到仓位变少的那次轮询），不是成交时刻；实际强平略早，通常早几秒到两分钟，查得慢的地址可能早十分钟以上",
           "minimum": 0,
           "title": "Ts Ms",
           "type": "integer"
@@ -937,7 +937,7 @@
           "type": "string"
         },
         "confirmed": {
-          "description": "是否已被触发后的持仓轮询确认（仓位以实际为准）",
+          "description": "是否已被触发后的持仓轮询确认；同一地址连着几个动作时，只有最近一个的仓位以实际为准，更早的仍是按成交推算的，entry_px 为 null",
           "title": "Confirmed",
           "type": "boolean"
         },
@@ -997,7 +997,7 @@
               "type": "null"
             }
           ],
-          "description": "确认轮询完成前为 null；已无仓位为 null",
+          "description": "确认轮询完成前为 null；已无仓位为 null；轮询之前又有新动作的，这一笔之后的仓位没有单独查到，也为 null",
           "title": "Leverage"
         },
         "liq_px": {

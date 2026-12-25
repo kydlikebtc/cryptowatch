@@ -75,9 +75,10 @@ def build_liq_est_block(inputs: LiqEstInputs, rules: LiqEstRules) -> LiqEstBlock
       `calibration.max_age_days` 为 stale；两者都按未校准对待，`amount_m` / `model_usd_m` 为 null，
       `disclaimer` 用未校准的那句。
     - `swept` 只列被扫前达到 med 以上的带；同档同侧相邻价位连续几个桶被扫的合并成一条，`ts_ms`
-      取第一个桶；至多 `swept.max_items` 条，按 `ts_ms` 降序。
-    - `actual_usd_m`：触及前后 `actual_window_min` 分钟内同侧各所实际强平额合计；含抽样流或有
-      断流分钟时 `actual_lower_bound=true`；`liq_minutes` 为 None 时为 null。
+      取第一个桶、`end_ms` 取最后一个，`px` 是最重的一档、`px_lo` / `px_hi` 是整段价位；
+      至多 `swept.max_items` 条，按 `ts_ms` 降序。
+    - `actual_usd_m`：从首桶到末桶、前后各加 `actual_window_min` 分钟，同侧各所实际强平额合计；
+      含抽样流或有断流分钟时 `actual_lower_bound=true`；`liq_minutes` 为 None 时为 null。
     - `model_share_pct` = major 档在场名义额 ÷（参与场所 OI × 现价）× 100。
     - `as_of_ms` 取状态的 `cursor_ms`；没有状态取 `now_ms`。
     - `inputs.lagging` 里的场所不参与合成，在 `unavailable` 里各给一条 `venue_stale:<venue>`。
@@ -97,6 +98,7 @@ def build_liq_est_block(inputs: LiqEstInputs, rules: LiqEstRules) -> LiqEstBlock
     _log.debug(
         "liq_est_block_built", status=status, venues=venues, model_share_pct=share,
         bands={p.id: len(p.bands) for p in profiles}, swept=len(swept),
+        swept_multi_bucket=sum(1 for band in swept if band.end_ms != band.ts_ms),
     )  # fmt: skip
     if share is not None and share > _PCT:
         _log.warning("liq_est_share_above_oi", model_share_pct=share, venues=venues)

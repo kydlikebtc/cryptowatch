@@ -94,11 +94,17 @@ class LiqWatcher:
         self.retry()
 
     def restore(self, rows: Sequence[HlLiqEventRow], lookback_s: float) -> None:
-        """重启后接着查上次没有结论的；库里没有两次观测的间隔，用 `lookback_s` 代替。"""
-        for row in rows:
+        """重启后接着查上次没有结论的；库里没有两次观测的间隔，用 `lookback_s` 代替。
+
+        分步强平时同一地址几分钟内会有好几条：往回看不越过它的前一条，免得把上一步的成交再算一遍。
+        """
+        earlier: dict[str, int] = {}
+        for row in sorted(rows, key=lambda r: r.ts_ms):
             if row.status == "suspected":
-                window = LiqSuspect(row, row.ts_ms - round(lookback_s * S_MS), row.ts_ms)
+                from_ms = max(row.ts_ms - round(lookback_s * S_MS), earlier.get(row.address, 0))
+                window = LiqSuspect(row, from_ms, row.ts_ms)
                 self._cases[row.ts_ms, row.address] = _Case(window, None)
+            earlier[row.address] = row.ts_ms
         if self._cases:
             _log.info("hl_liq_cases_restored", cases=len(self._cases))
 

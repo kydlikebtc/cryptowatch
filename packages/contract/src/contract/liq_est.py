@@ -8,7 +8,8 @@ null——本模型强制，前端、梯度条目、哨兵文案都不许自行�
 数据不足（OI 历史没覆盖窗口、只读市场库不可用）时：`venues_used` 为空、`model_share_pct` 为 null，
 两档的 `bands` / `bins` 为空数组，前端显示「积累中」。
 
-1.1 相对 1.0 的增量是 `LiqCalibration.progress`（校准的积累进度），默认 null。
+1.1 相对 1.0 的增量是 `LiqCalibration.progress`（校准的积累进度），以及 `SweptBand` 的 `end_ms`、
+`px_lo`、`px_hi`（一次扫除到哪一刻、扫过哪段价位），都默认 null。
 """
 
 from __future__ import annotations
@@ -149,18 +150,48 @@ class LiqProfile(FrozenModel):
 
 
 class SweptBand(FrozenModel):
-    """一条被价格扫掉的估算带，与当时实际强平额对照。"""
+    """一条被价格扫掉的估算带，与当时实际强平额对照。
+
+    一条带由相邻价位、前后脚被扫的几档合成，所以**时间与价位不是同一档的**：`ts_ms` 是开始扫的那档，
+    `px` 是最重的那档，价格到 `px` 可能要晚几个 5 分钟桶。整段的范围看 `end_ms`、`px_lo`、`px_hi`。
+    """
 
     ts_ms: Ms = Field(description="扫除开始的那个 5 分钟桶的结束时刻")
-    px: PosFloat = Field(description="被扫的价位（该带最重一档的下沿）")
+    px: PosFloat = Field(description="最重一档的下沿；价格到这一档的时刻可能晚于 ts_ms")
     side: PositionSide
     profile: LiqProfileId
     rel: Rel = Field(description="被扫前的相对强度")
     model_usd_m: NonNegFloat | None = Field(description="模型预计额；未校准恒为 null")
     actual_usd_m: NonNegFloat | None = Field(
-        description="触及前后 5 分钟的实际强平额（同侧、各所合计）；没有强平数据为 null"
+        description=(
+            "从开始扫到扫完、前后各加 5 分钟的实际强平额（同侧、各所合计），"
+            "与 model_usd_m 同为整条带；没有强平数据为 null"
+        )
     )
-    actual_lower_bound: bool = Field(description="实际额含抽样流（币安），只是下限")
+    actual_lower_bound: bool = Field(
+        description="实际额只是下限：含抽样流（币安），或这段时间收得不全"
+    )
+    end_ms: Ms | None = Field(
+        default=None,
+        description="扫完的那个 5 分钟桶的结束时刻，一个桶扫完时等于 ts_ms；旧快照为 null",
+    )
+    px_lo: PosFloat | None = Field(
+        default=None, description="扫过的价位范围：最低一档的下沿；旧快照为 null"
+    )
+    px_hi: PosFloat | None = Field(
+        default=None, description="扫过的价位范围：最高一档的上沿；旧快照为 null"
+    )
+
+    @model_validator(mode="after")
+    def _whole_sweep(self) -> Self:
+        if self.end_ms is not None and self.end_ms < self.ts_ms:
+            raise ValueError("end_ms 不能早于 ts_ms")
+        lo, hi = self.px_lo, self.px_hi
+        if (lo is None) != (hi is None):
+            raise ValueError("px_lo 与 px_hi 必须同时有或同时为 null")
+        if lo is not None and hi is not None and not lo <= self.px < hi:
+            raise ValueError("最重一档必须在 [px_lo, px_hi) 内")
+        return self
 
 
 class LiqEstBlock(FrozenModel):

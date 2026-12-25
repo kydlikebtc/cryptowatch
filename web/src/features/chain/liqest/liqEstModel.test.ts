@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CALIBRATION_GAPS } from "../../../contract/index.ts";
-import { fmtDateTime } from "../../../lib/format.ts";
+import { fmtDateTime, fmtTime } from "../../../lib/format.ts";
 import { blockFixture } from "../../../test/fixtures.ts";
 import {
   bandAmountText,
@@ -13,6 +13,7 @@ import {
   mmrText,
   sweptActualText,
   sweptModelText,
+  sweptSpanText,
   windowText,
 } from "./liqEstModel.ts";
 
@@ -119,6 +120,17 @@ describe("已扫带的对照", () => {
     expect(sweptModelText({ ...row, model_usd_m: 5 }, false)).toBe("未校准");
     expect(sweptModelText({ ...row, model_usd_m: 5 }, true)).toBe("约 $5.0M");
     expect(sweptModelText({ ...row, model_usd_m: null }, true)).toBe("—");
+  });
+
+  it("跨了几个 5 分钟才扫完的，另写扫到几点与整段价位", () => {
+    const wide = { ...row, end_ms: row.ts_ms + 10 * 60_000, px_lo: 97_100, px_hi: 97_300 };
+    expect(sweptSpanText(wide)).toEqual({ until: `扫到 ${fmtTime(wide.end_ms)}`, range: "97,100 – 97,300" });
+    expect(sweptSpanText({ ...wide, px_lo: null, px_hi: null })?.range).toBeNull();
+  });
+
+  it("一个桶扫完的、旧快照没有结束时刻的，都不另写", () => {
+    expect(sweptSpanText({ ...row, end_ms: row.ts_ms })).toBeNull();
+    expect(sweptSpanText({ ...row, end_ms: null, px_lo: null, px_hi: null })).toBeNull();
   });
 });
 

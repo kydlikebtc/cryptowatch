@@ -332,6 +332,31 @@ async def test_liquidation_is_detected_confirmed_and_shown() -> None:
     assert store.position_changes("BTC", 0, 2**60)[0].cause == "liq"
 
 
+@pytest.mark.parametrize("liquidated", [True, False])
+async def test_a_twenty_percent_step_is_checked_against_the_fills(liquidated: bool) -> None:
+    """大仓位先平 20%：查成交后确认的进列表；是自己减仓的只留一条排除记录。"""
+    clock, store = clock_at(), MemoryChainStore()
+    part, _, info = make_part(clock, store, snapshot(60))
+    held = make_position(1, 60, liq_price=96_000.0, ts_ms=NOW_MS - 60_000)
+    left = make_position(1, 48.00001, liq_price=95_000.0, ts_ms=NOW_MS)
+    user, method = (A, "market") if liquidated else (None, None)
+    info.fills_by_address[A] = (
+        make_fill(
+            1, 9, "sell", 11.99999, 60, ts_ms=NOW_MS - 10, liq_user=user, liq_method=method
+        ),
+    )  # fmt: skip
+    await part.sink.on_account(
+        observe(make_position_cur(1, held, ts_ms=NOW_MS - 60_000), make_account(1, left),
+                make_position_cur(1, left), 95_500.0, 97_500.0)
+    )  # fmt: skip
+    await settle()
+    block = await part.build(NOW_MS, ())
+    assert [e.size_btc for e in block.liq_events] == ([11.99999] if liquidated else [])
+    (row,) = store.hl_liq_events("BTC", 0, 2**60)
+    assert row.status == ("confirmed" if liquidated else "rejected")
+    assert store.position_changes("BTC", 0, 2**60)[0].cause == ("liq" if liquidated else "poll")
+
+
 async def test_change_without_any_price_is_skipped_not_guessed() -> None:
     clock, store = clock_at(), MemoryChainStore()
     part, _, _ = make_part(clock, store, snapshot())

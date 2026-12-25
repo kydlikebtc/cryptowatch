@@ -37,6 +37,21 @@ describe("全景图卡片", () => {
     expect(inferred).not.toHaveTextContent("HL 清算地图");
   });
 
+  it("强平泳道与热图选项写明是哪几家的数据，不说成全市场", async () => {
+    await renderCard();
+    expect(screen.getByTestId("pano-svg")).toHaveTextContent(/强平额 · 币安\+Bybit（↑ 空头 ↓ 多头/);
+    const card = screen.getByRole("region", { name: "主战区全景图" });
+    expect(screen.getByRole("radio", { name: "主动净量" }).closest("label")).toHaveAttribute(
+      "title",
+      "推断，只用币安永续与现货：每个价格桶里的主动买减主动卖",
+    );
+    expect(screen.getByRole("radio", { name: "四象限" }).closest("label")).toHaveAttribute(
+      "title",
+      expect.stringContaining("三所持仓量变化加币安的价格与主动买卖"),
+    );
+    expect(card.querySelector('[title*="全市场"]')).toBeNull();
+  });
+
   it("没有数据与加载中各有说明", async () => {
     await renderCard({ panorama: null });
     expect(screen.getByText("暂无数据")).toBeInTheDocument();
@@ -208,6 +223,8 @@ describe("缩放与光标", () => {
     await user.click(button("数据表"));
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows).toHaveLength(1 + 1 + 48);
+    expect(rows[0]).toHaveTextContent("多头强平（币安+Bybit）");
+    expect(rows[0]).toHaveTextContent("空头强平（币安+Bybit）");
     expect(rows[1]).toHaveTextContent(/（未收盘）97,412\.5/);
   });
 });

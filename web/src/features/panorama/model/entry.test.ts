@@ -51,6 +51,10 @@ describe("加仓均价的文字", () => {
     for (const text of ["实测", "只含被追踪地址", "按窗口内加仓算"]) expect(ENTRY_BASIS).toContain(text);
   });
 
+  it("写明断线与停机期间的加仓没计入，加仓量是下限", () => {
+    expect(ENTRY_BASIS).toContain("断线与停机期间的加仓没有计入，加仓量是下限");
+  });
+
   it("两侧读数来自数据块；一侧为空写户数不足，整体为空不假装有数", () => {
     const [, fourHours, , day] = blockFixture("panorama").payload.views;
     expect(entryText(day!)).toBe(

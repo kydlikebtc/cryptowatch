@@ -239,6 +239,19 @@ def test_cells_are_capped_per_layer_and_view() -> None:
         assert got.lanes == whole.lanes
 
 
+def test_liquidation_lanes_share_the_cover_threshold_with_the_net_lanes() -> None:
+    """24 小时视图一列 30 分钟：最后一列断流 4 分钟、没收到强平，能不能写 0 只看这个门槛。"""
+    quiet = tuple(
+        liq(NOW_MS - i * MIN, 0.0, 0.0, complete=not 3 <= i < 7) for i in range(120, 0, -1)
+    )
+    for pct, last in ((90.0, None), (86.0, 0.0)):
+        block = build_panorama_block(replace(FULL, liq_minutes=quiet, net_min_cover_pct=pct), RULES)
+        lanes = view(block, "24h").lanes
+        assert (lanes.liq_long_usd_m[-1], lanes.liq_short_usd_m[-1]) == (last, last)
+        assert lanes.liq_long_usd_m[-2] == 0.0
+        assert lanes.liq_lower_bound is True
+
+
 def _sample_inputs() -> PanoramaInputs:
     """把契约样例的行情底座当输入：样例的净量没有拆现货，全部放在永续序列上。"""
     bars = tuple(

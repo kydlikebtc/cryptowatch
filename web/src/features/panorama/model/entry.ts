@@ -6,7 +6,7 @@ import type { Rect, Span } from "../geometry/scale.ts";
 
 /** 被追踪地址的加仓均价线与文字（纯函数）。 */
 
-export const ENTRY_BASIS = "实测，只含被追踪地址，按窗口内加仓算，不扣之后的减仓";
+export const ENTRY_BASIS = "实测，只含被追踪地址，按窗口内加仓算，不扣之后的减仓；断线与停机期间的加仓没有计入，加仓量是下限";
 
 const SIDES = [
   { side: "long", name: "多头" },

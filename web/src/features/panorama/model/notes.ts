@@ -162,14 +162,14 @@ export function cardNote(block: PanoramaBlock): string {
     hasLive
       ? `K 线来自 ${block.primary_venue}；最右侧虚线的一根还没收盘，收盘与高低点随实时价更新，其余各层只含已走完的列。`
       : `K 线来自 ${block.primary_venue}，只含已走完的列。`,
-    `主动净量由 ${net === null ? "公开成交" : net.venues_used.join("、")} 的主动买卖推断，在每分钟的高低价之间等额摊分；四象限足迹由三所持仓量变化推断。`,
+    `主动净量由 ${net === null ? "公开成交" : net.venues_used.join("、")} 的主动买卖推断，在每分钟的高低价之间等额摊分；四象限足迹由三所持仓量变化，配合币安的价格涨跌与主动买卖推断。强平额只含币安与 Bybit，不含 OKX。`,
     hl === null
       ? "HL 大户足迹为被追踪地址的实测成交。"
       : `HL 大户足迹为被追踪地址的实测成交，只计仓位名义额不小于 ${fmtUsdM(hl.min_pos_usd / 1e6)} 的地址。`,
   ];
   if (refPx !== null) {
     parts.push(
-      `HL 加仓均价按加仓量加权，只算当前视图时间窗内的加仓，不扣之后的减仓；被套金额是加仓价处在亏损一侧的那部分，按 HL 标记价 ${fmtLevel(refPx)} 折算。`,
+      `HL 加仓均价按加仓量加权，只算当前视图时间窗内的加仓，不扣之后的减仓，断线与停机期间的加仓没有计入；被套金额是加仓价处在亏损一侧的那部分，按 HL 标记价 ${fmtLevel(refPx)} 折算。`,
     );
   }
   if (big !== null) {
@@ -178,7 +178,7 @@ export function cardNote(block: PanoramaBlock): string {
       `大额主动成交按母单分三档（${tiers} 起），自 ${fmtDateTime(big.since_ms)} 开始采集；识别不出拆单，做市对冲单也会计入。`,
     );
   }
-  parts.push("图上的斜线底纹表示那段时间没有数据，不是没有发生。");
+  parts.push("图上的斜线底纹表示那段时间没有数据或收得不全，不是没有发生。");
   parts.push(`清算估算带与 CEX 批次由公开聚合数据推算，不是真实持仓。自定基线，规则版本 ${block.rule_version}。`);
   return parts.join("");
 }

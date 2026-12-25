@@ -49,7 +49,8 @@ class CexHour:
     Attributes:
         open_ms: UTC 整点。
         vwap: 该小时成交均价（典型价按成交量加权）；成交量为 0 时取收盘价。
-        cvd_base: 1 分钟净量之和；有买卖量的分钟数不够时，OKX 退回 1 小时统计值，仍没有为 None。
+        cvd_base: 1 分钟净量之和；缺了分钟时优先用官方 1 小时值（只有 OKX 有），没有官方值且分钟数
+            不够为 None。
         oi_start, oi_end: 整点两端的单边 OI（容差内最近的点）；缺任一端为 None。
         oi_res: OI 点的粒度；没有 OI 为 None。
         cost_long: 以主动买量为权重的成本区；没有买卖量为 None。

@@ -102,18 +102,29 @@ export const LiqProfileSchema = z.object({
 });
 export type LiqProfile = z.infer<typeof LiqProfileSchema>;
 
+/**
+ * 一条被价格扫掉的估算带。由相邻价位、前后脚被扫的几档合成，时间与价位不是同一档的：
+ * `ts_ms` 是开始扫的那档，`px` 是最重的那档，价格到 `px` 可能要晚几个 5 分钟桶。
+ */
 export const SweptBandSchema = z.object({
+  /** 开始扫的那个 5 分钟桶的结束时刻。 */
   ts_ms: EpochMs,
+  /** 最重一档的下沿。 */
   px: PositiveNumber,
   side: PositionSideSchema,
   profile: LiqProfileIdSchema,
   /** 被扫前的相对强度。 */
   rel: Pct100,
   model_usd_m: NonNegNumber.nullable(),
-  /** 触及前后 5 分钟的实际强平额；没有强平数据为 null。 */
+  /** 从开始扫到扫完、前后各加 5 分钟的同侧实际强平额；没有强平数据为 null。 */
   actual_usd_m: NonNegNumber.nullable(),
-  /** 实际额含抽样流，只是下限（显示「≥」）。 */
+  /** 实际额含抽样流、或这段时间收得不全，只是下限（显示「≥」）。 */
   actual_lower_bound: z.boolean(),
+  /** 扫完的那个 5 分钟桶的结束时刻，一个桶扫完时等于 ts_ms；旧快照没有，为 null。 */
+  end_ms: EpochMs.nullable().default(null),
+  /** 扫过的价位范围 [px_lo, px_hi)；旧快照没有，为 null。 */
+  px_lo: PositiveNumber.nullable().default(null),
+  px_hi: PositiveNumber.nullable().default(null),
 });
 export type SweptBand = z.infer<typeof SweptBandSchema>;
 

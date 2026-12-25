@@ -266,3 +266,20 @@ test("链上侧来了新事件：不刷新页面就插到合并流最前并高�
   expect(pageLoads).toBe(0);
   await logout(page);
 });
+
+test("全景图：窄屏（375px）下强平泳道的标题写明只含两所，整句都在图里", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const pano = await openPanorama(page);
+  await choose(pano, "时间范围", "24h");
+  const svg = pano.getByTestId("pano-svg");
+  // 这一视图的强平额带下限标记，是标题最长的样子。
+  const title = svg.locator("text.pano-ttl", { hasText: /^强平额 · 币安\+Bybit（↑ 空头 ↓ 多头，≥ 下限）$/ });
+  await expect(title).toHaveCount(1);
+  await title.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("panorama-375.png") });
+  const [text, stage] = [await title.boundingBox(), await svg.boundingBox()];
+  if (text === null || stage === null) throw new Error("量不到泳道标题的位置");
+  expect(text.x).toBeGreaterThanOrEqual(stage.x);
+  expect(text.x + text.width).toBeLessThanOrEqual(stage.x + stage.width);
+  await logout(page);
+});

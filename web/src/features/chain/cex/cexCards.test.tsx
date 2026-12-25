@@ -31,7 +31,7 @@ describe("CexBatchesCard", () => {
     expect(items[0]).toHaveTextContent("不少于 3,120 BTC");
     expect(items[0]).toHaveTextContent("≥ $306.7M");
     expect(items[0]).toHaveTextContent("浮亏减仓");
-    expect(within(card).getByText(/cex-rules-v1/)).toBeInTheDocument();
+    expect(within(card).getByText(/cex-rules-v2/)).toBeInTheDocument();
   });
 
   it("留存条一律画斜纹，和实测的实心条区分开", async () => {
@@ -59,6 +59,14 @@ describe("CexBatchesCard", () => {
     expect(okx).toHaveTextContent("该场所已在配置里停用");
   });
 
+  it("说明与算法一致：在场只记方向明确的小时，对不上的减仓不冲减，每所只列最大的几个", async () => {
+    await renderChain(<CexBatchesCard />);
+    const card = panel("CEX 估算批次");
+    expect(card).toHaveTextContent("涨跌与主动买卖量对不上的减仓小时不冲减");
+    expect(card).toHaveTextContent("每所只单独列出规模最大的几个");
+    expect(card.querySelector(".cvenue__lots")).toHaveAttribute("title", expect.stringContaining("每个方向明确的增仓小时"));
+  });
+
   it("方向不明的批次不给盈亏与留存，写「—」", async () => {
     await renderChain(<CexBatchesCard />);
     const unknown = screen.getAllByTestId("cex-batch").find((item) => item.textContent.includes("方向不明"))!;
@@ -74,6 +82,10 @@ describe("CexBatchesCard", () => {
     });
     const item = within(screen.getByRole("group", { name: /^币安/ })).getByTestId("cex-batch");
     expect(item).toHaveTextContent("按 OI 净变化");
+    expect(within(item).getByText("按 OI 净变化")).toHaveAttribute(
+      "title",
+      "方向不明，或减仓时缺主动买卖量：按之后的 OI 净变化估算，偏粗",
+    );
     expect(item).toHaveTextContent("止损离场");
     view.unmount();
     await renderChain(<CexBatchesCard />, { cex_positions: cexEnvelope({ batches: venuePatch({ items: [] }) }) });
@@ -112,7 +124,7 @@ describe("CexTiltCard", () => {
     expect(rows[0]).toHaveTextContent("大户 · 持仓量");
     expect(rows[3]).toHaveTextContent("精英 · 持仓量");
     expect(within(card).getByText(/前 5% 的用户/)).toBeInTheDocument();
-    expect(within(card).getByText(/cex-rules-v1/)).toBeInTheDocument();
+    expect(within(card).getByText(/cex-rules-v2/)).toBeInTheDocument();
     expect(screen.getByTestId("unavailable-cex_account_level")).toHaveTextContent("未接入");
   });
 

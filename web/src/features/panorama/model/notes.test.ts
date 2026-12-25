@@ -114,4 +114,11 @@ describe("卡片口径", () => {
     expect(cardNote(bare)).not.toContain("起），自");
     expect(cardNote(bare)).toContain("公开成交");
   });
+
+  it("各层来自哪几家都写明：强平不含 OKX，四象限还用到币安的价格与主动买卖", () => {
+    const text = cardNote(block);
+    expect(text).toContain("强平额只含币安与 Bybit，不含 OKX");
+    expect(text).toContain("四象限足迹由三所持仓量变化，配合币安的价格涨跌与主动买卖推断");
+    expect(text).toContain("断线与停机期间的加仓没有计入");
+  });
 });

@@ -4,12 +4,24 @@ import { useNow } from "../../../app/hooks.ts";
 import { APP_CONFIG } from "../../../config.ts";
 import type { HlPositionsBlock } from "../../../contract/index.ts";
 import { BlockPanel } from "../../terminal/BlockPanel.tsx";
+import { fmtCountdown } from "../../terminal/macro/macroModel.ts";
 import { CHAIN_CONFIG } from "../chainConfig.ts";
 import { EvidenceLine } from "../shared/Evidence.tsx";
 import { MoreButton } from "../shared/MoreButton.tsx";
 import { GroupFlows } from "./GroupFlows.tsx";
 import { SmartMove } from "./SmartMove.tsx";
 import { TagGroups } from "./TagGroups.tsx";
+
+/** 服务端只下发最近几十条：不写最早一条在多久前，会以为这就是一整天的动向。写到分钟：跨度常常只有一两个小时。 */
+function FlowSpan({ events, nowMs }: { readonly events: HlPositionsBlock["smart_events"]; readonly nowMs: number }) {
+  if (events.length === 0) return null;
+  const oldestMs = Math.min(...events.map((event) => event.ts_ms));
+  return (
+    <p className="chint">
+      最近 {events.length} 条，最早一条在 {fmtCountdown(nowMs - oldestMs)}前
+    </p>
+  );
+}
 
 function SmartFlowBody({ block }: { readonly block: HlPositionsBlock }) {
   const nowMs = useNow(APP_CONFIG.health.tickMs);
@@ -28,6 +40,7 @@ function SmartFlowBody({ block }: { readonly block: HlPositionsBlock }) {
       <p className="chint">
         「加减仓」是这些地址自己买卖（含被强平）；「追踪范围」是新纳入追踪、标签变化或太久没刷新而不再计入带来的，不是谁买卖了，说不清时刻的变化也归在这里。数据没攒满整个窗口、或窗口起点没人看着时写「未知」。
       </p>
+      <FlowSpan events={events} nowMs={nowMs} />
       {events.length === 0 ? (
         <p className="tone-na">近期没有带标签地址或鲸的大额动作</p>
       ) : (

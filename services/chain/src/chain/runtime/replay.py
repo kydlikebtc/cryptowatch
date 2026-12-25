@@ -27,7 +27,7 @@ REPLAY_BLOCKS: Final = (
     "chain_sentinel_stats",
 )  # fmt: skip
 _MOMENTS: Final = frozenset(
-    {"ts_ms", "as_of_ms", "last_ok_ms", "since_ms", "time_ms", "last_try_ms"}
+    {"ts_ms", "end_ms", "as_of_ms", "last_ok_ms", "since_ms", "time_ms", "last_try_ms"}
 )
 """表示时刻的键：整体平移。`latency_ms` 是时长，不动。"""
 _HOURS: Final = frozenset({"first_ms", "status_since_ms"})

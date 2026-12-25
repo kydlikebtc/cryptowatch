@@ -6,7 +6,7 @@ import { DASH, fmtAge, fmtDateTime, fmtPct, fmtUsdM, toneOf } from "../../../lib
 import { fmtBtc, fmtLevel, fmtUsdMSigned } from "../../../lib/formatMarket.ts";
 import { DirMark } from "../../terminal/DirMark.tsx";
 import { moveDir, moveText } from "../text.ts";
-import { TAG_TEXT, eventLiqText } from "./hlModel.ts";
+import { TAG_TEXT, eventLiqText, wasSkipped } from "./hlModel.ts";
 
 function Tags({ event }: { readonly event: SmartEvent }) {
   return (
@@ -61,27 +61,33 @@ function Week({ d7 }: { readonly d7: RecentPnl | null }) {
 /** 确认轮询回来之前，杠杆与均价还不知道；平仓后本来就没有。 */
 function afterConfirm(event: SmartEvent, value: number | null, format: (value: number) => string): string {
   if (value !== null) return format(value);
+  if (wasSkipped(event)) return "未查";
   return event.confirmed || event.pos_btc === 0 ? DASH : "待确认";
 }
 
+const SKIPPED_HINT = "同一地址连着几笔时只核对最后一笔，这一笔没有单独查";
+const DERIVED_HINT = "没有单独查，按成交推算";
+
 function Fields({ event }: { readonly event: SmartEvent }) {
+  const skipped = wasSkipped(event);
+  const hint = skipped ? { title: SKIPPED_HINT } : {};
   return (
     <dl className="smove__kv">
       <Field label="成交价">
         <span className="num">{fmtLevel(event.price)}</span>
       </Field>
-      <Field label="动作后仓位" wide>
+      <Field label="动作后仓位" {...(skipped ? { title: DERIVED_HINT } : {})} wide>
         <span className="num">
           {event.pos_btc === 0 ? "已平完" : `${fmtBtc(event.pos_btc)} BTC / ${fmtUsdM(event.pos_usd_m)}`}
         </span>
       </Field>
-      <Field label="杠杆">
+      <Field label="杠杆" {...hint}>
         <span className="num">{afterConfirm(event, event.leverage, (v) => `${v}×`)}</span>
       </Field>
-      <Field label="整仓均价">
+      <Field label="整仓均价" {...hint}>
         <span className="num">{afterConfirm(event, event.entry_px, fmtLevel)}</span>
       </Field>
-      <Field label="强平价">
+      <Field label="强平价" {...hint}>
         <span className="num">{eventLiqText(event)}</span>
       </Field>
       <Field label="近 7 天" title="近 7 天已平回合的净盈亏（扣手续费），含全部永续标的" wide>

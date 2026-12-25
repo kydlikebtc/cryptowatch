@@ -135,7 +135,7 @@ function TimeLaneText({ scene, view }: { readonly scene: Scene; readonly view: P
       <LaneText
         rect={flow}
         axisX={axisX}
-        title={`强平额（↑ 空头 ↓ 多头${bound}）`}
+        title={`强平额 · 币安+Bybit（↑ 空头 ↓ 多头${bound}）`}
         chart={flowRange(flowLane(view.lanes, window, flow))}
         format={(value) => fmtUsdM(value)}
         empty="没有强平数据"

@@ -2,7 +2,9 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { TagGroupSchema } from "../../../contract/index.ts";
+import { fmtDateTime } from "../../../lib/format.ts";
 import { blockFixture } from "../../../test/fixtures.ts";
+import { FIXTURE_NOW_MS } from "../../../test/render.tsx";
 import { panel } from "../../../test/terminal.tsx";
 import { censusEnvelope, hlEnvelope, renderChain } from "../testSupport.ts";
 import { HlLiqEventsCard } from "./HlLiqEventsCard.tsx";
@@ -15,7 +17,7 @@ describe("HlSmartFlowCard", () => {
     await renderChain(<HlSmartFlowCard />);
     const card = within(panel("HL 聪明钱动向 · 实测"));
     expect(card.getByText("实验规则")).toBeInTheDocument();
-    expect(card.getByText(/hl-profile-rules-v1.*hl-calc-rules-v1/)).toBeInTheDocument();
+    expect(card.getByText(/hl-profile-rules-v1.*hl-calc-rules-v2/)).toBeInTheDocument();
   });
 
   it("各群体给多空与净持仓，鲸单独一行且说明会重叠", async () => {
@@ -102,6 +104,40 @@ describe("HlSmartFlowCard", () => {
     expect(within(closed).getAllByText("—")).toHaveLength(3);
   });
 
+  it("同一地址连着几笔只核对最后一笔：前面的写「未查」，悬停说明原因", async () => {
+    const event = payload.smart_events[1]!;
+    const skipped = { ...event, confirmed: true, liq_px: null, entry_px: null, leverage: null };
+    await renderChain(<HlSmartFlowCard />, { hl_positions: hlEnvelope({ smart_events: [skipped] }) });
+    const item = within(screen.getByTestId("smart-event"));
+    const cells = item.getAllByText("未查");
+    expect(cells).toHaveLength(3);
+    for (const cell of cells) {
+      expect(cell.closest("[title]")).toHaveAttribute("title", "同一地址连着几笔时只核对最后一笔，这一笔没有单独查");
+    }
+    expect(item.getByText("动作后仓位").closest("div")).toHaveAttribute("title", "没有单独查，按成交推算");
+    expect(item.queryByText("接口未给")).toBeNull();
+  });
+
+  it("写明只列最近几条、最早一条在多久前；没有动向就不写", async () => {
+    const view = await renderChain(<HlSmartFlowCard />);
+    expect(screen.getByText(new RegExp(`^最近 ${payload.smart_events.length} 条，最早一条在 .+前$`))).toBeInTheDocument();
+    view.unmount();
+    await renderChain(<HlSmartFlowCard />, { hl_positions: hlEnvelope({ smart_events: [] }) });
+    expect(screen.queryByText(/最早一条/)).toBeNull();
+  });
+
+  it.each([
+    [117, "1 小时 57 分前"],
+    [12, "12 分钟前"],
+    [0, "不足 1 分钟前"],
+  ] as const)("最早一条在 %i 分钟前：写到分钟，不把将近两小时写成 1 小时", async (minutes, text) => {
+    const [first] = payload.smart_events;
+    const at = (id: string, ago: number) => ({ ...first!, id, ts_ms: FIXTURE_NOW_MS - ago * 60_000 });
+    const smart_events = [at("new", 0), at("old", minutes)];
+    await renderChain(<HlSmartFlowCard />, { hl_positions: hlEnvelope({ smart_events }) });
+    expect(screen.getByText(`最近 2 条，最早一条在 ${text}`)).toBeInTheDocument();
+  });
+
   it("条目多时可以展开，普查阶段事件照给", async () => {
     await renderChain(<HlSmartFlowCard />, { hl_positions: censusEnvelope() });
     expect(screen.getAllByTestId("smart-event")).toHaveLength(6);
@@ -124,6 +160,14 @@ describe("HlLiqEventsCard", () => {
     expect(first).toHaveTextContent("市价强平");
     expect(first).toHaveTextContent("83%");
     expect(screen.getByTestId("evidence")).toHaveTextContent("不是全市场强平");
+  });
+
+  it("时间是发现时刻：悬停与说明都写明实际略早", async () => {
+    await renderChain(<HlLiqEventsCard />);
+    const [event] = payload.liq_events;
+    const time = screen.getAllByTestId("hl-liq-event")[0]!.querySelector("time");
+    expect(time).toHaveAttribute("title", `发现于 ${fmtDateTime(event!.ts_ms)}，实际强平略早`);
+    expect(panel("HL 大户强平 · 实测")).toHaveTextContent("时间是发现时刻，实际略早");
   });
 
   it("方式、盈亏、账户占比缺失时写「—」", async () => {

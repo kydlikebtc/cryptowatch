@@ -21,7 +21,7 @@ describe("HlCoverageCard", () => {
     expect(card.getByTestId("coverage-state")).toHaveTextContent("覆盖达标");
     expect(card.getByText(/OI 为多空两侧之和/)).toBeInTheDocument();
     expect(card.getByText("7/7 正常")).toBeInTheDocument();
-    expect(card.getByText(/hl-calc-rules-v1/)).toBeInTheDocument();
+    expect(card.getByText(/hl-calc-rules-v2/)).toBeInTheDocument();
     expect(card.getByTestId("evidence")).toHaveTextContent("实测");
   });
 
@@ -68,6 +68,19 @@ describe("HlCoverageCard", () => {
   });
 });
 
+describe("HL 覆盖率与成本带的口径文字", () => {
+  it("「无强平价」占比写明分母：只在够得上清算地图门槛的仓位里算", async () => {
+    await renderChain(<HlCoverageCard />);
+    const label = within(panel("HL 持仓覆盖率 · 实测")).getByText("未计入：无强平价");
+    expect(label.closest("[title]")).toHaveAttribute("title", expect.stringContaining("名义额够得上清算地图门槛的仓位里"));
+  });
+
+  it("成本带写明只列现价附近的：更远处有仓位也不列", async () => {
+    await renderChain(<HlCostBandsCard />);
+    expect(panel("HL 成本带 · 实测")).toHaveTextContent("只列现价附近、有仓位的价位带");
+  });
+});
+
 describe("HlLiqMapCard", () => {
   it("画出每一档，并给出两侧密集位的文字表与磁力", async () => {
     await renderChain(<HlLiqMapCard />);
@@ -79,7 +92,7 @@ describe("HlLiqMapCard", () => {
     const below = within(screen.getByRole("table", { name: "下方多头清算密集位" }));
     expect(below.getAllByRole("row")[1]).toHaveTextContent("83,750 – 84,000");
     expect(screen.getByRole("table", { name: "上方空头清算密集位" })).toBeInTheDocument();
-    expect(screen.getByText(/不是币安现价.*每档 \$250.*hl-calc-rules-v1/)).toBeInTheDocument();
+    expect(screen.getByText(/不是币安现价.*每档 \$250.*hl-calc-rules-v2/)).toBeInTheDocument();
   });
 
   it("指向一档时读出明细，鼠标离开后恢复提示，触屏抬手后保留", async () => {
@@ -135,7 +148,7 @@ describe("HlQuadrantsCard", () => {
     expect(tile.getByText("4.9%")).toBeInTheDocument();
     expect(tile.getByText("98,000 起")).toBeInTheDocument();
     expect(screen.getByText("+3.32%")).toBeInTheDocument();
-    expect(screen.getByText(/规则 hl-calc-rules-v1/)).toBeInTheDocument();
+    expect(screen.getByText(/规则 hl-calc-rules-v2/)).toBeInTheDocument();
   });
 
   it("普查阶段为 null 时写原因", async () => {

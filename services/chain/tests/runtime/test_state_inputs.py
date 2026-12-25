@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -275,6 +276,114 @@ def test_okx_hour_gives_up_waiting_and_a_late_taker_point_rebuilds() -> None:
     store.upsert_taker([p for p in taker if p.ts_ms < NOW_MS])
     part.build(late + 5 * MINUTE_MS, None)
     assert same_books(part._states["okx"], rebuilt(part, late + 5 * MINUTE_MS))
+
+
+def _partial_world(missing: int, *hours_back: int) -> tuple[Any, FakeMarketReader, Any]:
+    """OKX 成交流基本齐全，只有往回数第 `hours_back` 个小时各缺 `missing` 分钟。
+
+    官方 1 小时值与成交流方向相反，用错了哪一个一眼看得出来。
+    """
+    bars, oi = make_history("okx")
+    holes = {
+        NOW_MS - back * HOUR_MS + minute * MINUTE_MS
+        for back in hours_back
+        for minute in range(missing)
+    }
+    holed = tuple(
+        replace(bar, buy_base=None, sell_base=None) if bar.open_ms in holes else bar
+        for bar in upto(bars, NOW_MS, "open_ms")
+    )
+    nets: dict[int, float] = {}
+    for bar in holed:
+        hour = bar.open_ms - bar.open_ms % HOUR_MS
+        nets[hour] = nets.get(hour, 0.0) + (bar.net_base or 0.0)
+    taker = tuple(
+        TakerPoint("okx", "BTC", at, "1h", 600.0 - net / 2, 600.0 + net / 2)
+        for at, net in sorted(nets.items())
+    )
+    store = MemoryChainStore()
+    store.upsert_oi(oi)
+    return store, FakeMarketReader(clock_at(), bars=holed), taker
+
+
+def _cvd(part: CexPart, hours_back: int) -> float | None:
+    """这一份输入下，往回数第几个小时实际采用的净量。"""
+    at = NOW_MS - hours_back * HOUR_MS
+    venue = part.venues[0]
+    (hour,) = part._inputs.read(venue, at, at + HOUR_MS).hours
+    return hour.cvd_base
+
+
+def _taker_debts(part: CexPart) -> list[int]:
+    held = part._held[part.venues[0]]
+    return [item.start_ms for item in held.receipt.short if item.kind == "taker"]
+
+
+@pytest.mark.parametrize("missing", [1, 3, 5])
+def test_okx_hour_short_of_any_minute_waits_for_the_official_value(missing: int) -> None:
+    store, market, taker = _partial_world(missing, 1)
+    store.upsert_taker(taker[:-1])
+    part = cex_part(store, market, "okx")
+    part.build(NOW_MS + 80 * S_MS, None)
+    assert part._states["okx"].cursor_ms == NOW_MS - HOUR_MS
+    store.upsert_taker(taker)
+    part.build(NOW_MS + 160 * S_MS, None)
+    assert part._states["okx"].cursor_ms == NOW_MS
+    official = taker[-1].buy_base - taker[-1].sell_base
+    assert _cvd(part, 1) == pytest.approx(official)
+
+
+def test_okx_hour_with_all_sixty_minutes_does_not_wait() -> None:
+    store, market, taker = _partial_world(0, 1)
+    store.upsert_taker(taker[:-1])
+    part = cex_part(store, market, "okx")
+    part.build(NOW_MS + 80 * S_MS, None)
+    assert part._states["okx"].cursor_ms == NOW_MS
+    assert _taker_debts(part) == []
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["同一进程", "重启"])
+def test_result_does_not_depend_on_when_the_official_value_arrives(restart: bool) -> None:
+    """官方值先到、晚到、重启之后才到，三种次序算出来的批次一样；欠账还清之后不再重建。"""
+    store, market, taker = _partial_world(3, 1, 30)
+    store.upsert_taker(p for p in taker if p.ts_ms not in {NOW_MS - 30 * HOUR_MS, NOW_MS - HOUR_MS})
+    part = cex_part(store, market, "okx")
+    late = NOW_MS + round(TUNING.taker_grace_s * S_MS)
+    part.build(late, None)
+    assert part._states["okx"].cursor_ms == NOW_MS
+    assert _taker_debts(part) == [NOW_MS - 30 * HOUR_MS, NOW_MS - HOUR_MS]
+    by_flow = _cvd(part, 1)
+    assert by_flow is not None  # 57 分钟够门槛，先按成交流算
+
+    store.upsert_taker(taker)
+    after = cex_part(store, market, "okx") if restart else part
+    after.build(late + 5 * MINUTE_MS, None)
+    official_first = rebuilt(after, late + 5 * MINUTE_MS)
+    assert after._states["okx"] == official_first
+    assert _taker_debts(after) == []
+    assert _cvd(after, 1) == pytest.approx(taker[-1].buy_base - taker[-1].sell_base)
+
+    held = after._held["okx"]
+    after.build(late + 10 * MINUTE_MS, None)
+    assert after._held["okx"] is held
+
+
+def test_venue_without_official_hours_neither_waits_nor_owes() -> None:
+    """Bybit 没有官方小时值：缺几分钟照旧按门槛用成交流，不等也不记账。"""
+    bars, oi = make_history("bybit")
+    store = MemoryChainStore()
+    store.upsert_oi(oi)
+    holed = tuple(
+        replace(bar, buy_base=None, sell_base=None)
+        if NOW_MS - HOUR_MS <= bar.open_ms < NOW_MS - 57 * MINUTE_MS
+        else bar
+        for bar in upto(bars, NOW_MS, "open_ms")
+    )
+    part = cex_part(store, FakeMarketReader(clock_at(), bars=holed), "bybit")
+    part.build(NOW_MS + 80 * S_MS, None)
+    assert part._states["bybit"].cursor_ms == NOW_MS
+    assert _taker_debts(part) == []
+    assert _cvd(part, 1) is not None
 
 
 # ---------------------------------------------------------------- 清算估算模型

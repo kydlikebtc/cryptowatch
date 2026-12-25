@@ -64,7 +64,7 @@ function CoverageBody({ block }: { readonly block: HlPositionsBlock }) {
         <StatItem label="地址宇宙" title="已知的全部地址，含没有仓位的">
           {fmtInt(coverage.universe_n)}
         </StatItem>
-        <StatItem label="未计入：无强平价" title="接口不给强平价的仓位名义额占比（统一账户、组合保证金等），不进清算地图">
+        <StatItem label="未计入：无强平价" title="名义额够得上清算地图门槛的仓位里，接口不给强平价的占比（统一账户、组合保证金等）；这些仓位不进清算地图">
           {fmtPct(coverage.liq_px_missing_pct, { digits: 2, signed: false })}
         </StatItem>
         <SourceStat block={block} />

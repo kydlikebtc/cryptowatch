@@ -1,6 +1,6 @@
 import type { CalibrationProgress, LiqBand, LiqCalibration, LiqProfile, LiqProfileId, SweptBand } from "../../../contract/index.ts";
-import { DASH, fmtDateTime, fmtRatio, fmtUsdM } from "../../../lib/format.ts";
-import { distPct } from "../../../lib/formatMarket.ts";
+import { DASH, fmtDateTime, fmtRatio, fmtTime, fmtUsdM } from "../../../lib/format.ts";
+import { distPct, fmtLevel } from "../../../lib/formatMarket.ts";
 import { venueName } from "../../terminal/venues.ts";
 
 /** 清算估算带的取数与文案：全部是纯函数。**模型估算，不是真实持仓。** */
@@ -101,6 +101,21 @@ export function sweptModelText(row: SweptBand, calibrated: boolean): string {
 export function sweptActualText(row: SweptBand): string {
   if (row.actual_usd_m === null) return "无强平数据";
   return `${row.actual_lower_bound ? "≥ " : ""}${fmtUsdM(row.actual_usd_m)}`;
+}
+
+export interface SweptSpanText {
+  readonly until: string;
+  readonly range: string | null;
+}
+
+/**
+ * 跨了几个 5 分钟才扫完的带：扫到几点、扫过哪段价位。表里的时间是开始扫的、价位是最重一档的，
+ * 价格到那一档可能晚十来分钟，不写出来就像金额与价位对不上。一个桶扫完的、旧快照不知道的为 null。
+ */
+export function sweptSpanText(row: SweptBand): SweptSpanText | null {
+  if (row.end_ms === null || row.end_ms <= row.ts_ms) return null;
+  const range = row.px_lo === null || row.px_hi === null ? null : `${fmtLevel(row.px_lo)} – ${fmtLevel(row.px_hi)}`;
+  return { until: `扫到 ${fmtTime(row.end_ms)}`, range };
 }
 
 /** 窗口长度：整天数写「N 天」，否则写小时。 */

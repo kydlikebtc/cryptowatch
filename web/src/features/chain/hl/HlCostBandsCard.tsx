@@ -147,7 +147,7 @@ export function HlCostBandsCard() {
       title="HL 成本带 · 实测"
       className="panel--flush panel--chain"
       note={(block) =>
-        `仓位是实测，状态名称是按多空占优与现价相对位置归类的自定基线（${block.rule_version}）。加减仓只统计现价所在带；没有仓位的价位带不列出。`
+        `仓位是实测，状态名称是按多空占优与现价相对位置归类的自定基线（${block.rule_version}）。加减仓只统计现价所在带；只列现价附近、有仓位的价位带。`
       }
     >
       {(block) => <CostBandsBody block={block} />}

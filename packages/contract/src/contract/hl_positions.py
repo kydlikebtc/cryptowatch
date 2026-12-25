@@ -251,10 +251,16 @@ class SmartEvent(FrozenModel):
     pos_btc: NonNegFloat = Field(description="动作后的仓位绝对值；平仓为 0")
     pos_usd_m: NonNegFloat = Field(description="pos_btc × price")
     price: PosFloat = Field(description="成交均价（按数量加权）")
-    leverage: PosFloat | None = Field(description="确认轮询完成前为 null；已无仓位为 null")
+    leverage: PosFloat | None = Field(
+        description="确认轮询完成前为 null；已无仓位为 null；轮询之前又有新动作的，"
+        "这一笔之后的仓位没有单独查到，也为 null"
+    )
     entry_px: PosFloat | None = Field(description="整仓均价；同上")
     liq_px: PosFloat | None = Field(description="强平价；同上，接口不给时也为 null")
-    confirmed: bool = Field(description="是否已被触发后的持仓轮询确认（仓位以实际为准）")
+    confirmed: bool = Field(
+        description="是否已被触发后的持仓轮询确认；同一地址连着几个动作时，只有最近一个的仓位以实际"
+        "为准，更早的仍是按成交推算的，entry_px 为 null"
+    )
     recent: tuple[RecentMove, ...] = Field(
         max_length=MAX_RECENT_MOVES, description="该地址之前的至多 5 次动作，按 ts_ms 降序"
     )
@@ -262,10 +268,13 @@ class SmartEvent(FrozenModel):
 
 
 class HlLiqEvent(FrozenModel):
-    """被追踪地址的一次**已确认**强平。"""
+    """被追踪地址的一次**已确认**强平。大仓位常分几步强平，分在几轮发现的各为一条，金额互不重复。"""
 
     id: EventId
-    ts_ms: Ms
+    ts_ms: Ms = Field(
+        description="发现的时刻（查到仓位变少的那次轮询），不是成交时刻；实际强平略早，"
+        "通常早几秒到两分钟，查得慢的地址可能早十分钟以上"
+    )
     addr_id: AddrId
     addr_short: AddrShort
     side: PositionSide = Field(description="被强平的方向")

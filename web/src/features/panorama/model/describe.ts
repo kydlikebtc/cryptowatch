@@ -101,7 +101,7 @@ function laneRows(view: PanoramaView, col: number): DetailSection["rows"] {
     ["本列主动净量", btc(lanes.cvd_btc[col], true)],
     ["CVD（视图内累计）", btc(cumulative(lanes.cvd_btc)[col], true)],
     ["三所 OI（单边）", btc(lanes.oi_btc[col])],
-    ["多头 / 空头被强平", `${liq(lanes.liq_long_usd_m[col])} / ${liq(lanes.liq_short_usd_m[col])}`],
+    ["多头 / 空头被强平（币安+Bybit）", `${liq(lanes.liq_long_usd_m[col])} / ${liq(lanes.liq_short_usd_m[col])}`],
   ];
 }
 

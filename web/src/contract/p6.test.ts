@@ -178,7 +178,10 @@ describe("P6 · 旧快照的新键取「不知道」，不取 0", () => {
     const added = Object.keys(TagGroupSchema.shape).slice(4);
     expect(added).toHaveLength(10);
     for (const group of tags) expect(group).toMatchObject(Object.fromEntries(added.map((key) => [key, null])));
-    expect(legacy("liq_est").calibration.progress).toBeNull();
+    const { calibration, swept } = legacy("liq_est");
+    expect(calibration.progress).toBeNull();
+    expect(swept.length).toBeGreaterThan(0);
+    for (const row of swept) expect(row).toMatchObject({ end_ms: null, px_lo: null, px_hi: null });
   });
 
   it("妖币雷达：缺不缺因子不知道，而不是「都有」", () => {

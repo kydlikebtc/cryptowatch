@@ -53,12 +53,13 @@ class Tuning:
         gap_hold_s: 待推进的区间里缺 1 分钟条时最多等多久（行情服务重启后几分钟内会回补）；等不到就
             照常推进并记下欠账，之后补上了再从零重建。
         taker_ready_s: 整点后多久 OKX 的 1 小时主动买卖量才定稿，那时单独取一次。
-        taker_grace_s: OKX 的 1 小时主动买卖量最晚在整点后多久放弃等待（只在成交流不够时才等）。
+        taker_grace_s: OKX 的 1 小时主动买卖量最晚在整点后多久放弃等待（成交流缺了分钟的小时才等）。
         rebuild_chunk_h: 重建状态时每次读多长的历史。
         price_max_age_min: 最近一根 1 分钟条超过多久视为没有现价。
         cache_tail_min, cache_reload_min: 全景图的缓存每轮重读的尾部长度、整段重读的间隔。
         net_max_lag_min: 全景图主动净量的某条序列比最新的落后多少分钟算停更、整条不参与。
-        net_min_cover_pct: 每条参与序列在一列里至少要有这么多比例的分钟，否则该列净量为 null。
+        net_min_cover_pct: 每条参与序列在一列里至少要有这么多比例的分钟，否则该列净量为 null；
+            强平泳道用同一个门槛。
         metric_grace_s: 小时读数最晚在整点后多久写；再晚就不是「整点的读数」了。
         metric_lots_grace_s: 批次的小时读数等各所推进到该整点，最多等多久（实测最慢约 7 分半）。
         outcome_giveup_hold_s: 哨兵事后表现里，行情库连续正常多久之后，过期还缺数据的窗口才放弃。

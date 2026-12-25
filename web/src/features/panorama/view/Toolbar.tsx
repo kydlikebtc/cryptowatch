@@ -60,8 +60,8 @@ const VIEW_OPTIONS: readonly Option<PanoramaViewId>[] = PANORAMA_VIEW_IDS.map((i
 }));
 
 const HEAT_OPTIONS: readonly Option<HeatKind | null>[] = [
-  { value: "net", label: "主动净量", title: "全市场推断：每个价格桶里的主动买减主动卖" },
-  { value: "quad", label: "四象限", title: "全市场推断：开多、平多、开空、平空" },
+  { value: "net", label: "主动净量", title: "推断，只用币安永续与现货：每个价格桶里的主动买减主动卖" },
+  { value: "quad", label: "四象限", title: "推断，用三所持仓量变化加币安的价格与主动买卖：开多、平多、开空、平空" },
   { value: "hl", label: "HL 大户", title: "实测：被追踪大户在该价位的加减仓" },
   { value: "big", label: "大额成交", title: "实测：大额主动成交，按母单分档" },
   { value: null, label: "关" },

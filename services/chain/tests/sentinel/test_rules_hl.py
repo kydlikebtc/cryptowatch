@@ -122,13 +122,37 @@ def test_an_old_move_that_reappears_is_not_news(cfg: EngineCfg) -> None:
     assert len(_smart(cfg, [late])) == 1
 
 
+def test_an_earlier_move_does_not_claim_the_polled_position(cfg: EngineCfg) -> None:
+    """同一地址连着几个动作时只有最近一个查到了实际仓位；更早的仓位是推算的，不能写成「确认后持有」。"""
+    earlier = smart_event(
+        side="short", pos_btc=24.5, pos_usd_m=1.21, leverage=None, entry_px=None, liq_px=None
+    )
+    [cand] = _smart(cfg, [earlier])
+    assert cand.lines[1] == (
+        "按成交推算，这笔之后约持有空头 24.50 BTC（$1.2M）；其后又有新动作，均价与强平价未查"
+    )
+    kv = dict(cand.kv)
+    assert kv["这笔之后名义额（推算）"] == "$1.2M"
+    assert "当前名义额" not in kv
+    assert (kv["杠杆"], kv["强平价"]) == ("未查", "未查")
+
+
+def test_a_polled_position_keeps_the_original_wording(cfg: EngineCfg) -> None:
+    [cand] = _smart(cfg, [smart_event(liq_px=None)])
+    assert cand.lines[1].startswith("确认后持有多头 51.50 BTC（$5.0M），20 倍杠杆")
+    kv = dict(cand.kv)
+    assert (kv["当前名义额"], kv["杠杆"], kv["强平价"]) == ("$5.0M", "20 倍", "—")
+
+
 def test_closed_position_and_missing_details(cfg: EngineCfg) -> None:
     closed = smart_event(
         action="close", pos_btc=0.0, pos_usd_m=0.0, leverage=None, entry_px=None, liq_px=None,
         d7=None,
     )  # fmt: skip
     [cand] = _smart(cfg, [closed])
-    assert "已没有 BTC 仓位" in cand.lines[1]
+    # 平仓之后可能又开了新仓，分不出来，所以只说这一笔
+    assert cand.lines[1] == "这笔之后已没有 BTC 仓位"
+    assert dict(cand.kv)["这笔之后名义额"] == "$0.0M"
     assert "暂缺" in cand.lines[2]
     [cand] = _smart(cfg, [smart_event(liq_px=None)])
     assert "接口没有给出强平价" in cand.lines[1]
@@ -235,6 +259,50 @@ def test_small_or_already_seen_liquidations_are_ignored(cfg: EngineCfg) -> None:
     seen, fresh = liq_event(1), liq_event(2)
     [cand] = _liq(cfg, seen, fresh, before=(seen,))
     assert cand.dedup_key.endswith(fresh.id)
+
+
+def test_steps_of_one_liquidation_are_reported_apart_but_tied_together(cfg: EngineCfg) -> None:
+    """同一地址一小时内的几步各出一条，每条都写明一共几次、合计多少。"""
+    small = liq_event(1, ts_ms=NOW - 3 * MIN, ntl_usd_m=0.62)
+    first = liq_event(1, ts_ms=NOW - 2 * MIN, ntl_usd_m=1.3)
+    second = liq_event(1, ts_ms=NOW - MIN, ntl_usd_m=2.5)
+    cands = _liq(cfg, first, second, before=(small,))
+    assert len(cands) == 2
+    assert {c.lines[-1] for c in cands} == {
+        "大仓位常分几步强平：这个地址前后 1 小时内已确认 2 次，合计 $3.8M"
+    }
+    cands = _liq(cfg, small, first, second, before=(small,))
+    assert len(cands) == 2  # 不到门槛的一步不单独出，但计入合计
+    assert {c.lines[-1] for c in cands} == {
+        "大仓位常分几步强平：这个地址前后 1 小时内已确认 3 次，合计 $4.4M"
+    }
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        liq_event(2, ts_ms=NOW - 2 * MIN),  # 别的地址
+        liq_event(1, ts_ms=NOW - MIN - H - 1),  # 一小时以前
+        liq_event(1, ts_ms=NOW - 2 * MIN, side="short"),  # 反方向，不是同一次
+    ],
+)
+def test_unrelated_liquidations_are_not_called_steps(cfg: EngineCfg, other: Any) -> None:
+    event = liq_event(1, ts_ms=NOW - MIN)
+    [cand] = _liq(cfg, event, other, before=(other,))
+    assert len(cand.lines) == 2
+
+
+def test_a_step_exactly_an_hour_apart_still_counts(cfg: EngineCfg) -> None:
+    event, other = liq_event(1, ts_ms=NOW - MIN), liq_event(1, ts_ms=NOW - MIN - H)
+    [cand] = _liq(cfg, event, other, before=(other,))
+    assert "已确认 2 次，合计 $6.2M" in cand.lines[-1]
+
+
+def test_the_time_shown_is_when_it_was_found(cfg: EngineCfg) -> None:
+    [cand] = _liq(cfg, liq_event())
+    kv = dict(cand.kv)
+    assert "发现时刻" in kv
+    assert "发生时刻" not in kv
 
 
 def test_liquidation_without_loss_details(cfg: EngineCfg) -> None:

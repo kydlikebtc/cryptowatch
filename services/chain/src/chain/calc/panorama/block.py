@@ -93,7 +93,9 @@ def _build_parts(
     has_oi = grid.col_ms >= rules.quad_min_col_min * MINUTE_MS
     net = build_net(sources.flows, grid, digits, min_cover_pct=inputs.net_min_cover_pct)
     quad = build_quad(sources.slots, grid, digits) if has_oi else None
-    liq = build_liq_lanes(inputs.liq_minutes, inputs.venues, grid, digits)
+    liq = build_liq_lanes(
+        inputs.liq_minutes, inputs.venues, grid, digits, min_cover_pct=inputs.net_min_cover_pct
+    )
     layers: dict[str, tuple[RawCell, ...]] = {}
     if net.venues_used:
         layers["net"] = net.cells

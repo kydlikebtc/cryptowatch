@@ -1,7 +1,7 @@
 {
   "block": "hl_positions",
   "cadence_s": 60,
-  "content_hash": "9266947202a304e4c67a00326f55059663cfdaa8e0403d5c5427ad0bcf680238",
+  "content_hash": "13deff6d9f164b831061ae3d370f490bfb40e008342bc419470fbe504bb4eb09",
   "generated_ms": 1797674400000,
   "payload": {
     "as_of_ms": 1797674400000,
@@ -498,7 +498,7 @@
         "upnl_usd_m": -7.421
       }
     ],
-    "rule_version": "hl-calc-rules-v1",
+    "rule_version": "hl-calc-rules-v2",
     "smart_events": [
       {
         "action": "add",

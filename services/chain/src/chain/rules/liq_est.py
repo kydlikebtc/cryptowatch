@@ -130,7 +130,7 @@ class SweptRules(RuleModel):
     """已扫的带。"""
 
     window_h: PosInt
-    actual_window_min: PosInt = Field(description="触及前后各多少分钟的实际强平额")
+    actual_window_min: PosInt = Field(description="开始扫之前、扫完之后各多算多少分钟的实际强平额")
     max_items: PosInt = Field(le=MAX_SWEPT)
 
 

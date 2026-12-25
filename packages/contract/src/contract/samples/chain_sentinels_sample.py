@@ -62,7 +62,7 @@ def smart_rule(event: SmartEvent) -> str | None:
 
 def _position_line(event: SmartEvent) -> str:
     if event.action == "close":
-        return f"轮询确认后已没有 {td.SYMBOL} 仓位"
+        return f"这笔之后已没有 {td.SYMBOL} 仓位"
     leverage = "" if event.leverage is None else f"，{event.leverage:g} 倍杠杆"
     entry = "—" if event.entry_px is None else fmt_usd(event.entry_px)
     liq = "接口没有给出强平价" if event.liq_px is None else f"强平价 {fmt_usd(event.liq_px)}"
@@ -107,7 +107,7 @@ def _smart(event: SmartEvent, rule_id: str) -> SentinelEvent:
             ("动作", action),
             ("方向", side),
             ("变动名义额", fmt_m(event.delta_usd_m)),
-            ("当前名义额", fmt_m(event.pos_usd_m)),
+            ("这笔之后名义额" if event.action == "close" else "当前名义额", fmt_m(event.pos_usd_m)),
             ("杠杆", "—" if event.leverage is None else f"{event.leverage:g} 倍"),
             ("强平价", "—" if event.liq_px is None else fmt_usd(event.liq_px)),
             ("成交时刻", fmt_utc(event.ts_ms)),
@@ -147,7 +147,7 @@ def _whale_liq(event: HlLiqEvent) -> SentinelEvent:
             ("已实现盈亏", "—" if pnl is None else fmt_pnl(pnl)),
             ("伤害比例", fmt_share(event.damage_pct)),
             ("强平方式", event.method or "—"),
-            ("发生时刻", fmt_utc(event.ts_ms)),
+            ("发现时刻", fmt_utc(event.ts_ms)),
             ("口径", _MEASURED),
         ),
         event.id,

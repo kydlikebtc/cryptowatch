@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 
@@ -73,10 +74,52 @@ def test_okx_falls_back_to_hourly_taker_volume() -> None:
     assert _agg(bars, venue="okx")[0].cvd_base is None
 
 
-def test_own_flow_wins_over_taker_statistics() -> None:
-    bars = [_bar(m, 100.0, buy=6.0, venue="okx") for m in range(60)]
-    points = [TakerPoint("okx", "BTC", START_MS, "1h", 700.0, 500.0)]
-    assert _agg(bars, taker=points, venue="okx")[0].cvd_base == pytest.approx(120.0)
+def _okx_hour(flow_minutes: int, *, bars_n: int = 60, net: float = 2.0) -> list[MktBar1m]:
+    """一小时的 OKX 条：前 `flow_minutes` 分钟有买卖量，每分钟净量 `net`。"""
+    buy = 5.0 + net / 2
+    return [
+        _bar(m, 100.0 + m, buy=buy if m < flow_minutes else None, venue="okx")
+        for m in range(bars_n)
+    ]
+
+
+OFFICIAL = TakerPoint("okx", "BTC", START_MS, "1h", 700.0, 972.0)
+"""官方 1 小时值：净卖 272，与成交流的方向相反。"""
+
+
+@pytest.mark.parametrize(
+    ("flow_minutes", "expected"),
+    [(60, 120.0), (59, -272.0), (57, -272.0), (55, -272.0), (54, -272.0), (0, -272.0)],
+)
+def test_okx_partial_flow_gives_way_to_the_official_hour(
+    flow_minutes: int, expected: float
+) -> None:
+    """缺一分钟也算残缺：官方值到了就用官方值，60 分钟齐全才用自己的成交流。"""
+    (item,) = _agg(_okx_hour(flow_minutes), taker=[OFFICIAL], venue="okx")
+    assert item.cvd_base == pytest.approx(expected)
+
+
+def test_a_missing_bar_also_makes_the_flow_partial() -> None:
+    (item,) = _agg(_okx_hour(59, bars_n=59), taker=[OFFICIAL], venue="okx")
+    assert item.cvd_base == pytest.approx(-272.0)
+
+
+@pytest.mark.parametrize(("flow_minutes", "expected"), [(60, 120.0), (55, 110.0), (54, None)])
+@pytest.mark.parametrize("venue", ["okx", "bybit"])
+def test_without_an_official_hour_the_minute_threshold_still_rules(
+    venue: CexVenue, flow_minutes: int, expected: float | None
+) -> None:
+    bars = [replace(bar, venue=venue) for bar in _okx_hour(flow_minutes)]
+    (item,) = _agg(bars, venue=venue)
+    assert item.cvd_base == (None if expected is None else pytest.approx(expected))
+
+
+def test_cost_zones_keep_using_the_minute_flow() -> None:
+    """官方值只有整小时一个数，分不出价位：成本区照旧由分钟成交流定。"""
+    with_official = _agg(_okx_hour(57), taker=[OFFICIAL], venue="okx")[0]
+    alone = _agg(_okx_hour(57), venue="okx")[0]
+    assert with_official.cost_long == alone.cost_long is not None
+    assert with_official.cost_short == alone.cost_short is not None
 
 
 def test_cost_zones_use_directional_weights() -> None:

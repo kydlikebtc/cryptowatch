@@ -20,9 +20,9 @@ HL_MARK: Final = 97_405.0
 HL_OI_BTC: Final = 29_640.0
 """全市场 OI，**双边之和**；与 derivatives 样例的 hyperliquid 行同值。"""
 
-HL_CALC_VERSION: Final = "hl-calc-rules-v1"
+HL_CALC_VERSION: Final = "hl-calc-rules-v2"
 PROFILE_VERSION: Final = "hl-profile-rules-v1"
-CEX_VERSION: Final = "cex-rules-v1"
+CEX_VERSION: Final = "cex-rules-v2"
 LIQ_EST_VERSION: Final = "liq-est-rules-v1"
 PANORAMA_VERSION: Final = "panorama-rules-v2"
 CHAIN_LADDER_VERSION: Final = "chain-ladder-rules-v1"
@@ -277,11 +277,13 @@ LIQ_PEAKS: Final[tuple[PeakSeed, ...]] = (
     ("major", _S, 107_000.0, 0.57, 900.0, (106_700.0, 107_300.0, "med")),
 )
 LIQ_RESONANCE: Final = (93_500.0, 101_250.0)
-# 已扫：(分钟前, 价位, 方向, 档, 相对强度)；实际强平额从样例行情里取
-SWEPT_SEEDS: Final[tuple[tuple[int, float, PositionSide, str, float], ...]] = (
-    (300, 97_250.0, _S, "short", 52.6),
-    (845, 96_750.0, _L, "short", 71.3),
-    (3_010, 95_900.0, _L, "short", 48.8),
+SweptSeed = tuple[int, int, float, tuple[float, float], PositionSide, str, float]
+# 已扫：(几分钟前开始扫, 扫了几分钟, 最重一档, 扫过的价位, 方向, 档, 相对强度)；实际强平额从
+# 样例行情里取。中间那条跨了两个 5 分钟桶：最重一档与开始扫的时刻不是同一个桶的
+SWEPT_SEEDS: Final[tuple[SweptSeed, ...]] = (
+    (300, 0, 97_250.0, (97_250.0, 97_300.0), _S, "short", 52.6),
+    (845, 5, 96_750.0, (96_650.0, 96_850.0), _L, "short", 71.3),
+    (3_010, 0, 95_900.0, (95_900.0, 95_950.0), _L, "short", 48.8),
 )
 MODEL_SHARE_PCT: Final = 61.4
 LIQ_DATA_DAYS: Final = 3

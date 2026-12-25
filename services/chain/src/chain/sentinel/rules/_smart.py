@@ -28,6 +28,7 @@ __all__ = ["event_dir", "news", "to_candidate"]
 _log = get_logger(__name__)
 
 _USD_PER_M: Final = 1_000_000.0
+_UNCHECKED: Final = "未查"
 _ACTIONS: Final[Mapping[MoveAction, str]] = MappingProxyType(
     {"open": "开仓", "flip": "反手", "close": "平仓", "add": "加仓", "reduce": "减仓"}
 )
@@ -57,14 +58,42 @@ def _who(event: SmartEvent) -> str:
     return f"{tag}{'鲸鱼' if event.is_whale else ''}地址"
 
 
+def _is_estimated(event: SmartEvent) -> bool:
+    """「动作后的仓位」是按成交推算的，没有单独查到过。
+
+    一个地址连着几个动作时，一次轮询只能对上最近的那个；更早的只证实成交属实，仓位仍是推算值，均价、
+    杠杆、强平价都没有。查到过的非空仓位一定有均价，所以用它区分。
+    """
+    return event.action != "close" and event.entry_px is None
+
+
 def _position_line(event: SmartEvent, symbol: str) -> str:
+    """动作之后的仓位。更早的动作不拿后来查到的仓位去填：那不是这笔之后的样子。"""
     if event.action == "close":
-        return f"轮询确认后已没有 {symbol} 仓位"
+        return f"这笔之后已没有 {symbol} 仓位"
+    if _is_estimated(event):
+        return (
+            f"按成交推算，这笔之后约持有{SIDE_LABELS[event.side]} "
+            f"{fmt_size(event.pos_btc, symbol)}（{fmt_m(event.pos_usd_m)}）；"
+            "其后又有新动作，均价与强平价未查"
+        )
     leverage = "" if event.leverage is None else f"，{event.leverage:g} 倍杠杆"
     liq = "接口没有给出强平价" if event.liq_px is None else f"强平价 {fmt_price(event.liq_px)}"
     return (
         f"确认后持有{SIDE_LABELS[event.side]} {fmt_size(event.pos_btc, symbol)}"
         f"（{fmt_m(event.pos_usd_m)}）{leverage}，均价 {fmt_price(event.entry_px)}，{liq}"
+    )
+
+
+def _position_kv(event: SmartEvent) -> tuple[tuple[str, str], ...]:
+    """仓位的三行明细；推算的那种写明是推算、另外两项没查过，与「接口不给」分开。"""
+    size = fmt_m(event.pos_usd_m)
+    if _is_estimated(event):
+        return (("这笔之后名义额（推算）", size), ("杠杆", _UNCHECKED), ("强平价", _UNCHECKED))
+    return (
+        ("这笔之后名义额" if event.action == "close" else "当前名义额", size),
+        ("杠杆", MISSING if event.leverage is None else f"{event.leverage:g} 倍"),
+        ("强平价", fmt_price(event.liq_px)),
     )
 
 
@@ -105,9 +134,7 @@ def to_candidate(
             ("动作", action),
             ("方向", side),
             ("变动名义额", fmt_m(event.delta_usd_m)),
-            ("当前名义额", fmt_m(event.pos_usd_m)),
-            ("杠杆", MISSING if event.leverage is None else f"{event.leverage:g} 倍"),
-            ("强平价", fmt_price(event.liq_px)),
+            *_position_kv(event),
             ("成交时刻", fmt_utc(event.ts_ms)),
             ("口径", MEASURED),
         ),

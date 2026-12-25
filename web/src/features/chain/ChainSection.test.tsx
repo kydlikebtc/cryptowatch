@@ -40,7 +40,7 @@ describe("ChainSection 版面", () => {
   it("每张卡的口径小字都带规则版本", async () => {
     await renderChain(<ChainSection />);
     for (const name of [...MEASURED, ...ESTIMATED]) {
-      expect(screen.getByRole("region", { name })).toHaveTextContent(/-rules-v1/);
+      expect(screen.getByRole("region", { name })).toHaveTextContent(/-rules-v\d+/);
     }
   });
 

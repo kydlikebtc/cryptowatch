@@ -82,6 +82,15 @@ describe("时间泳道", () => {
     expect(cvdLane(lanes({}), FOUR, RECT).gaps).toEqual([]);
   });
 
+  it("强平：收得不全的列只知道一侧时，柱子照画、底纹也照画", () => {
+    const partial = lanes({ liq_long_usd_m: [0, 3, 0, 0], liq_short_usd_m: [0, null, 0, 0] });
+    const chart = flowLane(partial, FOUR, RECT);
+    expect(chart.bars.map((bar) => bar.tone)).toEqual(["down"]);
+    expect(chart.gaps).toHaveLength(1);
+    const [bar, gap] = [chart.bars[0]!, chart.gaps[0]!];
+    expect(bar.x >= gap.x && bar.x + bar.width <= gap.x + gap.width).toBe(true);
+  });
+
   it("只算窗口内的列，柱子不越出泳道左右边界", () => {
     const view = views[5]!;
     const part = flowLane(view.lanes, { lo: 10.5, hi: 22.5 }, RECT);

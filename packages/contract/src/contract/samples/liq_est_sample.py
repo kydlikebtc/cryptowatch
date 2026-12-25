@@ -91,31 +91,33 @@ def _profile(profile: LiqProfileId) -> LiqProfile:
     )
 
 
-def _actual_usd_m(ts_ms: int, side: str) -> float:
-    """样例行情里扫除时刻前后 5 分钟的实际强平额（同侧）。"""
+def _actual_usd_m(ts_ms: int, end_ms: int, side: str) -> float:
+    """样例行情里从开始扫到扫完、前后各加 5 分钟的实际强平额（同侧）。"""
     return round(
         sum(
             bar.liq_long_m if side == "long" else bar.liq_short_m
             for bar in path_bars()
-            if ts_ms - _SWEEP_WINDOW_MS <= bar.open_ms < ts_ms + _SWEEP_WINDOW_MS
+            if ts_ms - _SWEEP_WINDOW_MS <= bar.open_ms < end_ms + _SWEEP_WINDOW_MS
         ),
         2,
     )
 
 
-def _swept() -> tuple[SweptBand, ...]:
-    return tuple(
-        SweptBand(
-            ts_ms=cd.ago_min_ms(ago_min),
-            px=px,
-            side=side,
-            profile=cast("LiqProfileId", profile),
-            rel=rel,
-            model_usd_m=None,
-            actual_usd_m=_actual_usd_m(cd.ago_min_ms(ago_min), side),
-            actual_lower_bound=True,
-        )
-        for ago_min, px, side, profile, rel in cd.SWEPT_SEEDS
+def _swept_band(seed: cd.SweptSeed) -> SweptBand:
+    ago_min, minutes, px, (px_lo, px_hi), side, profile, rel = seed
+    ts_ms, end_ms = cd.ago_min_ms(ago_min), cd.ago_min_ms(ago_min - minutes)
+    return SweptBand(
+        ts_ms=ts_ms,
+        px=px,
+        side=side,
+        profile=cast("LiqProfileId", profile),
+        rel=rel,
+        model_usd_m=None,
+        actual_usd_m=_actual_usd_m(ts_ms, end_ms, side),
+        actual_lower_bound=True,
+        end_ms=end_ms,
+        px_lo=px_lo,
+        px_hi=px_hi,
     )
 
 
@@ -153,7 +155,7 @@ def build_liq_est_block() -> LiqEstBlock:
             progress=_progress(),
         ),
         profiles=tuple(_profile(profile) for profile in LIQ_PROFILES),
-        swept=_swept(),
+        swept=tuple(_swept_band(seed) for seed in cd.SWEPT_SEEDS),
         unavailable=(DEFI_UNAVAILABLE,),
         disclaimer=cd.DISCLAIMER,
     )

@@ -1,7 +1,7 @@
 {
   "block": "liq_est",
   "cadence_s": 300,
-  "content_hash": "8ce3504ea008a2cad5095dd12463116d6de94fb2161b78563b049cc4bd36261d",
+  "content_hash": "ca7e70beaf185a49f705838c82018295c89b388510bef4c69489c715bb299b12",
   "generated_ms": 1797674400000,
   "payload": {
     "as_of_ms": 1797674400000,
@@ -690,9 +690,12 @@
       {
         "actual_lower_bound": true,
         "actual_usd_m": 3.62,
+        "end_ms": 1797656400000,
         "model_usd_m": null,
         "profile": "short",
         "px": 97250.0,
+        "px_hi": 97300.0,
+        "px_lo": 97250.0,
         "rel": 52.6,
         "side": "short",
         "ts_ms": 1797656400000
@@ -700,9 +703,12 @@
       {
         "actual_lower_bound": true,
         "actual_usd_m": 16.93,
+        "end_ms": 1797624000000,
         "model_usd_m": null,
         "profile": "short",
         "px": 96750.0,
+        "px_hi": 96850.0,
+        "px_lo": 96650.0,
         "rel": 71.3,
         "side": "long",
         "ts_ms": 1797623700000
@@ -710,9 +716,12 @@
       {
         "actual_lower_bound": true,
         "actual_usd_m": 7.8,
+        "end_ms": 1797493800000,
         "model_usd_m": null,
         "profile": "short",
         "px": 95900.0,
+        "px_hi": 95950.0,
+        "px_lo": 95900.0,
         "rel": 48.8,
         "side": "long",
         "ts_ms": 1797493800000

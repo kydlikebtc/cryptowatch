@@ -11,6 +11,7 @@ import {
   nearestBands,
   sourceSummary,
   topBins,
+  wasSkipped,
 } from "./hlModel.ts";
 
 const hl = blockFixture("hl_positions").payload;
@@ -95,5 +96,16 @@ describe("动向事件的强平价", () => {
     expect(eventLiqText({ ...event, confirmed: false, liq_px: null })).toBe("待确认");
     expect(eventLiqText({ ...event, liq_px: null })).toBe("接口未给");
     expect(eventLiqText({ ...event, liq_px: null, pos_btc: 0 })).toBe("—");
+  });
+
+  it("已确认却连均价都没有：这一笔没单独查过，写「未查」，不推给接口", () => {
+    const skipped = { ...event, liq_px: null, entry_px: null, leverage: null };
+    expect(eventLiqText(skipped)).toBe("未查");
+    expect(eventLiqText({ ...skipped, confirmed: false })).toBe("待确认");
+    expect(eventLiqText({ ...skipped, pos_btc: 0 })).toBe("—");
+    expect(wasSkipped(skipped)).toBe(true);
+    expect(wasSkipped({ ...skipped, confirmed: false })).toBe(false);
+    expect(wasSkipped({ ...skipped, pos_btc: 0 })).toBe(false);
+    expect(wasSkipped({ ...skipped, entry_px: 98_000 })).toBe(false);
   });
 });

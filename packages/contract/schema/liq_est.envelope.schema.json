@@ -470,10 +470,10 @@
     },
     "SweptBand": {
       "additionalProperties": false,
-      "description": "一条被价格扫掉的估算带，与当时实际强平额对照。",
+      "description": "一条被价格扫掉的估算带，与当时实际强平额对照。\n\n一条带由相邻价位、前后脚被扫的几档合成，所以**时间与价位不是同一档的**：`ts_ms` 是开始扫的那档，\n`px` 是最重的那档，价格到 `px` 可能要晚几个 5 分钟桶。整段的范围看 `end_ms`、`px_lo`、`px_hi`。",
       "properties": {
         "actual_lower_bound": {
-          "description": "实际额含抽样流（币安），只是下限",
+          "description": "实际额只是下限：含抽样流（币安），或这段时间收得不全",
           "title": "Actual Lower Bound",
           "type": "boolean"
         },
@@ -487,8 +487,23 @@
               "type": "null"
             }
           ],
-          "description": "触及前后 5 分钟的实际强平额（同侧、各所合计）；没有强平数据为 null",
+          "description": "从开始扫到扫完、前后各加 5 分钟的实际强平额（同侧、各所合计），与 model_usd_m 同为整条带；没有强平数据为 null",
           "title": "Actual Usd M"
+        },
+        "end_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "扫完的那个 5 分钟桶的结束时刻，一个桶扫完时等于 ts_ms；旧快照为 null",
+          "title": "End Ms"
         },
         "model_usd_m": {
           "anyOf": [
@@ -512,10 +527,38 @@
           "type": "string"
         },
         "px": {
-          "description": "被扫的价位（该带最重一档的下沿）",
+          "description": "最重一档的下沿；价格到这一档的时刻可能晚于 ts_ms",
           "exclusiveMinimum": 0,
           "title": "Px",
           "type": "number"
+        },
+        "px_hi": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "扫过的价位范围：最高一档的上沿；旧快照为 null",
+          "title": "Px Hi"
+        },
+        "px_lo": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "扫过的价位范围：最低一档的下沿；旧快照为 null",
+          "title": "Px Lo"
         },
         "rel": {
           "description": "被扫前的相对强度",
@@ -547,7 +590,10 @@
         "rel",
         "model_usd_m",
         "actual_usd_m",
-        "actual_lower_bound"
+        "actual_lower_bound",
+        "end_ms",
+        "px_lo",
+        "px_hi"
       ],
       "title": "SweptBand",
       "type": "object"

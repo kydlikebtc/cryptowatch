@@ -90,6 +90,8 @@ def test_fixtures_shift_to_now_and_stay_valid() -> None:
         if envelope.block == "liq_est":
             progress, before = (e.payload.calibration.progress for e in (moved, envelope))
             assert now_ms - progress.last_try_ms == envelope.generated_ms - before.last_try_ms
+            spans, old = ([r.end_ms - r.ts_ms for r in e.payload.swept] for e in (moved, envelope))
+            assert spans == old, "扫除的首尾要一起平移，否则跨度就变了"
 
 
 async def test_replay_publishes_every_block_and_can_look_stale() -> None:

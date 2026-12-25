@@ -30,6 +30,7 @@ from contract import (
     SqueezeBlock,
     SqueezeCandidate,
     StagePerf,
+    SweptBand,
     TagGroup,
     content_hash,
     parse_envelope,
@@ -62,6 +63,7 @@ NEW_KEYS: dict[type[BaseModel], dict[str, Any]] = {
     PanoramaView: {"live_candle": None, "hl_entry": None, "hl_entry_gap": None},
     TagGroup: dict.fromkeys(TAG_GROUP_KEYS),
     LiqCalibration: {"progress": None},
+    SweptBand: {"end_ms": None, "px_lo": None, "px_hi": None},
     SqueezeCandidate: {"missing_factors": None},
     DualRow: {"price_diff_pct": None},
     DualRules: {"max_price_diff_pct": None},
@@ -81,7 +83,7 @@ BLOCK_MODELS: dict[str, tuple[type[BaseModel], ...]] = {
     "derivatives": (SpotRow,),
     "panorama": (PanoramaView,),
     "hl_positions": (TagGroup,),
-    "liq_est": (LiqCalibration,),
+    "liq_est": (LiqCalibration, SweptBand),
     "squeeze": (
         SqueezeCandidate, DualRow, DualRules, Outcome, StagePerf, SqueezeBlock,
     ),
@@ -107,12 +109,17 @@ def _strip(value: Any, names: frozenset[str]) -> Any:
 def _without_new_keys(block: str, payload: dict[str, Any]) -> Any:
     """一个块的 payload 去掉 P6 新键。
 
-    有两个键同名不同处：统计块的 `source` 只有基准行里的是新键；评分块的 `factor_set_version`
-    只有两版评分里的是新键，块级那个 1.0 就有。
+    有几个键同名不同处：统计块的 `source` 只有基准行里的是新键；评分块的 `factor_set_version`
+    只有两版评分里的是新键，块级那个 1.0 就有；估算块的 `px_lo` / `px_hi` 只有已扫带里的是新键，
+    估算带自己 1.0 就有。
     """
     if block.endswith("sentinel_stats"):
         rows = [{k: v for k, v in row.items() if k != "source"} for row in payload["baseline"]]
         return {**payload, "baseline": rows}
+    if block == "liq_est":
+        swept_names = frozenset(NEW_KEYS[SweptBand])
+        rest = _strip(payload, frozenset(NEW_KEYS[LiqCalibration]))
+        return {**rest, "swept": _strip(payload["swept"], swept_names)}
     names = frozenset(name for model in BLOCK_MODELS[block] for name in NEW_KEYS[model])
     if block != "score":
         return _strip(payload, names)

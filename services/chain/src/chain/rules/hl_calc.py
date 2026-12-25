@@ -93,7 +93,9 @@ class CostBandRules(RuleModel):
 class LiqDetectRules(RuleModel):
     """疑似强平的判定。"""
 
-    min_drop_pct: Pct = Field(description="两次观测间仓位减少不少于它")
+    min_drop_pct: Pct = Field(
+        description="两次观测间仓位减少不少于它；要低于 20：大仓位每步只平 20%，取整后还略少一点"
+    )
     px_tolerance_pct: Pct = Field(description="上次强平价允许落在期间价格区间外多远")
     min_ntl_usd: Pos = Field(description="减少的名义额不小于它")
 
