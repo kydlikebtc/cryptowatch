@@ -95,7 +95,7 @@ class Lane:
 
     Attributes:
         events: 这一遍产出的事件，按时刻升序。
-        silent: 其中依赖的数据刚出现、线上不会外推的，事件 id。
+        silent: 其中线上不会外推的（依赖的数据刚出现，或迟到），事件 id。
         proposed: 去重键 → 它成为候选的各轮时刻（升序）；去重、冷却、限量挡下的也在内。
         marks: 每一轮的概况。
     """
@@ -133,7 +133,9 @@ class Lane:
             self._memory = self._restarted(now_ms)
         memory = self._memory
         window = windows.at(now_ms, self._window_ms)
-        judged = self._judge.judge(item.inputs, window, memory, self.log, lambda _now: None)
+        judged = self._judge.judge(
+            item.inputs, window, memory, self.log, lambda _now: None, paused=item.is_break
+        )
         snapshot = judged.memory.prev
         self.marks.append(
             RoundMark(
@@ -149,7 +151,9 @@ class Lane:
             self.proposed[cand.dedup_key].append(now_ms)
         self.log.add(judged.events)
         self.events += judged.events
-        self.silent |= {e.id for e in judged.events if not self._judge.is_warm(e, judged.warm)}
+        self.silent |= {
+            e.id for e in judged.events if self._judge.silent_reason(e, judged.warm) is not None
+        }
         self._memory = judged.memory
 
     def _restarted(self, now_ms: int) -> RoundMemory:

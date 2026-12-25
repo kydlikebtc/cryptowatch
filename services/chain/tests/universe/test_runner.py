@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 from collections import Counter
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from typing import Any
 
 import pytest
@@ -249,6 +249,166 @@ async def test_leaderboard_failure_is_retried_sooner() -> None:
     await asyncio.gather(desk.run_for(310), script())
     assert len(desk.board.base.called("fetch")) == 2
     assert desk.runner.snapshot().universe_n == 1
+
+
+# ---------------------------------------------------------------- 排行榜按墙钟
+
+HOUR_S = 3600
+HOUR_MS = 3_600_000
+
+
+def _run_board(
+    caplog: pytest.LogCaptureFixture,
+    seconds: float,
+    *,
+    naps: Sequence[tuple[float, int]] = (),
+    down_s: tuple[float, float] = (0, 0),
+    took_s: float = 0,
+) -> tuple[list[float], list[dict[str, Any]]]:
+    """常驻运行 `seconds` 秒（循环时间），返回每次取排行榜的时刻与「到点了」的日志。
+
+    `naps` 每项是（循环走到第几秒, 墙钟这一刻多走多少毫秒）：正数是睡了一觉，负数是墙钟被拨回去。
+    `down_s` 是断网的区间：排行榜取不到，标的上下文也收不到。
+    """
+
+    async def main() -> list[float]:
+        desk = Desk(board=[make_leader_row(1)])
+        desk.board.down_s, desk.board.took_s = down_s, took_s
+
+        def hear() -> None:
+            desk.stream.ctx_queue.put_nowait(make_ctx(ts_ms=desk.clock.now_ms()))
+
+        async def nap(at_s: float, wall_ms: int) -> None:
+            await asyncio.sleep(at_s)
+            desk.clock.shift_ms += wall_ms
+            hear()  # 睡前就收进缓冲区的那条，醒来才处理：不说明网络通了
+
+        async def network() -> None:
+            for second in range(int(seconds)):
+                desk.info.down = down_s[0] <= second < down_s[1]
+                if not desk.info.down:
+                    hear()
+                await asyncio.sleep(1)
+
+        await asyncio.gather(desk.run_for(seconds), network(), *(nap(*item) for item in naps))
+        return desk.board.at_s
+
+    with caplog.at_level("INFO"):
+        at_s = run_virtual(main())
+    return at_s, [vars(r)["ctx"] for r in caplog.records if r.message == "hl_leaderboard_due"]
+
+
+def _why(logs: list[dict[str, Any]]) -> list[tuple[str, bool]]:
+    return [(due["why"], due["after_failure"]) for due in logs]
+
+
+def test_leaderboard_is_fetched_once_an_hour(caplog: pytest.LogCaptureFixture) -> None:
+    at_s, logs = _run_board(caplog, 4 * HOUR_S - 1)
+    assert at_s == [0, 3600, 7200, 10800]
+    assert _why(logs) == [("first", False), *[("on_time", False)] * 3]
+    assert [due["slept_ms"] for due in logs] == [0, 0, 0, 0]
+
+
+def test_leaderboard_is_fetched_right_after_a_long_sleep(caplog: pytest.LogCaptureFixture) -> None:
+    """2026-12-25 的真事：睡了两个多小时，醒来还要数完剩下的定时器，18 分钟后误报断源。"""
+    at_s, logs = _run_board(caplog, 1200 + 3000, naps=[(1200, 3 * HOUR_MS)])
+    # 醒来后的下一次检查就去取（先确认网络通了），取到以后不再打。
+    assert len(at_s) == 2
+    assert 1200 < at_s[1] <= 1200 + 60
+    assert _why(logs) == [("first", False), ("overslept", False)]
+    woke_ms = 3 * HOUR_MS + 1_200_000
+    assert woke_ms <= logs[1]["since_ok_ms"] <= woke_ms + 30_000
+    assert logs[1]["late_ms"] == logs[1]["since_ok_ms"] - HOUR_MS
+    assert logs[1]["slept_ms"] == 3 * HOUR_MS
+
+
+@pytest.mark.parametrize("online_s", [2, 8, 13, 19, 72])
+@pytest.mark.parametrize("woke_at_s", [1201, 1215, 1229, 1230])  # 每 30 秒检查一次，1230 是同一刻
+def test_leaderboard_waits_for_the_network_after_waking(
+    caplog: pytest.LogCaptureFixture, woke_at_s: int, online_s: int
+) -> None:
+    """网络要多久才通没有准数（这几个数是 2026-12-24、25 日真机醒来的实测）：通了再取，一次就成。"""
+    at_s, logs = _run_board(
+        caplog, 1600, naps=[(woke_at_s, 3 * HOUR_MS)], down_s=(woke_at_s, woke_at_s + online_s)
+    )
+    assert len(at_s) == 2
+    assert online_s <= at_s[1] - woke_at_s <= max(online_s, 30) + 3
+    assert _why(logs) == [("first", False), ("overslept", False)]
+    waited = [vars(r)["ctx"] for r in caplog.records if r.message == "hl_leaderboard_woke"]
+    assert [(item["online"], item["waited_s"] <= online_s + 2) for item in waited] == [(True, True)]
+
+
+def test_leaderboard_failing_after_a_sleep_is_not_hammered(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    at_s, logs = _run_board(caplog, 1200 + 3000, naps=[(1200, 3 * HOUR_MS)], down_s=(1200, 2100))
+    # 醒来后 15 分钟里网络都不通：等满 5 分钟还是照试一次（上下文收不到不等于排行榜取不到），
+    # 之后每 5 分钟试一次，不是每次检查都试；通了就停。
+    assert 300 <= at_s[1] - 1200 <= 335
+    waits = [later - earlier for earlier, later in itertools.pairwise(at_s[1:])]
+    assert len(waits) == 2
+    assert all(300 <= wait <= 330 for wait in waits)
+    assert _why(logs) == [
+        ("first", False), ("overslept", False), ("on_time", True), ("on_time", True),
+    ]  # fmt: skip
+    woke = [vars(r)["ctx"]["online"] for r in caplog.records if r.message == "hl_leaderboard_woke"]
+    assert woke == [False]
+
+
+@pytest.mark.parametrize("took_s", [50, 250, 290, 310, 400, 900])
+def test_slow_failures_still_rest_five_minutes(
+    caplog: pytest.LogCaptureFixture, took_s: float
+) -> None:
+    """网络很慢、拖了好几分钟才失败：从失败的时刻起歇满 5 分钟，不连着重下 40 MB。"""
+    at_s, logs = _run_board(caplog, 5 * HOUR_S, down_s=(0, 5 * HOUR_S), took_s=took_s)
+    rests = [later - earlier - took_s for earlier, later in itertools.pairwise(at_s)]
+    assert len(rests) >= 10
+    assert all(300 <= rest <= 330 for rest in rests)
+    # 机器一直醒着，就不能记成睡过头。
+    assert _why(logs) == [("first", False), *[("on_time", True)] * len(rests)]
+
+
+@pytest.mark.parametrize("nap_ms", [41_500, 60_000, HOUR_MS])
+@pytest.mark.parametrize("asleep_at_s", [1231, 1235, 1239.5, 1241, 1255, 1269])
+def test_leaderboard_is_retried_right_after_the_next_wake(
+    caplog: pytest.LogCaptureFixture, asleep_at_s: float, nap_ms: int
+) -> None:
+    """睡眠途中短暂醒来、网络没通；又睡一会儿才真正醒来，8 秒后网络接通。
+
+    中继从醒来起只宽限 180 秒，所以中间要是取失败过，不能把 5 分钟等完。不论第二次是什么时候睡过去
+    的，都要在一分钟内取到，而且至多白试一次。
+    """
+    at_s, logs = _run_board(
+        caplog, 3000, naps=[(1229, 3 * HOUR_MS), (asleep_at_s, nap_ms)],
+        down_s=(1229, asleep_at_s + 8),
+    )  # fmt: skip
+    assert 0 < at_s[-1] - asleep_at_s <= 60
+    assert len(at_s) <= 3
+    assert {why for why, _ in _why(logs[1:])} == {"overslept"}
+
+
+def test_leaderboard_request_that_spans_a_sleep_is_retried_at_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """请求发出去以后睡过去，醒来连接已断：下一次检查就重试。"""
+    at_s, logs = _run_board(caplog, 300, naps=[(10, HOUR_MS)], down_s=(0, 1), took_s=20)
+    assert len(at_s) == 2
+    assert 20 + 30 < at_s[1] <= 20 + 30 + 3
+    assert _why(logs) == [("first", False), ("overslept", True)]
+    assert logs[1]["since_ok_ms"] is None
+    assert logs[1]["slept_ms"] == HOUR_MS
+
+
+def test_leaderboard_survives_the_clock_going_back(caplog: pytest.LogCaptureFixture) -> None:
+    at_s, logs = _run_board(caplog, 600 + 3700, naps=[(600, -24 * HOUR_MS)])
+    # 往回拨了一天：马上取一次、从新的时刻重新数；不等墙钟自己走回来，也不连着打。
+    assert len(at_s) == 3
+    assert at_s[1] <= 600 + 30
+    assert at_s[2] - at_s[1] == HOUR_S
+    assert _why(logs) == [("first", False), ("clock_back", False), ("on_time", False)]
+
+
+# ---------------------------------------------------------------- 落库与回调
 
 
 class _FlakyStore(MemoryChainStore):

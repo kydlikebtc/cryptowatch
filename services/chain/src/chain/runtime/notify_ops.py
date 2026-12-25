@@ -12,6 +12,7 @@ from typing import Protocol
 from chain.domain import SourceHealth
 from chain.ports import OpsStore
 from chain.runtime.scheduler import Sleep, keep_running
+from chain.sentinel import is_late
 from common.logging import get_logger
 from contract import SentinelEvent
 
@@ -39,6 +40,8 @@ def undelivered_events(
 
     事件先落库、后入推送队列；停机落在两步之间，库里就只有事件、没有投递记录。冷启动时只落库不外推
     的那些，落库时已经给每个渠道记了 `skipped`，不会在这里被找回来。
+
+    迟到的事件本来就不外推：停机恰好落在它落库之后、记 `skipped` 之前的，靠去重键上的标记认出来。
     """
     events = store.sentinel_events(now_ms - window_ms, now_ms + 1) if channels else ()
     if not events:
@@ -47,7 +50,11 @@ def undelivered_events(
     for delivery in store.deliveries_for([event.id for event in events]):
         handled.setdefault(delivery.event_id, set()).add(delivery.channel)
     wanted = set(channels)
-    return tuple(event for event in events if not wanted <= handled.get(event.id, set()))
+    left = [event for event in events if not wanted <= handled.get(event.id, set())]
+    late = [event.id for event in left if is_late(event.dedup_key)]
+    if late:
+        _log.info("notify_recover_late_skipped", now_ms=now_ms, window_ms=window_ms, event_ids=late)
+    return tuple(event for event in left if event.id not in late)
 
 
 class NotifyRunner:

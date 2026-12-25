@@ -94,6 +94,15 @@ class GroupTracker:
                   spans=len(ledger.spans), unclear=len(ledger.gaps))  # fmt: skip
         return GroupFlows(h1=h1, h24=h24)
 
+    @staticmethod
+    def watched_since(ledger: GroupLedger, now_ms: int, *, flushed: bool) -> int | None:
+        """从哪一刻起一直看着，给现价带的加减仓用；与 `flows` 同一份登记、同一个落库条件。
+
+        Args:
+            flushed: 见 `flows`：没落库的变化表里查不到，照加会少算，这一轮当作不知道。
+        """
+        return hl_calc.watched_since(ledger, now_ms) if flushed else None
+
     def _window(
         self, ledger: GroupLedger, snapshot: UniverseSnapshot, since_ms: int, now_ms: int
     ) -> Mapping[HlGroup, GroupFlow] | None:

@@ -22,7 +22,7 @@ from chain.rules import HlCalcRules
 from common.logging import get_logger
 from contract import HlLiqEvent, addr_id, addr_short, hl_event_id
 
-__all__ = ["confirm_liquidation", "detect_suspect", "to_liq_event"]
+__all__ = ["confirm_liquidation", "detect_suspect", "liquidation_fills", "to_liq_event"]
 
 _log = get_logger(__name__)
 
@@ -86,24 +86,30 @@ def detect_suspect(
     return LiqSuspect(row=row, from_ms=prev.ts_ms, to_ms=cur.ts_ms)
 
 
+def liquidation_fills(suspect: LiqSuspect, fills: Sequence[HlFill]) -> tuple[HlFill, ...]:
+    """`fills` 里算这次强平的那些，按时刻升序。
+
+    只有 `liq_user` 等于该地址、标的相同、时刻在 `[from_ms, to_ms]` 内的成交才算；方向字段只是普通的
+    平仓，**不能**据此判断。
+    """
+    row = suspect.row
+    hits = (
+        f
+        for f in fills
+        if f.liq_user == row.address
+        and f.symbol == row.symbol
+        and suspect.from_ms <= f.ts_ms <= suspect.to_ms
+    )
+    return tuple(sorted(hits, key=lambda f: (f.ts_ms, f.tid)))
+
+
 def confirm_liquidation(suspect: LiqSuspect, fills: Sequence[HlFill]) -> HlLiqEventRow:
     """第二步：用成交明细确认；返回 `confirmed` 或 `rejected` 的记录（主键不变，直接覆盖原行）。
 
-    只有 `liq_user` 等于该地址、标的相同、时刻在 `[from_ms, to_ms]` 内的成交才算强平；方向字段只是
-    普通的平仓，**不能**据此判断。确认后数量为这些成交之和、价格按数量加权、`closed_pnl_usd` 为
-    各笔之和、`method` 取第一笔的方式。没有这样的成交即为主动平仓，记 `rejected`、保留估计值。
+    哪些成交算强平见 `liquidation_fills`。确认后数量为这些成交之和、价格按数量加权、`closed_pnl_usd`
+    为各笔之和、`method` 取第一笔的方式。没有这样的成交即为主动平仓，记 `rejected`、保留估计值。
     """
-    row = suspect.row
-    hits = sorted(
-        (
-            f
-            for f in fills
-            if f.liq_user == row.address
-            and f.symbol == row.symbol
-            and suspect.from_ms <= f.ts_ms <= suspect.to_ms
-        ),
-        key=lambda f: (f.ts_ms, f.tid),
-    )
+    row, hits = suspect.row, liquidation_fills(suspect, fills)
     size = math.fsum(f.size_base for f in hits)
     if size <= SIZE_EPS:
         _log.info("hl_liq_rejected", address=row.address, ts_ms=row.ts_ms, fills_n=len(fills),

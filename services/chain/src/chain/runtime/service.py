@@ -189,7 +189,7 @@ class Service:
     # ------------------------------------------------------------ 慢车道
     async def slow_round(self) -> bool:
         """推进批次状态机与清算模型，各自算完就发布；返回两块是否都发布成功。"""
-        now_ms = self.clock.now_ms()
+        began_s, now_ms = self.monotonic(), self.clock.now_ms()
         hl = fresh(self.board.hl, now_ms, self._max_age_ms(self.cadence.fast_s))
         bands = None if hl is None else hl.cost_bands
         cex = await self._stage(
@@ -198,28 +198,49 @@ class Service:
         if cex is not None:
             self.board.cex = Stamped(cex, now_ms)
             self.board.cex_cursors = self.parts.cex.cursors
-        cex_sent = await self._send_one("cex_positions", cex, self.cadence.slow_s)
-        now_ms = self.clock.now_ms()  # 首次重建历史要一会儿
+        cex_sent = await self._send_one("cex_positions", cex, self.cadence.slow_s, now_ms, began_s)
+        began_s, now_ms = self.monotonic(), self.clock.now_ms()  # 首次重建历史要一会儿
         liq_est = await self._stage("liq_est", asyncio.to_thread(self.parts.liq_est.build, now_ms))
         if liq_est is not None:
             self.board.liq_est = Stamped(liq_est, now_ms)
-        return await self._send_one("liq_est", liq_est, self.cadence.slow_s) and cex_sent
+        sent = await self._send_one("liq_est", liq_est, self.cadence.slow_s, now_ms, began_s)
+        return sent and cex_sent
 
     # ------------------------------------------------------------ 事后表现
     async def stats_round(self) -> bool:
         """登记哨兵事件、到期回填、出成绩单；返回是否发布成功。不碰公告板。"""
-        now_ms = self.clock.now_ms()
+        began_s, now_ms = self.monotonic(), self.clock.now_ms()
         block = await self._stage(_STATS, asyncio.to_thread(self.parts.outcomes.build, now_ms))
-        return await self._send_one(_STATS, block, self.cadence.stats_s)
+        return await self._send_one(_STATS, block, self.cadence.stats_s, now_ms, began_s)
 
-    async def _send_one(self, name: str, block: FrozenModel | None, cadence_s: int) -> bool:
-        """单独发一块；没算出来就不发，算作失败。"""
+    async def _send_one(
+        self, name: str, block: FrozenModel | None, cadence_s: int, started_ms: int, began_s: float
+    ) -> bool:
+        """单独发一块；没算出来就不发，算作失败。`started_ms`、`began_s` 是这一块开始算的时刻。"""
         if block is None:
             return False
         return await self.outbox.send(
-            {name: block}, generated_ms=self.clock.now_ms(), cadence_s=cadence_s,
-            timeout_s=self.cadence.fast_s * self.tuning.publish_budget_ratio,
+            {name: block}, generated_ms=self._generated_ms(name, started_ms, began_s),
+            cadence_s=cadence_s, timeout_s=self.cadence.fast_s * self.tuning.publish_budget_ratio,
         )  # fmt: skip
+
+    def _generated_ms(self, name: str, started_ms: int, began_s: float) -> int:
+        """信封上的时刻：平时是发布这一刻；算到一半被冻住过就填开始算的时刻。
+
+        主机休眠会把一轮冻在半路，醒来接着算、接着发：内容是按开始那一刻取的，标成现在就等于把
+        一小时前的数说成刚算的。同一条车道各轮前后相接，上一轮标的时刻不会晚于这一轮的开始，所以
+        不会倒退（倒退了中继也照收，只记一条警告）。快车道的块本来就标开始的时刻，用不着这一步。
+        """
+        now_ms, limit_s = self.clock.now_ms(), self.tuning.publish_late_s
+        if now_ms - started_ms <= limit_s * S_MS:
+            return now_ms
+        _log.warning(
+            "block_published_late", block=name, started_ms=started_ms, now_ms=now_ms,
+            gap_s=round((now_ms - started_ms) / S_MS, 1),
+            awake_s=round(self.monotonic() - began_s, 1),  # 远小于 gap_s 是睡着了，接近则是真的慢
+            limit_s=limit_s,
+        )  # fmt: skip
+        return started_ms
 
     # ------------------------------------------------------------ 内部
     async def _stage[T](self, name: str, job: Awaitable[T]) -> T | None:

@@ -169,6 +169,7 @@ def news(
 
     上一轮没有、而成交时刻又早于「上一轮再往前一轮」的不报：鲸标记在门槛附近抖动、或地址刚完成画像时，
     几小时前的旧动作会突然出现在块里，那不是新消息。没有上一轮、或上一轮没有 HL 数据时不出。
+    上一轮就有、隔了很久才确认的照样出，由 `chain.sentinel.late` 标成迟到。
     """
     if snapshot.hl is None or prev_snapshot is None or prev_snapshot.hl is None:
         return []

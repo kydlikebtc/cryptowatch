@@ -322,9 +322,15 @@ def cell(
     return BigTradeCell(venue, "BTC", open_ms, price_bin, tier, buy, sell, n)
 
 
+def small_trades(start_ms: int, end_ms: int) -> tuple[BigTradeCell, ...]:
+    """每分钟一笔最低档的小单：成交流一直连着的样子。"""
+    return tuple(cell(buy=1.1, tier=1, open_ms=ms) for ms in range(start_ms, end_ms, MIN))
+
+
 def taker_window(*cells: BigTradeCell, end_ms: int = HOUR_CLOSE) -> BigTradeWindow:
-    """刚收完的 15 分钟窗口；默认是 07:45–08:00 UTC。"""
-    return BigTradeWindow(end_ms - 15 * MIN, end_ms, tuple(cells))
+    """刚收完的 15 分钟窗口，每分钟都有成交；默认是 07:45–08:00 UTC。"""
+    start_ms = end_ms - 15 * MIN
+    return BigTradeWindow(start_ms, end_ms, (*small_trades(start_ms, end_ms), *cells))
 
 
 def snap(now_ms: int = NOW, **overrides: Any) -> ChainSnapshot:

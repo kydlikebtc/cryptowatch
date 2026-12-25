@@ -9,17 +9,21 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
+from itertools import islice
 from typing import Final
 
 from chain.calc import hl as hl_calc
 from chain.calc.hl import LiqSuspect
-from chain.domain import HlLiqEventRow, HlPositionChange
+from chain.calc.hl.liquidation import liquidation_fills
+from chain.domain import HlFill, HlLiqEventRow, HlPositionChange
 from chain.ports import HlInfoSource
 from chain.runtime.tuning import S_MS
+from chain.sentinel import FillSpan
 from common.logging import get_logger
+from contract import hl_event_id
 
 __all__ = ["LiqWatcher"]
 
@@ -27,6 +31,8 @@ _log = get_logger(__name__)
 _CATEGORY: Final = "event"
 _GATE_RETRY_S: Final = 5.0
 """额度不让放行时隔多久再问一次。"""
+_MAX_SPANS: Final = 200
+"""最多记多少条强平的成交时刻。哨兵只看块里新出现的，块里至多 20 条，留十倍的余量。"""
 
 _Key = tuple[int, str]
 
@@ -76,11 +82,21 @@ class LiqWatcher:
         self._closing = False
         self._cases: dict[_Key, _Case] = {}
         self._tasks: dict[_Key, asyncio.Task[None]] = {}
+        self._spans: Mapping[str, FillSpan] = {}
 
     @property
     def open_cases(self) -> int:
         """还没有结论的条数。"""
         return len(self._cases)
+
+    @property
+    def fill_spans(self) -> Mapping[str, FillSpan]:
+        """本进程确认过的强平：对外的事件 id → 用来确认它的那些成交的首末时刻，只留最近的一批。
+
+        库里和契约里只有发现时刻；隔了很久才查到的，靠它认出来。每次确认都换一个新对象，可以直接
+        交给别的线程。
+        """
+        return self._spans
 
     def open(self, suspect: LiqSuspect, change: HlPositionChange | None) -> None:
         """登记一条疑似，排队去查。"""
@@ -172,10 +188,23 @@ class LiqWatcher:
                 self._cases.pop(key, None)
             return
         self._cases.pop(key, None)
+        span = self._remember_fills(suspect, fills)
         self._save(row)
         if row.status == "confirmed" and case.change is not None:
             self._save_change(replace(case.change, cause="liq"))
         _log.info(
             "hl_liq_concluded", address=key[1], ts_ms=key[0], status=row.status, method=row.method,
             size_base=row.size_base, price=row.price, ntl_usd=row.ntl_usd, fills=len(fills),
+            first_fill_ms=None if span is None else span.first_ms,
+            last_fill_ms=None if span is None else span.last_ms,
         )  # fmt: skip
+
+    def _remember_fills(self, suspect: LiqSuspect, fills: Sequence[HlFill]) -> FillSpan | None:
+        """记下强平成交的首末时刻；不是强平的没有这样的成交，返回 None。"""
+        hits = liquidation_fills(suspect, fills)
+        if not hits:
+            return None
+        span = FillSpan(hits[0].ts_ms, hits[-1].ts_ms)
+        spans = {**self._spans, hl_event_id(suspect.row.address, suspect.row.ts_ms): span}
+        self._spans = dict(islice(spans.items(), max(0, len(spans) - _MAX_SPANS), None))
+        return span

@@ -9,6 +9,7 @@ import math
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Final
 
 from chain.domain import BigTradeCell, TakerSide
@@ -17,12 +18,15 @@ from chain.sentinel.texts import VENUE_LABELS, fmt_m, fmt_price, fmt_share, fmt_
 from contract import CEX_VENUES
 from sentinelkit import Candidate, RuleCfg
 
-__all__ = ["TakerTotal", "big_taker_trade", "taker_total"]
+__all__ = ["TakerTotal", "big_taker_trade", "received_minutes", "taker_total"]
 
 RULE_ID = "big_taker_trade"
 _TOP_TIER: Final = 3
 _USD_PER_M: Final = 1_000_000.0
 _MINUTE_MS: Final = 60_000
+_OUTAGE_MIN: Final = 3
+"""连续多少分钟三所都没有任何一档的成交才算断流。BTC 上实测约 30 小时：连着时三所合计几乎每分钟
+都有，只见过孤立的一分钟空档；再长的都对应断线或重启。"""
 _WORDS: Final[dict[TakerSide, str]] = {"buy": "买入", "sell": "卖出"}
 
 
@@ -62,6 +66,18 @@ def taker_total(cells: Sequence[BigTradeCell], side: TakerSide) -> TakerTotal:
         n_min=sum(1 if _is_mixed(item) else item.n for item in own),
         n_max=sum(item.n - 1 if _is_mixed(item) else item.n for item in own),
     )
+
+
+def received_minutes(window: BigTradeWindow) -> int:
+    """窗口里约有几分钟收到了成交：扣掉连续 `_OUTAGE_MIN` 分钟以上三所都没有记录的空档。
+
+    `window.cells` 含全部档位才看得出来。只断了一两所时看不出，那一段仍算收到。
+    """
+    seen = {(item.open_ms - window.start_ms) // _MINUTE_MS for item in window.cells}
+    total = (window.end_ms - window.start_ms) // _MINUTE_MS
+    edges = sorted({-1, total} | {minute for minute in seen if 0 <= minute < total})
+    gaps = (after - before - 1 for before, after in pairwise(edges))
+    return total - sum(gap for gap in gaps if gap >= _OUTAGE_MIN)
 
 
 def _count_text(total: TakerTotal) -> str:
@@ -111,7 +127,8 @@ def _candidate(
     min_tier = int(rule_cfg.param("min_tier"))
     tier = "最高档" if min_tier >= _TOP_TIER else f"第 {min_tier} 档及以上"
     size, usd = fmt_size(total.base, symbol), fmt_m(total.usd / _USD_PER_M)
-    minutes = (window.end_ms - window.start_ms) // _MINUTE_MS
+    minutes, received = (window.end_ms - window.start_ms) // _MINUTE_MS, received_minutes(window)
+    partial = f"这 {minutes} 分钟里只收到约 {received} 分钟的成交，合计只会偏小"
     return Candidate(
         rule_id=RULE_ID,
         dir=1 if side == "buy" else -1,
@@ -121,6 +138,7 @@ def _candidate(
             f"{tier}母单主动{word}合计 {size}（约 {usd}），共 {_count_text(total)}，来自{venues}",
             f"最集中的价位：{fmt_price(price)} 一带，{fmt_size(at_price, symbol)}",
             _opposite_line(other, side, symbol),
+            *(() if received == minutes else (partial,)),
             "拆单与冰山单识别不出来，做市对冲单会被计入",
         ),
         kv=(

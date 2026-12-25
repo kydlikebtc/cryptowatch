@@ -15,6 +15,7 @@ from chain.domain import (
     HlFill,
     HlLeaderRow,
     HlTrade,
+    LeaderboardResult,
     SourceHealth,
     StreamGap,
 )
@@ -34,7 +35,31 @@ from netkit import CollectorError, RateLimitedError
 
 from .virtual import LoopClock
 
-__all__ = ["Desk", "Info", "Sink", "Stream"]
+__all__ = ["Board", "Desk", "Info", "Sink", "Stream"]
+
+
+@dataclass(slots=True)
+class Board(FakeLeaderboard):
+    """`HlLeaderboardSource`：另外记下每次取的时候循环走到第几秒。
+
+    Attributes:
+        down_s: 循环时间在这个区间（含头不含尾）里开始取的一律取不到。
+        took_s: 取一次要多久，成败都一样。
+    """
+
+    at_s: list[float] = field(default_factory=list)
+    down_s: tuple[float, float] = (0, 0)
+    took_s: float = 0
+
+    async def fetch(self, validator: str | None) -> LeaderboardResult:
+        now_s = asyncio.get_running_loop().time()
+        self.at_s.append(now_s)
+        if self.took_s:
+            await asyncio.sleep(self.took_s)
+        if self.down_s[0] <= now_s < self.down_s[1]:
+            raise CollectorError("网络不通")
+        # 不用无参 super()：带 slots 的 dataclass 会重新生成类，那种写法找不到父类。
+        return await FakeLeaderboard.fetch(self, validator)
 
 
 @dataclass(slots=True)
@@ -185,7 +210,7 @@ class Desk:
         by_address = {synthetic_address(i): size for i, size in (sizes or {}).items()}
         self.info = Info(self.budget, self.clock, by_address)
         self.stream = Stream()
-        self.board = FakeLeaderboard(ManualClock(self.clock.now_ms()), tuple(board))
+        self.board = Board(ManualClock(self.clock.now_ms()), tuple(board))
         self.sink = Sink()
         self.runner = UniverseRunner(
             symbol="BTC", info=self.info, stream=self.stream, leaderboard=self.board,

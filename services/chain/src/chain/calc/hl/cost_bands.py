@@ -21,7 +21,13 @@ from chain.rules import HlCalcRules
 from chain.rules.hl_calc import CostBandRules
 from contract import CostBand, CostBandState
 
-__all__ = ["build_cost_bands", "cost_bands_with_history", "update_cohorts"]
+__all__ = [
+    "build_cost_bands",
+    "cost_bands_with_history",
+    "flow_window_watched",
+    "hide_unwatched_flows",
+    "update_cohorts",
+]
 
 _PCT: Final = 100.0
 
@@ -85,6 +91,24 @@ def _flows_usd_m(
         usd_m(math.fsum(add * mark for (add, _), mark in parts)),
         usd_m(math.fsum(sub * mark for (_, sub), mark in parts)),
     )
+
+
+def flow_window_watched(watched_since_ms: int | None, now_ms: int, cfg: CostBandRules) -> bool:
+    """加减仓的回看窗口（两端都含）里是不是一直有人看着；`watched_since_ms` 见 `watched_since`。"""
+    return watched_since_ms is not None and watched_since_ms <= now_ms - cfg.flow_window_h * HOUR_MS
+
+
+def hide_unwatched_flows(
+    bands: Sequence[CostBand], watched_since_ms: int | None, *, now_ms: int, rules: HlCalcRules
+) -> tuple[CostBand, ...]:
+    """回看窗口里有一段没人看着（停机、休眠、没落库）时，加仓、减仓都给 null，其余字段不动。
+
+    不是只剔掉跨断档的那几笔：剔掉之后剩下的不是「近 1 小时」的全部，看着像真的小了。
+    """
+    if flow_window_watched(watched_since_ms, now_ms, rules.cost_band):
+        return tuple(bands)
+    unknown = {"add_1h_usd_m": None, "sub_1h_usd_m": None}
+    return tuple(band.model_copy(update=unknown) for band in bands)
 
 
 def _group(

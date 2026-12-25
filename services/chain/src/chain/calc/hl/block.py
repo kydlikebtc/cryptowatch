@@ -6,7 +6,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from chain.calc.hl._units import HOUR_MS
-from chain.calc.hl.cost_bands import cost_bands_with_history
+from chain.calc.hl.cost_bands import (
+    cost_bands_with_history,
+    flow_window_watched,
+    hide_unwatched_flows,
+)
 from chain.calc.hl.coverage import build_coverage, split_fresh
 from chain.calc.hl.group_flow import with_flows
 from chain.calc.hl.liq_map import build_liq_map
@@ -61,23 +65,24 @@ def _maps(
         return _Maps()
     mark = inputs.ctx.mark_price
     seen_since_ms = inputs.now_ms - inputs.cohort_max_age_h * HOUR_MS
+    bands = cost_bands_with_history(
+        fresh,
+        mark,
+        inputs.cohorts,
+        inputs.changes,
+        last_known={
+            cur.address: cur.position for cur in inputs.cohort_last if cur.ts_ms >= seen_since_ms
+        },
+        max_unknown_pct=inputs.cohort_max_unknown_pct,
+        now_ms=inputs.now_ms,
+        rules=rules,
+    )
     return _Maps(
         liq_map=build_liq_map(fresh, mark, coverage.pct, rules),
         quadrants=build_quadrants(fresh, mark, rules.cost_band.width_usd),
         net_upnl_pct=net_upnl_pct(fresh, mark),
-        cost_bands=cost_bands_with_history(
-            fresh,
-            mark,
-            inputs.cohorts,
-            inputs.changes,
-            last_known={
-                cur.address: cur.position
-                for cur in inputs.cohort_last
-                if cur.ts_ms >= seen_since_ms
-            },
-            max_unknown_pct=inputs.cohort_max_unknown_pct,
-            now_ms=inputs.now_ms,
-            rules=rules,
+        cost_bands=hide_unwatched_flows(
+            bands, inputs.watched_since_ms, now_ms=inputs.now_ms, rules=rules
         ),
     )
 
@@ -101,7 +106,7 @@ def build_hl_block(
     """组装整个块（纯函数）。
 
     `coverage.state` 为 census 时四项地图类字段全部为 null；warming 时只有磁力为 null；
-    `tags` 与两个事件列表照常给，`tags` 里的净变化只在窗口算得出时有值。`price` 取
+    `tags` 与两个事件列表照常给，`tags` 里的净变化与现价带的加减仓只在窗口算得出时有值。`price` 取
     `ctx.mark_price`。`liq_events` 只含 confirmed，至多 `events.max_liq` 条、早于
     `events.window_h` 小时的不要；`profile_rule_version` 取 `profile_rules.rule_version`。
     """
@@ -115,7 +120,9 @@ def build_hl_block(
     maps = _maps(inputs, fresh, coverage, rules)
     _log.info("hl_block_built", state=coverage.state, coverage_pct=coverage.pct, price=price,
               fresh_n=len(fresh), stale_n=len(stale), smart_n=len(inputs.smart_events),
-              liq_px_missing_pct=coverage.liq_px_missing_pct)  # fmt: skip
+              liq_px_missing_pct=coverage.liq_px_missing_pct,
+              band_flow_known=flow_window_watched(inputs.watched_since_ms, now_ms, rules.cost_band),
+              watched_since_ms=inputs.watched_since_ms)  # fmt: skip
     return HlPositionsBlock(
         symbol=inputs.symbol,
         price=price,

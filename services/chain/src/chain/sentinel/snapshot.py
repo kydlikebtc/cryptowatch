@@ -50,8 +50,8 @@ class ChainSnapshot:
         health: 全部数据源的健康状况。
         magnet_label_rounds: 当前磁力标签已经连续成立了几轮（含本轮）；磁力为 null 时为 0。
         coverage_low_since_ms: 覆盖率从何时起低于哨兵规则的 `coverage_min_pct`；不低为 None。
-        leaderboard_last_ok_ms: 排行榜最近一次成功的时刻；从未成功时是运行时开始等它的时刻，
-            HL 停用为 None。
+        leaderboard_last_ok_ms: 排行榜最近一次成功的时刻；从未成功时是运行时开始等它的时刻，运行时
+            自己中断过（睡眠、停机）的是恢复的时刻，HL 停用为 None。
         marketdb_bad_since_ms: 只读市场库从何时起异常；正常或没有配置为 None。
         hl_429_10m: 近 10 分钟收到的 HL 429 次数。
     """

@@ -28,6 +28,7 @@ from chain.runtime.sentinel_feed import TIERS, Feed, FeedCfg, TradeWindows
 from chain.runtime.sentinel_replay import Lane, ReplayLog, replay_rounds, seed_events
 from chain.runtime.tools import Report, ToolError
 from chain.runtime.tuning import S_MS, Tuning
+from chain.sentinel import LATE_SUFFIX
 from chain.sentinel.texts import fmt_utc
 from chain.storage import open_store_for_reading
 from common.logging import get_logger
@@ -44,6 +45,11 @@ NOTE_CONTEXT: Final = "上下文句不回放：行情侧只留最近一轮的，
 NOTE_TRADES: Final = (
     "大额成交用的是库里最终的单元，含当时晚到的："
     "线上第一次求值时合计可能还不够门槛，回放会早报几分钟。"
+)
+NOTE_LATE: Final = (
+    "强平的实际成交时刻只在当时的进程内存里，回放拿不到：隔了很久才确认的强平，回放里没有写明"
+    f"实际时段的那一行；其中线上标成迟到的（去重键以 {LATE_SUFFIX} 结尾）在回放里不带标记。"
+    "同一件事仍配成一条差异，原因写 fill_time。回放把它们当按时的判，会占按时事件的名额。"
 )
 NOTE_THINNED: Final = (
     "归档按中继的默认设置抽稀：7 天内每轮都在，7–30 天每 5 分钟一份，30 天以上每小时一份。"
@@ -214,7 +220,7 @@ def _online_versions(
 
 # ---------------------------------------------------------------- 报告各段
 def _notes(feed: Feed, covered_ms: int | None, asked_ms: int | None) -> list[str]:
-    notes = [NOTE_THINNED, NOTE_FIRST, NOTE_CONTEXT, NOTE_TRADES]
+    notes = [NOTE_THINNED, NOTE_FIRST, NOTE_LATE, NOTE_CONTEXT, NOTE_TRADES]
     if covered_ms is not None and covered_ms < _earlier_or(asked_ms, feed.newest_ms):
         notes.append(NOTE_CHAIN_END.format(at=fmt_utc(covered_ms)))
     return notes

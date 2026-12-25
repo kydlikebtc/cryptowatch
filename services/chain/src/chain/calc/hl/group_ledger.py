@@ -26,6 +26,7 @@ __all__ = [
     "MemberSpan",
     "segment_at",
     "step_ledger",
+    "watched_since",
     "window_known",
 ]
 
@@ -105,6 +106,17 @@ def window_known(ledger: GroupLedger, since_ms: int, now_ms: int) -> bool:
     中间停过机没有关系：两头的成员与仓位都看得见，变化是净额，不需要知道中间每一步。
     """
     return ledger.cursor_ms == now_ms and segment_at(ledger, since_ms) is not None
+
+
+def watched_since(ledger: GroupLedger, now_ms: int) -> int | None:
+    """从哪一刻起一直看着、中间没断过；本轮没有登记成功为 None。
+
+    给逐笔累加的量（近 1 小时的加仓、减仓）用。它们比 `window_known` 要求更高：断档期间的变化都是
+    恢复后第一次查询才发现的，发生时刻记成了那时，会把停机或休眠几个小时里的量全算进窗口。
+    """
+    if ledger.cursor_ms != now_ms or not ledger.observed:
+        return None
+    return ledger.observed[-1][0]
 
 
 def _extended(

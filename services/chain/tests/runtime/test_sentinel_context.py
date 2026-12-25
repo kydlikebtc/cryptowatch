@@ -18,7 +18,7 @@ from chain.testing import NOW_MS, FakeMarketReader, ManualClock, MemoryChainStor
 
 from ..marketdb.market_files import KV_DDL, bar, make_market_db, url_of
 from .harness import FakePublisher, make_app, make_sources
-from .test_sentinel_part import CFG, SETTLE_MS, big_events, inputs, trade_before
+from .test_sentinel_part import CFG, ROUND_GAP_MS, SETTLE_MS, big_events, inputs, trade_before
 
 LINE = "4H 箱体内，位于价值区上沿附近"
 MAX_AGE_MS = 600_000
@@ -76,6 +76,7 @@ async def fired_context(url: str | None) -> list[str | None]:
     context = MarketContext(open_market_reader(url, ManualClock(NOW_MS)), MAX_AGE_MS)
     part = SentinelPart(
         store, CFG, default_registry(), symbol="BTC", big_settle_ms=SETTLE_MS,
+        round_gap_ms=ROUND_GAP_MS,
         context=context.line,
     )  # fmt: skip
     trade_before(store, NOW_MS)
@@ -109,6 +110,7 @@ async def test_a_stored_event_is_never_rewritten() -> None:
     store, reader = MemoryChainStore(), fake(ContextNote(NOW_MS, LINE))
     part = SentinelPart(
         store, CFG, default_registry(), symbol="BTC", big_settle_ms=SETTLE_MS,
+        round_gap_ms=ROUND_GAP_MS,
         context=MarketContext(reader, MAX_AGE_MS).line,
     )  # fmt: skip
     trade_before(store, NOW_MS)

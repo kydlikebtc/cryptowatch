@@ -26,6 +26,10 @@ class Tuning:
     Attributes:
         publish_budget_ratio, publish_min_budget_s: 发布的截止时刻 = 本轮开始 + 周期 × 比例；
             计算已经超时也至少留这么多秒。到点没发出去的块留给下一轮补发，有更新的就换成更新的。
+        publish_late_s: 单独发布的块（批次、清算估算、事后表现）发布时墙钟比它开始算晚了超过这么多
+            秒，就当中途被冻住过（多半是主机休眠）：内容照发，`generated_ms` 改填开始算的时刻。
+            算这几块要多久与周期无关，所以按秒给：平时零点几秒，实测最慢的一次从零重建（90 天
+            历史）19 秒，留六倍余量。再放宽就会漏掉合盖时的短睡：两次短暂唤醒之间多为 4 到 17 分钟。
         block_stale_cycles: 慢车道的块超过多少个周期没更新就不再给梯度与哨兵用。
         batch_max_lag_h: 某所的批次停在当前整点多少小时之前算断更（在场 lot 汇总与小时读数给
             null）。
@@ -74,6 +78,7 @@ class Tuning:
 
     publish_budget_ratio: float = 0.9
     publish_min_budget_s: float = 10.0
+    publish_late_s: float = 120.0
     block_stale_cycles: float = 3.0
     batch_max_lag_h: int = 1
     tilt_max_periods: int = 3

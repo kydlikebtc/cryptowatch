@@ -303,6 +303,25 @@ def test_undelivered_scan_finds_events_without_records() -> None:
     assert len(both) == 2
 
 
+def test_undelivered_scan_leaves_out_late_events(caplog: pytest.LogCaptureFixture) -> None:
+    """落了库、还没来得及记「不推」就崩了：重启后的补发扫描也不能把几小时前的成交推出去。"""
+    from chain.domain import Delivery
+
+    store = MemoryChainStore()
+    fresh, old, known = build_chain_sentinels_block().events[:3]
+    old = old.model_copy(update={"dedup_key": f"{old.dedup_key}:late"})
+    known = known.model_copy(update={"dedup_key": f"{known.dedup_key}:late"})
+    store.insert_sentinel_events([fresh, old, known])
+    now_ms = max(e.ts_ms for e in (fresh, old, known)) + 1
+    store.record_delivery(Delivery(known.id, "telegram", "skipped", 0, now_ms, "迟到"))
+    caplog.set_level("INFO")
+    left = undelivered_events(store, ("telegram",), now_ms=now_ms, window_ms=now_ms)
+    assert [e.id for e in left] == [fresh.id]
+    (skipped,) = [r.ctx for r in caplog.records  # type: ignore[attr-defined]
+                  if r.getMessage() == "notify_recover_late_skipped"]  # fmt: skip
+    assert skipped == {"now_ms": now_ms, "window_ms": now_ms, "event_ids": [old.id]}
+
+
 # ---------------------------------------------------------------- 装配
 async def test_real_sources_build_without_network_and_isolate_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

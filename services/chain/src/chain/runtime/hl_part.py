@@ -181,6 +181,9 @@ class HlPart:
                 group_flows=self.groups.flows(
                     inputs.ledger, snapshot, now_ms, flushed=inputs.flushed
                 ),
+                watched_since_ms=self.groups.watched_since(
+                    inputs.ledger, now_ms, flushed=inputs.flushed
+                ),
             ),
             calc,
             self.rules.profiles,

@@ -12,6 +12,7 @@ from chain.calc.hl.group_ledger import (
     GroupLedger,
     LedgerLimits,
     step_ledger,
+    watched_since,
     window_known,
 )
 from chain.calc.hl.liq_map import build_liq_map, build_magnet
@@ -64,5 +65,6 @@ __all__ = [
     "to_smart_events",
     "tracked_trades",
     "update_cohorts",
+    "watched_since",
     "window_known",
 ]

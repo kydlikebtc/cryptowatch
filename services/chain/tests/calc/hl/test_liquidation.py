@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from chain.calc.hl import confirm_liquidation, detect_suspect, to_liq_event
+from chain.calc.hl.liquidation import liquidation_fills
 from chain.calc.hl.types import LiqSuspect
 from chain.domain import HlFill, HlLiqEventRow, HlPositionCur
 from chain.testing import (
@@ -202,6 +203,19 @@ def _confirm(*fills: HlFill) -> HlLiqEventRow:
     suspect = _detect()
     assert suspect is not None
     return confirm_liquidation(suspect, fills)
+
+
+def test_only_marked_fills_inside_the_window_are_liquidation_fills() -> None:
+    suspect = _detect()
+    assert suspect is not None
+    late = _fill(2, 10.0, 93_600.0, -1.0, ts_ms=suspect.to_ms)
+    early = _fill(1, 10.0, 94_000.0, -1.0, ts_ms=suspect.from_ms)
+    others = (
+        _fill(3, 1.0, 94_000.0, -1.0, liq_user=None),
+        _fill(4, 1.0, 94_000.0, -1.0, ts_ms=suspect.from_ms - 1),
+        _fill(5, 1.0, 94_000.0, -1.0, ts_ms=suspect.to_ms + 1),
+    )
+    assert liquidation_fills(suspect, (late, *others, early)) == (early, late)
 
 
 def test_confirmed_totals_come_from_the_liquidation_fills(

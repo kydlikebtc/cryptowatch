@@ -7,6 +7,7 @@ import pytest
 from chain.domain import MktBar1m
 from chain.errors import MarketDbError
 from chain.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS
+from chain.sentinel import LATE_SUFFIX
 from contract import StatsRow
 from quant.outcomes import OutcomeEvent
 
@@ -48,6 +49,17 @@ def test_first_round_registers_everything_already_stored(rig: Rig) -> None:
         OutcomeEvent(recent.id, "big_taker_trade", VERSION, "positioning", -1, "warn", TRIGGER,
                      MARK_PRICE, "live"),
     )  # fmt: skip
+
+
+def test_late_events_are_not_registered_in_any_round(rig: Rig) -> None:
+    """成交早已过去才查到的：从发现时刻起算收益，等于拿几小时后的行情去评它。"""
+    late = sentinel(TRIGGER, f"hl_whale_liq:0123456789ab:1{LATE_SUFFIX}", rule_id="hl_whale_liq")
+    fresh = sentinel(TRIGGER, "hl_whale_liq:0123456789ab:2", rule_id="hl_whale_liq")
+    rig.at(TRIGGER, [late, fresh])
+    assert rig.registered() == {fresh.id}
+    rig.restart()  # 重启后从头扫描整张事件表
+    rig.at(TRIGGER + HOUR_MS)
+    assert rig.registered() == {fresh.id}
 
 
 def test_later_rounds_pick_up_new_events_even_when_they_land_late(rig: Rig) -> None:

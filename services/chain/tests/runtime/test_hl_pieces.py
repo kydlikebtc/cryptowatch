@@ -14,6 +14,7 @@ from chain.errors import StorageError
 from chain.runtime.hl_buffer import HlWriteBuffer
 from chain.runtime.hl_liq import LiqWatcher
 from chain.runtime.liq_gate import ConfirmGate
+from chain.sentinel import FillSpan
 from chain.testing import (
     NOW_MS,
     FakeBudget,
@@ -25,6 +26,7 @@ from chain.testing import (
     synthetic_address,
 )
 from chain.universe import BudgetState
+from contract import hl_event_id
 
 from .harness import RULES, A, clock_at, settle, suspect, trade
 
@@ -102,6 +104,54 @@ async def test_suspect_is_confirmed_by_liquidation_fills() -> None:
     assert [row.status for row in saved] == ["suspected", "confirmed"]
     assert info.budget.spent == [(20, "event")]
     assert watch.open_cases == 0
+
+
+async def test_confirmed_liquidations_remember_when_the_fills_happened() -> None:
+    """自己下单的成交不算；同一地址之后的强平各记各的。"""
+    clock = clock_at()
+    info = FakeHlInfo(clock, FakeBudget(clock))
+    info.fills_by_address[A] = (
+        make_fill(1, 1, "sell", 5, 30, ts_ms=NOW_MS - 50_000),
+        make_fill(1, 2, "sell", 10, 25, ts_ms=NOW_MS - 40_000, liq_user=A, liq_method="market"),
+        make_fill(1, 3, "sell", 15, 15, ts_ms=NOW_MS - 9_000, liq_user=A, liq_method="market"),
+    )
+    watch, saved = watcher(info)
+    assert watch.fill_spans == {}
+    watch.open(suspect(), None)
+    await settle()
+    assert saved[-1].status == "confirmed"
+    key = hl_event_id(A, NOW_MS)
+    assert watch.fill_spans == {key: FillSpan(NOW_MS - 40_000, NOW_MS - 9_000)}
+
+
+async def test_rejected_suspects_leave_no_fill_times() -> None:
+    clock = clock_at()
+    info = FakeHlInfo(clock, FakeBudget(clock))
+    info.fills_by_address[A] = (make_fill(1, 1, "sell", 30, 30, ts_ms=NOW_MS - 5),)
+    watch, saved = watcher(info)
+    watch.open(suspect(), None)
+    await settle()
+    assert saved[-1].status == "rejected"
+    assert watch.fill_spans == {}
+
+
+async def test_only_the_latest_fill_times_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("chain.runtime.hl_liq._MAX_SPANS", 2)
+    clock = clock_at()
+    info = FakeHlInfo(clock, FakeBudget(clock))
+    found = [suspect(NOW_MS + i * 60_000) for i in range(3)]
+    info.fills_by_address[A] = tuple(
+        make_fill(1, i, "sell", 30, 30, ts_ms=one.to_ms - 5, liq_user=A, liq_method="market")
+        for i, one in enumerate(found)
+    )
+    watch, _ = watcher(info)
+    held = []
+    for one in found:
+        watch.open(one, None)
+        await settle()
+        held.append(watch.fill_spans)
+    keys = [hl_event_id(A, one.row.ts_ms) for one in found]
+    assert [list(spans) for spans in held] == [keys[:1], keys[:2], keys[1:]]
 
 
 async def test_missing_fills_are_retried_before_giving_a_verdict() -> None:

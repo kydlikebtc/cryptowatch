@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 import pytest
 
 from chain.calc.hl import build_cost_bands, update_cohorts
-from chain.calc.hl.cost_bands import cost_bands_with_history
+from chain.calc.hl.cost_bands import cost_bands_with_history, hide_unwatched_flows
 from chain.domain import (
     HlCohortRow,
     HlPosition,
@@ -203,6 +203,33 @@ def test_flow_window_is_bounded_on_both_ends() -> None:
     band = _bands([tracked(1, 5.0, 97_100.0)], (), changes)[97_000]
     assert band.add_1h_usd_m == _usd_m(6, 97_500)
     assert band.sub_1h_usd_m == 0
+
+
+@pytest.mark.parametrize(
+    ("watched_since_ms", "shown"),
+    [
+        (NOW_MS - 9 * HOUR_MS, True),
+        (NOW_MS - HOUR_MS, True),
+        (NOW_MS - HOUR_MS + 1, False),  # 窗口最开头有 1 毫秒没人看着
+        (NOW_MS, False),
+        (None, False),
+    ],
+)
+def test_flows_need_the_whole_window_watched(watched_since_ms: int | None, shown: bool) -> None:
+    """停机或休眠期间的变化都是恢复后才查到的，算进「近 1 小时」会把几小时的量记成一小时。"""
+    rows = [tracked(1, 5.0, 97_100.0), tracked(2, 5.0, 95_100.0)]
+    changes = [_change(0.0, 4.0), _change(10.0, 7.0)]
+    bands = tuple(_bands(rows, (), changes).values())
+    seen = hide_unwatched_flows(bands, watched_since_ms, now_ms=NOW_MS, rules=RULES)
+    if shown:
+        assert seen == bands
+        return
+    assert [(b.add_1h_usd_m, b.sub_1h_usd_m) for b in seen] == [(None, None)] * 2
+    # 只动这两项：其余字段逐值不变。
+    without = {"add_1h_usd_m", "sub_1h_usd_m"}
+    assert [b.model_dump(exclude=without) for b in seen] == [
+        b.model_dump(exclude=without) for b in bands
+    ]
 
 
 # ---------- 原班登记 ----------

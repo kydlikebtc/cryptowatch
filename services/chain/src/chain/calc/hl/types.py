@@ -42,6 +42,8 @@ class HlBlockInputs:
         cohort_max_age_h: `cohort_last` 里多久以前的就不算数了。
         cohort_max_unknown_pct: 原班里不知道现状的初始数量占比超过它，剩仓比例给 null；None 不检查。
         group_flows: 各群体近 1 / 24 小时的净变化；算不出的窗口为 None。
+        watched_since_ms: 从哪一刻起一直看着（见 `watched_since`）；没盖住整个加减仓窗口时，成本带的
+            近 1 小时加仓、减仓都给 null。None 表示不知道，同样给 null。
     """
 
     symbol: str
@@ -61,6 +63,7 @@ class HlBlockInputs:
     cohort_max_age_h: float = 0.0
     cohort_max_unknown_pct: float | None = None
     group_flows: GroupFlows = NO_FLOWS
+    watched_since_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Final, Protocol
 
 from chain.domain import SourceHealth
@@ -19,7 +19,17 @@ from chain.runtime.counters import (
 )
 from chain.runtime.sentinel_resume import ResumePoint
 from chain.runtime.tuning import HOUR_MS, S_MS
-from chain.sentinel import BigTradeWindow, ChainDataKind, ChainSnapshot, available_kinds
+from chain.sentinel import (
+    LATE_RULES,
+    BigTradeWindow,
+    ChainDataKind,
+    ChainSnapshot,
+    FillSpan,
+    available_kinds,
+    is_late,
+    twin_key,
+    with_fill_time,
+)
 from chain.sentinel.texts import fmt_utc
 from common.logging import get_logger
 from contract import CexPositionsBlock, HlPositionsBlock, LiqEstBlock, SentinelEvent
@@ -37,6 +47,8 @@ __all__ = [
 
 _log = get_logger(__name__)
 _HEALTH_RULE: Final = "chain_data_health"
+_COLD_REASON: Final = "这类数据刚出现，历史状态不外推"
+_LATE_REASON: Final = "迟到：成交早已过去，只记录不外推"
 
 ChainRegistry = Registry[ChainSnapshot, ChainDataKind]
 
@@ -55,7 +67,12 @@ class EventLog(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class RoundInputs:
-    """一轮求值要的东西；`market_ok` 为 None 表示没有配置只读市场库。"""
+    """一轮求值要的东西。
+
+    Attributes:
+        market_ok: 只读市场库是否正常；没有配置为 None。
+        liq_spans: 强平事件的 id → 实际成交的首末时刻；只有本进程确认过的才有。
+    """
 
     now_ms: int
     hl: HlPositionsBlock | None
@@ -66,6 +83,7 @@ class RoundInputs:
     market_ok: bool | None
     leaderboard_last_ok_ms: int | None
     hl_429_10m: int
+    liq_spans: Mapping[str, FillSpan] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,9 +149,14 @@ class SentinelJudge:
         self._coverage_min = float(cfg.rule(_HEALTH_RULE).param("coverage_min_pct"))
         self._needs = {spec.rule_id: spec.needs for spec in registry.specs}
 
-    def is_warm(self, event: SentinelEvent, warm: frozenset[str]) -> bool:
-        """这条事件依赖的数据是不是早就有了；刚出现的那类数据，历史状态不外推。"""
-        return self._needs[event.rule_id] <= warm
+    def silent_reason(self, event: SentinelEvent, warm: frozenset[str]) -> str | None:
+        """这条事件为什么只记录、不外推；该外推的为 None。
+
+        两种情形：成交早已过去才查到；它依赖的数据刚出现，分不清是历史状态还是新变化。
+        """
+        if is_late(event.dedup_key):
+            return _LATE_REASON
+        return None if self._needs[event.rule_id] <= warm else _COLD_REASON
 
     def judge(
         self,
@@ -142,20 +165,27 @@ class SentinelJudge:
         memory: RoundMemory,
         log: EventLog,
         context: Callable[[int], str | None],
+        *,
+        paused: bool,
     ) -> Judged:
         """跑一轮；`context` 只在有候选时才调用。
+
+        Args:
+            paused: 与上一轮之间自己中断过，见 `next_counters`。
 
         Raises:
             chain.errors.StorageError: `log` 读库失败。
         """
         now_ms, before = inputs.now_ms, memory.counters
-        snapshot, counters, kinds = self._snapshot(inputs, window, before)
-        candidates = self._candidates(snapshot, memory, kinds)
+        snapshot, counters, kinds = self._snapshot(inputs, window, before, paused=paused)
+        candidates = [
+            with_fill_time(cand, snapshot, inputs.liq_spans, self.resume_ms)
+            for cand in self._candidates(snapshot, memory, kinds)
+        ]
         events: list[SentinelEvent] = []
-        if candidates:
-            recent = recent_events(log, candidates, now_ms, self.cfg)
-            line = context(now_ms)
-            events = run(candidates, recent, now_ms, self.cfg, self.registry, context=line)
+        if fresh := self._without_twins(candidates, log, now_ms):
+            recent = recent_events(log, fresh, now_ms, self.cfg)
+            events = self._settle(fresh, recent, now_ms, context(now_ms))
         resume = memory.resume
         if resume is not None:
             resume = resume.after(kinds, now_ms, self.resume_ms)
@@ -166,8 +196,53 @@ class SentinelJudge:
             warm=warm_kinds(before, now_ms, self.resume_ms),
         )
 
+    def _settle(
+        self,
+        fresh: Sequence[Candidate],
+        recent: Sequence[SentinelEvent],
+        now_ms: int,
+        context: str | None,
+    ) -> list[SentinelEvent]:
+        """去重、冷却、限量：先判按时的，再判迟到的。
+
+        迟到的只作记录，不占按时的名额与冷却：隔夜大跌醒来会一下子确认几十条旧强平，混在一起判，
+        刚发生的那条会被每小时上限挤掉，而且下一轮它已经不算新消息，补不回来。反过来，迟到的仍受
+        全部限量与冷却约束，只有每轮上限是单独计的。
+        """
+        on_time = run(
+            [cand for cand in fresh if not is_late(cand.dedup_key)],
+            [event for event in recent if not is_late(event.dedup_key)],
+            now_ms, self.cfg, self.registry, context=context,
+        )  # fmt: skip
+        late = run(
+            [cand for cand in fresh if is_late(cand.dedup_key)],
+            (*recent, *on_time), now_ms, self.cfg, self.registry, context=context,
+        )  # fmt: skip
+        return [*on_time, *late]
+
+    def _without_twins(
+        self, candidates: Sequence[Candidate], log: EventLog, now_ms: int
+    ) -> list[Candidate]:
+        """去掉已经用另一个键（带或不带迟到标记）报过的。
+
+        成交时刻只在内存里，重启后同一件事会丢掉标记；引擎按键去重，认不出这是同一件。
+        """
+        twins = [
+            cand
+            for cand in candidates
+            if cand.rule_id in LATE_RULES
+            and log.sentinel_events_by_key(
+                twin_key(cand.dedup_key), now_ms - round(self.cfg.rule(cand.rule_id).dedup_s * S_MS)
+            )
+        ]
+        if twins:
+            _log.info(
+                "sentinel_twin_dropped", now_ms=now_ms, dedup_keys=[c.dedup_key for c in twins]
+            )
+        return [cand for cand in candidates if cand not in twins]
+
     def _snapshot(
-        self, inputs: RoundInputs, window: BigTradeWindow, before: SentinelCounters
+        self, inputs: RoundInputs, window: BigTradeWindow, before: SentinelCounters, *, paused: bool
     ) -> tuple[ChainSnapshot, SentinelCounters, frozenset[ChainDataKind]]:
         now_ms = inputs.now_ms
         bare = ChainSnapshot(
@@ -193,6 +268,7 @@ class SentinelJudge:
             coverage_min_pct=self._coverage_min,
             kinds=kinds,
             resume_ms=self.resume_ms,
+            paused=paused,
             leaderboard_ok_ms=inputs.leaderboard_last_ok_ms,
         )
         snapshot = replace(

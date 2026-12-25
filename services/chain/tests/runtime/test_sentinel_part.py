@@ -29,6 +29,8 @@ CFG = RULES.sentinels
 
 WINDOW_MS = 15 * MINUTE_MS
 SETTLE_MS = MINUTE_MS
+ROUND_GAP_MS = 3 * MINUTE_MS
+"""相邻两轮隔得比它久就算中断过；各轮照常每分钟一次，这里的测试用两分钟一步。"""
 
 
 def cell(ts_ms: int, side: str = "buy") -> BigTradeCell:
@@ -56,8 +58,8 @@ def make(
 ) -> tuple[SentinelPart, list[SentinelEvent]]:
     pushed: list[SentinelEvent] = []
     part = SentinelPart(
-        store, CFG, default_registry(), symbol="BTC", big_settle_ms=SETTLE_MS, channels=channels,
-        submit=lambda e: pushed.extend(e),
+        store, CFG, default_registry(), symbol="BTC", big_settle_ms=SETTLE_MS,
+        round_gap_ms=ROUND_GAP_MS, channels=channels, submit=lambda e: pushed.extend(e),
     )  # fmt: skip
     return part, pushed
 
@@ -295,7 +297,7 @@ async def test_leaderboard_that_never_succeeded_is_reported_after_the_limit() ->
     store = MemoryChainStore()
     part, _ = make(store)
     limit_ms = round(CFG.rule("chain_data_health").param("leaderboard_max_age_h") * HOUR_MS)
-    for step in range(0, limit_ms, 20 * MINUTE_MS):
+    for step in range(0, limit_ms, 2 * MINUTE_MS):
         await part.round(inputs(NOW_MS + step))
     assert leaderboard_events(store) == []
     await part.round(inputs(NOW_MS + limit_ms))
@@ -307,7 +309,7 @@ async def test_leaderboard_age_survives_a_restart() -> None:
     store = MemoryChainStore()
     limit_ms = round(CFG.rule("chain_data_health").param("leaderboard_max_age_h") * HOUR_MS)
     before, _ = make(store)
-    for step in range(0, limit_ms, 20 * MINUTE_MS):
+    for step in range(0, limit_ms, 2 * MINUTE_MS):
         await before.round(inputs(NOW_MS + step, leaderboard_ok_ms=NOW_MS))
     after, _ = make(store)
     await after.round(inputs(NOW_MS + limit_ms - MINUTE_MS))
@@ -319,6 +321,6 @@ async def test_leaderboard_age_survives_a_restart() -> None:
 async def test_leaderboard_is_not_awaited_when_hyperliquid_is_off() -> None:
     store = MemoryChainStore()
     part, _ = make(store)
-    for step in range(0, 5 * HOUR_MS, 20 * MINUTE_MS):
+    for step in range(0, 5 * HOUR_MS, 2 * MINUTE_MS):
         await part.round(replace(inputs(NOW_MS + step), hl_enabled=False))
     assert leaderboard_events(store) == []

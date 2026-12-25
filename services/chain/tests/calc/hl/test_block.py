@@ -11,12 +11,20 @@ from chain.calc.hl import (
     GroupFlows,
     HlBlockInputs,
     MoverIdentity,
+    build_cost_bands,
     build_hl_block,
     initial_moves_state,
+    split_fresh,
     step_moves,
     to_smart_events,
 )
-from chain.domain import HlLiqEventRow, HlTrackedTrade, SourceHealth, TrackedPosition
+from chain.domain import (
+    HlLiqEventRow,
+    HlPositionChange,
+    HlTrackedTrade,
+    SourceHealth,
+    TrackedPosition,
+)
 from chain.testing import NOW_MS, assert_no_full_address, make_ctx, synthetic_address
 from contract import HL_GROUPS, GroupFlow, HlPositionsBlock, SmartEvent
 
@@ -68,6 +76,7 @@ INPUTS = HlBlockInputs(
     liq_events=(_liq_row(60_000),),
     attributions=("署名",),
     health=(HEALTH,),
+    watched_since_ms=NOW_MS - HOUR_MS,
 )
 
 
@@ -100,6 +109,34 @@ def test_ok_block_has_every_part(caplog: pytest.LogCaptureFixture) -> None:
     assert block.data_health[0].model_dump() == dataclasses.asdict(HEALTH)
     (ctx,) = logged(caplog, "hl_block_built")
     assert (ctx["state"], ctx["coverage_pct"], ctx["fresh_n"], ctx["stale_n"]) == ("ok", 80.0, 3, 1)
+    assert (ctx["band_flow_known"], ctx["watched_since_ms"]) == (True, NOW_MS - HOUR_MS)
+
+
+@pytest.mark.parametrize("since_ms", [None, NOW_MS - HOUR_MS + 1])
+def test_band_flows_are_null_when_part_of_the_hour_was_unwatched(
+    caplog: pytest.LogCaptureFixture, since_ms: int | None
+) -> None:
+    caplog.set_level("INFO")
+    bands = _build(watched_since_ms=since_ms).cost_bands
+    assert bands is not None
+    assert [(b.add_1h_usd_m, b.sub_1h_usd_m) for b in bands] == [(None, None)] * 3
+    (ctx,) = logged(caplog, "hl_block_built")
+    assert (ctx["band_flow_known"], ctx["watched_since_ms"]) == (False, since_ms)
+
+
+def test_band_flows_are_unchanged_when_the_hour_was_watched() -> None:
+    """一直看着的时候，成本带与只调计算函数逐值相同。"""
+    changes = tuple(
+        HlPositionChange(
+            NOW_MS - ago_ms, synthetic_address(3), "BTC", prev, new, None, None, 97_500.0, None,
+            "poll",
+        )
+        for ago_ms, prev, new in ((HOUR_MS, -300.0, -340.0), (60_000, -360.0, -350.0))
+    )  # fmt: skip
+    fresh, _stale = split_fresh(INPUTS.positions, NOW_MS, FRESHNESS)
+    expected = build_cost_bands(fresh, PRICE, (), changes, now_ms=NOW_MS, rules=RULES)
+    assert _build(changes=changes).cost_bands == expected
+    assert (expected[1].add_1h_usd_m, expected[1].sub_1h_usd_m) == (3.9, 0.975)
 
 
 def test_census_hides_the_maps_but_keeps_tags_and_events() -> None:

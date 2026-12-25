@@ -16,7 +16,7 @@ from chain.collectors import cex as cex_sources
 from chain.collectors import hl as hl_sources
 from chain.config import Settings
 from chain.marketdb import open_market_reader
-from chain.ports import ChainStore
+from chain.ports import ChainStore, MarketReader
 from chain.profile import ProfileService
 from chain.rules import ChainRules
 from chain.runtime.big_trades import BigTradeIngest
@@ -230,19 +230,35 @@ def _build_hl(
     return HlPart(symbol, store, rules, tuning, universe, sink, buffer, moves, liq)
 
 
+def _build_sentinels(
+    settings: Settings, rules: ChainRules, tuning: Tuning, market: MarketReader, store: ChainStore,
+    notify: tuple[NotifyRunner, tuple[str, ...]] | None, hl_part: HlPart | None,
+) -> SentinelPart:  # fmt: skip
+    runner, channels = notify if notify is not None else (None, ())
+    return SentinelPart(
+        store, rules.sentinels, default_registry(), symbol=settings.symbol,
+        big_settle_ms=round(tuning.big_settle_s * S_MS),
+        # 与「慢车道的块多久没更新就不再用」、回放判断断档是同一个界
+        round_gap_ms=round(tuning.block_stale_cycles * settings.interval_s * S_MS),
+        fill_spans=dict if hl_part is None else lambda: hl_part.liq.fill_spans,
+        channels=channels,
+        submit=(lambda _events: None) if runner is None else runner.submit,
+        context=MarketContext(market, settings.context_max_age_s * S_MS).line,
+    )  # fmt: skip
+
+
 def _build_parts(
     settings: Settings, rules: ChainRules, outcome_rules: OutcomeRules, tuning: Tuning,
     clock: Clock, sources: Sources, store: ChainStore,
     notify: tuple[NotifyRunner, tuple[str, ...]] | None, halted: Callable[[], bool], persist: bool,
 ) -> Parts:  # fmt: skip
     symbol, venues, market, hl = settings.symbol, settings.cex_venues, sources.market, sources.hl
-    runner, channels = notify if notify is not None else (None, ())
-    submit = (lambda _events: None) if runner is None else runner.submit
+    hl_part = None if hl is None else _guarded(
+        "hl_positions", lambda: _build_hl(symbol, hl, rules, store, clock, tuning)
+    )  # fmt: skip
     versions = {"hl": rules.hl_calc.rule_version, "cex": rules.cex.rule_version}
     return Parts(
-        hl=None if hl is None else _guarded(
-            "hl_positions", lambda: _build_hl(symbol, hl, rules, store, clock, tuning)
-        ),
+        hl=hl_part,
         cex=CexPart(symbol, venues, store, market, rules.cex, tuning, halted, persist),
         liq_est=LiqPart(
             symbol, venues, store, market, rules.liq_est, tuning, grace_ms(rules.cex, tuning),
@@ -254,11 +270,7 @@ def _build_parts(
         ladder=rules.ladder,
         sentinels=_guarded(
             "chain_sentinels",
-            lambda: SentinelPart(
-                store, rules.sentinels, default_registry(), symbol=symbol,
-                big_settle_ms=round(tuning.big_settle_s * S_MS), channels=channels, submit=submit,
-                context=MarketContext(market, settings.context_max_age_s * S_MS).line,
-            ),
+            lambda: _build_sentinels(settings, rules, tuning, market, store, notify, hl_part),
         ),
         big=BigTradeIngest(store, symbol, max_rows=tuning.buffer_max_rows),
         budget=None if hl is None else BudgetLog(hl.budget, store),

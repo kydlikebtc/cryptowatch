@@ -78,7 +78,8 @@ def boot(store: MemoryChainStore) -> tuple[SentinelPart, list[SentinelEvent]]:
     pushed: list[SentinelEvent] = []
     part = SentinelPart(
         store, CFG, default_registry(), symbol="BTC", big_settle_ms=MINUTE_MS,
-        channels=("telegram",), submit=lambda events: pushed.extend(events),
+        round_gap_ms=3 * MINUTE_MS, channels=("telegram",),
+        submit=lambda events: pushed.extend(events),
     )  # fmt: skip
     return part, pushed
 

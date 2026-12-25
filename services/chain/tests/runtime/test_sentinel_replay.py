@@ -16,6 +16,7 @@ from chain.runtime import cli
 from chain.runtime.archive_reader import ArchiveError, ArchiveReader
 from chain.runtime.sentinel_feed import Feed, FeedCfg, TradeWindows, tier_of
 from chain.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS, S_MS
+from chain.sentinel import FillSpan
 from chain.testing import NOW_MS, MemoryChainStore
 from contract import HlPositionsBlock
 from contract.samples.chain_ladder_sample import build_chain_ladder_block
@@ -130,6 +131,67 @@ def test_data_health_and_silent_events_match_too(live: Path, copies: Path) -> No
     report = run(copies)
     assert (report["online"]["diffs"], report["online"]["same"]) == ([], len(online))
     assert {e["id"] for e in report["events"] if not e["silent"]} == pushed
+
+
+def test_a_sleep_restarts_the_clocks_in_the_replay_too(live: Path, copies: Path) -> None:
+    """市场库刚坏两分钟就睡了十一分钟：线上从醒来重新计时、没有报，回放也不能多报一条。"""
+    station = Station(live)
+    rows = (
+        h.model_copy(update={"ok": False}) if h.source == "market.db" else h
+        for h in QUIET.data_health
+    )
+    broken = QUIET.model_copy(update={"data_health": tuple(rows)})
+    station.round(NOW_MS)
+    for minute in (1, 2, 13, 14):
+        station.round(NOW_MS + minute * MINUTE_MS, broken)
+    assert station.events() == ()
+    copy_of(station, copies)
+
+    report = run(copies)
+    assert len(report["breaks"]) == 1
+    assert (report["events"], report["online"]["diffs"]) == ([], [])
+
+
+def confirm_liq(station: Station, now_ms: int, first_ago_ms: int, last_ago_ms: int) -> str:
+    """在 `now_ms` 那一轮确认一条强平，成交在多久之前；返回不带标记的去重键。"""
+    base = HL.liq_events[0]
+    event = base.model_copy(update={"id": f"{base.addr_id}:{now_ms}", "ts_ms": now_ms - 20 * S_MS})
+    station.spans = {event.id: FillSpan(now_ms - first_ago_ms, now_ms - last_ago_ms)}
+    station.round(now_ms, QUIET.model_copy(update={"liq_events": (event,)}))
+    return f"hl_whale_liq:{event.id}"
+
+
+def test_a_late_liquidation_is_one_difference_not_two(live: Path, copies: Path) -> None:
+    """线上记成迟到的强平，回放不知道成交时刻：两边配成一条，报告看得出差在标记与时段那一行。"""
+    station = Station(live)
+    station.round(NOW_MS)
+    key = confirm_liq(station, NOW_MS + MINUTE_MS, 3 * HOUR_MS, 2 * HOUR_MS)
+    assert [e.dedup_key for e in station.events()] == [f"{key}:late"]
+    copy_of(station, copies)
+
+    report = run(copies)
+    [diff] = report["online"]["diffs"]
+    assert (diff["kind"], [r["code"] for r in diff["reasons"]]) == ("changed", ["fill_time"])
+    assert diff["fields"]["dedup_key"] == {"replay": key, "online": f"{key}:late"}
+    assert report["rules"]["hl_whale_liq"] == {"replay": 1, "online": 1, "differing": 1}
+    assert any("fill_time" in note for note in report["notes"])
+
+
+def test_a_liquidation_found_right_after_a_nap_names_both_extra_lines(
+    live: Path, copies: Path
+) -> None:
+    """睡二十分钟、醒来第一轮就确认：线上多一行实际时段，回放把断档当重启、多一行说明，都要有交代。"""
+    station = Station(live)
+    for minute in range(3):
+        station.round(NOW_MS + minute * MINUTE_MS)
+    confirm_liq(station, NOW_MS + 22 * MINUTE_MS, 19 * MINUTE_MS, 18 * MINUTE_MS)
+    copy_of(station, copies)
+
+    [diff] = run(copies)["online"]["diffs"]
+    lines = diff["fields"]["lines"]
+    assert any(line.startswith("重启后发现") for line in lines["replay"])
+    assert any(line.startswith("实际强平在") for line in lines["online"])
+    assert [r["code"] for r in diff["reasons"]] == ["fill_time", "resume_note"]
 
 
 def test_two_replays_of_the_same_copy_are_byte_identical(live: Path, copies: Path) -> None:

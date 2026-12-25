@@ -35,7 +35,7 @@ from contract.samples.chain_sentinels_cex import (
 from contract.samples.chain_sentinels_sample import MAGNET_ROUNDS, RATE_LIMIT_COUNT, swept_strong
 from sentinelkit import Candidate, EngineCfg
 
-from .factories import snap
+from .factories import small_trades, snap
 
 SAMPLES: Final = {e.block: e.payload for e in build_p3_envelopes()}
 HL: Final[HlPositionsBlock] = SAMPLES["hl_positions"]
@@ -140,7 +140,8 @@ def _taker(event: SentinelEvent) -> Rounds:
         )
         for c in taker_cells(ago)
     )  # fmt: skip
-    window = BigTradeWindow(start_ms, start_ms + TAKER_WINDOW_MIN * MINUTE, cells)
+    end_ms = start_ms + TAKER_WINDOW_MIN * MINUTE
+    window = BigTradeWindow(start_ms, end_ms, (*small_trades(start_ms, end_ms), *cells))
     now = snap(event.ts_ms, hl=_hl(event), big_trades_window=window)
     return snap(event.ts_ms - MINUTE), now
 

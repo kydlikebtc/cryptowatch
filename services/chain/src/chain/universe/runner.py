@@ -12,6 +12,7 @@ from chain.ports import ChainStore, HlInfoSource, HlLeaderboardSource, HlStream
 from chain.rules import HlUniverseRules, ProfileRules
 from chain.universe.budget import WeightBudget
 from chain.universe.core import UniverseCore
+from chain.universe.leaderboard_timer import LeaderboardTimer
 from chain.universe.loops import every, follow, supervise
 from chain.universe.plan import select_census, select_stream_addresses
 from chain.universe.types import AccountObservation, Task, UniverseSnapshot
@@ -26,7 +27,6 @@ LEADERBOARD_META_KEY: Final = "hl.leaderboard.validator"
 # 以下是运行参数，不是业务阈值。
 _TICK_S: Final = 1.0
 _FLUSH_S: Final = 60.0
-_LEADERBOARD_RETRY_S: Final = 300.0
 _MAX_RUNNING: Final = 48
 """同时在途的请求上限：接口变慢时不无限堆积（正常每秒约 7 个、每个不到 1 秒）。"""
 _ADDRESS: Final = re.compile(r"0x[0-9a-f]{40}")
@@ -94,6 +94,10 @@ class UniverseRunner:
         self._retry_cold = True
         self._stream_targets: tuple[str, ...] = ()
         self._targets_changed = asyncio.Event()
+        self._leaderboard_timer = LeaderboardTimer(
+            self._core, clock,
+            interval_s=rules.census.interval_min * 60, fetch=self._refresh_leaderboard,
+        )  # fmt: skip
 
     async def run(self) -> None:
         """常驻运行直到被取消；单个地址或单个循环出错不影响其他循环。
@@ -114,7 +118,7 @@ class UniverseRunner:
                     "accounts": lambda: follow(
                         lambda: self._stream_targets, self._targets_changed, self._read_accounts
                     ),
-                    "leaderboard": self._leaderboard_forever,
+                    "leaderboard": self._leaderboard_timer.run,
                     "retier": lambda: every(tiers.retier_s, self._retier_step),
                     "flush": lambda: every(_FLUSH_S, self._flush_step),
                 }
@@ -273,12 +277,6 @@ class UniverseRunner:
             _log.warning("hl_ctx_poll_failed", error=str(exc))
 
     # ------------------------------------------------------------ 登记与落库
-    async def _leaderboard_forever(self) -> None:
-        while True:
-            ok = await self._refresh_leaderboard()
-            interval_s = self._rules.census.interval_min * 60
-            await asyncio.sleep(interval_s if ok else min(interval_s, _LEADERBOARD_RETRY_S))
-
     async def _refresh_leaderboard(self) -> bool:
         """一次条件请求；登记先落库、校验值后写，中途崩溃时下次会重取全量。"""
         try:

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
 
 from chain.domain import BigTradeCell
-from chain.sentinel import ChainSnapshot, default_registry
+from chain.sentinel import BigTradeWindow, ChainSnapshot, default_registry
 from contract import LiqEstBlock
 from sentinelkit import Candidate, EngineCfg, RuleCfg
 
@@ -21,6 +22,7 @@ from .factories import (
     cell,
     hl_block,
     liq_est_block,
+    small_trades,
     snap,
     swept,
     taker_window,
@@ -202,6 +204,40 @@ def test_lower_tiers_do_not_count_unless_configured(cfg: EngineCfg) -> None:
     [cand] = _big(cfg, small, min_tier=2)
     assert "第 2 档及以上" in cand.lines[0]
     assert _big(cfg) == []
+
+
+def _gappy(cfg: EngineCfg, *minutes: int) -> Candidate:
+    """窗口里只有这几分钟有成交记录。"""
+    small = [small_trades(START + m * MIN, START + (m + 1) * MIN)[0] for m in minutes]
+    big = cell(sell=60.0, open_ms=START + minutes[0] * MIN)
+    window = BigTradeWindow(START, END, (*small, big))
+    [cand] = _run(
+        "big_taker_trade", snap(big_trades_window=window), None, cfg.rule("big_taker_trade")
+    )
+    return cand
+
+
+@pytest.mark.parametrize(
+    ("minutes", "received"),
+    [
+        (range(11), 11),  # 后 4 分钟断了
+        (range(3, 15), 12),  # 重连之后才开始收
+        ((0, 1, 2, 3, 9, 10, 11, 12, 13, 14), 10),  # 中间断过
+        ((0, 4, 5, 6, 7, 8, 12, 13, 14), 9),  # 断过两次
+    ],
+)
+def test_a_window_with_an_outage_says_how_much_was_received(
+    cfg: EngineCfg, minutes: Sequence[int], received: int
+) -> None:
+    lines = _gappy(cfg, *minutes).lines
+    assert lines[-2] == f"这 15 分钟里只收到约 {received} 分钟的成交，合计只会偏小"
+    assert lines[-1] == "拆单与冰山单识别不出来，做市对冲单会被计入"
+
+
+def test_a_quiet_minute_or_two_is_not_an_outage(cfg: EngineCfg) -> None:
+    """冷清时会有一两分钟三所都没有大单：不写，免得天天误报。"""
+    quiet = _gappy(cfg, 0, 1, 2, 5, 6, 8, 9, 10, 11, 12)
+    assert not any("只收到约" in line for line in quiet.lines)
 
 
 def test_price_falls_back_when_blocks_are_missing(cfg: EngineCfg) -> None:

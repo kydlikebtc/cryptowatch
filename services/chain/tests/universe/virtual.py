@@ -50,10 +50,18 @@ class _VirtualLoop(asyncio.SelectorEventLoop):
 
 
 class LoopClock:
-    """满足 `common.clock.Clock`：读当前循环的假时间。"""
+    """满足 `common.clock.Clock`：读当前循环的假时间。
+
+    Attributes:
+        shift_ms: 墙钟比循环时间多走了多少。系统睡眠时循环时间不走、墙钟照走，测试里加上睡掉的
+            时长就是「刚醒来」；减就是墙钟被往回拨。
+    """
+
+    def __init__(self) -> None:
+        self.shift_ms = 0
 
     def now_ms(self) -> int:
-        return NOW_MS + round(asyncio.get_running_loop().time() * 1000)
+        return NOW_MS + self.shift_ms + round(asyncio.get_running_loop().time() * 1000)
 
 
 def run_virtual[T](main: Coroutine[Any, Any, T]) -> T:

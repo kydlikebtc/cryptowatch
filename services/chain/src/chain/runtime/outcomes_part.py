@@ -21,6 +21,7 @@ from chain.ports_outcomes import OutcomeGiveup
 from chain.runtime.outcome_bars import MarketState, MarketWatch, OutcomeBars
 from chain.runtime.outcome_baseline import BaselineLabels
 from chain.runtime.tuning import HOUR_MS, MINUTE_MS
+from chain.sentinel import is_late
 from common.logging import get_logger
 from contract import SentinelEvent, SentinelStatsBlock
 from quant.labels import Label
@@ -112,14 +113,18 @@ class OutcomesPart:
 
     # ------------------------------------------------------------ 登记
     def _register(self, now_ms: int) -> int:
-        """把事件表里的新事件抄进登记表；进程的第一轮从头扫，补上停机前漏掉的与上线之前的。"""
+        """把事件表里的新事件抄进登记表；进程的第一轮从头扫，补上停机前漏掉的与上线之前的。
+
+        迟到的事件不登记：它的时刻是发现时刻，成交早已过去，拿之后的行情去评没有意义。
+        """
         start_ms = 0 if self._swept_ms is None else self._swept_ms - _SWEEP_OVERLAP_MS
         found = self._store.sentinel_events(start_ms, now_ms + 1)
-        wanted = [_copy(event) for event in found if event.cat not in self._rules.exclude_cats]
+        scored = [event for event in found if event.cat not in self._rules.exclude_cats]
+        wanted = [_copy(event) for event in scored if not is_late(event.dedup_key)]
         added = self._store.register_outcome_events(wanted) if wanted else 0
         if added:
             _log.info("outcome_events_registered", start_ms=start_ms, offered=len(found),
-                      added=added)  # fmt: skip
+                      added=added, late=len(scored) - len(wanted))  # fmt: skip
         self._swept_ms = now_ms
         return added
 

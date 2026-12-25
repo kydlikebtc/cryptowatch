@@ -121,10 +121,12 @@ def test_tail_cache_keeps_old_rows_when_load_fails() -> None:
 def step(
     prev: SentinelCounters, now_ms: int, hl: HlPositionsBlock | None = HL, *,
     market_ok: bool | None = True, coverage_min: float = 60, hl_enabled: bool = True,
+    paused: bool = False,
 ) -> SentinelCounters:  # fmt: skip
     return next_counters(
         prev, now_ms=now_ms, hl_enabled=hl_enabled, hl=hl, market_ok=market_ok,
         coverage_min_pct=coverage_min, kinds=("hl", "health"), resume_ms=1_800_000,
+        paused=paused,
     )  # fmt: skip
 
 
@@ -152,6 +154,28 @@ def test_long_downtime_restarts_durations_but_not_seen_kinds() -> None:
     assert after.coverage_low_since_ms == NOW_MS + 3 * HOUR_MS
 
 
+def test_a_pause_restarts_durations_but_keeps_the_magnet_and_seen_kinds() -> None:
+    """睡着的那段时间没有人在看，不能算进「持续了多久」；别的跨轮状态照旧接着。"""
+    bad = step(INITIAL_COUNTERS, NOW_MS, market_ok=False, coverage_min=101)
+    at_ms = NOW_MS + 10 * MINUTE_MS
+    after = step(bad, at_ms, market_ok=False, coverage_min=101, paused=True)
+    assert after.coverage_low_since_ms == after.marketdb_bad_since_ms == at_ms
+    assert after.leaderboard_since_ms == at_ms
+    assert after.magnet_label_rounds == bad.magnet_label_rounds + 1
+    assert dict(after.kinds_seen)["hl"] == at_ms
+
+
+def test_a_start_left_in_the_future_is_dropped() -> None:
+    """时钟快过一天又校正回来：存下的起点落在未来，「持续了多久」会一直是负数，三项都不报。"""
+    ahead_ms, back_ms = NOW_MS + 24 * HOUR_MS, NOW_MS + MINUTE_MS
+    bad = step(INITIAL_COUNTERS, NOW_MS, market_ok=False, coverage_min=101)
+    ahead = step(bad, ahead_ms, market_ok=False, coverage_min=101, paused=True)
+    assert ahead.leaderboard_since_ms == ahead_ms
+    back = step(ahead, back_ms, market_ok=False, coverage_min=101)
+    assert back.coverage_low_since_ms == back.marketdb_bad_since_ms == back_ms
+    assert back.leaderboard_since_ms == back_ms
+
+
 def test_unconfigured_sources_are_not_timed() -> None:
     quiet = step(INITIAL_COUNTERS, NOW_MS, None, market_ok=None, hl_enabled=False)
     assert quiet.coverage_low_since_ms is None
@@ -163,6 +187,30 @@ def test_warm_kinds_expire() -> None:
     assert warm_kinds(INITIAL_COUNTERS, NOW_MS, 1_800_000) == frozenset()
     assert warm_kinds(seen, NOW_MS + MINUTE_MS, 1_800_000) == {"hl", "health"}
     assert warm_kinds(seen, NOW_MS + HOUR_MS, 1_800_000) == frozenset()
+
+
+def test_kinds_seen_in_the_future_are_forgotten() -> None:
+    """时钟快过一天又校正回来：「见过」停在未来，断档之后的第一轮会被当成一直有数据而推送。"""
+    ahead_ms, limit_ms = NOW_MS + 24 * HOUR_MS, 1_800_000
+    ahead = step(INITIAL_COUNTERS, ahead_ms)
+    assert warm_kinds(ahead, NOW_MS, limit_ms) == frozenset()
+    assert warm_kinds(ahead, ahead_ms, limit_ms) == {"hl", "health"}
+    blank = HL.model_copy(
+        update={"price": None, "coverage": HL.coverage.model_copy(update={"pct": None})}
+    )
+    back = step(ahead, NOW_MS, blank)  # 校正之后还没有数据：不能留着等真实时间追上那一刻
+    assert dict(back.kinds_seen) == {"health": NOW_MS}
+    assert warm_kinds(back, ahead_ms, limit_ms) == frozenset()
+
+
+def test_a_blank_block_does_not_count_as_seen() -> None:
+    """没有价格、没有覆盖率的块只说明进程醒着，不说明数据到了。"""
+    blank = HL.model_copy(
+        update={"price": None, "coverage": HL.coverage.model_copy(update={"pct": None})}
+    )
+    seen = step(INITIAL_COUNTERS, NOW_MS)
+    later = step(seen, NOW_MS + MINUTE_MS, blank)
+    assert dict(later.kinds_seen) == {"hl": NOW_MS, "health": NOW_MS + MINUTE_MS}
 
 
 def test_states_round_trip_and_discard() -> None:

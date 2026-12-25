@@ -15,7 +15,7 @@ from typing import Final, Literal
 from chain.runtime.sentinel_feed import TIERS
 from chain.runtime.sentinel_replay import Lane, RoundMark
 from chain.runtime.tuning import HOUR_MS, S_MS
-from chain.sentinel import default_registry
+from chain.sentinel import LATE_SUFFIX, default_registry, is_late, twin_key
 from chain.sentinel.texts import fmt_utc
 from contract import SEVERITIES, SentinelEvent
 from sentinelkit import EngineCfg
@@ -26,8 +26,10 @@ DiffKind = Literal["shifted", "changed", "only_left", "only_right"]
 """时刻不同 / 时刻相同而内容不同 / 只有左边有 / 只有右边有。"""
 
 _NEEDS: Final = {spec.rule_id: spec.needs for spec in default_registry().specs}
-_COMPARED: Final = ("title", "severity", "dir", "price", "lines", "kv")
-"""对照的字段。`context` 不比：回放没有当时的上下文句；`rule_version` 另列。"""
+_COMPARED: Final = ("title", "severity", "dir", "price", "lines", "kv", "dedup_key")
+"""对照的字段。`context` 不比：回放没有当时的上下文句；`rule_version` 另列。去重键只差迟到标记。"""
+_LIQ_RULE: Final = "hl_whale_liq"
+"""回放不知道它的成交时刻，也就分不清迟没迟到；聪明钱动作的成交时刻写在块里，两边一致。"""
 _PHASE_MS: Final = 1_500
 """轮次的间隔偏离整数个周期超过它，说明计时重新开始过：进程重启，或机器休眠后醒来。"""
 _SLOW_KINDS: Final = frozenset({"cex", "liq_est"})
@@ -87,13 +89,16 @@ def _dedup_ms(cfg: EngineCfg, rule_id: str) -> int:
 def _pairs(
     left: Sequence[SentinelEvent], right: Sequence[SentinelEvent], cfg: EngineCfg
 ) -> list[tuple[SentinelEvent | None, SentinelEvent | None]]:
-    """按去重键配对：同一个键在去重期内是同一件事，时刻可以不同；配不上的一边为 None。"""
+    """按去重键配对：同一个键在去重期内是同一件事，时刻可以不同；配不上的一边为 None。
+
+    迟到标记不参与：同一条强平线上带、回放不带，仍是同一件事。
+    """
     waiting: dict[str, list[SentinelEvent]] = defaultdict(list)
     for event in right:
-        waiting[event.dedup_key].append(event)
+        waiting[event.dedup_key.removesuffix(LATE_SUFFIX)].append(event)
     out: list[tuple[SentinelEvent | None, SentinelEvent | None]] = []
     for event in left:
-        rows, ts_ms = waiting[event.dedup_key], event.ts_ms
+        rows, ts_ms = waiting[event.dedup_key.removesuffix(LATE_SUFFIX)], event.ts_ms
         best = min(rows, key=lambda row: abs(row.ts_ms - ts_ms), default=None)
         reach = max(1, _dedup_ms(cfg, event.rule_id))
         if best is not None and abs(best.ts_ms - ts_ms) < reach:
@@ -116,18 +121,24 @@ def _changed(left: SentinelEvent, right: SentinelEvent) -> tuple[str, ...]:
 
 # ---------------------------------------------------------------- 引擎挡下的
 def _blocked(event: SentinelEvent, seen: Sequence[SentinelEvent], cfg: EngineCfg) -> Reason | None:
-    """`seen` 那一边在这一刻会不会被去重、冷却或限量挡下；都不会为 None。"""
+    """`seen` 那一边在这一刻会不会被去重、冷却或限量挡下；都不会为 None。
+
+    口径同 `SentinelJudge`：去重认得同一件事的两个键；按时的不看迟到的，迟到的两种都看。
+    """
     now_ms, rule = event.ts_ms, cfg.rules.get(event.rule_id)
     if rule is None:
         return None
     before = [row for row in seen if row.ts_ms <= now_ms]
+    keys = {event.dedup_key, twin_key(event.dedup_key)}
     same = [
         row.ts_ms
         for row in before
-        if row.dedup_key == event.dedup_key and row.ts_ms > now_ms - rule.dedup_s * S_MS
+        if row.dedup_key in keys and row.ts_ms > now_ms - rule.dedup_s * S_MS
     ]
     if same:
-        return Reason("dedup", f"{fmt_utc(max(same))} 已经报过同一个键，去重期内不再报")
+        return Reason("dedup", f"{fmt_utc(max(same))} 已经报过同一件事，去重期内不再报")
+    if not is_late(event.dedup_key):
+        before = [row for row in before if not is_late(row.dedup_key)]
     cooling = [
         row.ts_ms
         for row in before
@@ -140,9 +151,12 @@ def _blocked(event: SentinelEvent, seen: Sequence[SentinelEvent], cfg: EngineCfg
 
 
 def _capped(event: SentinelEvent, before: Sequence[SentinelEvent], cfg: EngineCfg) -> Reason | None:
+    """每轮上限是按时的、迟到的各算各的，每小时上限迟到的要和按时的一起算。"""
     now_ms, rank, limits = event.ts_ms, SEVERITIES.index(event.severity), cfg.engine
     peers = [row for row in before if SEVERITIES.index(row.severity) >= rank]
-    if sum(1 for row in peers if row.ts_ms == now_ms) >= limits.max_per_round:
+    late = is_late(event.dedup_key)
+    this_round = [row for row in peers if row.ts_ms == now_ms and is_late(row.dedup_key) == late]
+    if len(this_round) >= limits.max_per_round:
         return Reason("cap_round", f"这一轮已满 {limits.max_per_round} 条，被每轮上限挤掉")
     hour = sum(1 for row in peers if row.ts_ms > now_ms - HOUR_MS)
     if hour >= limits.max_per_hour:
@@ -152,11 +166,31 @@ def _capped(event: SentinelEvent, before: Sequence[SentinelEvent], cfg: EngineCf
     return None
 
 
+def _blocked_if_late(
+    event: SentinelEvent, seen: Sequence[SentinelEvent], cfg: EngineCfg
+) -> Reason | None:
+    """回放里没带标记的强平，线上可能判成迟到，那样还要和别的迟到的抢名额；只能说到「若是」。"""
+    if event.rule_id != _LIQ_RULE or is_late(event.dedup_key):
+        return None
+    late = event.model_copy(update={"dedup_key": twin_key(event.dedup_key)})
+    found = _blocked(late, seen, cfg)
+    return None if found is None else Reason(found.code, f"线上若把它判成迟到：{found.text}")
+
+
 def _logged(lane: Lane, event: SentinelEvent) -> tuple[SentinelEvent, ...]:
     """这一遍回放到这一刻为止、还管得着它的事件：去重期、冷却期与每小时限量都要够得着。"""
     rule = lane.cfg.rules[event.rule_id]
     reach_ms = max(HOUR_MS, round(max(rule.dedup_s, rule.cooldown_s) * S_MS))
     return lane.log.sentinel_events(event.ts_ms - reach_ms, event.ts_ms + 1)
+
+
+def _held_back(event: SentinelEvent, lane: Lane, slack_ms: int) -> Reason | None:
+    """这一刻前后它在这一遍回放里当过候选的话，是被什么挡下的；按回放认得的那个键判。"""
+    for key in (event.dedup_key, twin_key(event.dedup_key)):
+        if lane.proposed_near(key, event.ts_ms, slack_ms):
+            cand = event.model_copy(update={"dedup_key": key})
+            return _blocked(cand, _logged(lane, cand), lane.cfg)
+    return None
 
 
 # ---------------------------------------------------------------- 回放那一边为什么没有
@@ -165,11 +199,10 @@ def _why_not_replayed(event: SentinelEvent, lane: Lane, online: Online) -> tuple
     now_ms, rule = event.ts_ms, lane.cfg.rules.get(event.rule_id)
     if rule is None or not rule.enabled:
         return (Reason("rule_off", "回放用的规则文件里没有这条规则，或把它停用了"),)
-    mark = lane.mark_at(now_ms)
-    found = _round_reason(event, mark)
-    if found is None and lane.proposed_near(event.dedup_key, now_ms, 2 * online.fast_ms):
-        found = _blocked(event, _logged(lane, event), lane.cfg)
-    return _with_version(found, event, lane, online)
+    found = _round_reason(event, lane.mark_at(now_ms))
+    if found is None:
+        found = _held_back(event, lane, 2 * online.fast_ms)
+    return _with_version(() if found is None else (found,), event, lane, online)
 
 
 def _round_reason(event: SentinelEvent, mark: RoundMark | None) -> Reason | None:
@@ -203,20 +236,20 @@ def _thinned_around(event: SentinelEvent, lane: Lane) -> Reason | None:
 
 
 def _with_version(
-    found: Reason | None, event: SentinelEvent, lane: Lane, online: Online
+    found: Sequence[Reason], event: SentinelEvent, lane: Lane, online: Online
 ) -> tuple[Reason, ...]:
     """附上抽稀与规则版本的影响；一条依据都没有时如实说没能归因。"""
     mine = lane.cfg.rule_version
     version = online.version_at(event.ts_ms) or event.rule_version
-    thinned = _thinned_around(event, lane) if found is None else None
-    reasons = [reason for reason in (found, thinned) if reason is not None]
+    thinned = None if found else _thinned_around(event, lane)
+    reasons = [reason for reason in (*found, thinned) if reason is not None]
     if version != mine:
         text = f"线上当时用的是 {version}，回放用的是 {mine}：规则、门槛或口径可能不同"
         fresh = not online.ever_reported(event.rule_id, version)
         if fresh:
             text += "；线上用那个版本时一条都没报过这条规则，可能当时还没有它"
         # 抽稀只是「可能有影响」：线上那个版本从没报过这条规则时，版本才更像主因
-        reasons.insert(0 if fresh and found is None else 1, Reason("rule_version", text))
+        reasons.insert(0 if fresh and not found else len(reasons), Reason("rule_version", text))
     return tuple(reasons) or (
         Reason("unexplained", "没能归因：两边规则版本相同，也不是去重或缺数据"),
     )
@@ -225,8 +258,12 @@ def _with_version(
 # ---------------------------------------------------------------- 线上为什么没有
 def _why_not_online(event: SentinelEvent, lane: Lane, online: Online) -> tuple[Reason, ...]:
     """回放在 `event.ts_ms` 报了、线上这一刻没报的原因。"""
-    found = _blocked(event, online.events, lane.cfg) or _after_restart(event, lane, online)
-    return _with_version(found, event, lane, online)
+    found = (
+        _blocked(event, online.events, lane.cfg)
+        or _after_restart(event, lane, online)
+        or _blocked_if_late(event, online.events, lane.cfg)
+    )
+    return _with_version(() if found is None else (found,), event, lane, online)
 
 
 def _after_restart(event: SentinelEvent, lane: Lane, online: Online) -> Reason | None:
@@ -293,11 +330,18 @@ def compare_online(lane: Lane, online: Online) -> tuple[int, tuple[Diff, ...]]:
     return same, tuple(diffs)
 
 
-def _wording(ours: SentinelEvent, theirs: SentinelEvent) -> Reason | None:
-    extra = [line for line in (*ours.lines, *theirs.lines) if line.startswith("重启后发现")]
-    if not extra:
-        return None
-    return Reason("resume_note", "一边是重启（或断档）后的第一轮，文案多一行说明")
+def _wording(ours: SentinelEvent, theirs: SentinelEvent) -> list[Reason]:
+    """文案里多出来的行各是什么来历，两种可以同时有；两边一模一样的行不是原因。"""
+    # 同时有的情形：睡了十几分钟，线上没重启、还记得成交时刻，回放却把断档当重启
+    fill = "强平的实际成交时刻只在当时的进程内存里：回放写不出实际时段那一行，也标不了迟到"
+    resume = "重启（或断档）后的第一轮，文案会多一行说明：两边的这一行不同"
+    known = {"实际强平在": Reason("fill_time", fill), "重启后发现": Reason("resume_note", resume)}
+    return [
+        reason
+        for prefix, reason in known.items()
+        if [line for line in ours.lines if line.startswith(prefix)]
+        != [line for line in theirs.lines if line.startswith(prefix)]
+    ]
 
 
 def compare_lanes(left: Lane, right: Lane) -> tuple[int, tuple[Diff, ...]]:
@@ -331,11 +375,8 @@ def _why_other_rules(
     rule = absent.cfg.rules.get(event.rule_id)
     if rule is None or not rule.enabled:
         return (Reason("rule_off", f"{absent.cfg.rule_version} 里停用了这条规则"),)
-    if absent.proposed_near(event.dedup_key, event.ts_ms, 0):
-        found = _blocked(event, _logged(absent, event), absent.cfg)
-        if found is not None:
-            return (found,)
-    return _settings_reason(event.rule_id, left, right)
+    found = _held_back(event, absent, 0)
+    return _settings_reason(event.rule_id, left, right) if found is None else (found,)
 
 
 def _settings_reason(rule_id: str, left: Lane, right: Lane) -> tuple[Reason, ...]:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,7 +19,7 @@ from chain.runtime.budget_log import BudgetLog
 from chain.runtime.parts import BudgetLedger
 from chain.runtime.sentinel_part import RoundInputs, SentinelPart
 from chain.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS
-from chain.sentinel import default_registry
+from chain.sentinel import FillSpan, default_registry
 from chain.storage import open_store
 from chain.testing import NOW_MS
 from contract import (
@@ -76,11 +76,13 @@ def big_cell(ts_ms: int, buy: float = 60.0) -> BigTradeCell:
 class Station:
     """一段「线上」：每一轮照常判定、落库，并把发布的块归档。
 
-    `restart()` 换一个新进程（内存清空，两份库还在）。
+    `restart()` 换一个新进程（内存清空，两份库还在）。`spans` 是这个进程记着的强平成交时刻，副本里
+    没有它。
     """
 
     folder: Path
     cfg: EngineCfg = CFG
+    spans: Mapping[str, FillSpan] = field(default_factory=dict)
     pushed: list[SentinelEvent] = field(default_factory=list)
     chain_db: Path = field(init=False)
     archive_db: Path = field(init=False)
@@ -100,6 +102,7 @@ class Station:
         self._slow = {}
         self._part = SentinelPart(
             self.store, self.cfg, default_registry(), symbol="BTC", big_settle_ms=MINUTE_MS,
+            round_gap_ms=3 * MINUTE_MS, fill_spans=lambda: self.spans,
             submit=lambda events: self.pushed.extend(events),
         )  # fmt: skip
 

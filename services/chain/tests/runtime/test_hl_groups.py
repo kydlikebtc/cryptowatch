@@ -92,6 +92,13 @@ def smart(block: HlPositionsBlock) -> GroupFlow | None:
     return block.tags[0].flow_1h
 
 
+def band_flow(block: HlPositionsBlock) -> tuple[float | None, float | None]:
+    """现价所在带近 1 小时的（加仓, 减仓），百万美元。"""
+    assert block.cost_bands is not None
+    (band,) = [b for b in block.cost_bands if b.state_code == "at_price"]
+    return band.add_1h_usd_m, band.sub_1h_usd_m
+
+
 async def test_flow_appears_after_a_full_window_and_splits_trading_from_enrolment() -> None:
     """1 号从 100 加到 130；2 号中途才第一次看到，带着 200。净变化 230 = 加减仓 30 + 新纳入 200。"""
     rig = Rig()
@@ -286,3 +293,88 @@ async def test_poll_gaps_are_taken_once_and_skip_the_first_sight() -> None:
     (gap,) = rig.part.sink.take_gaps()
     assert (gap.known_ms, gap.seen_ms) == (NOW_MS, NOW_MS + MINUTE_MS)
     assert rig.part.sink.take_gaps() == ()
+
+
+# ---------------------------------------------------------------- 现价带的加减仓：同一份登记
+
+
+async def test_band_flow_needs_an_unbroken_hour_and_then_matches_the_changes() -> None:
+    rig = Rig()
+    await rig.poll(1, 100.0)
+    await rig.round()
+    await rig.minutes(20)
+    await rig.poll(1, 130.0)
+    assert band_flow(await rig.minutes(39)) == (None, None)  # 第 59 分钟，差一分钟
+    block = await rig.minutes(1)
+    assert band_flow(block) == (2.91, 0.0)
+    assert smart(block) == GroupFlow(traded_net_btc=30.0, enrolled_net_btc=0.0, traded_n=1)
+
+
+async def test_band_flow_hides_changes_that_piled_up_during_a_sleep() -> None:
+    """2026-12-25 的真事：睡 2 小时 23 分，醒来把整段的加减仓都算成了「近 1 小时」。"""
+    rig = Rig()
+    await rig.poll(1, 100.0)
+    await rig.round()
+    assert band_flow(await rig.minutes(70)) == (0.0, 0.0)
+    rig.clock.advance(143 * MINUTE_MS)
+    await rig.poll(1, 400.0)
+    seen = [band_flow(await rig.minutes(1)) for _ in range(HOUR_MIN + 3)]
+    assert seen[:HOUR_MIN] == [(None, None)] * HOUR_MIN
+    assert seen[HOUR_MIN:] == [(0.0, 0.0)] * 3  # 连续看满一小时：恢复显示，那笔已移出窗口
+
+
+async def test_band_flow_and_group_flow_agree_after_a_quick_restart() -> None:
+    """重启几十秒不算断：登记从库里接着用，两边都照常给，而且是同一笔变化。"""
+    rig = Rig()
+    await rig.poll(1, 100.0)
+    await rig.round()
+    await rig.minutes(61)
+    await rig.restart()
+    await rig.poll(1, 90.0)
+    block = await rig.minutes(1)
+    assert smart(block) == GroupFlow(traded_net_btc=-10.0, enrolled_net_btc=0.0, traded_n=1)
+    assert band_flow(block) == (0.0, 0.97)
+
+
+async def test_band_flow_and_group_flow_agree_after_a_long_outage() -> None:
+    """停机 30 分钟后重启：净额看两头，整段停机都在窗口里时算得出；加、减要逐笔看着，算不出。"""
+    rig = Rig()
+    await rig.poll(1, 100.0)
+    await rig.round()
+    await rig.minutes(65)
+    rig.clock.advance(30 * MINUTE_MS)
+    await rig.restart()
+    await rig.poll(1, 70.0)
+    block = await rig.minutes(1)
+    assert smart(block) == GroupFlow(traded_net_btc=-30.0, enrolled_net_btc=0.0, traded_n=1)
+    assert band_flow(block) == (None, None)
+    both = [(smart(b), band_flow(b)) for b in [await rig.minutes(1) for _ in range(HOUR_MIN)]]
+    # 两边在同一轮恢复：窗口起点都回到「一直看着」的那一段。
+    assert both[-2] == (None, (None, None))
+    assert both[-1] == (
+        GroupFlow(traded_net_btc=0.0, enrolled_net_btc=0.0, traded_n=0), (0.0, 0.0),
+    )  # fmt: skip
+
+
+async def test_band_flow_is_null_while_changes_cannot_be_saved() -> None:
+    """变动没落库时表里缺着，照加会少算；与群体净变化一样给 null。"""
+
+    class Flaky(MemoryChainStore):
+        broken = False
+
+        def insert_position_changes(self, rows: Sequence[HlPositionChange]) -> int:
+            if self.broken:
+                raise StorageError("写不进")
+            return super().insert_position_changes(rows)
+
+    store = Flaky()
+    rig = Rig(store)
+    await rig.poll(1, 100.0)
+    await rig.round()
+    await rig.minutes(61)
+    store.broken = True
+    await rig.poll(1, 160.0)
+    block = await rig.minutes(1)
+    assert (smart(block), band_flow(block)) == (None, (None, None))
+    store.broken = False
+    assert band_flow(await rig.minutes(1)) == (5.82, 0.0)

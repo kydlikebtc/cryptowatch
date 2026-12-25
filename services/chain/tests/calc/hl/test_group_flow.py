@@ -14,6 +14,7 @@ from chain.calc.hl import (
     LedgerLimits,
     group_flow,
     step_ledger,
+    watched_since,
     window_known,
 )
 from chain.calc.state_codec import dump_state, load_state
@@ -236,6 +237,21 @@ def test_downtime_is_unknown_only_while_the_window_starts_inside_it() -> None:
     known = {since: window_known(ledger, since, end)
              for since in (T0, down, down + 1, up - 1, up)}  # fmt: skip
     assert known == {T0: True, down: True, down + 1: False, up - 1: False, up: True}
+
+
+def test_watched_since_is_the_start_of_the_unbroken_stretch() -> None:
+    """净额只看两头，中间停过机也算得出；逐笔累加的量要的是「一直看着」，停机后从头数。"""
+    row = tracked(1, 10.0, tag="smart")
+    ledger = EMPTY_LEDGER
+    assert watched_since(ledger, T0) is None
+    for now_ms in range(T0, T0 + 20 * MIN + 1, MIN):
+        ledger = _step(ledger, now_ms, row)
+        assert watched_since(ledger, now_ms) == T0
+    up = T0 + 50 * MIN
+    ledger = _step(ledger, up, row)
+    assert watched_since(ledger, up) == up
+    assert window_known(ledger, T0, up)
+    assert watched_since(ledger, up + 1) is None  # 本轮没有登记成功
 
 
 @pytest.mark.parametrize(("gap_ms", "joined"), [(3 * MIN, True), (3 * MIN + 1, False)])

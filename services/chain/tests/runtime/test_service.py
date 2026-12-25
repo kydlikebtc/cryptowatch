@@ -18,9 +18,15 @@ from chain.calc import liq_est as liq_calc
 from chain.domain import BigTradeCell
 from chain.runtime import outcomes_part, panorama_part, sentinel_round, wiring
 from chain.runtime.parts import Stamped, fresh
-from chain.runtime.tuning import HOUR_MS, MINUTE_MS
+from chain.runtime.tuning import HOUR_MS, MINUTE_MS, S_MS
 from chain.storage import open_store
-from chain.testing import NOW_MS, MemoryChainStore, assert_no_full_address, make_settings
+from chain.testing import (
+    NOW_MS,
+    ManualClock,
+    MemoryChainStore,
+    assert_no_full_address,
+    make_settings,
+)
 from contract import CEX_VENUES
 from contract.samples import build_chain_sentinel_events
 
@@ -245,6 +251,120 @@ async def test_relay_rejection_shows_up_as_health() -> None:
     await app.service.fast_round()
     names = [h.source for h in publisher.last("hl_positions").payload.data_health]
     assert "relay.ingest" in names
+
+
+# ---------------------------------------------------------------- 算到一半机器睡着了
+class _Awake:
+    """单调钟：只在醒着时走，睡着的时间它不知道。"""
+
+    def __init__(self) -> None:
+        self.s = 700.0
+
+    def __call__(self) -> float:
+        return self.s
+
+    def spend(self, clock: ManualClock, seconds: float) -> None:
+        """醒着过了这么久：两只钟一起走。"""
+        self.s += seconds
+        clock.advance(round(seconds * S_MS))
+
+
+def _asleep_after(clock: ManualClock, stage: str, asleep_ms: list[int]) -> Callable[[str], None]:
+    """每次算完 `stage`、还没发布时墙钟往前跳一段（从后往前用，用完就不跳了）。"""
+
+    def mark(done: str) -> None:
+        if done == stage and asleep_ms:
+            clock.advance(asleep_ms.pop())
+
+    return mark
+
+
+def _late_logs(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    return [r.ctx for r in caplog.records  # type: ignore[attr-defined]
+            if r.getMessage() == "block_published_late"]  # fmt: skip
+
+
+SLEPT = ["cex_positions", "liq_est", "chain_sentinel_stats"]
+
+
+@pytest.mark.parametrize("frozen", SLEPT)
+async def test_a_block_frozen_by_sleep_is_published_with_the_time_it_started(
+    frozen: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """内容是睡前取的：不能标成醒来的时刻，否则页面会把一小时前的数当成刚算的。"""
+    clock, publisher, awake = clock_at(130_000), FakePublisher(), _Awake()
+    app = make_app(clock, MemoryChainStore(), publisher)
+    service, sleep = app.service, _asleep_after(clock, frozen, [56 * MINUTE_MS])
+    started: dict[str, int] = {}
+
+    def mark(done: str) -> None:
+        awake.spend(clock, 1.5)  # 每一块醒着算 1.5 秒
+        started[done] = clock.now_ms() - 1_500
+        sleep(done)
+
+    service.mark, service.monotonic = mark, awake
+    assert await service.slow_round()  # 不作废：照常算、照常发
+    assert await service.stats_round()
+
+    assert publisher.blocks() == SLEPT
+    ages = {e.block: e.generated_ms - started[e.block] for e in publisher.sent}
+    assert ages == {name: 0 if name == frozen else 1_500 for name in SLEPT}
+    (late,) = _late_logs(caplog)
+    assert late == {"block": frozen, "started_ms": started[frozen],
+                    "now_ms": started[frozen] + 3_361_500, "gap_s": 3361.5,
+                    "awake_s": 1.5, "limit_s": 120.0}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("took_ms", "late"),
+    [(18_650, False), (120_000, False), (120_001, True)],  # 第一个是实测最慢的一次从零重建
+)
+@pytest.mark.parametrize("slow", SLEPT)
+async def test_a_merely_slow_block_keeps_the_publish_time(
+    slow: str, took_ms: int, late: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock, publisher = clock_at(130_000), FakePublisher()
+    app = make_app(clock, MemoryChainStore(), publisher)
+    app.service.mark = _asleep_after(clock, slow, [took_ms])
+    started_ms = clock.now_ms()
+    await app.service.slow_round()
+    if slow == "chain_sentinel_stats":
+        await app.service.stats_round()
+    assert publisher.last(slow).generated_ms == (started_ms if late else started_ms + took_ms)
+    assert bool(_late_logs(caplog)) is late
+
+
+async def test_generated_time_never_goes_backwards_across_a_sleep() -> None:
+    """合着盖子时会短暂醒几次，接连几轮都可能被冻住；同一个块标的时刻只许往前走。"""
+    clock, publisher = clock_at(130_000), FakePublisher()
+    app = make_app(clock, MemoryChainStore(), publisher)
+    sleeps = [0, 30 * MINUTE_MS, 56 * MINUTE_MS, 90_000]  # 从后往前用：先慢一轮，再连睡两轮
+    app.service.mark = _asleep_after(clock, "liq_est", sleeps)
+    starts: list[int] = []
+    for _ in range(4):
+        starts.append(clock.now_ms())
+        assert await app.service.slow_round()
+        clock.advance(1_000)
+    for name in SLOW:
+        times = [e.generated_ms for e in publisher.sent if e.block == name]
+        assert times == sorted(set(times))
+    times = [e.generated_ms for e in publisher.sent if e.block == "liq_est"]
+    assert times == [starts[0] + 90_000, *starts[1:]]
+
+
+async def test_a_block_that_failed_is_not_reported_as_late(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = clock_at(130_000)
+    app = make_app(clock, MemoryChainStore(), FakePublisher())
+
+    def slept(*_args: Any, **_kwargs: Any) -> Any:
+        clock.advance(HOUR_MS)
+        raise RuntimeError("醒来时库读不了")
+
+    monkeypatch.setattr(outcomes_part, "aggregate", slept)
+    assert not await app.service.stats_round()
+    assert _late_logs(caplog) == []
 
 
 async def test_database_work_does_not_block_the_event_loop() -> None:
