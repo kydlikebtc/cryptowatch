@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from contract import PhaseCode, PivotPoint, WaveInfo, WaveSegment
+from contract import PhaseCode, PivotContext, PivotPoint, WaveInfo, WaveSegment
 from market.sentinel.rules.structure import pivot_confirmed, wave_phase
 from market.sentinel.types import Candidate, EngineCfg, Snapshot
 
@@ -210,6 +210,76 @@ def test_pivots_block_missing_on_either_side(cfg: EngineCfg) -> None:
     assert pivot_confirmed(full, snapshot(pivots=None), rule) == []
     assert pivot_confirmed(snapshot(pivots=None), full, rule) == []
     assert pivot_confirmed(_pivot_snap(), _pivot_snap(), rule) == []
+
+
+# ---------------------------------------------------------------- pivot_confirmed 的盘面
+FULL_CONTEXT = PivotContext(
+    vol_x=1.82, perp_net_btc=-1_850.4, spot_net_btc=320.5, oi_chg_pct=-2.31,
+    liq_long_usd_m=12.34, liq_short_usd_m=0.0, funding_pctile=82.4,
+)  # fmt: skip
+CONTEXT_KEYS = (
+    "确认那根成交量", "永续主动净买入", "现货主动净买入", "持仓量变动", "多头被强平", "空头被强平",
+    "费率近 30 日分位",
+)  # fmt: skip
+
+
+def _confirmed_with(cfg: EngineCfg, context: PivotContext | None) -> Candidate:
+    point = NEW_HIGH.model_copy(update={"context": context})
+    prev, now = _pivot_snap(small=[OLD]), _pivot_snap(T0 + 60_000, small=[OLD, point])
+    (cand,) = pivot_confirmed(now, prev, cfg.rule("pivot_confirmed"))
+    return cand
+
+
+def _only(**values: float) -> PivotContext:
+    return PivotContext.model_validate({**dict.fromkeys(PivotContext.model_fields), **values})
+
+
+def test_the_context_at_confirmation_is_spelled_out(cfg: EngineCfg) -> None:
+    bare, cand = _confirmed_with(cfg, None), _confirmed_with(cfg, FULL_CONTEXT)
+    assert cand.lines[: len(bare.lines)] == bare.lines
+    assert cand.lines[len(bare.lines) :] == (
+        "确认那根的成交量是此前 30 根均量的 1.82 倍；"
+        "极值以来主动净买入 永续 -1,850 BTC、现货 +320 BTC（负数为净卖出）",
+        "极值以来持仓量 -2.31%，强平多头 $12.3M、空头 $0.0M；资金费率在近 30 日的 82% 分位",
+    )
+    assert cand.kv[: len(bare.kv)] == bare.kv
+    assert dict(cand.kv[len(bare.kv) :]) == dict(
+        zip(
+            CONTEXT_KEYS,
+            ("1.82 倍", "-1,850 BTC", "+320 BTC", "-2.31%", "$12.3M", "$0.0M", "82%"),
+            strict=True,
+        )
+    )
+    for field in ("dir", "severity", "title", "dedup_key"):  # 只多了说明，触发与去重都不变
+        assert getattr(cand, field) == getattr(bare, field)
+
+
+def test_a_pivot_without_context_reads_as_before(cfg: EngineCfg) -> None:
+    cand = _confirmed_with(cfg, None)
+    assert len(cand.lines) == 3
+    assert not set(CONTEXT_KEYS) & set(dict(cand.kv))
+
+
+@pytest.mark.parametrize(
+    ("context", "line", "keys"),
+    [
+        (_only(vol_x=0.5), "确认那根的成交量是此前 30 根均量的 0.50 倍", CONTEXT_KEYS[:1]),
+        (_only(spot_net_btc=0.0), "极值以来主动净买入 现货 +0.00 BTC", CONTEXT_KEYS[2:3]),
+        (_only(perp_net_btc=-3.0), "极值以来主动净买入 永续 -3.00 BTC（负数为净卖出）",
+         CONTEXT_KEYS[1:2]),
+        (_only(oi_chg_pct=1.0), "极值以来持仓量 +1.00%", CONTEXT_KEYS[3:4]),
+        (_only(liq_long_usd_m=0.0, liq_short_usd_m=3.0), "极值以来强平多头 $0.0M、空头 $3.0M",
+         CONTEXT_KEYS[4:6]),
+        (_only(funding_pctile=0.0), "资金费率在近 30 日的 0% 分位", CONTEXT_KEYS[6:]),
+    ],
+)  # fmt: skip
+def test_only_what_is_known_is_mentioned(
+    cfg: EngineCfg, context: PivotContext, line: str, keys: tuple[str, ...]
+) -> None:
+    """缺哪项就不提哪项；数值是 0 不等于缺数据。"""
+    cand = _confirmed_with(cfg, context)
+    assert cand.lines[3:] == (line,)
+    assert tuple(k for k, _ in cand.kv if k in CONTEXT_KEYS) == keys
 
 
 def test_phase_change_without_a_box_or_duration_baseline(cfg: EngineCfg) -> None:

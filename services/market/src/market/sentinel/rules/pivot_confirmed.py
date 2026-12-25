@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contract import PivotLevel, PivotPoint
+from market.sentinel.rules._pivot_context import context_kv, context_lines
 from market.sentinel.rules._shared import fmt_age, raise_severity
 from market.sentinel.texts import (
     PIVOT_KIND_LABELS,
@@ -32,7 +33,7 @@ def _is_new(latest: PivotPoint, before: PivotPoint | None) -> bool:
     return not same and latest.confirmed_ms > before.confirmed_ms
 
 
-def _lines(level: PivotLevel, point: PivotPoint, now_ms: int) -> tuple[str, ...]:
+def _lines(level: PivotLevel, point: PivotPoint, snapshot: Snapshot) -> tuple[str, ...]:
     frame, kind = TF_LABELS[level.timeframe], PIVOT_KIND_LABELS[point.kind]
     lines = [
         f"{frame} {kind} {fmt_usd(point.price)} 已确认："
@@ -43,10 +44,10 @@ def _lines(level: PivotLevel, point: PivotPoint, now_ms: int) -> tuple[str, ...]
             f"相对上一个已确认拐点 {fmt_pct(point.swing_pct)}，折合 {fmt_mult(point.swing_atr)} ATR"
         )
     lines.append(
-        f"极值出现在 {fmt_age(now_ms - point.extreme_ms)}前，"
-        f"确认于 {fmt_age(now_ms - point.confirmed_ms)}前"
+        f"极值出现在 {fmt_age(snapshot.ts_ms - point.extreme_ms)}前，"
+        f"确认于 {fmt_age(snapshot.ts_ms - point.confirmed_ms)}前"
     )
-    return tuple(lines)
+    return (*lines, *context_lines(point.context, snapshot.symbol))
 
 
 def _candidate(
@@ -62,13 +63,14 @@ def _candidate(
         dir=-1 if point.kind == "high" else 1,
         severity=severity,
         title=f"{name}{kind}确认",
-        lines=_lines(level, point, snapshot.ts_ms),
+        lines=_lines(level, point, snapshot),
         kv=(
             ("级别", f"{name}（{TF_LABELS[level.timeframe]}）"),
             ("类型", kind),
             ("拐点价", fmt_usd(point.price)),
             ("波动单位", unit),
             ("确认倍数", f"{fmt_mult(level.n, 1)} ATR"),
+            *context_kv(point.context, snapshot.symbol),
         ),
         dedup_key=f"{RULE_ID}:{level.level}:{point.kind}:{point.extreme_ms}",
         price=snapshot.price,
@@ -82,6 +84,7 @@ def pivot_confirmed(
 
     高点确认 dir = -1，低点确认 dir = 1；大级别严重度升一档。
     没有上一轮、或任一轮缺 pivots 块时不出；最新拐点比上一轮的更早确认（状态被重建）也不出。
+    拐点带着确认那一刻的盘面时，要点与明细里各写出有值的那几项；盘面只是说明，不影响触发。
     dedup_key：`pivot_confirmed:{small|mid|large}:{high|low}:{extreme_ms}`。
     """
     if prev_snapshot is None or snapshot.pivots is None or prev_snapshot.pivots is None:

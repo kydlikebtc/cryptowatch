@@ -10,12 +10,17 @@ box（4h、1h）→ wave → pivot（small、mid、large）→ event，最后一
 - `{"type":"box","timeframe","ts_ms","in_range","start_ms","high","low","breakout"}`：
   某周期的箱体或破位状态变了（箱体成立 / 被破位、TP 命中、破位失败、跟踪结束）；
 - `{"type":"wave","ts_ms","phase","phase_code","dir","label"}`：波段阶段切换；
-- `{"type":"pivot","ts_ms","level","timeframe","kind","price","extreme_ms","confirmed_ms"}`：
-  新确认的拐点；
+- `{"type":"pivot","ts_ms","level","timeframe","kind","price","extreme_ms","confirmed_ms",
+  "context"}`：新确认的拐点；`context` 是确认那一刻的盘面（契约 `PivotContext`），一项都没有为
+  null；
 - `{"type":"event","ts_ms","event":{…SentinelEvent…}}`：哨兵事件；
 - `{"type":"summary",…}`：步数、各规则事件数、重复数、因缺数据而跳过的规则（`skipped_rules` 整段缺
-  数据种类、`partly_skipped_rules` 只在部分步缺、`starved_rules` 数据种类在但历史太短而不可能
-  触发）、箱体数量与持续时间分布。
+  数据种类、`partly_skipped_rules` 只在部分步缺，缺的区间在 `skipped_ranges`；`starved_rules`
+  数据种类在但历史太短而不可能触发）、箱体数量与持续时间分布。
+
+基差、强平、期权痛点按时刻从库里取（见 `p2.history_extras`）；经济日历、日度宏观与数据源健康没有
+历史，依赖它们的规则恒在 `skipped_rules` 里。回放按步长抽查：强平规则看的是每一步之前五分钟，步长
+比它长时两步之间的放量看不到，要连续覆盖就把 `--step-min` 设成 5。
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, TextIO
 
 from common.logging import get_logger
-from contract import PivotsBlock, RangeInfo, WaveInfo
+from contract import PivotsBlock, RangeInfo, SentinelEvent, WaveInfo
 from market.calc.states import ClosedBox
 from market.domain import Venue
 from market.domain_p2 import TIMEFRAME_MS
@@ -37,8 +42,11 @@ from market.rules.structure_model import StructureRules
 from market.runtime.p2.bootstrap import history_params
 from market.runtime.p2.calcs import Calcs
 from market.runtime.p2.events import MemoryEventLog
-from market.runtime.p2.history import load_history
-from market.runtime.p2.runner import RoundResult, Runner, step_times, walk
+from market.runtime.p2.history import History, load_history
+from market.runtime.p2.history_extras import ExtrasParams, HistoryExtras
+from market.runtime.p2.history_reach import Gaps, Reach
+from market.runtime.p2.pivot_contexts import PivotContexts
+from market.runtime.p2.runner import RoundResult, Runner, no_extras, step_times, walk
 from market.runtime.p2.states import P2States, init_states
 from market.runtime.tuning import HOUR_MS, MINUTE_MS, Tuning
 from market.sentinel.registry import Registry
@@ -158,6 +166,7 @@ class _Tracker:
                         "type": "pivot", "ts_ms": t_ms, "level": level.level,
                         "timeframe": level.timeframe, "kind": point.kind, "price": point.price,
                         "extreme_ms": point.extreme_ms, "confirmed_ms": point.confirmed_ms,
+                        "context": None if point.context is None else point.context.model_dump(),
                     }  # fmt: skip
 
     def _note_closed(self, states: P2States, emit: bool) -> None:
@@ -205,14 +214,14 @@ class _Totals:
     by_cat: Counter[str] = field(default_factory=Counter)
     keys: Counter[str] = field(default_factory=Counter)
     lines: Counter[str] = field(default_factory=Counter)
-    skipped: Counter[str] = field(default_factory=Counter)
+    gaps: Gaps = field(default_factory=Gaps)
 
     def summary(
         self, window: ReplayWindow, tracker: _Tracker, versions: Mapping[str, str],
         data: tuple[int, int], starved: Mapping[str, str],
     ) -> dict[str, Any]:  # fmt: skip
-        always = sorted(rule for rule, n in self.skipped.items() if n == self.steps)
-        partly = sorted(rule for rule, n in self.skipped.items() if n < self.steps)
+        always = sorted(rule for rule, n in self.gaps.steps.items() if n == self.steps)
+        partly = sorted(rule for rule, n in self.gaps.steps.items() if n < self.steps)
         return {
             "type": "summary",
             "from_ms": window.from_ms,
@@ -230,6 +239,7 @@ class _Totals:
             "state_changes": dict(sorted(self.lines.items())),
             "skipped_rules": always,
             "partly_skipped_rules": partly,
+            "skipped_ranges": {rule: self.gaps.ranges(rule) for rule in partly},
             "starved_rules": dict(sorted(starved.items())),
             "boxes": {tf: _distribution(tracker.durations[tf]) for tf in _TIMEFRAMES},
             "rule_versions": dict(versions),
@@ -241,53 +251,92 @@ def _skipped(calcs: Calcs, available: frozenset[DataKind]) -> tuple[str, ...]:
     return (*calcs.registry.skipped(available), *calcs.macro_registry.skipped(available))
 
 
-def run_history_replay(
-    store: Store, calcs: Calcs, rules: StructureRules, cfg: EngineCfg, symbol: str,
-    window: ReplayWindow, tuning: Tuning, out: TextIO,
-) -> dict[str, Any]:  # fmt: skip
-    """回放并把结果逐行写到 `out`，返回汇总（也是输出的最后一行）。
+@dataclass(slots=True)
+class _Writer:
+    """把每一步写成若干行，同时累计汇总要用的数。"""
 
-    Raises:
-        HistoryReplayError: 库里没有主序列的 1m 条，或区间内没有任何一步。
-        Exception: 计算器 / 规则抛出的异常原样上抛（回放不许悄悄少算）。
-    """
-    history = load_history(store, rules, symbol, history_params(window.to_ms, tuning))
+    calcs: Calcs
+    out: TextIO
+    from_ms: int
+    reach: Reach
+    tracker: _Tracker = field(default_factory=_Tracker)
+    totals: _Totals = field(default_factory=_Totals)
+
+    def _event(self, event: SentinelEvent) -> None:
+        self.totals.by_rule[event.rule_id] += 1
+        self.totals.by_cat[event.cat] += 1
+        self.totals.keys[event.dedup_key] += 1
+        row = {"type": "event", "ts_ms": event.ts_ms, "event": event.model_dump(mode="json")}
+        self.out.write(_line(row) + "\n")
+
+    def step(self, result: RoundResult) -> None:
+        """写一步；预热期（`from_ms` 之前）只更新记录，不出行、不计数。"""
+        now_ms, totals = result.out.now_ms, self.totals
+        emit = now_ms >= self.from_ms
+        for row in self.tracker.lines(result, emit):
+            totals.lines[row["type"]] += 1
+            self.out.write(_line(row) + "\n")
+        if not emit:
+            return
+        totals.steps += 1
+        totals.gaps.note(now_ms, _skipped(self.calcs, result.snapshot.available))
+        self.reach.note(result.snapshot)
+        for event in result.events:
+            self._event(event)
+        if totals.steps % _PROGRESS_STEPS == 0:
+            _log.info("history_replay_progress", steps=totals.steps, at_ms=now_ms)
+
+
+def _replay_span(history: History, window: ReplayWindow) -> tuple[int, int]:
+    """（从哪一刻开始预热, 实际走到哪一刻）。"""
     first_ms, last_ms = history.first_ms, history.last_ms
     if first_ms is None or last_ms is None:
         raise HistoryReplayError("库里没有主序列的 1m K 线，无法回放")
     end_ms = min(window.to_ms, last_ms)
     if end_ms < window.from_ms:
         raise HistoryReplayError("回放区间内没有数据（库里的历史在 --from 之前就结束了）")
-    runner = Runner(calcs, rules, cfg, symbol)
-    tracker, totals, log = _Tracker(), _Totals(), MemoryEventLog()
+    return first_ms, end_ms
+
+
+def run_history_replay(
+    store: Store, calcs: Calcs, rules: StructureRules, cfg: EngineCfg, symbol: str,
+    window: ReplayWindow, tuning: Tuning, out: TextIO, *, extras: ExtrasParams | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """回放并把结果逐行写到 `out`，返回汇总（也是输出的最后一行）。
+
+    Args:
+        extras: 基差、强平、期权三类输入的口径；None 表示不取，依赖它们的规则整段跳过。
+
+    Raises:
+        HistoryReplayError: 库里没有主序列的 1m 条，或区间内没有任何一步。
+        Exception: 计算器 / 规则抛出的异常原样上抛（回放不许悄悄少算）。
+    """
+    history = load_history(store, rules, symbol, history_params(window.to_ms, tuning))
+    first_ms, end_ms = _replay_span(history, window)
+    inputs = no_extras if extras is None else HistoryExtras(store, symbol, cfg, extras, end_ms).at
+    runner = Runner(calcs, rules, cfg, symbol, contexts=PivotContexts(store, rules, symbol))
+    writer = _Writer(calcs, out, window.from_ms, Reach(cfg))
     times = step_times(first_ms, end_ms, window.step_min * MINUTE_MS)
     _log.info("history_replay_started", from_ms=window.from_ms, to_ms=end_ms, warmup_from=first_ms)
-    for result in walk(runner, history, init_states(calcs, rules), times, log, isolate=False):
-        emit = result.out.now_ms >= window.from_ms
-        for row in tracker.lines(result, emit):
-            totals.lines[row["type"]] += 1
-            out.write(_line(row) + "\n")
-        if not emit:
-            continue
-        totals.steps += 1
-        totals.skipped.update(_skipped(calcs, result.snapshot.available))
-        for event in result.events:
-            totals.by_rule[event.rule_id] += 1
-            totals.by_cat[event.cat] += 1
-            totals.keys[event.dedup_key] += 1
-            row = {"type": "event", "ts_ms": event.ts_ms, "event": event.model_dump(mode="json")}
-            out.write(_line(row) + "\n")
-        if totals.steps % _PROGRESS_STEPS == 0:
-            _log.info("history_replay_progress", steps=totals.steps, at_ms=result.out.now_ms)
+    for result in walk(
+        runner, history, init_states(calcs, rules), times, MemoryEventLog(),
+        isolate=False, extras=inputs,
+    ):  # fmt: skip
+        writer.step(result)
     versions = {"structure": rules.rule_version, "sentinels": cfg.rule_version}
-    starved = starved_rules(history.oi_times, rules, calcs.registry, end_ms)
-    summary = totals.summary(window, tracker, versions, (first_ms, last_ms), starved)
+    starved = {
+        **starved_rules(history.oi_times, rules, calcs.registry, end_ms),
+        **writer.reach.starved(),
+    }
+    data = (first_ms, history.last_ms or end_ms)
+    summary = writer.totals.summary(window, writer.tracker, versions, data, starved)
     out.write(_line(summary) + "\n")
     _log.info(
         "history_replay_done",
-        steps=totals.steps,
+        steps=summary["steps"],
         events=summary["events"]["total"],
         skipped_rules=summary["skipped_rules"],
+        partly_skipped_rules=summary["partly_skipped_rules"],
         starved_rules=sorted(starved),
     )
     return summary

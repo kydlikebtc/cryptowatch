@@ -54,8 +54,8 @@ class RuleSpec(kit.RuleSpec[Snapshot, DataKind]):
     """一条规则的注册信息：快照为 market 的 `Snapshot`，数据种类为 `DataKind`。
 
     各字段的含义见 `sentinelkit.registry.RuleSpec`；`rule_id` 是 `types.RULE_IDS` 之一。
-    `snapshot.available` 不包含 `needs` 的全部种类时引擎跳过这条规则（历史回放里没有强平 / 期权等
-    历史的规则因此自动跳过，并列进汇总）。
+    `snapshot.available` 不包含 `needs` 的全部种类时引擎跳过这条规则（历史回放里没有经济日历、
+    数据源健康等历史，也可能有几段缺基差、强平或期权：那时靠它们的规则自动跳过，并列进汇总）。
     """
 
     needs: frozenset[DataKind]

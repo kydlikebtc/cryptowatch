@@ -21,14 +21,17 @@ from market.domain import SourceHealth
 from market.domain_p2 import ExpiryStat, LiqBucket
 from market.ports import Store
 from market.runtime.p2.bootstrap import Restored
+from market.runtime.p2.context_note import ContextNote
 from market.runtime.p2.events import StoreEventLog
 from market.runtime.p2.live import LiveFrames
 from market.runtime.p2.macro_feed import MacroFeed
+from market.runtime.p2.rule_windows import expiry_reference, liq_start_ms, liq_window
 from market.runtime.p2.runner import PART_SENTINELS, RoundResult, Runner
+from market.runtime.p2.sliding import SlidingWindow
 from market.runtime.p2.snapshot import Extras, carry_live
 from market.runtime.p2.states import Meta, P2States, meta_record, state_records
 from market.runtime.p2.step import PART_STRUCTURE, StepOutput, without_traps
-from market.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS
+from market.runtime.tuning import HOUR_MS, MINUTE_MS
 from market.sentinel.types import DataKind, Snapshot
 from market.storage import StorageError
 
@@ -41,8 +44,6 @@ BLOCK_PIVOTS: Final = "pivots"
 BLOCK_SENTINELS: Final = "sentinels"
 _NOT_READY: Final = "结构状态还在重建"
 _FOREVER_MS: Final = 2**62
-_LIQ_RULE: Final = "liq_burst"
-_MAXPAIN_RULE: Final = "maxpain_shift"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,10 +117,14 @@ class P2Pipeline:
     _frozen: bool = False
     _walked_ms: int | None = None
     _macro: MacroFeed = field(init=False)
+    _liq_window: SlidingWindow[LiqBucket] = field(init=False)
+    _note: ContextNote = field(init=False)
 
     def __post_init__(self) -> None:
         runner = self.runner
         self._macro = MacroFeed(self.store, runner.rules, runner.symbol, runner.macro)
+        self._liq_window = liq_window(self.store, runner.symbol)
+        self._note = ContextNote(self.store, runner.symbol)
 
     @property
     def ready(self) -> bool:
@@ -177,27 +182,8 @@ class P2Pipeline:
 
     # ------------------------------------------------------------ 取数
     def _liq(self, now_ms: int) -> tuple[LiqBucket, ...]:
-        rule = self.runner.cfg.rules.get(_LIQ_RULE)
-        days = None if rule is None else rule.params.get("base_days")
-        if days is None:
-            return ()
-        start_ms = now_ms - round(days * DAY_MS)
-        return self.store.liq_buckets(self.runner.symbol, start_ms, now_ms + MINUTE_MS)
-
-    def _expiry_prev(self, now_ms: int) -> tuple[ExpiryStat, ...]:
-        """`lookback_h` 小时前（容差内最近）那次期权计算的各交割日痛点与持仓。"""
-        rule = self.runner.cfg.rules.get(_MAXPAIN_RULE)
-        if rule is None or not {"lookback_h", "tolerance_min"} <= set(rule.params):
-            return ()
-        target_ms = now_ms - round(rule.params["lookback_h"] * HOUR_MS)
-        slack_ms = round(rule.params["tolerance_min"] * MINUTE_MS)
-        rows = self.store.expiry_stats(
-            self.runner.symbol, target_ms - slack_ms, target_ms + slack_ms + 1
-        )
-        if not rows:
-            return ()
-        nearest = min({row.ts_ms for row in rows}, key=lambda ts: (abs(ts - target_ms), ts))
-        return tuple(row for row in rows if row.ts_ms == nearest)
+        start_ms = liq_start_ms(self.runner.cfg, now_ms)
+        return () if start_ms is None else self._liq_window.read(start_ms, now_ms + MINUTE_MS)
 
     def _record_expiries(self, inputs: P2Inputs) -> None:
         if not inputs.options_fresh or inputs.options is None:
@@ -213,11 +199,12 @@ class P2Pipeline:
         kinds: set[DataKind] = {"health"}
         liq: tuple[LiqBucket, ...] = ()
         expiry_prev: tuple[ExpiryStat, ...] = ()
+        symbol, cfg = self.runner.symbol, self.runner.cfg
         try:
             liq = self._liq(inputs.now_ms)
             if inputs.options is not None:
                 self._record_expiries(inputs)
-                expiry_prev = self._expiry_prev(inputs.now_ms)
+                expiry_prev = expiry_reference(self.store, symbol, cfg, inputs.now_ms)
         except StorageError:
             _log.exception("p2_extras_read_failed", now_ms=inputs.now_ms)
         if liq:
@@ -280,6 +267,18 @@ class P2Pipeline:
                 failed.append(PART_SENTINELS)
         return blocks, failed
 
+    def _context(self, result: RoundResult, range_block: RangeBlock | None) -> str | None:
+        """本轮的上下文句，与本轮事件附的是同一句；箱体没算出来、或句子拼不出来为 None。"""
+        if range_block is None:
+            return None
+        snapshot = replace(result.snapshot, range_block=range_block)
+        try:
+            return self.runner.calcs.context_line(snapshot)
+        except Exception as exc:  # 附注拼不出来不许影响出块
+            _log.exception("p2_context_line_failed", now_ms=snapshot.ts_ms,
+                           error=type(exc).__name__)  # fmt: skip
+            return None
+
     def _ladder_extras(
         self, result: RoundResult, range_block: RangeBlock | None, now_ms: int
     ) -> LadderExtras | None:
@@ -315,6 +314,7 @@ class P2Pipeline:
         shown = result.profiled if result.profiled is not None else result.out
         range_block = shown.range_block(self.runner.rules.rule_version)
         blocks, failed = self._blocks(result, range_block, now_ms)
+        self._note.write(now_ms, self._context(result, range_block))
         _log.info(
             "p2_round_done",
             now_ms=now_ms,

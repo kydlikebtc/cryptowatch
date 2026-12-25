@@ -36,7 +36,8 @@ _EXTRA_KINDS: frozenset[DataKind] = frozenset({"liq", "basis", "options", "healt
 
 @dataclass(frozen=True, slots=True)
 class Extras:
-    """`Snapshot` 里不由 P2 计算器产出的部分：线上来自 P1 的块与库；重建 / 回放里没有。
+    """`Snapshot` 里不由 P2 计算器产出的部分：线上来自 P1 的块与库；历史回放按时刻从库里取其中的
+    基差、强平与期权痛点（见 `history_extras`）；重建与补算里没有。
 
     Attributes:
         macro: 经济日历与刚公布时刻的行情；没有日历为 None。

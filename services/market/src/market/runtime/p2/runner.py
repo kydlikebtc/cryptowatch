@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 
 from common.logging import get_logger
@@ -12,13 +12,14 @@ from market.runtime.p2.calcs import Calcs
 from market.runtime.p2.events import EventLog, EventWriteError, grouped_round
 from market.runtime.p2.frames import Frame
 from market.runtime.p2.history import History
+from market.runtime.p2.pivot_contexts import PivotContexts
 from market.runtime.p2.snapshot import NO_EXTRAS, Extras, build_snapshot, profiled, snapshot_days
 from market.runtime.p2.states import P2States
 from market.runtime.p2.step import StepOutput, Stepper
 from market.sentinel.registry import Registry
 from market.sentinel.types import EngineCfg, Snapshot
 
-__all__ = ["PART_SENTINELS", "RoundResult", "Runner", "step_times", "walk"]
+__all__ = ["PART_SENTINELS", "RoundResult", "Runner", "no_extras", "step_times", "walk"]
 
 _log = get_logger(__name__)
 PART_SENTINELS = "sentinels"
@@ -58,11 +59,13 @@ class Runner:
 
     def __init__(
         self, calcs: Calcs, rules: StructureRules, cfg: EngineCfg, symbol: str,
-        *, macro: EngineCfg | None = None,
+        *, macro: EngineCfg | None = None, contexts: PivotContexts | None = None,
     ) -> None:  # fmt: skip
         """
         Args:
             macro: 宏观哨兵规则；None 表示不跑（重建、补算、回放：历史里没有经济日历）。
+            contexts: 给已确认拐点补上确认那一刻的盘面；None 表示不补（长回放：长历史里没有
+                现货与永续的逐分钟买卖量、强平与费率快照）。
         """
         self.calcs = calcs
         self.rules = rules
@@ -70,9 +73,20 @@ class Runner:
         self.macro = macro
         self.symbol = symbol
         self._stepper = Stepper(calcs, rules)
+        self._contexts = contexts
         self._bars_days = snapshot_days(cfg)
         main: tuple[EngineCfg, Registry] = (cfg, calcs.registry)
         self._groups = (main,) if macro is None else (main, (macro, calcs.macro_registry))
+
+    def _step(
+        self, states: P2States, frame: Frame, prev: Snapshot | None, isolate: bool
+    ) -> tuple[P2States, StepOutput]:
+        """推进计算器，再给拐点补上盘面：之后的快照、哨兵、发布的块看到的是同一份拐点。"""
+        states, out = self._stepper.step(states, frame, isolate=isolate)
+        if self._contexts is None or out.pivots is None:
+            return states, out
+        pivots = self._contexts.attach(out.pivots, prev, frame, isolate=isolate)
+        return states, replace(out, pivots=pivots)
 
     def _sentinels(
         self, frame: Frame, out: StepOutput, shown: StepOutput | None, snapshot: Snapshot,
@@ -102,14 +116,14 @@ class Runner:
         Args:
             states / prev: 上一轮的状态与快照（首轮 `prev` 为 None）。
             frame: 本轮能看到的输入。
-            extras: P1 的块、强平桶等（重建 / 回放传 `NO_EXTRAS`）。
+            extras: P1 的块、强平桶等（重建 / 补算传 `NO_EXTRAS`，历史回放按时刻从库里取）。
             log: 事件簿。
             isolate: True 时各部分的异常互相隔离（线上、重建）；False 时直接抛出（历史回放）。
             eager_profile: True 时每轮都算箱内成交量分布（线上要发布）；False 时只在有候选事件时算。
             sentinels: False 时不跑哨兵、只出快照（重启补算用它重建「上一轮」的基线，那一刻的
                 事件当时已经处理过）。
         """
-        states, out = self._stepper.step(states, frame, isolate=isolate)
+        states, out = self._step(states, frame, prev, isolate)
         shown = (
             profiled(self.calcs, self.rules, frame, out, isolate=isolate) if eager_profile else None
         )
@@ -145,14 +159,25 @@ def step_times(start_ms: int, end_ms: int, step_ms: int) -> range:
     return range(first, end_ms + 1, step_ms)
 
 
+def no_extras(_t_ms: int) -> Extras:
+    """任何时刻都没有 P2 计算器之外的输入（重建、补算）。"""
+    return NO_EXTRAS
+
+
 def walk(
     runner: Runner, history: History, states: P2States, times: Iterable[int], log: EventLog,
     *, isolate: bool, prev: Snapshot | None = None,
+    extras: Callable[[int], Extras] = no_extras,
 ) -> Iterator[RoundResult]:  # fmt: skip
-    """按时刻逐步推进（重建、补算、历史回放共用）。每一步只看得到那一刻之前的数据。"""
+    """按时刻逐步推进（重建、补算、历史回放共用）。每一步只看得到那一刻之前的数据。
+
+    `extras` 给出某一时刻的基差、强平、期权；只有历史回放给。重建与补算恒为空：它们引出的事件要
+    落进线上的事件流，当时线上看到的是 P1 算好的块，不能拿事后重算的去补。
+    """
     for t_ms in times:
         result = runner.run(
-            states, history.frame(t_ms), NO_EXTRAS, prev, log, isolate=isolate, eager_profile=False
-        )
+            states, history.frame(t_ms), extras(t_ms), prev, log,
+            isolate=isolate, eager_profile=False,
+        )  # fmt: skip
         states, prev = result.states, result.next_prev
         yield result

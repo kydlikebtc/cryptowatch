@@ -15,9 +15,11 @@ from typing import Any, Final, TextIO
 from common.clock import Clock
 from common.logging import get_logger
 from market.config import Settings
+from market.rules import load_rules
 from market.runtime.history_replay import HistoryReplayError, ReplayWindow, run_history_replay
 from market.runtime.notify_ops import notify_test
 from market.runtime.p2.calcs import default_calcs
+from market.runtime.p2.history_extras import ExtrasParams
 from market.runtime.tuning import Tuning
 from market.runtime.wiring import load_p2_rules
 from market.sentinel.types import CHANNEL_NAMES
@@ -90,6 +92,15 @@ def _output(path: Path | None) -> Iterator[TextIO]:
         yield handle
 
 
+def _extras_params(settings: Settings, tuning: Tuning) -> ExtrasParams:
+    """三类历史输入的口径；两个有效期与线上主循环算的是同一个数。"""
+    return ExtrasParams(
+        rules=load_rules(settings.rules_path),
+        price_fresh_ms=int(tuning.snap_fresh_cycles * settings.interval_s * _MS),
+        options_fresh_ms=int(tuning.options_stale_cycles * settings.options_interval_s * _MS),
+    )
+
+
 def history_replay(
     settings: Settings, *, from_ms: int, to_ms: int, out: Path | None, step_min: int | None,
     tuning: Tuning | None = None,
@@ -98,7 +109,7 @@ def history_replay(
 
     Raises:
         HistoryReplayError: 区间或步长不合法、库里没有可回放的历史。
-        market.rules.RulesError: P2 规则文件有误。
+        market.rules.RulesError: 规则文件有误。
     """
     tuning = tuning or Tuning()
     try:
@@ -107,14 +118,14 @@ def history_replay(
     except ValueError as exc:
         raise HistoryReplayError(str(exc)) from exc
     window = ReplayWindow(from_ms, to_ms, tuning.p2_step_min)
-    rules = load_p2_rules(settings)
+    rules, extras = load_p2_rules(settings), _extras_params(settings, tuning)
     calcs = default_calcs()
     store = open_repo(settings.db_url, require_write=False)
     try:
         with _output(out) as handle:
             summary = run_history_replay(
                 store, calcs, rules.structure, rules.sentinels, settings.symbol, window,
-                tuning, handle,
+                tuning, handle, extras=extras,
             )  # fmt: skip
     finally:
         store.close()

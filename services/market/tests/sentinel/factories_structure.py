@@ -14,12 +14,14 @@ from contract import (
     Breakout,
     DevState,
     PhaseCode,
+    PivotContext,
     PivotKind,
     PivotLevelName,
     PivotPoint,
     PivotsBlock,
     RangeBlock,
     RangeInfo,
+    TrackedBreakout,
     VolTag,
     WaveInfo,
     WaveSegment,
@@ -36,6 +38,7 @@ __all__ = [
     "never_boxed",
     "pivot",
     "pivots_block",
+    "prior",
     "range_block",
     "segment",
     "wave",
@@ -63,6 +66,7 @@ def breakout(
     tp2_hit: bool = False,
     failed: bool = False,
     ext_w: float = 0.3,
+    tp1_on_break_bar: bool | None = None,
 ) -> Breakout:
     """箱体 [low, high] 的一次破位；三个价位按已验证系数 0.25 / 0.75 / 1.15 算出。"""
     width = high - low
@@ -82,6 +86,7 @@ def breakout(
             "tp1_hit": tp1_hit,
             "tp2_hit": tp2_hit,
             "failed": failed,
+            "tp1_on_break_bar": tp1_on_break_bar,
         }
     )
 
@@ -123,8 +128,9 @@ def box(
     dev_state: DevState | None = "inside",
     pos_range_pct: float | None = 50.0,
     with_profile: bool = True,
+    prior_breakout: TrackedBreakout | None = None,
 ) -> RangeInfo:
-    """箱内的 `RangeInfo`。"""
+    """箱内的 `RangeInfo`；`prior_breakout` 是仍在跟踪的上一次破位（口径开关打开时才有）。"""
     width = high - low
     return RangeInfo.model_validate(
         {
@@ -145,6 +151,19 @@ def box(
             "prev_range": None,
             "duration_stats": _stats(age_h),
             "breakout": None,
+            "prior_breakout": prior_breakout,
+        }
+    )
+
+
+def prior(
+    brk: Breakout, *, box_start_ms: int = T0 - 40 * H, high: float = HIGH, low: float = LOW
+) -> TrackedBreakout:
+    """新箱体旁边仍在跟踪的旧破位，连同被它结束的箱体 [low, high]。"""
+    return TrackedBreakout.model_validate(
+        {
+            "range": _prev_range(box_start_ms, brk.brk_ms, high, low, brk.dir),
+            "breakout": brk,
         }
     )
 
@@ -278,6 +297,7 @@ def pivot(
     confirmed_ms: int | None = None,
     swing_pct: float | None = 3.2,
     swing_atr: float | None = 4.1,
+    context: PivotContext | None = None,
 ) -> PivotPoint:
     return PivotPoint.model_validate(
         {
@@ -287,6 +307,7 @@ def pivot(
             "confirmed_ms": confirmed_ms if confirmed_ms is not None else extreme_ms + 8 * H,
             "swing_pct": swing_pct,
             "swing_atr": swing_atr,
+            "context": context,
         }
     )
 

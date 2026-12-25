@@ -1,10 +1,10 @@
 import { within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { PivotLevel } from "../../../contract/index.ts";
+import type { PivotContext, PivotLevel, PivotPoint } from "../../../contract/index.ts";
 import { blockFixture, p4Fixture } from "../../../test/fixtures.ts";
 import { panel, renderTerminal } from "../../../test/terminal.tsx";
-import { confirmedLatestFirst, pendingProgress } from "./pivotsModel.ts";
+import { confirmedLatestFirst, contextItems, pendingProgress } from "./pivotsModel.ts";
 
 const pivots = blockFixture("pivots");
 const SMALL = pivots.payload.levels[0]!;
@@ -13,7 +13,48 @@ function withLevels(levels: readonly PivotLevel[]) {
   return { ...pivots, payload: { ...pivots.payload, levels: [...levels] } };
 }
 
+const NONE: PivotContext = {
+  vol_x: null,
+  perp_net_btc: null,
+  spot_net_btc: null,
+  oi_chg_pct: null,
+  liq_long_usd_m: null,
+  liq_short_usd_m: null,
+  funding_pctile: null,
+};
+const FULL: PivotContext = {
+  vol_x: 1.82,
+  perp_net_btc: -1850.4,
+  spot_net_btc: 320.5,
+  oi_chg_pct: -2.31,
+  liq_long_usd_m: 12.34,
+  liq_short_usd_m: 0,
+  funding_pctile: 82.4,
+};
+
+/** 小级别最新的那个拐点换上给定的盘面，其余照旧。 */
+function withContext(context: PivotContext | null) {
+  const last = SMALL.confirmed.length - 1;
+  const confirmed = SMALL.confirmed.map((point, i): PivotPoint => ({ ...point, context: i === last ? context : null }));
+  return withLevels([{ ...SMALL, confirmed }]);
+}
+
 describe("pivotsModel", () => {
+  it("确认时的盘面：有哪项列哪项，数值是 0 不等于缺数据", () => {
+    expect(contextItems(FULL)).toEqual([
+      "量能 1.82 倍",
+      "永续净买 −1,850 BTC",
+      "现货净买 +321 BTC",
+      "持仓量 −2.31%",
+      "强平 多 $12.3M / 空 $0",
+      "费率分位 82%",
+    ]);
+    expect(contextItems({ ...NONE, vol_x: 0.5 })).toEqual(["量能 0.50 倍"]);
+    expect(contextItems({ ...NONE, funding_pctile: 0 })).toEqual(["费率分位 0%"]);
+    expect(contextItems({ ...NONE, liq_long_usd_m: 0, liq_short_usd_m: 3 })).toEqual(["强平 多 $0 / 空 $3.0M"]);
+    expect(contextItems(null)).toEqual([]);
+  });
+
   it("已确认拐点最新的排最前，不改动原数组", () => {
     const sorted = confirmedLatestFirst(SMALL.confirmed);
     expect(sorted.map((p) => p.price)).toEqual([98_600, 95_800, 98_240, 92_150, 94_480]);
@@ -61,11 +102,36 @@ describe("终端页 · 三级拐点", () => {
     const small = within(panel("三级拐点")).getByRole("group", { name: "小级别拐点" });
     const items = within(within(small).getByRole("list", { name: "已确认拐点" })).getAllByRole("listitem");
     expect(items).toHaveLength(5);
-    expect(items[0]).toHaveTextContent(/^高点98,600\+2\.92%2\.91 × ATR\d{2}-\d{2} \d{2}:\d{2} 确认 · 14 小时前$/);
+    expect(items[0]).toHaveTextContent(
+      /^高点98,600\+2\.92%2\.91 × ATR\d{2}-\d{2} \d{2}:\d{2} 确认 · 14 小时前确认时：量能 1\.07 倍 · /,
+    );
     expect(items[1]).toHaveTextContent(/^低点95,800−2\.48%/);
     expect(items[4]).toHaveTextContent(/^高点94,480—/);
     expect(items[0]).toHaveClass("pv__item--high");
     expect(items[1]).toHaveClass("pv__item--low");
+  });
+
+  it("已确认拐点带着确认时的盘面：另起一行列出来", async () => {
+    await renderTerminal({ pivots: withContext(FULL) });
+    const small = within(panel("三级拐点")).getByRole("group", { name: "小级别拐点" });
+    const items = within(within(small).getByRole("list", { name: "已确认拐点" })).getAllByRole("listitem");
+    expect(within(items[0]!).getByTestId("pivot-context")).toHaveTextContent(
+      /^确认时：量能 1\.82 倍 · 永续净买 −1,850 BTC · 现货净买 \+321 BTC · 持仓量 −2\.31% · 强平 多 \$12\.3M \/ 空 \$0 · 费率分位 82%$/,
+    );
+    expect(within(small).getAllByTestId("pivot-context")).toHaveLength(1);
+    expect(panel("三级拐点")).toHaveTextContent("缺数据的不列");
+  });
+
+  it("没有盘面的旧拐点照常显示，不多出空行；只有部分数据时只列有的", async () => {
+    const view = await renderTerminal({ pivots: withContext(null) });
+    const small = () => within(panel("三级拐点")).getByRole("group", { name: "小级别拐点" });
+    expect(within(small()).queryByTestId("pivot-context")).toBeNull();
+    const items = within(within(small()).getByRole("list", { name: "已确认拐点" })).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent(/^高点98,600\+2\.92%2\.91 × ATR\d{2}-\d{2} \d{2}:\d{2} 确认 · 14 小时前$/);
+    view.unmount();
+
+    await renderTerminal({ pivots: withContext({ ...NONE, oi_chg_pct: 0 }) });
+    expect(within(small()).getByTestId("pivot-context")).toHaveTextContent(/^确认时：持仓量 0\.00%$/);
   });
 
   it("未确认极值：给出候选价位与离确认还差多少", async () => {

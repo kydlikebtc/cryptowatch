@@ -23,6 +23,7 @@ from market.runtime.p2.bootstrap import Bootstrap
 from market.runtime.p2.calcs import Calcs, default_calcs
 from market.runtime.p2.live import LiveFrames, LiveParams
 from market.runtime.p2.pipeline import P2Pipeline
+from market.runtime.p2.pivot_contexts import LIVE_SETTLE_MS, PivotContexts
 from market.runtime.p2.runner import Runner
 from market.runtime.p2.service import P2Service, Submit
 from market.runtime.price import PriceConfig, PricePump
@@ -237,7 +238,8 @@ def build_p2(
 ) -> P2Service:
     """装配 P2：线上流水线与状态准备器各用一个 `Runner`（助推因子缓存互不干扰）。
 
-    宏观哨兵只接在线上流水线上：重建按历史时刻重走，而经济日历没有历史。
+    宏观哨兵只接在线上流水线上：重建按历史时刻重走，而经济日历没有历史。拐点的盘面两边都补，
+    走同一段代码；线上要等刚确认那几分钟的数据落定才定下来。
 
     Args:
         bars: 与 P1 结构块共用的 1m 条缓存。
@@ -252,12 +254,14 @@ def build_p2(
         htf_limits={"1d": tuning.p2_htf_1d_limit, "1w": tuning.p2_htf_1w_limit},
         dvol_stale_ms=int(tuning.options_stale_cycles * settings.options_interval_s * 1000),
     )
+    settled = PivotContexts(store, structure, symbol)
+    live = PivotContexts(store, structure, symbol, settle_ms=LIVE_SETTLE_MS)
     pipeline = P2Pipeline(
-        Runner(calcs, structure, cfg, symbol, macro=p2_rules.macro),
+        Runner(calcs, structure, cfg, symbol, macro=p2_rules.macro, contexts=live),
         store,
         LiveFrames(store, structure, symbol, bars, params),
     )
-    bootstrap = Bootstrap(Runner(calcs, structure, cfg, symbol), store, tuning)
+    bootstrap = Bootstrap(Runner(calcs, structure, cfg, symbol, contexts=settled), store, tuning)
     return P2Service(pipeline, bootstrap, store, tuning, submit, cycle_s=settings.interval_s)
 
 

@@ -6,9 +6,17 @@ import { fmtAge, fmtDateTime, fmtRatio } from "../../../lib/format.ts";
 import { ACCUMULATING, fmtLevel } from "../../../lib/formatMarket.ts";
 import { SuspectView } from "../../suspect/SuspectView.tsx";
 import { BlockPanel } from "../BlockPanel.tsx";
-import { KIND_TEXT, LEVEL_TEXT, TIMEFRAME_TEXT, confirmedLatestFirst, pendingProgress } from "./pivotsModel.ts";
+import {
+  KIND_TEXT,
+  LEVEL_TEXT,
+  TIMEFRAME_TEXT,
+  confirmedLatestFirst,
+  contextItems,
+  pendingProgress,
+} from "./pivotsModel.ts";
 
 function ConfirmedItem({ point, nowMs }: { readonly point: PivotPoint; readonly nowMs: number }) {
+  const context = contextItems(point.context);
   return (
     <li className={`pv__item pv__item--${point.kind}`}>
       <span className="pv__kind">{KIND_TEXT[point.kind]}</span>
@@ -22,6 +30,11 @@ function ConfirmedItem({ point, nowMs }: { readonly point: PivotPoint; readonly 
       <span className="pv__when">
         <span className="num">{fmtDateTime(point.confirmed_ms)}</span> 确认 · {fmtAge(nowMs - point.confirmed_ms)}
       </span>
+      {context.length === 0 ? null : (
+        <span className="pv__when" data-testid="pivot-context">
+          确认时：<span className="num">{context.join(" · ")}</span>
+        </span>
+      )}
     </li>
   );
 }
@@ -98,7 +111,7 @@ export function PivotsCard() {
       title="三级拐点"
       className="panel--pivots"
       note={(block) =>
-        `拐点按「自极值回撤达到 N 倍 ATR14」确认，各级别的周期与倍数为自定基线（${block.rule_version}），只用已收盘 K 线；百分比是上一段（上一个拐点到这个拐点）的幅度。未确认极值旁的时间是它所在那根 K 线的开盘时刻；确认一个拐点后，下一段的候选极值只在它之后的 K 线里找（含影线）；确认与极值落在同一根 K 线时，从这根的收盘价起算。`
+        `拐点按「自极值回撤达到 N 倍 ATR14」确认，各级别的周期与倍数为自定基线（${block.rule_version}），只用已收盘 K 线；百分比是上一段（上一个拐点到这个拐点）的幅度。未确认极值旁的时间是它所在那根 K 线的开盘时刻；确认一个拐点后，下一段的候选极值只在它之后的 K 线里找（含影线）；确认与极值落在同一根 K 线时，从这根的收盘价起算。「确认时」是确认那一刻的盘面：量能为确认那根对此前 30 根均量，净买（负为净卖）、持仓量与强平从极值那根开盘算到确认那根收盘，费率分位取近 30 日；刚确认的一刻钟内会随晚到的数据补齐，之后不再改；缺数据的不列。`
       }
     >
       {(block) => (
