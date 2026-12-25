@@ -14,11 +14,11 @@ from chain.errors import MarketDbError
 from chain.marketdb import open_market_reader
 from chain.marketdb.connection import open_readonly
 from chain.marketdb.reader import SqliteMarketReader
-from chain.marketdb.schema import REQUIRED_COLUMNS
+from chain.marketdb.schema import OPTIONAL_COLUMNS, REQUIRED_COLUMNS
 from chain.ports import MarketReader
 from chain.testing import ManualClock
 
-from .market_files import bar, make_market_db, url_of
+from .market_files import KV_DDL, bar, make_market_db, url_of
 
 T0 = 1_797_984_000_000
 MIN = 60_000
@@ -61,6 +61,18 @@ def test_bars_merge_flow_by_the_market_rule(tmp_path: Path) -> None:
         "bybit", "perp", "BTC", T0 + MIN, 97_000.0, 97_010.0, 96_990.0, 97_005.0, 10.0, 7.0, 3.0
     )
     reader.close()
+
+
+def test_a_complete_bucket_without_trades_is_not_a_real_zero(tmp_path: Path) -> None:
+    """主机休眠会留下「标着完整、0 笔成交」的桶：K 线有量时当缺失，K 线也没量时才是真的 0。"""
+    empty = [("bybit", "perp", "BTC", T0 + n * MIN, 0.0, 0.0, 0, 1) for n in range(2)]
+    quiet = (*bar(T0 + MIN, venue="bybit")[:8], 0.0, None, None)
+    path = make_market_db(tmp_path / "m.db", bars=[bar(T0, venue="bybit"), quiet], buckets=empty)
+    rows = _reader(path).bars_1m("bybit", "perp", "BTC", T0, T0 + 2 * MIN)
+    assert [(r.vol_base, r.buy_base, r.sell_base) for r in rows] == [
+        (10.0, None, None),
+        (0.0, 0.0, 0.0),
+    ]
 
 
 def test_half_a_flow_is_treated_as_no_flow(tmp_path: Path) -> None:
@@ -212,13 +224,18 @@ def test_only_the_declared_tables_and_columns_are_touched(
         return conn, version
 
     monkeypatch.setattr("chain.marketdb.reader.open_readonly", open_watched)
-    reader = _reader(make_market_db(tmp_path / "m.db", bars=[bar(T0)]))
+    path = make_market_db(tmp_path / "m.db", bars=[bar(T0)])
+    with closing(sqlite3.connect(path)) as raw:
+        raw.executescript(KV_DDL)
+    reader = _reader(path)
     assert reader.bars_1m("binance", "perp", "BTC", T0, T0 + 1)
     reader.liq_minutes("BTC", T0, T0 + 1)
     reader.latest_bar_ms("binance", "perp", "BTC")
     reader.health()
-    declared = {(table, column) for table, names in REQUIRED_COLUMNS.items() for column in names}
-    assert touched
+    reader.sentinel_context()
+    allowed = {**REQUIRED_COLUMNS, **OPTIONAL_COLUMNS}
+    declared = {(table, column) for table, names in allowed.items() for column in names}
+    assert {table for table, _ in touched} == set(allowed)
     assert touched <= declared
     assert other_actions == set(), "只有查询，没有写入、建表或附加库"
 

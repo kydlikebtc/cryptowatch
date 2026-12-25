@@ -16,7 +16,7 @@ from chain.calc import hl as hl_calc
 from chain.calc import ladder as ladder_calc
 from chain.calc import liq_est as liq_calc
 from chain.domain import BigTradeCell
-from chain.runtime import outcomes_part, panorama_part, sentinel_part, wiring
+from chain.runtime import outcomes_part, panorama_part, sentinel_round, wiring
 from chain.runtime.parts import Stamped, fresh
 from chain.runtime.tuning import HOUR_MS, MINUTE_MS
 from chain.storage import open_store
@@ -90,7 +90,7 @@ async def test_broken_sentinels_keep_the_rest_and_the_window_is_judged_later(
     trade = BigTradeCell("binance", "BTC", NOW_MS - MINUTE_MS, 97_000.0, 3, 60.0, 0.0, 1)
     store.upsert_big_trades([trade])
     with monkeypatch.context() as patch:
-        patch.setattr(sentinel_part, "evaluate_rules", _raise)
+        patch.setattr(sentinel_round, "evaluate_rules", _raise)
         await lanes(app)
     assert set(publisher.blocks()) == SEVEN - {"chain_sentinels"}
     assert store.latest_sentinel_events(9) == ()

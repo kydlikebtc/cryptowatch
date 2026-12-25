@@ -6,7 +6,7 @@ import asyncio
 import signal
 import threading
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import Any, Final
 
 from chain.config import Settings
 from chain.ports import BigTradeStream
@@ -31,6 +31,8 @@ __all__ = ["install_stop_handlers", "serve"]
 
 _log = get_logger(__name__)
 _Job = Callable[[], Awaitable[object]]
+_CALIBRATE_CHECK_S: Final = 600.0
+"""隔多久看一次自动校准到没到期；第一次在启动后这么久，那时 CEX 历史已经补过一轮。"""
 
 
 def install_stop_handlers(stop: asyncio.Event) -> None:
@@ -141,6 +143,9 @@ def _background(app: App) -> list[tuple[str, _Job]]:
         ("prune", lambda: _every(tuning.prune_interval_s, app.maintenance.prune)),
         *((f"big_{stream.venue}", _consumer(app, stream)) for stream in app.sources.big),
     ]
+    if app.calibrator is not None:
+        calibrator = app.calibrator
+        jobs.append(("liq_calibrate", lambda: _every(_CALIBRATE_CHECK_S, calibrator.tick)))
     if parts.hl is not None:
         jobs += [
             ("universe", parts.hl.universe.run),

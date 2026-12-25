@@ -25,7 +25,9 @@ describe("LiqEstCard", () => {
     expect(card).toHaveClass("panel--est");
     const banner = screen.getByTestId("liq-est-banner");
     expect(banner).toHaveTextContent("模型估算 · 未校准");
-    expect(banner).toHaveTextContent("已积累 3 天实际强平数据");
+    expect(banner).toHaveTextContent("已积累 3.4 / 30 天实际强平数据");
+    expect(banner).toHaveTextContent("没通过：天数不够、大波动日不够");
+    expect(banner).toHaveTextContent(/上次尝试 \d\d-\d\d/);
     expect(banner).toHaveClass("ebanner--raw");
     for (const band of screen.getAllByTestId("liq-band")) expect(band).not.toHaveTextContent("$");
     expect(within(card).getByText(/不是真实持仓.*liq-est-rules-v1/)).toBeInTheDocument();

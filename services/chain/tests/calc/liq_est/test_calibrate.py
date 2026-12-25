@@ -8,7 +8,13 @@ from typing import Any, Final
 
 import pytest
 
-from chain.calc.liq_est import CalibrationInputs, CalibrationResult, calibrate
+from chain.calc.liq_est import (
+    CalibrationInputs,
+    CalibrationResult,
+    calibrate,
+    calibrate_with_gaps,
+    measure_sample,
+)
 from chain.calc.liq_est._sample import collect_actuals
 from chain.calc.state_codec import dump_state, load_state
 from chain.domain import CexVenue, LiqMinute, LiqOrder
@@ -176,6 +182,68 @@ def test_all_zero_liquidations(good: CalibrationInputs) -> None:
     assert (result.status, result.weights, result.days) == ("uncalibrated", (), 40)
     assert result.reasons == ("拟合系数全为零",)
     assert result.half_life_h == 336
+
+
+# ---------------------------------------------------------------- 样本进度与原因的归类
+def test_the_sample_check_agrees_with_the_calibration(good: CalibrationInputs) -> None:
+    for days in (1, 29, 30):
+        inputs = _last_days(good, days)
+        sample = measure_sample(inputs, RULES)
+        assert sample.days == days
+        assert ("days" in sample.gaps) is (days < 30)
+        result, gaps = calibrate_with_gaps(inputs, _rules())
+        assert (result.days, set(sample.gaps) <= set(gaps)) == (days, True)
+        assert set(sample.reasons) <= set(result.reasons)
+
+
+def test_one_bucket_short_of_thirty_days_is_not_shown_as_thirty(good: CalibrationInputs) -> None:
+    since_ms = good.now_ms - 30 * DAY + STEP
+    rows = tuple(row for row in good.liq_minutes if row.open_ms >= since_ms)
+    sample = measure_sample(replace(good, liq_minutes=rows), RULES)
+    assert (sample.days, sample.gaps) == (29.99, ("days",))
+
+
+def test_gaps_in_the_stream_are_not_counted_as_accumulated_days(good: CalibrationInputs) -> None:
+    """头尾相距 40 天、中间断了 20 天，只算 20 天。"""
+    lo, hi = START_MS + 10 * DAY, START_MS + 30 * DAY
+    rows = tuple(row for row in good.liq_minutes if not lo <= row.open_ms < hi)
+    assert measure_sample(replace(good, liq_minutes=rows), RULES).days == 20
+
+
+def test_days_without_prices_are_not_counted(good: CalibrationInputs) -> None:
+    """有强平、没有行情的那几天拟合用不上，不能算进积累的天数。"""
+    since_ms = START_MS + 15 * DAY
+    priced = tuple(b for b in good.buckets if b.open_ms >= since_ms)
+    assert measure_sample(replace(good, buckets=priced), RULES).days == 25
+
+
+def test_nothing_at_all_is_named_as_such(good: CalibrationInputs) -> None:
+    sample = measure_sample(CalibrationInputs("BTC", good.now_ms, (), good.mmr, (), ()), RULES)
+    assert (sample.days, sample.volatile_days) == (0, 0)
+    assert sample.gaps == ("days", "volatile_days", "no_data")
+
+
+@pytest.mark.parametrize(
+    ("change", "gap"),
+    [
+        ({"min_lift": 99}, "lift"),
+        ({"min_spearman": 1.0}, "spearman"),
+        ({"volatile_day_pct": 60}, "volatile_days"),
+    ],
+)
+def test_each_failed_gate_has_its_own_gap(
+    good: CalibrationInputs, change: dict[str, Any], gap: str
+) -> None:
+    result, gaps = calibrate_with_gaps(good, _rules(**change))
+    assert (result.status, gaps) == ("uncalibrated", (gap,))
+
+
+def test_unusable_parameters_are_one_gap(
+    good: CalibrationInputs, fitted: CalibrationResult
+) -> None:
+    rows = tuple(replace(row, long_usd=0.0, short_usd=0.0) for row in good.liq_minutes)
+    assert calibrate_with_gaps(replace(good, liq_minutes=rows), _rules())[1] == ("params",)
+    assert calibrate_with_gaps(good, _rules()) == (fitted, ())
 
 
 def _minute(venue: CexVenue, minute: int, long: float, *, complete: bool = True) -> LiqMinute:

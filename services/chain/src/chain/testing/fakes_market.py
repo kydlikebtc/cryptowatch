@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from chain.domain import SRC_MARKET_DB, LiqMinute, MktBar1m, SourceHealth
 from chain.errors import MarketDbError
+from chain.marketdb.context import ContextNote
 from chain.testing.clock import ManualClock
 
 __all__ = ["FakeMarketReader"]
@@ -19,6 +20,7 @@ class FakeMarketReader:
     Attributes:
         available: False 模拟「没配置 / 版本不符」：读方法返回空、`health().ok` 为 False。
         broken: True 模拟查询失败：读方法抛 `MarketDbError`。
+        context: 行情侧最近一轮的上下文；没有为 None。
     """
 
     clock: ManualClock
@@ -27,6 +29,7 @@ class FakeMarketReader:
     available: bool = True
     broken: bool = False
     closed: int = 0
+    context: ContextNote | None = None
 
     def _guard(self) -> bool:
         if self.broken:
@@ -55,6 +58,10 @@ class FakeMarketReader:
         """该序列最新一根的开盘时刻。"""
         rows = self.bars_1m(venue, market, symbol, 0, 2**62)
         return rows[-1].open_ms if rows else None
+
+    def sentinel_context(self) -> ContextNote | None:
+        """`ContextReader`：库不可用或查询失败时没有，不抛异常。"""
+        return self.context if self.available and not self.broken else None
 
     def health(self) -> SourceHealth:
         """`available` 且没坏即正常。"""

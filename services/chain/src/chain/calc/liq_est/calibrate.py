@@ -10,21 +10,17 @@ from itertools import product
 from typing import Final
 
 from chain.calc.liq_est._engine import STEP_MS
-from chain.calc.liq_est._metrics import (
-    PricePath,
-    band_lift,
-    day_ranges_pct,
-    new_extremes,
-    spearman,
-)
+from chain.calc.liq_est._metrics import PricePath, band_lift, new_extremes, spearman
 from chain.calc.liq_est._nnls import nnls
-from chain.calc.liq_est._sample import SIDES, Actuals, Replay, collect_actuals, replay
+from chain.calc.liq_est._readiness import Reasons, gaps_of, gather, sample_reasons, whole_days
+from chain.calc.liq_est._sample import SIDES, Actuals, Replay, replay
 from chain.calc.liq_est.types import CalibrationInputs, CalibrationResult
 from chain.rules import LiqEstRules
 from common.logging import get_logger
 from contract import CEX_VENUES, LIQ_PROFILES, CexVenue, LiqProfileId
+from contract.liq_est import CalibrationGap
 
-__all__ = ["calibrate", "nnls"]
+__all__ = ["calibrate", "calibrate_with_gaps", "nnls"]
 
 _log = get_logger(__name__)
 _HOUR_MS: Final = 3_600_000
@@ -79,34 +75,25 @@ def calibrate(inputs: CalibrationInputs, rules: LiqEstRules) -> CalibrationResul
     选中的参数写进规则文件（换版本号）、重建状态，再跑一次。某个杠杆档在拟合窗里一次都没被扫到时，
     它的权重无从拟合（系数 0 不等于没有这样的仓位），也不给 calibrated。
     """
-    cal = rules.calibration
-    actual = collect_actuals(inputs.liq_minutes, inputs.liq_orders)
-    path = PricePath.of(inputs.buckets, cal.fit_venue)
-    seen = actual.observed.get(cal.fit_venue, frozenset()) & frozenset(path.opens)
-    days = len(seen) * STEP_MS // _DAY_MS
-    ranges = day_ranges_pct(path, frozenset(at // _DAY_MS for at in seen))
-    volatile = sum(1 for value in ranges if value > cal.volatile_day_pct)
-    reasons = _sample_reasons(days, volatile, rules)
-    if not seen:
-        return _result(inputs, rules, days, reasons=(*reasons, "拟合场所没有实际强平数据"))
-    windows = _windows(seen, rules)
-    fit = _search(inputs, actual, windows, rules)
+    return calibrate_with_gaps(inputs, rules)[0]
+
+
+def calibrate_with_gaps(
+    inputs: CalibrationInputs, rules: LiqEstRules
+) -> tuple[CalibrationResult, tuple[CalibrationGap, ...]]:
+    """同 `calibrate`，另给出没通过的原因的归类（达标为空）。
+
+    归类不放进 `CalibrationResult`：它在库里，加字段会让已经存下的校准结果读不回来。
+    """
+    material = gather(inputs, rules)
+    days, reasons = whole_days(material), sample_reasons(material, rules)
+    if not material.seen:
+        return _result(inputs, rules, days, reasons=reasons)
+    windows = _windows(material.seen, rules)
+    fit = _search(inputs, material.actual, windows, rules)
     if math.fsum(fit.coefs) <= 0:
-        return _result(inputs, rules, days, fit, reasons=(*reasons, "拟合系数全为零"))
-    return _evaluate(inputs, rules, days, reasons, actual, path, windows, fit)
-
-
-def _sample_reasons(days: int, volatile: int, rules: LiqEstRules) -> tuple[str, ...]:
-    cal = rules.calibration
-    out: list[str] = []
-    if days < cal.min_days:
-        out.append(f"实际强平数据只有 {days} 天，不足 {cal.min_days} 天")
-    if volatile < cal.min_volatile_days:
-        out.append(
-            f"振幅超过 {cal.volatile_day_pct:g}% 的交易日只有 {volatile} 天，"
-            f"不足 {cal.min_volatile_days} 天"
-        )
-    return tuple(out)
+        return _result(inputs, rules, days, fit, reasons=(*reasons, ("params", "拟合系数全为零")))
+    return _evaluate(inputs, rules, days, reasons, material.actual, material.path, windows, fit)
 
 
 def _windows(seen: frozenset[int], rules: LiqEstRules) -> _Windows:
@@ -229,12 +216,12 @@ def _evaluate(
     inputs: CalibrationInputs,
     rules: LiqEstRules,
     days: int,
-    reasons: tuple[str, ...],
+    reasons: Reasons,
     actual: Actuals,
     path: PricePath,
     windows: _Windows,
     fit: _Fit,
-) -> CalibrationResult:
+) -> tuple[CalibrationResult, tuple[CalibrationGap, ...]]:
     """两档各定权重与折扣，算样本外指标，对照门槛。"""
     cal = rules.calibration
     venues = tuple(v for v in CEX_VENUES if any(b.venue == v for b in inputs.buckets))
@@ -265,7 +252,7 @@ def _evaluate(
     )
     failures = (*reasons, *_gate_reasons(lift, corr, fit, rules))
     if len(weights) < len(LIQ_PROFILES):
-        failures = (*failures, "有一档的拟合系数全为零")
+        failures = (*failures, ("params", "有一档的拟合系数全为零"))
     return _result(inputs, rules, days, fit, lift=lift, corr=corr, weights=weights,
                    discounts=discounts, reasons=failures)  # fmt: skip
 
@@ -304,29 +291,28 @@ def _bucket_correlation(
     return spearman(predicted, observed)
 
 
-def _gate_reasons(
-    lift: float | None, corr: float | None, fit: _Fit, rules: LiqEstRules
-) -> tuple[str, ...]:
+def _gate_reasons(lift: float | None, corr: float | None, fit: _Fit, rules: LiqEstRules) -> Reasons:
     cal, params = rules.calibration, fit.params
-    out: list[str] = []
+    out: list[tuple[CalibrationGap, str]] = []
     if lift is None:
-        out.append("样本外没有足够的触及，算不出命中提升")
+        out.append(("lift", "样本外没有足够的触及，算不出命中提升"))
     elif lift < cal.min_lift:
-        out.append(f"样本外命中提升 {lift:.2f} 倍，不足 {cal.min_lift:g} 倍")
+        out.append(("lift", f"样本外命中提升 {lift:.2f} 倍，不足 {cal.min_lift:g} 倍"))
     if corr is None:
-        out.append("样本外创新高 / 新低的桶太少，算不出相关系数")
+        out.append(("spearman", "样本外创新高 / 新低的桶太少，算不出相关系数"))
     elif corr < cal.min_spearman:
-        out.append(f"样本外相关系数 {corr:.2f}，不足 {cal.min_spearman:g}")
+        out.append(("spearman", f"样本外相关系数 {corr:.2f}，不足 {cal.min_spearman:g}"))
     if fit.unseen:
         levs = "、".join(f"{lev:g}×" for lev in fit.unseen)
-        out.append(f"拟合窗里没有扫到过 {levs} 的估算仓位，这几档的权重无从拟合")
+        out.append(("params", f"拟合窗里没有扫到过 {levs} 的估算仓位，这几档的权重无从拟合"))
     if params != _own_params(rules):
         lo, hi = params.taker_clip
-        out.append(
+        text = (
             f"网格选中的参数与规则文件不同（半衰期 {params.half_life_h:g} 小时、"
             f"主动占比截断 {lo:g}–{hi:g}、噪声门槛 {params.noise_oi_pct:g}%）："
             "写进规则文件并重建状态后再校准"
         )
+        out.append(("params", text))
     return tuple(out)
 
 
@@ -336,12 +322,12 @@ def _result(
     days: int,
     fit: _Fit | None = None,
     *,
-    reasons: tuple[str, ...],
+    reasons: Reasons,
     lift: float | None = None,
     corr: float | None = None,
     weights: Mapping[LiqProfileId, tuple[tuple[float, float], ...]] | None = None,
     discounts: Mapping[LiqProfileId, tuple[tuple[CexVenue, float], ...]] | None = None,
-) -> CalibrationResult:
+) -> tuple[CalibrationResult, tuple[CalibrationGap, ...]]:
     by_profile = discounts or {}
     result = CalibrationResult(
         status="uncalibrated" if reasons else "calibrated",
@@ -355,9 +341,10 @@ def _result(
         half_life_h=None if fit is None else fit.params.half_life_h,
         taker_clip=None if fit is None else fit.params.taker_clip,
         noise_oi_pct=None if fit is None else fit.params.noise_oi_pct,
-        reasons=reasons,
+        reasons=tuple(text for _, text in reasons),
         profile_discounts=tuple(by_profile.items()),
     )
     _log.info("liq_calibrate_done", status=result.status, days=days, lift=lift, spearman=corr,
-              weights=result.weights, discounts=result.discounts, reasons=reasons)  # fmt: skip
-    return result
+              weights=result.weights, discounts=result.discounts,
+              reasons=result.reasons)  # fmt: skip
+    return result, gaps_of(reasons)

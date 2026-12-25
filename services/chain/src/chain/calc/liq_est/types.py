@@ -10,12 +10,15 @@ from dataclasses import dataclass
 
 from chain.domain import DataRes, LiqMinute, LiqOrder
 from contract import BandStrength, CalibrationStatus, CexVenue, LiqProfileId, PositionSide
+from contract.liq_est import CalibrationGap
 
 __all__ = [
     "Bucket5m",
     "BucketMinute",
+    "CalibrationAttempt",
     "CalibrationInputs",
     "CalibrationResult",
+    "CalibrationSample",
     "LiqEstInputs",
     "LiqEstState",
     "LotBook",
@@ -176,6 +179,40 @@ class CalibrationResult:
 
 
 @dataclass(frozen=True, slots=True)
+class CalibrationSample:
+    """拟合之前就能看出来的样本状况。
+
+    Attributes:
+        days: 拟合场所实际观测到的天数，两位小数、向下取。
+        volatile_days: 其中振幅超过门槛的 UTC 日数。
+        gaps, reasons: 样本不够的归类与说明；够了都为空。
+    """
+
+    days: float
+    volatile_days: int
+    gaps: tuple[CalibrationGap, ...]
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CalibrationAttempt:
+    """最近一次尝试校准的进度（`calc_states` 的键 "liq_est.progress"）。
+
+    与 `CalibrationResult` 分开存：没通过的尝试只更新这一份，不碰仍在用的校准结果。
+
+    Attributes:
+        rule_version: 尝试时的规则版本；与当前不符时进度不再显示，并马上重新尝试一次。
+        blocked_by: 没通过的归类，按契约的固定顺序。
+    """
+
+    rule_version: str
+    last_try_ms: int
+    days: float
+    volatile_days: int
+    blocked_by: tuple[CalibrationGap, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class LiqEstInputs:
     """组装 `liq_est` 块需要的全部输入。
 
@@ -188,6 +225,7 @@ class LiqEstInputs:
         liq_orders: 同窗口的带价强平单（OKX）；没有为空。
         calibration: 最近一次校准结果；从未跑过为 None。
         lagging: 行情断更、落后太多的场所：它们的旧仓位没有经过断更期间的触价移除，不许参与合成。
+        attempt: 最近一次尝试校准的进度；从没尝试过为 None。
     """
 
     symbol: str
@@ -200,6 +238,7 @@ class LiqEstInputs:
     liq_orders: tuple[LiqOrder, ...]
     calibration: CalibrationResult | None
     lagging: tuple[CexVenue, ...] = ()
+    attempt: CalibrationAttempt | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,6 +5,8 @@
 - `backfill`：补齐 CEX 历史，可重复执行；
 - `seed-import --file <路径>`：登记冷启动种子（规则文件里启用后才能用）；
 - `cex-replay`、`liq-calibrate`、`budget-report`：读历史，输出 JSON 报告；
+- `sentinel-replay --archive <副本> --chain-db <副本>`：在归档库与链上库的副本上重跑哨兵，与线上同期
+  事件逐条对照；不发布、不推送、不打开线上库；
 - `smoke`：对每个外部接口各发一次最小请求。
 
 报告写到标准输出（`--out` 则另存文件），日志写到标准错误。退出码：0 成功；1 运行失败；2 配置错误。
@@ -18,6 +20,7 @@ import json
 import logging
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -61,6 +64,15 @@ def _non_negative_int(text: str) -> int:
     return value
 
 
+def _utc_ms(text: str) -> int:
+    """ISO 8601 时刻 → 毫秒；没写时区的按 UTC。"""
+    try:
+        at = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("时刻写成 2026-12-24T08:00，按 UTC") from exc
+    return round((at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp() * 1000)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """全部子命令。"""
     parser = argparse.ArgumentParser(prog="python -m chain", description="链上与交易所持仓")
@@ -81,12 +93,31 @@ def build_parser() -> argparse.ArgumentParser:
     seed.add_argument("--file", required=True, type=Path, help="每行 地址[,BTC 仓位]")
     cex = sub.add_parser("cex-replay", parents=[out], help="回放各所批次状态机，给出统计")
     cex.add_argument("--days", type=_positive_int, default=30, help="回放近多少天，默认 30")
+    _add_sentinel_replay(sub.add_parser(
+        "sentinel-replay", parents=[out], help="在归档与链上库的副本上重跑哨兵，并与线上逐条对照"
+    ))  # fmt: skip
     liq = sub.add_parser("liq-calibrate", parents=[out], help="用实际强平校准清算估算带")
     liq.add_argument("--days", type=_positive_int, default=None, help="用近多少天，缺省按规则文件")
     sub.add_parser("smoke", parents=[out], help="对每个外部接口各发一次最小请求")
     budget = sub.add_parser("budget-report", parents=[out], help="HL 权重占用报告")
     budget.add_argument("--hours", type=_positive, default=24.0, help="近多少小时，默认 24")
     return parser
+
+
+def _add_sentinel_replay(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--archive", required=True, type=Path, help="中继归档库的副本")
+    parser.add_argument("--chain-db", required=True, type=Path, help="链上库的副本")
+    parser.add_argument(
+        "--from",
+        dest="start_ms",
+        type=_utc_ms,
+        default=None,
+        help="从何时起（UTC），缺省放整份归档",
+    )
+    parser.add_argument("--to", dest="end_ms", type=_utc_ms, default=None, help="到何时止（UTC）")
+    parser.add_argument(
+        "--rules", type=Path, default=None, help="另一份 chain_sentinels 规则文件，并排跑一遍作对比"
+    )
 
 
 def _emit(report: Report, out: Path | None) -> int:

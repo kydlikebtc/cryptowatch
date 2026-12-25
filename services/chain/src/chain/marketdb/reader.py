@@ -23,7 +23,15 @@ from chain.marketdb.connection import (
     is_recovery_race,
     open_readonly,
 )
-from chain.marketdb.schema import BARS_SQL, LATEST_BAR_SQL, LATEST_PRIMARY_BAR_SQL, LIQ_SQL
+from chain.marketdb.context import ContextNote, parse_context
+from chain.marketdb.schema import (
+    BARS_SQL,
+    CONTEXT_KEY,
+    CONTEXT_SQL,
+    LATEST_BAR_SQL,
+    LATEST_PRIMARY_BAR_SQL,
+    LIQ_SQL,
+)
 from common.clock import Clock
 from common.logging import get_logger
 from contract import CEX_VENUES
@@ -36,6 +44,7 @@ _STALE_AFTER_MS: Final = 180_000
 """规格 2.5 定的健康口径：最新一根币安永续 1 分钟条的开盘时刻早于这么久即为不正常。
 条要收盘后才入库，正常情况下这个差值在 86–146 秒之间（2026-12-23 对运行中的行情库实测）。"""
 _CLOSED: Final = "读取器已关闭"
+_MALFORMED: Final = "上下文句的内容不合约定"
 _RECOVERY_TRIES: Final = 5
 _RECOVERY_WAIT_S: Final = 0.02
 """撞上写方改写 WAL 索引头时重读几次、隔多久；写方改写它只要几微秒。"""
@@ -58,6 +67,10 @@ class DisabledMarketReader:
     def latest_bar_ms(self, venue: str, market: str, symbol: str) -> int | None:
         return None
 
+    def sentinel_context(self) -> ContextNote | None:
+        """没有行情库就没有上下文句。"""
+        return None
+
     def health(self) -> SourceHealth:
         return SourceHealth(SRC_MARKET_DB, ok=False, error=self._reason)
 
@@ -78,6 +91,7 @@ class SqliteMarketReader:
         self._version: int | None = None  # 最近一次读到的表结构版本；不可用或还没读过为 None
         self._problem: str | None = None
         self._last_ok_ms: int | None = None
+        self._context_problem: str | None = None  # 上下文句读不到的原因，只在变化时写日志
         self._closed = False
 
     # ------------------------------------------------------------ 读方法
@@ -97,6 +111,24 @@ class SqliteMarketReader:
     def latest_bar_ms(self, venue: str, market: str, symbol: str) -> int | None:
         rows = self._query("latest_bar_ms", LATEST_BAR_SQL, (venue, market, symbol))
         return rows[0][0] if rows else None
+
+    def sentinel_context(self) -> ContextNote | None:
+        """行情侧最近一轮的上下文句；表、键不存在或读不到都是 None，从不抛异常。
+
+        不走 `_query`：旧版行情库没有这张表是正常情况，不该记成查询失败，也不该影响健康条目。
+        """
+        if self._closed:
+            return None
+        try:
+            rows, _ = self._read(CONTEXT_SQL, (CONTEXT_KEY,))
+        except (UnavailableError, sqlite3.Error) as exc:
+            self._note_context(str(exc))
+            return None
+        value = str(rows[0][0]) if rows else None
+        note = None if value is None else parse_context(value)
+        malformed = value is not None and note is None
+        self._note_context(_MALFORMED if malformed else None, head=(value or "")[:80])
+        return note
 
     def health(self) -> SourceHealth:
         """查一次最新一根币安永续条（毫秒级），从不抛异常。
@@ -176,6 +208,17 @@ class SqliteMarketReader:
             self._version, self._problem = None, reason
         if changed:
             _log.warning("market_db_unavailable", path=str(self._path), reason=reason)
+
+    def _note_context(self, problem: str | None, *, head: str = "") -> None:
+        with self._state_lock:
+            changed = self._context_problem != problem
+            self._context_problem = problem
+        if not changed or problem is None:
+            return
+        if problem == _MALFORMED:
+            _log.warning("market_context_malformed", head=head)
+        else:
+            _log.info("market_context_unreadable", reason=problem)
 
 
 def _freshness_problem(latest_open_ms: int | None, now_ms: int) -> str | None:

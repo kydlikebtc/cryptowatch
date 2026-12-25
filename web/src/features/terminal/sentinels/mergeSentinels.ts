@@ -26,10 +26,11 @@ export interface ImportantList {
 }
 
 /**
- * 链上事件的上下文行按契约恒为 null，意思是「不带」，不是「取不到」。事件条目把 null 一律写成
- * 「箱体状态暂不可用」，对链上事件是误导，所以在合并时换成明确的说法。
+ * 链上事件在触发时附上行情侧最近一轮的上下文句，写入后不回改。没有附上的（那时取不到或已过期、
+ * 或是以前不带上下文时留下的事件）为 null；事件条目把 null 一律写成「箱体状态暂不可用」，说的是
+ * 现在，对这些事件不准确，所以在合并时换成「触发时」的说法。
  */
-export const CHAIN_CONTEXT = "持仓与清算事件，不带箱体状态";
+export const CHAIN_CONTEXT = "触发时没有附上箱体状态";
 
 function newestFirst(a: SentinelEvent, b: SentinelEvent): number {
   if (a.ts_ms !== b.ts_ms) return b.ts_ms - a.ts_ms;
@@ -45,7 +46,7 @@ function sumCounts(counts: readonly CatCount[]): readonly CatCount[] {
   return [...byCat.values()];
 }
 
-/** 两侧的事件合成一条：写明链上事件不带箱体状态、按 id 去重、最新在前。 */
+/** 两侧的事件合成一条：链上事件没附上下文的写明、按 id 去重、最新在前。 */
 function mergeEvents(market: readonly SentinelEvent[], chain: readonly SentinelEvent[]): readonly SentinelEvent[] {
   const chainEvents = chain.map((event) => ({ ...event, context: event.context ?? CHAIN_CONTEXT }));
   // 行情侧放在后面写入：同一个 id 两边都有时留行情侧那份（带箱体状态）。

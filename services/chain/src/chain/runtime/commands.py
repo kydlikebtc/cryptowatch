@@ -18,6 +18,7 @@ from chain.rules import ChainRules, load_chain_rules
 from chain.runtime import tools
 from chain.runtime.parts import Sources
 from chain.runtime.replay import replay as run_replay
+from chain.runtime.sentinel_report import ReplayPlan, sentinel_replay
 from chain.runtime.serve import install_stop_handlers, serve
 from chain.runtime.tools import Report
 from chain.runtime.tuning import Tuning
@@ -73,11 +74,15 @@ async def run_tool(args: argparse.Namespace, settings: Settings, clock: Clock) -
 
     Raises:
         ConfigError: 配置或规则文件不允许这个命令。
+        RuleFileError: `sentinel-replay --rules` 的文件不合格。
         SeedError, ToolError, StorageError, MarketDbError: 见 `chain.runtime.tools` 各函数。
     """
     rules = load_chain_rules(settings.rules_dir)
     if args.command == "smoke":
         return await tools.smoke(settings, rules, clock)
+    if args.command == "sentinel-replay":  # 只读两份副本，不打开线上库
+        plan = ReplayPlan(args.archive, args.chain_db, args.start_ms, args.end_ms, args.rules)
+        return await asyncio.to_thread(sentinel_replay, plan, settings, rules, Tuning())
     async with _store(settings, args.command) as store:
         if args.command == "backfill":
             return await _backfill(settings, rules, store, clock)

@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import asyncio
-import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -15,7 +14,6 @@ from typing import Any
 from chain.calc import cex as cex_calc
 from chain.calc import liq_est as liq_calc
 from chain.calc.cex import CexHour
-from chain.calc.liq_est import Bucket5m, CalibrationInputs
 from chain.collectors import cex as cex_sources
 from chain.collectors import hl as hl_sources
 from chain.collectors.cex.backfill import run_cex_backfill
@@ -27,7 +25,7 @@ from chain.rules import ChainRules
 from chain.runtime import states
 from chain.runtime.budget_log import build_budget_report
 from chain.runtime.cex_part import load_hours
-from chain.runtime.liq_part import load_buckets
+from chain.runtime.liq_calibrator import calibration_span, load_calibration_inputs, save_attempt
 from chain.runtime.parts import HlSources
 from chain.runtime.seed import load_seed_file
 from chain.runtime.tuning import DAY_MS, HOUR_MS, MINUTE_MS, S_MS, Tuning, floor_to
@@ -174,41 +172,32 @@ def calibrate_liq_est(
 ) -> Report:
     """在历史上校准清算估算模型并把结果存进库；常驻服务下一次计算就会用上。
 
+    手动执行的结果不管通没通过都写（自动校准只写通过的），所以它也会替换掉仍有效的旧结果。
+
     Args:
-        days: 缺省 = 拟合 + 检验的天数，加上模型窗口要的预热。
+        days: 缺省 = 拟合 + 检验的天数，加上模型窗口要的预热；给了就只看这一段，不当作积累进度。
 
     Raises:
         ToolError: 这段时间没有任何行情。
     """
     liq_rules = rules.liq_est
-    warm_days = math.ceil(max(p.window_h for p in liq_rules.profiles.values()) * HOUR_MS / DAY_MS)
-    span = days or liq_rules.calibration.train_days + liq_rules.calibration.test_days + warm_days
-    end_ms = floor_to(now_ms, HOUR_MS)
-    start_ms = end_ms - span * DAY_MS
-    names = tuple(venues)
-    buckets: list[Bucket5m] = []
-    for lo in range(start_ms, end_ms, tuning.rebuild_chunk_h * HOUR_MS):
-        hi = min(end_ms, lo + tuning.rebuild_chunk_h * HOUR_MS)
-        buckets += load_buckets(market, store, names, symbol, lo, hi, liq_rules)
-    if not buckets:
+    start_ms, end_ms, span = calibration_span(liq_rules, now_ms, days)
+    inputs = load_calibration_inputs(
+        market, store, venues, symbol, span=(start_ms, end_ms), now_ms=now_ms, rules=liq_rules,
+        tuning=tuning,
+    )  # fmt: skip
+    if not inputs.buckets:
         raise ToolError(f"近 {span} 天没有任何行情：检查 CHAIN_MARKET_DB_URL，并先跑一次 backfill")
-    result = liq_calc.calibrate(
-        CalibrationInputs(
-            symbol=symbol,
-            now_ms=now_ms,
-            buckets=tuple(buckets),
-            mmr=liq_calc.mmr_by_venue(store.mmr_tiers(symbol), names, liq_rules),
-            liq_minutes=market.liq_minutes(symbol, start_ms, end_ms),
-            liq_orders=store.liq_orders(symbol, start_ms, end_ms),
-        ),
-        liq_rules,
-    )
+    result, gaps = liq_calc.calibrate_with_gaps(inputs, liq_rules)
     states.save(
         store, states.KEY_CALIBRATION, result, rule_version=result.rule_version,
         cursor_ms=end_ms, now_ms=now_ms,
     )  # fmt: skip
+    if days is None:
+        sample = liq_calc.measure_sample(inputs, liq_rules)
+        save_attempt(store, sample, gaps, rule_version=liq_rules.rule_version, now_ms=now_ms)
     _log.info("liq_calibration_saved", status=result.status, days=result.days, lift=result.lift,
-              spearman=result.spearman, reasons=result.reasons)  # fmt: skip
+              spearman=result.spearman, gaps=gaps, reasons=result.reasons)  # fmt: skip
     return Report(True, {"symbol": symbol, "from_ms": start_ms, "to_ms": end_ms, **asdict(result)})
 
 

@@ -10,7 +10,12 @@ from typing import Final
 from chain.calc.liq_est._chart import Band, build_chart, clip_to_side, top_bands
 from chain.calc.liq_est._engine import history_ratio
 from chain.calc.liq_est._swept import Coef, swept_bands
-from chain.calc.liq_est.types import CalibrationResult, LiqEstInputs, LiqEstState
+from chain.calc.liq_est.types import (
+    CalibrationAttempt,
+    CalibrationResult,
+    LiqEstInputs,
+    LiqEstState,
+)
 from chain.calc.mathx import percentile
 from chain.calc.venues import MIX_STALE, stale_item
 from chain.rules import LiqEstRules
@@ -31,6 +36,7 @@ from contract import (
     UnavailableItem,
     VenueMmr,
 )
+from contract.liq_est import CalibrationProgress
 
 __all__ = ["build_liq_est_block"]
 
@@ -102,7 +108,7 @@ def build_liq_est_block(inputs: LiqEstInputs, rules: LiqEstRules) -> LiqEstBlock
         rule_version=rules.rule_version,
         venues_used=used,
         model_share_pct=share,
-        calibration=_calibration(inputs.calibration, status),
+        calibration=_calibration(inputs, status, rules),
         profiles=profiles,
         swept=swept,
         unavailable=(
@@ -130,15 +136,40 @@ def _status(inputs: LiqEstInputs, rules: LiqEstRules) -> CalibrationStatus:
     return "calibrated"
 
 
-def _calibration(result: CalibrationResult | None, status: CalibrationStatus) -> LiqCalibration:
+def _calibration(
+    inputs: LiqEstInputs, status: CalibrationStatus, rules: LiqEstRules
+) -> LiqCalibration:
+    result, progress = inputs.calibration, _progress(inputs.attempt, status, rules)
     if result is None:
-        return LiqCalibration(status=status, as_of_ms=None, lift=None, spearman=None, days=None)
+        return LiqCalibration(
+            status=status, as_of_ms=None, lift=None, spearman=None, days=None, progress=progress
+        )
     return LiqCalibration(
         status=status,
         as_of_ms=result.as_of_ms,
         lift=None if result.lift is None else round(result.lift, _METRIC_DP),
         spearman=None if result.spearman is None else round(result.spearman, _METRIC_DP),
         days=result.days,
+        progress=progress,
+    )
+
+
+def _progress(
+    attempt: CalibrationAttempt | None, status: CalibrationStatus, rules: LiqEstRules
+) -> CalibrationProgress | None:
+    """积累进度；没尝试过、或那次用的是另一版规则（门槛不同，不能混着说）时为 None。
+
+    校准结果还有效时，最近一次重新尝试没通过不算障碍：它没有影响正在用的结果，原因在日志里。
+    """
+    if attempt is None or attempt.rule_version != rules.rule_version:
+        return None
+    return CalibrationProgress(
+        days=attempt.days,
+        days_need=rules.calibration.min_days,
+        volatile_days=attempt.volatile_days,
+        volatile_days_need=rules.calibration.min_volatile_days,
+        last_try_ms=attempt.last_try_ms,
+        blocked_by=() if status == "calibrated" else attempt.blocked_by,
     )
 
 

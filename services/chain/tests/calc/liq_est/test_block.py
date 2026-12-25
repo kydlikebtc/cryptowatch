@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from chain.calc.liq_est import (
+    CalibrationAttempt,
     CalibrationResult,
     LiqEstState,
     build_liq_est_block,
@@ -172,6 +173,46 @@ def test_each_profile_uses_its_own_discounts(state: LiqEstState, price: float) -
     assert block.profiles[1] == base.profiles[1]
     for new, old in zip(block.profiles[0].bands, base.profiles[0].bands, strict=True):
         assert new.amount_m == pytest.approx((old.amount_m or 0) * 2, abs=2e-4)
+
+
+def _attempt(**changes: Any) -> CalibrationAttempt:
+    fields: dict[str, Any] = {
+        "rule_version": RULES.rule_version, "last_try_ms": NOW - DAY, "days": 1.4,
+        "volatile_days": 1, "blocked_by": ("days", "volatile_days"),
+    }  # fmt: skip
+    return CalibrationAttempt(**{**fields, **changes})
+
+
+def test_progress_is_shown_while_data_accumulates(state: LiqEstState, price: float) -> None:
+    calibration = _block(state, price, attempt=_attempt()).calibration
+    progress = calibration.progress
+    assert calibration.status == "uncalibrated"
+    assert progress is not None
+    assert (progress.days, progress.days_need) == (1.4, 30)
+    assert (progress.volatile_days, progress.volatile_days_need) == (1, 5)
+    assert (progress.last_try_ms, progress.blocked_by) == (NOW - DAY, ("days", "volatile_days"))
+
+
+def test_a_failed_retry_does_not_block_a_result_still_in_use(
+    state: LiqEstState, price: float
+) -> None:
+    """契约不许「已校准」与「没通过的原因」同时出现，否则整个块发不出去。"""
+    failed = _attempt(days=40.0, blocked_by=("lift",))
+    kept = _block(state, price, _result(), attempt=failed).calibration
+    assert kept.status == "calibrated"
+    assert kept.progress is not None
+    assert (kept.progress.days, kept.progress.blocked_by) == (40.0, ())
+    stale = _block(state, price, _result(as_of_ms=NOW - 46 * DAY), attempt=failed).calibration
+    assert stale.status == "stale"
+    assert stale.progress is not None
+    assert stale.progress.blocked_by == ("lift",)
+
+
+def test_progress_under_other_rules_is_not_shown(state: LiqEstState, price: float) -> None:
+    """门槛可能换过：旧规则下的「没通过」不能配上新规则的门槛。"""
+    assert _block(state, price).calibration.progress is None
+    other = _attempt(rule_version="liq-est-rules-v0")
+    assert _block(state, price, attempt=other).calibration.progress is None
 
 
 def test_share_ignores_calibration(state: LiqEstState, price: float) -> None:

@@ -29,6 +29,7 @@ from chain.runtime.hl_liq import LiqWatcher
 from chain.runtime.hl_moves import MovesTracker
 from chain.runtime.hl_part import HlPart
 from chain.runtime.hl_sink import HlSink
+from chain.runtime.liq_calibrator import LiqCalibrator
 from chain.runtime.liq_gate import ConfirmGate
 from chain.runtime.liq_part import LiqPart
 from chain.runtime.maintenance import Maintenance
@@ -38,6 +39,7 @@ from chain.runtime.outbox import Outbox, PublisherLike
 from chain.runtime.outcomes_part import OutcomesPart
 from chain.runtime.panorama_part import PanoramaPart
 from chain.runtime.parts import Board, HlSources, Sources
+from chain.runtime.sentinel_context import MarketContext
 from chain.runtime.sentinel_part import SentinelPart
 from chain.runtime.service import Cadence, Parts, Service
 from chain.runtime.tuning import S_MS, Tuning
@@ -75,6 +77,7 @@ class App:
     feed: CexFeed
     maintenance: Maintenance
     notify: NotifyRunner | None
+    calibrator: LiqCalibrator | None = None
 
 
 # ---------------------------------------------------------------- 数据源
@@ -254,6 +257,7 @@ def _build_parts(
             lambda: SentinelPart(
                 store, rules.sentinels, default_registry(), symbol=symbol,
                 big_settle_ms=round(tuning.big_settle_s * S_MS), channels=channels, submit=submit,
+                context=MarketContext(market, settings.context_max_age_s * S_MS).line,
             ),
         ),
         big=BigTradeIngest(store, symbol, max_rows=tuning.buffer_max_rows),
@@ -271,6 +275,20 @@ def _build_parts(
             sentinel_version=rules.sentinels.rule_version,
             giveup_hold_ms=round(tuning.outcome_giveup_hold_s * S_MS), halted=halted,
         ),
+    )  # fmt: skip
+
+
+def _build_calibrator(
+    settings: Settings, rules: ChainRules, tuning: Tuning, clock: Clock, sources: Sources,
+    store: ChainStore, halted: Callable[[], bool],
+) -> LiqCalibrator | None:  # fmt: skip
+    """自动校准；间隔设为 0 时整个关掉，手动命令照样能用。"""
+    if settings.liq_calibrate_interval_s == 0:
+        _log.info("liq_calibration_disabled", reason="CHAIN_LIQ_CALIBRATE_INTERVAL_S=0")
+        return None
+    return LiqCalibrator(
+        sources.market, store, settings.cex_venues, settings.symbol, rules.liq_est, tuning, clock,
+        interval_ms=settings.liq_calibrate_interval_s * S_MS, halted=halted,
     )  # fmt: skip
 
 
@@ -319,4 +337,7 @@ def build_app(
         hl_enabled=settings.hl_enabled, status_path=settings.status_path,
     )  # fmt: skip
     maintenance = Maintenance(store, rules, parts.hl, clock, settings.retention_days)
-    return App(rules, tuning, clock, sources, store, service, feed, maintenance, runner)
+    calibrator = _build_calibrator(settings, rules, tuning, clock, sources, store, halted)
+    return App(
+        rules, tuning, clock, sources, store, service, feed, maintenance, runner, calibrator
+    )  # fmt: skip

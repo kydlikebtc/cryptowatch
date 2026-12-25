@@ -1,5 +1,5 @@
-import type { LiqBand, LiqCalibration, LiqProfile, LiqProfileId, SweptBand } from "../../../contract/index.ts";
-import { DASH, fmtRatio, fmtUsdM } from "../../../lib/format.ts";
+import type { CalibrationProgress, LiqBand, LiqCalibration, LiqProfile, LiqProfileId, SweptBand } from "../../../contract/index.ts";
+import { DASH, fmtDateTime, fmtRatio, fmtUsdM } from "../../../lib/format.ts";
 import { distPct } from "../../../lib/formatMarket.ts";
 import { venueName } from "../../terminal/venues.ts";
 
@@ -15,20 +15,50 @@ export interface CalibrationText {
   readonly calibrated: boolean;
 }
 
+const GAP_TEXT: Readonly<Record<CalibrationProgress["blocked_by"][number], string>> = {
+  days: "天数不够",
+  volatile_days: "大波动日不够",
+  lift: "样本外命中提升没达标",
+  spearman: "样本外相关系数没达标",
+  params: "没有合格的参数",
+  no_data: "拟合场所没有实际强平数据",
+};
+
+/** 天数保留一位、向下取：29.96 天不能写成「30 / 30」，看起来够了却没通过。 */
+function daysText(days: number): string {
+  return String(Math.floor(days * 10 + 1e-6) / 10);
+}
+
+/** 离校准还差多少：已积累的天数与大波动日，以及最近一次尝试没通过的原因。 */
+function progressText(progress: CalibrationProgress): string {
+  const { days, days_need, volatile_days, volatile_days_need, blocked_by } = progress;
+  const sample = `已积累 ${daysText(days)} / ${days_need} 天实际强平数据，其中大波动日 ${volatile_days} / ${volatile_days_need} 天`;
+  if (blocked_by.length === 0) return sample;
+  return `${sample}；没通过：${blocked_by.map((gap) => GAP_TEXT[gap]).join("、")}`;
+}
+
+/** 横幅末尾的时刻：已达标过的写上次校准，其余写最近一次尝试；都没有为空串。 */
+export function calibrationTimeText({ status, as_of_ms, progress }: LiqCalibration): string {
+  const tried = progress?.last_try_ms ?? null;
+  if (status === "uncalibrated" && tried !== null) return `（上次尝试 ${fmtDateTime(tried)}）`;
+  return as_of_ms === null ? "" : `（上次校准 ${fmtDateTime(as_of_ms)}）`;
+}
+
 export function calibrationText(calibration: LiqCalibration): CalibrationText {
-  const { status, days, lift, spearman } = calibration;
+  const { status, days, lift, spearman, progress } = calibration;
   if (status === "calibrated") {
     const detail = `用 ${days ?? DASH} 天实际强平数据拟合；样本外命中提升 ${fmtRatio(lift)} 倍，相关系数 ${fmtRatio(spearman)}`;
     return { label: "模型估算 · 已校准", detail, calibrated: true };
   }
   if (status === "stale") {
-    const detail = "上次校准之后规则变了或结果过旧，按未校准对待：只给相对强度，不给金额";
+    const why = "上次校准之后规则变了或结果过旧，按未校准对待：只给相对强度，不给金额";
+    const detail = progress === null ? why : `${why}；${progressText(progress)}`;
     return { label: "模型估算 · 校准已失效", detail, calibrated: false };
   }
-  const progress = days === null ? "还没有实际强平数据" : `已积累 ${days} 天实际强平数据`;
+  const sofar = days === null ? "还没有实际强平数据" : `已积累 ${days} 天实际强平数据`;
   return {
     label: "模型估算 · 未校准",
-    detail: `${progress}；校准达标之前只给相对强度，不给金额`,
+    detail: `${progress === null ? sofar : progressText(progress)}；校准达标之前只给相对强度，不给金额`,
     calibrated: false,
   };
 }

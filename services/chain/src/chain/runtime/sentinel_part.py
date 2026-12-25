@@ -1,100 +1,58 @@
-"""`chain_sentinels` 块：组装快照 → 求值 → 去重限量 → 落库 → 交给推送（规格 9.6 / 第 10 节）。"""
+"""`chain_sentinels` 块：读窗口 → 判一轮 → 落库 → 交给推送（规格 9.6 / 第 10 节）。"""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Final
 
-from chain.domain import Delivery, SourceHealth
-from chain.ports import ChainStore, OpsStore
+from chain.domain import Delivery
+from chain.ports import ChainStore
 from chain.runtime import states
 from chain.runtime.big_trades import closed_window
-from chain.runtime.counters import (
-    INITIAL_COUNTERS,
-    SentinelCounters,
-    next_counters,
-    warm_kinds,
+from chain.runtime.counters import INITIAL_COUNTERS, SentinelCounters
+from chain.runtime.sentinel_resume import load_resume, pack_round, save_round
+from chain.runtime.sentinel_round import (
+    ChainRegistry,
+    RoundInputs,
+    RoundMemory,
+    SentinelJudge,
+    recent_events,
 )
-from chain.runtime.tuning import HOUR_MS, MINUTE_MS, S_MS
-from chain.sentinel import BigTradeWindow, ChainDataKind, ChainSnapshot, available_kinds
+from chain.runtime.tuning import HOUR_MS, MINUTE_MS
+from chain.sentinel import BigTradeWindow
 from chain.sentinel.rules.big_taker_trade import taker_total
 from common.logging import get_logger
-from contract import (
-    CexPositionsBlock,
-    HlPositionsBlock,
-    LiqEstBlock,
-    SentinelEvent,
-    SentinelsBlock,
-)
-from sentinelkit import (
-    Candidate,
-    EngineCfg,
-    Registry,
-    build_sentinels_block,
-    evaluate_rules,
-    run,
-)
+from contract import SentinelEvent, SentinelsBlock
+from sentinelkit import EngineCfg, build_sentinels_block
 
 __all__ = ["RoundInputs", "SentinelPart", "recent_events"]
 
 _log = get_logger(__name__)
-_HEALTH_RULE: Final = "chain_data_health"
 _TAKER_RULE: Final = "big_taker_trade"
 _SILENT_REASON: Final = "这类数据刚出现，历史状态不外推"
 
-ChainRegistry = Registry[ChainSnapshot, ChainDataKind]
 
-
-@dataclass(frozen=True, slots=True)
-class RoundInputs:
-    """一轮求值要的东西；`market_ok` 为 None 表示没有配置只读市场库。"""
-
-    now_ms: int
-    hl: HlPositionsBlock | None
-    cex: CexPositionsBlock | None
-    liq_est: LiqEstBlock | None
-    health: tuple[SourceHealth, ...]
-    hl_enabled: bool
-    market_ok: bool | None
-    leaderboard_last_ok_ms: int | None
-    hl_429_10m: int
+def _no_context(_now_ms: int) -> str | None:
+    return None
 
 
 @dataclass(frozen=True, slots=True)
 class _Outcome:
-    snapshot: ChainSnapshot
-    counters: SentinelCounters
+    memory: RoundMemory
     block: SentinelsBlock
 
 
-def recent_events(
-    store: OpsStore, candidates: Sequence[Candidate], now_ms: int, cfg: EngineCfg
-) -> tuple[SentinelEvent, ...]:
-    """引擎要的近期事件：`recent_window_h` 内的全部，加上去重期更长的候选各自按键补查的。
-
-    动向与强平的去重期是 30 天，远长于近期窗口；不补查，重启或窗口滑过之后就会重复报。
-    """
-    window_ms = round(cfg.engine.recent_window_h * HOUR_MS)
-    found = {event.id: event for event in store.sentinel_events(now_ms - window_ms, now_ms + 1)}
-    for key, rule_id in {cand.dedup_key: cand.rule_id for cand in candidates}.items():
-        rule = cfg.rules.get(rule_id)
-        if rule is None or rule.dedup_s * S_MS <= window_ms:
-            continue
-        for event in store.sentinel_events_by_key(key, now_ms - round(rule.dedup_s * S_MS)):
-            found[event.id] = event
-    return tuple(found.values())
-
-
 class SentinelPart:
-    """跨轮状态 = 上一轮的快照（只在内存）+ 计数（存库，重启不丢）。
+    """跨轮状态 = 上一轮的快照 + 计数，两者都存库：重启后计数接着累计，短暂停机的变化能补报。
 
     Args:
         big_settle_ms: 大额成交的窗口收完后再等多久才求值，让晚到的单元先落库。
         channels: 已配置的推送渠道；不外推的事件给它们各记一条 `skipped`，重启后的补发扫描就不会
             把这些历史状态再推出去。
         submit: 把要外推的事件交给推送；同步、立即返回。
+        context: 本轮时刻 → 行情侧的上下文句；没有为 None。
     """
 
     def __init__(
@@ -107,20 +65,18 @@ class SentinelPart:
         big_settle_ms: int,
         channels: Sequence[str] = (),
         submit: Callable[[Sequence[SentinelEvent]], object] = lambda _events: None,
+        context: Callable[[int], str | None] = _no_context,
     ) -> None:
         self._store = store
         self._cfg = cfg
-        self._registry = registry
+        self._judge = SentinelJudge(cfg, registry)
         self._symbol = symbol
         self._big_settle_ms = big_settle_ms
         self._channels = tuple(channels)
         self._submit = submit
-        self._needs = {spec.rule_id: spec.needs for spec in registry.specs}
-        self._resume_ms = round(cfg.notify.redeliver_window_s * S_MS)
-        self._coverage_min = float(cfg.rule(_HEALTH_RULE).param("coverage_min_pct"))
+        self._context = context
         self._taker = cfg.rule(_TAKER_RULE)
-        self._prev: ChainSnapshot | None = None
-        self._counters: SentinelCounters | None = None
+        self._memory: RoundMemory | None = None
 
     async def round(self, inputs: RoundInputs) -> SentinelsBlock:
         """跑一轮，返回本轮的块；新事件已落库，该推的已入推送队列。
@@ -139,7 +95,7 @@ class SentinelPart:
             )  # fmt: skip
             self._push(push)
             raise
-        self._prev, self._counters = outcome.snapshot, outcome.counters
+        self._memory = outcome.memory
         self._push(push)
         return outcome.block
 
@@ -151,59 +107,32 @@ class SentinelPart:
     def _evaluate(self, inputs: RoundInputs, push: list[SentinelEvent]) -> _Outcome:
         """`push` 是出参：该外推的事件落库一条加一条。"""
         now_ms = inputs.now_ms
-        before = self._counters or self._load_counters()
-        snapshot = ChainSnapshot(
-            now_ms=now_ms,
-            hl=inputs.hl,
-            cex=inputs.cex,
-            liq_est=inputs.liq_est,
-            big_trades_window=self._big_trades_window(now_ms),
-            health=inputs.health,
-            magnet_label_rounds=0,
-            coverage_low_since_ms=None,
-            leaderboard_last_ok_ms=inputs.leaderboard_last_ok_ms,
-            marketdb_bad_since_ms=None,
-            hl_429_10m=inputs.hl_429_10m,
-        )
-        kinds = available_kinds(snapshot)
-        counters = next_counters(
-            before,
-            now_ms=now_ms,
-            hl_enabled=inputs.hl_enabled,
-            hl=inputs.hl,
-            market_ok=inputs.market_ok,
-            coverage_min_pct=self._coverage_min,
-            kinds=kinds,
-            resume_ms=self._resume_ms,
-            leaderboard_ok_ms=inputs.leaderboard_last_ok_ms,
-        )
-        snapshot = replace(
-            snapshot,
-            magnet_label_rounds=counters.magnet_label_rounds,
-            coverage_low_since_ms=counters.coverage_low_since_ms,
-            marketdb_bad_since_ms=counters.marketdb_bad_since_ms,
-            leaderboard_last_ok_ms=counters.leaderboard_since_ms,
-        )
-        candidates = evaluate_rules(
-            snapshot, self._prev, self._cfg, self._registry, ts_ms=now_ms, available=kinds
-        )
-        recent = recent_events(self._store, candidates, now_ms, self._cfg)
-        events = run(candidates, recent, now_ms, self._cfg, self._registry)
-        self._record(events, warm_kinds(before, now_ms, self._resume_ms), now_ms, push)
+        memory = self._memory or self._load_memory(now_ms)
+        window = self._big_trades_window(now_ms, memory)
+        judged = self._judge.judge(inputs, window, memory, self._store, self._context)
+        self._record(judged.events, judged.warm, now_ms, push)
+        self._save(judged.memory, now_ms)
+        return _Outcome(judged.memory, self._block(now_ms))
+
+    def _save(self, memory: RoundMemory, now_ms: int) -> None:
+        """事件落库之后才存：中途失败的话，下一轮仍和原来的上一轮比，已经落库的由去重挡住。"""
+        version = self._cfg.rule_version
         states.save(
-            self._store, states.KEY_COUNTERS, counters, rule_version=self._cfg.rule_version,
+            self._store, states.KEY_COUNTERS, memory.counters, rule_version=version,
             cursor_ms=now_ms, now_ms=now_ms,
         )  # fmt: skip
-        return _Outcome(snapshot, counters, self._block(now_ms))
+        if memory.prev is not None:
+            save_round(self._store, pack_round(memory.prev, memory.resume), rule_version=version)
 
-    def _big_trades_window(self, now_ms: int) -> BigTradeWindow:
+    def _big_trades_window(self, now_ms: int, memory: RoundMemory) -> BigTradeWindow:
         """最近一个收完的窗口；换了新窗口时把两个方向的合计记进日志（不到门槛的不会有事件）。"""
         window = closed_window(
             self._store, self._symbol, now_ms,
             window_ms=round(self._taker.param("window_min") * MINUTE_MS),
             settle_ms=self._big_settle_ms,
         )  # fmt: skip
-        if self._prev is None or self._prev.big_trades_window.start_ms != window.start_ms:
+        prev = memory.prev
+        if prev is None or prev.big_trades_window.start_ms != window.start_ms:
             min_tier = self._taker.param("min_tier")
             cells = [item for item in window.cells if item.tier >= min_tier]
             _log.info(
@@ -215,11 +144,13 @@ class SentinelPart:
             )  # fmt: skip
         return window
 
-    def _load_counters(self) -> SentinelCounters:
-        saved = states.load_or_none(
-            self._store, states.KEY_COUNTERS, SentinelCounters, self._cfg.rule_version
+    def _load_memory(self, now_ms: int) -> RoundMemory:
+        version = self._cfg.rule_version
+        counters = states.load_or_none(self._store, states.KEY_COUNTERS, SentinelCounters, version)
+        resume = load_resume(
+            self._store, now_ms=now_ms, resume_ms=self._judge.resume_ms, rule_version=version
         )
-        return saved or INITIAL_COUNTERS
+        return RoundMemory(counters or INITIAL_COUNTERS, resume=resume)
 
     def _record(
         self,
@@ -233,7 +164,7 @@ class SentinelPart:
         for event in events:
             if self._store.insert_sentinel_events([event]) != 1:
                 continue  # 同键同刻已存在（重启后重走同一轮）
-            if self._needs[event.rule_id] <= warm:
+            if self._judge.is_warm(event, warm):
                 push.append(event)
                 continue
             silent.append(event.id)
@@ -245,6 +176,7 @@ class SentinelPart:
             _log.info(
                 "chain_sentinel_recorded", now_ms=now_ms, push=[e.id for e in push],
                 silent=silent, rules=sorted({e.rule_id for e in events}), warm=sorted(warm),
+                with_context=any(e.context is not None for e in events),
             )  # fmt: skip
 
     def _block(self, now_ms: int) -> SentinelsBlock:

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from chain.marketdb.connection import UnavailableError, market_db_path
+from chain.marketdb.context import ContextNote, ContextReader
 from chain.marketdb.reader import DisabledMarketReader, SqliteMarketReader
 from chain.ports import MarketReader
 from common.clock import Clock
 from common.logging import get_logger
 
-__all__ = ["open_market_reader"]
+__all__ = ["ContextNote", "ContextReader", "open_market_reader"]
 
 _log = get_logger(__name__)
 

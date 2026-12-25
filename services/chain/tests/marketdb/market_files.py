@@ -26,6 +26,12 @@ CREATE INDEX ix_trade_buckets_open_ms ON trade_buckets (open_ms);
 CREATE INDEX ix_liq_buckets_open_ms ON liq_buckets (open_ms);
 """
 
+KV_DDL: Final = """
+CREATE TABLE p4_kv ( "key" VARCHAR NOT NULL, value VARCHAR NOT NULL, updated_ms INTEGER NOT NULL,
+  PRIMARY KEY ("key") );
+"""
+"""行情服务的键值表，结构同样从真实的库导出（`user_version` 3 起有）；旧版库没有它。"""
+
 BarRow = tuple[object, ...]
 
 

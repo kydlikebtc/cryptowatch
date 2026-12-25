@@ -1,4 +1,5 @@
-"""读契约守护（P3 规格 1.3、2.5）：持仓服务 `chain` 以只读方式直接读行情库的这三张表。
+"""读契约守护（P3 规格 1.3、2.5）：持仓服务 `chain` 以只读方式直接读行情库的这三张表，
+外加键值表 `p4_kv` 里的一个键（`sentinel.context`，可以没有）。
 
 这里失败说明改动会让 `chain` 读不到数据：
 - 只是给表**加列**：对方不受影响，把新列补进下面的清单即可；
@@ -16,6 +17,7 @@ from sqlalchemy import Connection
 
 from market.domain import Bar1m, TradeBucket
 from market.domain_p2 import LiqBucket
+from market.p4.models import KvRow
 from market.storage.engine import create_db_engine
 from market.storage.migrate import schema_version
 from market.storage.repo import MarketRepo
@@ -60,6 +62,12 @@ def test_schema_version_is_new_enough(conn: Connection) -> None:
 def test_column_names_are_unchanged(conn: Connection, table: str) -> None:
     rows = conn.exec_driver_sql(f"PRAGMA table_info({table})")
     assert tuple(row[1] for row in rows) == CONTRACT[table]
+
+
+def test_the_key_value_table_keeps_its_columns() -> None:
+    """上下文句存在 `p4_kv`（P6 规格 4.3）；它由另一套建表逻辑建出来，所以直接核对表定义。"""
+    assert KvRow.__tablename__ == "p4_kv"
+    assert {"key", "value"} <= set(KvRow.__table__.columns.keys())
 
 
 def test_values_keep_their_storage_format(conn: Connection) -> None:

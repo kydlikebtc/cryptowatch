@@ -7,13 +7,13 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from chain.calc import liq_est as liq_calc
-from chain.calc.liq_est import CalibrationResult, LiqEstInputs, LiqEstState
+from chain.calc.liq_est import CalibrationAttempt, CalibrationResult, LiqEstInputs, LiqEstState
 from chain.domain import CexVenue, LiqMinute
 from chain.errors import MarketDbError
 from chain.ports import ChainStore, MarketReader
 from chain.rules import LiqEstRules
 from chain.runtime import states
-from chain.runtime.liq_inputs import LiqInputs, load_buckets
+from chain.runtime.liq_inputs import LiqInputs
 from chain.runtime.market_view import last_price, market_ready, oi_window
 from chain.runtime.receipts import GapGate, find_filled
 from chain.runtime.states import Held
@@ -21,7 +21,7 @@ from chain.runtime.tuning import HOUR_MS, S_MS, Tuning, floor_to
 from common.logging import get_logger
 from contract import LiqEstBlock
 
-__all__ = ["LiqPart", "load_buckets"]
+__all__ = ["LiqPart"]
 
 _log = get_logger(__name__)
 _PROFILE_LONG: Final = "major"
@@ -77,6 +77,9 @@ class LiqPart:
                     self.store, states.KEY_CALIBRATION, CalibrationResult, None
                 ),
                 lagging=self._lagging,
+                attempt=states.load_or_none(
+                    self.store, states.KEY_CALIBRATION_ATTEMPT, CalibrationAttempt, None
+                ),
             ),
             self.rules,
         )

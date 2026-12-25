@@ -13,11 +13,13 @@ from common.logging import get_logger
 
 __all__ = [
     "KEY_CALIBRATION",
+    "KEY_CALIBRATION_ATTEMPT",
     "KEY_COUNTERS",
     "KEY_HL_FLAGS",
     "KEY_HL_GROUPS",
     "KEY_LIQ_EST",
     "KEY_MOVES",
+    "KEY_PREV_ROUND",
     "Held",
     "batch_key",
     "inputs_key",
@@ -34,7 +36,9 @@ KEY_HL_FLAGS: Final = "hl.flags"
 KEY_HL_GROUPS: Final = "hl.groups"
 KEY_LIQ_EST: Final = "liq_est"
 KEY_CALIBRATION: Final = "liq_est.calibration"
+KEY_CALIBRATION_ATTEMPT: Final = "liq_est.progress"
 KEY_COUNTERS: Final = "sentinel.counters"
+KEY_PREV_ROUND: Final = "sentinel.prev"
 
 
 def batch_key(venue: CexVenue) -> str:
