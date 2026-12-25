@@ -4,8 +4,9 @@ import { usePrefs } from "../../app/prefsContext.ts";
 import { APP_CONFIG } from "../../config.ts";
 import { createLogger } from "../../lib/logger.ts";
 import type { AlertSwitch } from "./alertOutputContext.ts";
-import { notifyEnabled, notifyPermission, requestNotifyPermission, showNotification } from "./browserAlerts.ts";
-import type { NotifyPermission } from "./browserAlerts.ts";
+import { notifyEnabled, notifyPermission, requestNotifyPermission } from "./browserAlerts.ts";
+import type { AlertNote, NotifyPermission } from "./browserAlerts.ts";
+import { createNotifyChannel } from "./notifyChannel.ts";
 import { createSoundChannel } from "./soundChannel.ts";
 import type { SoundChannel } from "./soundChannel.ts";
 
@@ -28,6 +29,10 @@ const MESSAGES = {
     brief: "通知开不了：浏览器不支持",
     full: "这个浏览器不支持网页通知（或页面不在安全连接下），开关保持关闭。",
   },
+  notifyNeedsInstall: {
+    brief: "通知开不了：先添加到主屏幕",
+    full: "这台设备只允许主屏幕上的网页发通知：请先用浏览器的「分享 → 添加到主屏幕」，再从主屏幕打开本站（要重新登录一次），开关保持关闭。",
+  },
   notifyDenied: {
     brief: NO_PERMISSION,
     full: "浏览器没有授予通知权限，开关已关闭。需要时请先在浏览器的网站设置里允许本站发通知，再回来打开。",
@@ -42,7 +47,7 @@ const MESSAGES = {
   },
   notifyFailed: {
     brief: "通知已关：弹不出来",
-    full: "这个浏览器弹不出通知（多数手机浏览器不支持），开关已关闭。",
+    full: "这个浏览器弹不出通知（部分手机浏览器不支持），开关已关闭。",
   },
 } as const satisfies Readonly<Record<string, AlertMessage>>;
 
@@ -50,14 +55,19 @@ const SOUND_BLOCKED = { locked: "点一下页面后才能出声", unsupported: "
 
 const SAMPLE = { title: "通知已开启", body: "有新提醒时会像这样弹出来。", tag: "alerts:sample" } as const;
 
-/** 能解锁音频的手势。触屏上 pointerdown 不算激活，要等抬手（pointerup）。 */
-const GESTURES = ["pointerdown", "pointerup", "keydown"] as const;
+/** 能解锁音频的手势。触屏上 pointerdown 不算激活，要等抬手；抬手算不算各家浏览器不一，再听 click 兜底。 */
+const GESTURES = ["pointerdown", "pointerup", "click", "keydown"] as const;
 
 export type SetMessage = (message: AlertMessage | null) => void;
 
+/** iOS 只给主屏幕上的网页通知接口；`standalone` 是它独有的属性，false = 还在浏览器里打开。 */
+function installable(): boolean {
+  return "standalone" in navigator && navigator.standalone === false;
+}
+
 /** 没有权限时的说明。default 有两种来历：刚才的授权弹窗被关掉了，或者根本没弹过（打开页面时、用中途）。 */
 function deniedMessage(permission: NotifyPermission, asked: boolean): AlertMessage {
-  if (permission === "unsupported") return MESSAGES.notifyUnsupported;
+  if (permission === "unsupported") return installable() ? MESSAGES.notifyNeedsInstall : MESSAGES.notifyUnsupported;
   if (permission === "denied") return MESSAGES.notifyDenied;
   return asked ? MESSAGES.notifyDismissed : MESSAGES.notifyLapsed;
 }
@@ -140,6 +150,8 @@ export function useSoundSwitch(setMessage: SetMessage): SoundSwitch {
 export interface NotifySwitch extends AlertSwitch {
   /** 偏好里开着；真正能不能弹还要看浏览器此刻给不给权限。 */
   readonly wanted: boolean;
+  /** 弹一条，见 NotifyChannel.show。 */
+  readonly show: (note: AlertNote, onFailed: () => void) => boolean;
   /** 真要弹时一条也没弹出来：关掉开关并说明，不装作还开着。 */
   readonly fail: () => void;
 }
@@ -182,17 +194,27 @@ function useLapsedNotify(setMessage: SetMessage): void {
  */
 export function useNotifySwitch(setMessage: SetMessage): NotifySwitch {
   const { prefs, setSentinelAlert } = usePrefs();
+  const [channel] = useState(createNotifyChannel);
   const on = notifyEnabled(prefs);
   useLapsedNotify(setMessage);
+  // 开着就先把 worker 装好（顺便检查有没有新版本）：等到真要弹时再装，第一条会晚一拍。
+  useEffect(() => {
+    if (on) void channel.prepare();
+  }, [channel, on]);
   const settle = (enabled: boolean, message: AlertMessage | null): void => {
     setSentinelAlert("sentinelNotify", enabled);
     setMessage(message);
+  };
+  const fail = (): void => {
+    const permission = notifyPermission();
+    log.warn("notify.auto_off", { permission });
+    settle(false, permission === "granted" ? MESSAGES.notifyFailed : deniedMessage(permission, false));
   };
   const enable = async (): Promise<void> => {
     const before = notifyPermission();
     // 只有还没问过（default）才请浏览器弹窗；已经拒绝过的不会再弹，直接说明怎么改。
     const result = before === "default" ? await requestNotifyPermission() : before;
-    const sampled = result === "granted" && showNotification(SAMPLE);
+    const sampled = result === "granted" && channel.show(SAMPLE, fail);
     log.info("notify.toggle", { before, result, sampled });
     if (result === "granted") settle(sampled, sampled ? null : MESSAGES.notifyFailed);
     else settle(false, deniedMessage(result, true));
@@ -201,10 +223,5 @@ export function useNotifySwitch(setMessage: SetMessage): NotifySwitch {
     if (on) setSentinelAlert("sentinelNotify", false);
     else void enable();
   };
-  const fail = (): void => {
-    const permission = notifyPermission();
-    log.warn("notify.auto_off", { permission });
-    settle(false, permission === "granted" ? MESSAGES.notifyFailed : deniedMessage(permission, false));
-  };
-  return { on, wanted: prefs.sentinelNotify, toggle, fail };
+  return { on, wanted: prefs.sentinelNotify, toggle, show: channel.show, fail };
 }

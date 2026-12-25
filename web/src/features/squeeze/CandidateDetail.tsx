@@ -2,6 +2,7 @@ import { CrossTag, StageBadge } from "../../components/badges.tsx";
 import type { SqueezeCandidate, SqueezeRules, UnpairedRow } from "../../contract/index.ts";
 import { FACTOR_KEYS } from "../../contract/index.ts";
 import { fmtDateTime, fmtPct, fmtRatio } from "../../lib/format.ts";
+import { WatchToggle } from "../squeeze-alerts/WatchToggle.tsx";
 import { missingLabels } from "./missingLabels.ts";
 import { stageLabel } from "./stageLabel.ts";
 
@@ -87,6 +88,7 @@ export function CandidateDetail({ candidate, rules, unpaired, colSpan }: Candida
               {candidate.inst_id} · 规则 {candidate.rule_version} · 更新于{" "}
               {fmtDateTime(candidate.updated_ms)}
             </p>
+            <WatchToggle sym={candidate.sym} />
           </div>
         </div>
       </td>

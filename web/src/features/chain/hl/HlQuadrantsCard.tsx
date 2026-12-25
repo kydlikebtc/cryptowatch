@@ -1,3 +1,4 @@
+import { InfoTip } from "../../../components/InfoTip.tsx";
 import { Num, Pct } from "../../../components/Num.tsx";
 import type { HlPositionsBlock, PnlQuadrant } from "../../../contract/index.ts";
 import { fmtInt, fmtPct, fmtUsdM, toneOf } from "../../../lib/format.ts";
@@ -6,6 +7,8 @@ import { BlockPanel } from "../../terminal/BlockPanel.tsx";
 import { SegmentBar } from "../shared/Bars.tsx";
 import { EvidenceLine, WhyMissing } from "../shared/Evidence.tsx";
 import { QUADRANT_TEXT, mapMissingReason } from "./hlModel.ts";
+
+const TOP_BAND_HINT = "名义额最大的一条 $1,000 成本带的下沿";
 
 function shareText(quadrant: PnlQuadrant): string {
   return fmtPct(quadrant.share_pct, { digits: 1, signed: false });
@@ -34,8 +37,10 @@ function QuadrantTile({ quadrant }: { readonly quadrant: PnlQuadrant }) {
           <dt>户数</dt>
           <dd className="num">{fmtInt(quadrant.n)}</dd>
         </div>
-        <div title="名义额最大的一条 $1,000 成本带的下沿">
-          <dt>最集中于</dt>
+        <div title={TOP_BAND_HINT}>
+          <dt>
+            <InfoTip text={TOP_BAND_HINT}>最集中于</InfoTip>
+          </dt>
           <dd className="num">{quadrant.top_band_lo === null ? "—" : `${fmtLevel(quadrant.top_band_lo)} 起`}</dd>
         </div>
       </dl>

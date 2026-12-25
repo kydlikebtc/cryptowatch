@@ -1,5 +1,6 @@
 import "./macro/macro.css";
 
+import { InfoTip } from "../../components/InfoTip.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { MacroEvent, MacroItem } from "../../contract/index.ts";
 import { fmtDateTime } from "../../lib/format.ts";
@@ -32,14 +33,16 @@ function FinePrint({ item }: { readonly item: MacroItem }) {
   );
 }
 
+const STALE_HINT = "来源没有给出新数据，显示的是上次的值";
+
 function Title({ item }: { readonly item: MacroItem }) {
   return (
     <div className="macro__title">
       {item.title}
       {item.stale ? (
-        <span className="ptag ptag--delayed" title="来源没有给出新数据，显示的是上次的值">
+        <InfoTip text={STALE_HINT} title={STALE_HINT} className="ptag ptag--delayed">
           数据过期
-        </span>
+        </InfoTip>
       ) : null}
     </div>
   );

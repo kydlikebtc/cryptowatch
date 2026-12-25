@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { StageBadge } from "../../components/badges.tsx";
+import { HintTh } from "../../components/HintTh.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { SqueezeBlock, StageEdge, StagePerf } from "../../contract/index.ts";
 import { fmtPct } from "../../lib/format.ts";
@@ -110,11 +111,11 @@ function PerfTable({ block, periodD }: { readonly block: SqueezeBlock; readonly 
         <thead>
           <tr>
             <th scope="col" className="tbl__th tbl__th--left tbl__sticky">阶段</th>
-            <th scope="col" className="tbl__th tbl__th--right" title="含还没到期、没回填上的">信号数</th>
+            <HintTh scope="col" className="tbl__th tbl__th--right" hint="含还没到期、没回填上的">信号数</HintTh>
             {windows.map((hours) => (
-              <th key={hours} scope="col" className="tbl__th tbl__th--right" title="平均收益、中位数、胜率（95% 区间）、平均最大有利 / 不利、比同期多少、已回填次数">
+              <HintTh key={hours} scope="col" className="tbl__th tbl__th--right" hint="平均收益、中位数、胜率（95% 区间）、平均最大有利 / 不利、比同期多少、已回填次数">
                 +{hours}h
-              </th>
+              </HintTh>
             ))}
           </tr>
         </thead>

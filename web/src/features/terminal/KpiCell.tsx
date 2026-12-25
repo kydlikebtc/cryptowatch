@@ -1,6 +1,8 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { InfoTip } from "../../components/InfoTip.tsx";
+
 export interface KpiCellProps {
   readonly label: string;
   readonly value: ReactNode;
@@ -9,6 +11,7 @@ export interface KpiCellProps {
   readonly tag?: ReactNode;
   /** 顶部色条：看多 / 看空。 */
   readonly accent?: "up" | "down";
+  /** 口径说明：整格悬停可见，点标签也能打开（触屏、键盘）。 */
   readonly title?: string;
 }
 
@@ -18,7 +21,9 @@ export function KpiCell({ label, value, sub, tag, accent, title }: KpiCellProps)
   return (
     <div className={accent ? `kpi kpi--${accent}` : "kpi"} role="group" aria-labelledby={id} title={title}>
       <div className="kpi__label">
-        <span id={id}>{label}</span>
+        <span id={id}>
+          <InfoTip text={title}>{label}</InfoTip>
+        </span>
         {tag}
       </div>
       <div className="kpi__value num">{value}</div>

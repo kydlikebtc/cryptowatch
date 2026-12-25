@@ -77,6 +77,8 @@ test("打开带时刻的地址：横幅说明是哪一刻，卡片是当时的�
   await openTerminal(page, stack.code);
   await expect(scoreCard(page)).toContainText("+38");
 
+  // 先离开实时页再记：Firefox 换页时先断掉旧页面的推送，旧页面会当成断线补拉一遍，那不是回放页发的。
+  await page.goto("about:blank");
   const requested = recordApi(page);
   await page.goto(`/terminal?at=${AT_MS}`);
   await expect(bar(page)).toContainText(`回放中 · ${beijing(AT_MS)}（北京时间）`);
@@ -94,7 +96,8 @@ test("打开带时刻的地址：横幅说明是哪一刻，卡片是当时的�
   await expect(page.getByRole("button", { name: "回放", exact: true })).toHaveCount(0);
   await expect(page.getByRole("banner")).toContainText("回放中 · 实时已暂停");
   await expect(card(page, "哨兵").getByRole("switch", { name: "提示音" })).toBeDisabled();
-  await page.screenshot({ path: testInfo.outputPath("replay-wide.png"), fullPage: true });
+  // 手机尺寸下整页有两万多像素高，按两倍像素截会超过 WebKit 单边 32767 的上限。
+  await page.screenshot({ path: testInfo.outputPath("replay-wide.png"), fullPage: true, scale: "css" });
 
   await page.waitForTimeout(SETTLE_MS);
   expect(requested.filter((name) => LIVE_API.test(name))).toEqual([]);

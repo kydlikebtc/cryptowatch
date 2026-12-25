@@ -4,6 +4,8 @@ import { ChainSection } from "../chain/index.ts";
 import { PanoramaCard } from "../panorama/index.ts";
 import { ReplayEntry } from "../replay/ReplayEntry.tsx";
 import { BasisCard } from "./BasisCard.tsx";
+import { useCardOrder } from "./cardOrder.ts";
+import type { CardOrder } from "./cardOrder.ts";
 import { FundingCard } from "./FundingCard.tsx";
 import { KpiBar } from "./KpiBar.tsx";
 import { LadderCard } from "./ladder/LadderCard.tsx";
@@ -18,7 +20,21 @@ import { SpotCard } from "./SpotCard.tsx";
 import { StructureCard } from "./StructureCard.tsx";
 import { WaveCard } from "./wave/WaveCard.tsx";
 
-function PageHead() {
+function OrderToggle({ ladderFirst, toggle }: CardOrder) {
+  return (
+    <button
+      type="button"
+      className="btn btn--mini btn--toggle"
+      aria-pressed={ladderFirst}
+      title="打开后价格梯度图与主战区全景图互换位置，其余不变；只记在这个浏览器里"
+      onClick={toggle}
+    >
+      梯度图在前
+    </button>
+  );
+}
+
+function PageHead({ order }: { readonly order: CardOrder }) {
   return (
     <div className="pagehead">
       <div>
@@ -34,18 +50,20 @@ function PageHead() {
         </div>
       </dl>
       <ReplayEntry />
+      <OrderToggle {...order} />
     </div>
   );
 }
 
 /** BTC 终端页的全部分区。每张卡自己订阅自己的块，这里只管排版；IsolatedCards 让一张卡出错只影响它自己。 */
 export function TerminalView() {
+  const order = useCardOrder();
   return (
     <div className="page term">
-      <PageHead />
+      <PageHead order={order} />
       <IsolatedCards>
         <KpiBar />
-        <PanoramaCard />
+        {order.ladderFirst ? <LadderCard /> : <PanoramaCard />}
       </IsolatedCards>
       <div className="term__struct">
         <IsolatedCards>
@@ -57,7 +75,7 @@ export function TerminalView() {
       <div className="term__grid">
         <div className="term__main">
           <IsolatedCards>
-            <LadderCard />
+            {order.ladderFirst ? <PanoramaCard /> : <LadderCard />}
             <PivotsCard />
           </IsolatedCards>
         </div>

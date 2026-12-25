@@ -1,4 +1,5 @@
 import { StageBadge } from "../../components/badges.tsx";
+import { HintTh } from "../../components/HintTh.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { SqueezeBlock, StageStat } from "../../contract/index.ts";
 import { SAMPLE_GATES } from "../sentinel-stats/statsModel.ts";
@@ -38,11 +39,11 @@ export function LegacyStageStats({ block }: { readonly block: SqueezeBlock }) {
             <tr>
               <th scope="col" className="tbl__th tbl__th--left">阶段</th>
               <th scope="col" className="tbl__th tbl__th--right">信号数</th>
-              <th scope="col" className="tbl__th tbl__th--right" title="已回填 24h 结果的信号数">24h 样本</th>
-              <th scope="col" className="tbl__th tbl__th--right" title="24h 收益 > 0 的占比">24h 胜率</th>
+              <HintTh scope="col" className="tbl__th tbl__th--right" hint="已回填 24h 结果的信号数">24h 样本</HintTh>
+              <HintTh scope="col" className="tbl__th tbl__th--right" hint="24h 收益 > 0 的占比">24h 胜率</HintTh>
               <th scope="col" className="tbl__th tbl__th--right">平均收益</th>
-              <th scope="col" className="tbl__th tbl__th--right" title="窗口内最大有利波动的平均值">平均 MFE</th>
-              <th scope="col" className="tbl__th tbl__th--right" title="窗口内最大不利波动的平均值">平均 MAE</th>
+              <HintTh scope="col" className="tbl__th tbl__th--right" hint="窗口内最大有利波动的平均值">平均 MFE</HintTh>
+              <HintTh scope="col" className="tbl__th tbl__th--right" hint="窗口内最大不利波动的平均值">平均 MAE</HintTh>
             </tr>
           </thead>
           <tbody>

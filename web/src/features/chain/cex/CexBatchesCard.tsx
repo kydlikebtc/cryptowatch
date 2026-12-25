@@ -1,4 +1,5 @@
 import { useNow } from "../../../app/hooks.ts";
+import { InfoTip } from "../../../components/InfoTip.tsx";
 import { APP_CONFIG } from "../../../config.ts";
 import type { CexPositionsBlock, VenueBatches, VenueLots } from "../../../contract/index.ts";
 import { fmtPct } from "../../../lib/format.ts";
@@ -28,14 +29,16 @@ function LotSide(props: { readonly name: string; readonly btc: number; readonly 
   );
 }
 
+const LOTS_HINT =
+  "把每个增仓小时都记一笔、再按之后的减仓分摊，得到还在场的数量；盈利占比 = 成本中值相对现价处于盈利的数量占比";
+
 /** 在场 lot 汇总：含没有单独列出的小批次。 */
 function Lots({ lots }: { readonly lots: VenueLots }) {
   return (
-    <p
-      className="cvenue__lots"
-      title="把每个增仓小时都记一笔、再按之后的减仓分摊，得到还在场的数量；盈利占比 = 成本中值相对现价处于盈利的数量占比"
-    >
-      <span className="tone-na">近 {fmtHours(lots.window_h)}估算在场 (BTC)</span>
+    <p className="cvenue__lots" title={LOTS_HINT}>
+      <span className="tone-na">
+        <InfoTip text={LOTS_HINT}>近 {fmtHours(lots.window_h)}估算在场 (BTC)</InfoTip>
+      </span>
       <LotSide name="多" btc={lots.long_btc} inProfitPct={lots.long_in_profit_pct} />
       <LotSide name="空" btc={lots.short_btc} inProfitPct={lots.short_in_profit_pct} />
     </p>

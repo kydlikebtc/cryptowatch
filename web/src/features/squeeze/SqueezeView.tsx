@@ -8,6 +8,7 @@ import { APP_CONFIG } from "../../config.ts";
 import type { SqueezeBlock, SqueezeEnvelope } from "../../contract/index.ts";
 import { fmtAge, fmtTime } from "../../lib/format.ts";
 import { ReplayEntry } from "../replay/ReplayEntry.tsx";
+import { SqueezeAlertEntry } from "../squeeze-alerts/SqueezeAlertEntry.tsx";
 import { CandidateBoard } from "./CandidateBoard.tsx";
 import { DualPanel } from "./DualPanel.tsx";
 import { KpiStrip } from "./KpiStrip.tsx";
@@ -61,6 +62,7 @@ function PageHeader({ envelope }: { readonly envelope: SqueezeEnvelope }) {
         </div>
       </dl>
       <ReplayEntry />
+      <SqueezeAlertEntry block={envelope.payload} />
       <RunErrors errors={run.errors} />
     </div>
   );

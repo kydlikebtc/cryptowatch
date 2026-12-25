@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { RECORD_SCRIPT, TONES_PER_BEEP, titles, tones } from "./alertRecorder.ts";
+import { RECORD_SCRIPT, TONES_PER_BEEP, requireSound, titles, tones } from "./alertRecorder.ts";
 import { FIXTURES_DIR, fixturesWithExtraSentinel, replayMarket, stackFromEnv } from "./stack.ts";
 import { card, logout, openTerminal } from "./terminalPage.ts";
 
@@ -60,7 +60,8 @@ test("打开通知先弹一条样例；停在妖币页时来了新事件照样�
   const notify = card(page, "哨兵").getByRole("switch", { name: "浏览器通知" });
   await notify.click();
   await expect(notify).toHaveAttribute("aria-checked", "true");
-  expect(await titles(page)).toEqual(["通知已开启"]);
+  // 通知交给 service worker 弹，第一次要等它装好。
+  await expect.poll(() => titles(page)).toEqual(["通知已开启"]);
 
   await page.getByRole("link", { name: "妖币雷达" }).click();
   await expect(page.getByRole("heading", { name: "筛选总榜" })).toBeVisible();
@@ -79,6 +80,7 @@ test("打开通知先弹一条样例；停在妖币页时来了新事件照样�
 });
 
 test("两个标签页都开着提示音：只响一声；在一边关掉，另一边跟着关", async ({ page, context }, testInfo) => {
+  await requireSound(page);
   await openTerminal(page, code);
   const sound = card(page, "哨兵").getByRole("switch", { name: "提示音" });
   await sound.click();

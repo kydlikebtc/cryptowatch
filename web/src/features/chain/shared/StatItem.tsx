@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { InfoTip } from "../../../components/InfoTip.tsx";
+
 export interface StatItemProps {
   readonly label: string;
   readonly children: ReactNode;
@@ -10,7 +12,9 @@ export interface StatItemProps {
 export function StatItem({ label, children, title }: StatItemProps) {
   return (
     <div className="stat" title={title}>
-      <dt className="stat__label">{label}</dt>
+      <dt className="stat__label">
+        <InfoTip text={title}>{label}</InfoTip>
+      </dt>
       <dd className="stat__value">{children}</dd>
     </div>
   );

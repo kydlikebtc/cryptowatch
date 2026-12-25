@@ -6,6 +6,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { expectNoSideScroll } from "./p4Page.ts";
 import { FIXTURES_DIR, listSessionIds, relayAdmin, replayFixtures, stackFromEnv } from "./stack.ts";
+import { trackViolations } from "./terminalPage.ts";
 
 /** 夹具节奏 600s：延迟阈值 1.5× = 900s，过期阈值 3× = 1800s；取两个阈值之间与之上的年龄。 */
 interface FixtureEnvelope {
@@ -74,17 +75,14 @@ test("未登录访问被带到登录页，错误的订阅码被拒绝", async ({
 });
 
 test("登录后看到妖币页数据与设备 1/3，退出后会话失效", async ({ page }) => {
-  const cspViolations: string[] = [];
-  page.on("console", (message) => {
-    if (message.text().includes("Content Security Policy")) cspViolations.push(message.text());
-  });
+  const cspViolations = await trackViolations(page);
 
   await loginWithForm(page);
   await expect(page.getByTitle(DEVICES_TITLE)).toContainText("1/3");
   await expect(page.getByText("端到端")).toBeVisible();
   await expect(page.getByText("仅供研究，不构成投资建议")).toBeVisible();
   await expect(page.getByTestId("health-banner")).not.toContainText("数据延迟");
-  expect(cspViolations).toEqual([]);
+  expect(await cspViolations()).toEqual([]);
 
   await logout(page);
   expect((await page.request.get("/api/me")).status()).toBe(401);

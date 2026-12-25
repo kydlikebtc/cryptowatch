@@ -1,3 +1,4 @@
+import { InfoTip } from "../../components/InfoTip.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { DerivativesBlock, OiFlow, OiRow } from "../../contract/index.ts";
 import { fmtUsdM, toneOf } from "../../lib/format.ts";
@@ -10,19 +11,23 @@ import { venueName } from "./venues.ts";
 /** 没有成交流（CVD）的场所：归因永远为空；其余场所归因为空表示历史还不够。 */
 const NO_FLOW_VENUES: ReadonlySet<string> = new Set(["hyperliquid"]);
 
+const SHORT_HISTORY = "OI 快照或主动买卖量的历史还不够，无法归因";
+const NO_FLOW = "该场所没有成交流（CVD），无法归因";
+const MISSING_HINT = "合计里没有算上它，数字会比平时小";
+
 function FlowBar({ flow, venue }: { readonly flow: OiFlow | null; readonly venue: string }) {
   if (flow === null) {
     if (!NO_FLOW_VENUES.has(venue)) {
       return (
-        <span className="tone-na" title="OI 快照或主动买卖量的历史还不够，无法归因">
+        <InfoTip text={SHORT_HISTORY} title={SHORT_HISTORY} className="tone-na">
           {ACCUMULATING}
-        </span>
+        </InfoTip>
       );
     }
     return (
-      <span className="tone-na" title="该场所没有成交流（CVD），无法归因">
+      <InfoTip text={NO_FLOW} title={NO_FLOW} className="tone-na">
         无成交流
-      </span>
+      </InfoTip>
     );
   }
   const segments = flowSegments(flow);
@@ -48,9 +53,9 @@ function SignedBtc({ value, empty }: { readonly value: number | null; readonly e
 function MissingTag({ venues }: { readonly venues: OiRow["missing_venues"] }) {
   if (venues.length === 0) return null;
   return (
-    <span className="ptag ptag--delayed oi__missing" title="合计里没有算上它，数字会比平时小">
+    <InfoTip text={MISSING_HINT} title={MISSING_HINT} className="ptag ptag--delayed oi__missing">
       缺 {venues.map(venueName).join("、")}
-    </span>
+    </InfoTip>
   );
 }
 

@@ -4,7 +4,7 @@ import { BLOCK_NAMES } from "../../contract/index.ts";
 import type { BlockName } from "../../contract/index.ts";
 import type { BlockState, BlocksState } from "../../data/blockStore.ts";
 import { blockFixture } from "../../test/fixtures.ts";
-import { priceReminderAlerts, sentinelReminderAlerts } from "./reminderAlerts.ts";
+import { priceReminderAlerts, sentinelReminderAlerts, squeezeReminderAlerts } from "./reminderAlerts.ts";
 import type { SentinelStates } from "./reminderAlerts.ts";
 
 const FACTORS = { delayedFactor: 1.5, staleFactor: 3 };
@@ -73,6 +73,22 @@ describe("哨兵提醒可能收不到", () => {
     expect(alertsOf(states({}, empty))).toEqual([]);
     expect(alertsOf(states(empty, {}))).toEqual([]);
     expect(alertsOf(states(IDLE, IDLE))).toEqual([]);
+  });
+});
+
+describe("妖币提醒可能收不到", () => {
+  const { generated_ms: madeMs, cadence_s: cadenceS } = blockFixture("squeeze");
+  const at = (factor: number) => madeMs + factor * cadenceS * 1000;
+  const alertsFor = (patch: Partial<AnyState>, nowMs: number) =>
+    squeezeReminderAlerts({ ...ready("squeeze"), ...patch } as BlocksState["squeeze"], nowMs, FACTORS);
+
+  it("刚好三倍间隔不说，超过才说；读不了时写原因；还没有数据不说", () => {
+    expect(alertsFor({}, at(3))).toEqual([]);
+    expect(alertsFor({}, at(3) + 1)).toMatchObject([
+      { id: "reminder:squeeze", level: "warn", title: "妖币提醒可能收不到", detail: "很久没有更新：妖币雷达（30 分钟前）" },
+    ]);
+    expect(alertsFor({ error: MISMATCH }, at(1))[0]!.detail).toBe(`妖币雷达：${MISMATCH}`);
+    expect(alertsFor({ status: "no_data", envelope: null }, at(1))).toEqual([]);
   });
 });
 

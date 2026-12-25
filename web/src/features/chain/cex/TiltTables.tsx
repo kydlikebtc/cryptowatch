@@ -1,6 +1,7 @@
 import type { CexTilt, CexVenue, TiltDerived, TiltRow } from "../../../contract/index.ts";
 import { fmtDateTime, fmtPct, fmtRatio, toneOf } from "../../../lib/format.ts";
 import { fmtSigned } from "../../../lib/formatMarket.ts";
+import { HintTh } from "../../../components/HintTh.tsx";
 import { Num } from "../../../components/Num.tsx";
 import { venueName } from "../../terminal/venues.ts";
 import { baselineValueText, kindText, tiltStoppedAt } from "./cexModel.ts";
@@ -88,14 +89,14 @@ export function TiltTable({ tilt, disabled, asOfMs }: TiltTableProps) {
         <thead>
           <tr>
             {HEADERS.map(([label, align, title], index) => (
-              <th
+              <HintTh
                 key={label}
                 scope="col"
-                title={title}
+                hint={title}
                 className={`tbl__th tbl__th--${align}${index === 0 ? " tbl__sticky" : ""}`}
               >
                 {label}
-              </th>
+              </HintTh>
             ))}
           </tr>
         </thead>
@@ -134,15 +135,15 @@ export function DerivedTable({ rows }: { readonly rows: readonly TiltDerived[] }
         <thead>
           <tr>
             <th scope="col">派生</th>
-            <th scope="col" title="大户里平均一个多头户的仓位，是一个空头户的几倍">
+            <HintTh scope="col" hint="大户里平均一个多头户的仓位，是一个空头户的几倍">
               户均仓位比
-            </th>
-            <th scope="col" title="大户账户多头占比 − 全体账户多头占比">
+            </HintTh>
+            <HintTh scope="col" hint="大户账户多头占比 − 全体账户多头占比">
               与全体的分歧
-            </th>
-            <th scope="col" title="2 × 大户持仓多头占比 − 1；只是指数，不能换算成币数量">
+            </HintTh>
+            <HintTh scope="col" hint="2 × 大户持仓多头占比 − 1；只是指数，不能换算成币数量">
               净多指数
-            </th>
+            </HintTh>
           </tr>
         </thead>
         <tbody>

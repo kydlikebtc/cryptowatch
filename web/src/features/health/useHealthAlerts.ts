@@ -14,7 +14,7 @@ import { usePriceAlerts } from "../price-alerts/priceAlertsContext.ts";
 import { useReplaying } from "../replay/replayContext.ts";
 import { buildHealthAlerts, sortAlerts } from "./health.ts";
 import type { HealthAlert } from "./health.ts";
-import { priceReminderAlerts, sentinelReminderAlerts } from "./reminderAlerts.ts";
+import { priceReminderAlerts, sentinelReminderAlerts, squeezeReminderAlerts } from "./reminderAlerts.ts";
 import { unmappedSources } from "./sourceCards.ts";
 import { buildTerminalAlerts } from "./terminalAlerts.ts";
 
@@ -130,13 +130,17 @@ function useUnmappedLog(states: BlocksState): void {
   }, [sources]);
 }
 
-/** 终端页要在顶部展示的告警：汇总终端页订阅的块（见 terminalAlerts.ts），加上「到价提醒可能收不到」。 */
+/** 终端页要在顶部展示的告警：汇总终端页订阅的块（见 terminalAlerts.ts），加上「到价 / 妖币提醒可能收不到」。 */
 export function useTerminalAlerts(): readonly HealthAlert[] {
   const states = useBlocks();
   useUnmappedLog(states);
   const replaying = useReplaying();
   const nowMs = useNow(APP_CONFIG.health.tickMs);
-  const reminders = usePriceReminderAlerts(nowMs);
+  const { syncScope } = useServices();
+  const scope = useSyncExternalStore(syncScope.subscribe, syncScope.getState);
+  // 终端页自己不用妖币块：在同步它，就是妖币提醒开着。
+  const squeeze = scope.includes("squeeze") ? squeezeReminderAlerts(states.squeeze, nowMs, APP_CONFIG.health) : [];
+  const reminders = [...usePriceReminderAlerts(nowMs), ...squeeze];
   useReminderLog(reminders);
   return sortAlerts([...buildTerminalAlerts({ states, nowMs, replaying }, APP_CONFIG.health), ...reminders]);
 }

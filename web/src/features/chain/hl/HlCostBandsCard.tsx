@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { HintTh } from "../../../components/HintTh.tsx";
 import type { CostBand, HlPositionsBlock } from "../../../contract/index.ts";
 import { fmtInt, fmtPct, fmtUsdM } from "../../../lib/format.ts";
 import { fmtLevel } from "../../../lib/formatMarket.ts";
@@ -74,14 +75,14 @@ function BandTable({ bands, max }: { readonly bands: readonly CostBand[]; readon
         <thead>
           <tr>
             {HEADERS.map(([label, align, title], index) => (
-              <th
+              <HintTh
                 key={label}
                 scope="col"
-                title={title}
+                hint={title}
                 className={`tbl__th tbl__th--${align}${index === 0 ? " tbl__sticky" : ""}`}
               >
                 {label}
-              </th>
+              </HintTh>
             ))}
           </tr>
         </thead>

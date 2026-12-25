@@ -4,8 +4,9 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { expectNoSideScroll } from "./p4Page.ts";
 import { FIXTURES_DIR, fixturesWithExtraSentinel, replayMarket, stackFromEnv } from "./stack.ts";
-import { card, logout, openTerminal as openTerminalWith } from "./terminalPage.ts";
+import { card, logout, openTerminal as openTerminalWith, trackViolations } from "./terminalPage.ts";
 
 /** 终端页用例：数据全部来自 `python -m market replay`（契约样例 + 确定性价格序列），不连交易所。 */
 interface LadderFixture {
@@ -78,10 +79,7 @@ function categoryCount(id: string): number {
 test.describe.configure({ mode: "serial" });
 
 test("终端页：KPI 与四卡有数据，实时价随推送变化，停推后显示「价格延迟」", async ({ page }) => {
-  const cspViolations: string[] = [];
-  page.on("console", (message) => {
-    if (message.text().includes("Content Security Policy")) cspViolations.push(message.text());
-  });
+  const cspViolations = await trackViolations(page);
   await replayMarket(env);
   await openTerminal(page);
 
@@ -123,7 +121,7 @@ test("终端页：KPI 与四卡有数据，实时价随推送变化，停推后�
   await expect(page.getByRole("status").filter({ hasText: "价格延迟" }).first()).toBeVisible({
     timeout: PRICE_STALE_TIMEOUT_MS,
   });
-  expect(cspViolations).toEqual([]);
+  expect(await cspViolations()).toEqual([]);
 
   await logout(page);
 });
@@ -299,6 +297,32 @@ test("推来带新事件的 sentinels 块：页面不刷新就多出一条并高
   await expect(items.first()).toContainText(EXTRA_EVENT_TITLE);
   expect(pageLoads).toBe(0);
 
+  await logout(page);
+});
+
+test("「梯度图在前」：与全景图互换位置，刷新后还在，宽窄屏都放得下；再点一次换回来", async ({ page }, testInfo) => {
+  await replayMarket(env, { prices: 1 });
+  await openTerminal(page);
+  const toggle = page.getByRole("button", { name: "梯度图在前" });
+  const top = async (name: string): Promise<number> => (await card(page, name).boundingBox())?.y ?? Number.NaN;
+  const ladderAbove = async (): Promise<boolean> => (await top("价格梯度图")) < (await top("主战区全景图"));
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(await ladderAbove()).toBe(false);
+
+  await toggle.click();
+  await expect.poll(ladderAbove).toBe(true);
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(card(page, "价格梯度图").locator("button.lchip").first()).toBeVisible();
+  expect(await ladderAbove()).toBe(true);
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoSideScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`ladder-first-${width}.png`), fullPage: true, scale: "css" });
+  }
+
+  await toggle.click();
+  await expect.poll(ladderAbove).toBe(false);
   await logout(page);
 });
 

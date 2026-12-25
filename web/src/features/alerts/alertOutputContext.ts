@@ -17,7 +17,7 @@ export interface AlertRequest {
 export interface AlertResult {
   /** 本标签页真的响了。开关关着、浏览器不许出声、或该由别的标签页响时为 false。 */
   readonly played: boolean;
-  /** 真的弹出了几条。 */
+  /** 弹出了几条。交给 service worker 弹的先算弹出，过后发现没弹成会关掉开关并说明。 */
   readonly shown: number;
 }
 

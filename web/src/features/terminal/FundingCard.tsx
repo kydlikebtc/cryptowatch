@@ -1,3 +1,4 @@
+import { HintTh } from "../../components/HintTh.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import type { FundingRow } from "../../contract/index.ts";
 import { fmtFunding, toneOf } from "../../lib/format.ts";
@@ -86,14 +87,14 @@ export function FundingCard() {
             <thead>
               <tr>
                 {HEADERS.map(([label, align, title], index) => (
-                  <th
+                  <HintTh
                     key={label}
                     scope="col"
-                    title={title}
+                    hint={title}
                     className={`tbl__th tbl__th--${align}${index === 0 ? " tbl__sticky" : ""}`}
                   >
                     {label}
-                  </th>
+                  </HintTh>
                 ))}
               </tr>
             </thead>

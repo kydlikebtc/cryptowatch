@@ -12,6 +12,7 @@ import type { FakeOptions, FakeServices } from "../../test/render.tsx";
 import { renderReplay } from "../../test/replay.tsx";
 import type { PriceAlert } from "../price-alerts/priceAlertModel.ts";
 import { PRICE_ALERTS_KEY } from "../price-alerts/priceAlertStore.ts";
+import { SQUEEZE_ALERTS_KEY } from "../squeeze-alerts/squeezeAlertSettings.ts";
 import { HealthBanner } from "./HealthBanner.tsx";
 
 /** 「提醒开」而提醒其实到不了：告警条要说出来。 */
@@ -257,5 +258,26 @@ describe("告警条 · 历史回放", () => {
     expect(banner()).not.toHaveTextContent(PRICE);
     await pass(services, sourceDownMs);
     expect(banner()).toHaveTextContent(PRICE);
+  });
+});
+
+describe("告警条 · 妖币数据断了", () => {
+  const squeeze = blockFixture("squeeze");
+  const nowMs = squeeze.generated_ms + 3 * squeeze.cadence_s * 1000 + 60_000;
+  const SQUEEZE = "妖币提醒可能收不到";
+
+  it("妖币提醒开着、人在终端页：说明；提醒关着就不说（那一页本来就不用妖币数据）", async () => {
+    storePrefs({ sentinelNotify: true });
+    stubNotification({ permission: "granted" });
+    window.localStorage.setItem(SQUEEZE_ALERTS_KEY, JSON.stringify({ on: true, stages: ["IGNITE"], watch: [] }));
+    await openBanner({ nowMs }, "/terminal");
+    expect(banner()).toHaveTextContent(`${SQUEEZE}很久没有更新：妖币雷达（31 分钟前）`);
+  });
+
+  it("提醒关着：终端页不提妖币", async () => {
+    storePrefs({ sentinelNotify: true });
+    stubNotification({ permission: "granted" });
+    await openBanner({ nowMs }, "/terminal");
+    expect(banner()).not.toHaveTextContent(SQUEEZE);
   });
 });

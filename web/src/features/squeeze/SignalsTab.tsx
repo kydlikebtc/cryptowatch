@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useNow } from "../../app/hooks.ts";
 import { ExchangeTag, StageBadge } from "../../components/badges.tsx";
+import { HintTh } from "../../components/HintTh.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import { StateView } from "../../components/StateView.tsx";
 import { APP_CONFIG } from "../../config.ts";
@@ -94,13 +95,13 @@ function SignalsTable({ signals, rules, giveUpsKnown }: SignalsTableProps) {
           <tr>
             <th scope="col" className="tbl__th tbl__th--left tbl__sticky">标的</th>
             <th scope="col" className="tbl__th tbl__th--left">触发时间</th>
-            <th scope="col" className="tbl__th tbl__th--left" title="触发时的阶段，以及从哪个阶段进来的">阶段</th>
+            <HintTh scope="col" className="tbl__th tbl__th--left" hint="触发时的阶段，以及从哪个阶段进来的">阶段</HintTh>
             <th scope="col" className="tbl__th tbl__th--right">分</th>
             <th scope="col" className="tbl__th tbl__th--right">触发价</th>
             {OUTCOME_WINDOWS.map((window) => (
-              <th key={window} scope="col" className="tbl__th tbl__th--right" title="收益（最大有利 / 最大不利），做多视角；下面是与同一窗口里 BTC、同所等权收益的差">
+              <HintTh key={window} scope="col" className="tbl__th tbl__th--right" hint="收益（最大有利 / 最大不利），做多视角；下面是与同一窗口里 BTC、同所等权收益的差">
                 +{window}
-              </th>
+              </HintTh>
             ))}
           </tr>
         </thead>

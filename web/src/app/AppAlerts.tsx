@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { AlertOutputProvider } from "../features/alerts/AlertOutputProvider.tsx";
 import { PriceAlertsProvider } from "../features/price-alerts/PriceAlertsProvider.tsx";
+import { SqueezeAlertsProvider } from "../features/squeeze-alerts/SqueezeAlertsProvider.tsx";
 import { SentinelAlertsProvider } from "../features/terminal/sentinels/SentinelAlertsProvider.tsx";
 
 /**
@@ -12,7 +13,9 @@ export function AppAlerts({ children }: { readonly children: ReactNode }) {
   return (
     <AlertOutputProvider>
       <PriceAlertsProvider>
-        <SentinelAlertsProvider>{children}</SentinelAlertsProvider>
+        <SqueezeAlertsProvider>
+          <SentinelAlertsProvider>{children}</SentinelAlertsProvider>
+        </SqueezeAlertsProvider>
       </PriceAlertsProvider>
     </AlertOutputProvider>
   );

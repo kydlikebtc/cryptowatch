@@ -1,5 +1,6 @@
 import { CrossTag, StageBadge } from "../../components/badges.tsx";
 import { ExtLink } from "../../components/ExtLink.tsx";
+import { HintTh } from "../../components/HintTh.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import { Panel } from "../../components/Panel.tsx";
 import { StateView } from "../../components/StateView.tsx";
@@ -54,12 +55,12 @@ function DualHead() {
             <th scope="colgroup" colSpan={BRIEF_HEADERS.length} className="tbl__th tbl__th--group">
               OKX
             </th>
-            <th scope="col" rowSpan={2} className="tbl__th tbl__th--right" title="币安费率 − OKX 费率（百分点）">
+            <HintTh scope="col" rowSpan={2} className="tbl__th tbl__th--right" hint="币安费率 − OKX 费率（百分点）">
               费率差
-            </th>
-            <th scope="col" rowSpan={2} className="tbl__th tbl__th--right" title={PRICE_GAP_HINT}>
+            </HintTh>
+            <HintTh scope="col" rowSpan={2} className="tbl__th tbl__th--right" hint={PRICE_GAP_HINT}>
               价差
-            </th>
+            </HintTh>
           </tr>
           <tr>
             {(["binance", "okx"] as const).flatMap((exchange) =>
@@ -146,9 +147,9 @@ function Unpaired({ rows, limitPct }: { readonly rows: readonly UnpairedRow[]; r
                   {header}
                 </th>
               ))}
-              <th scope="col" className="tbl__th tbl__th--right" title={PRICE_GAP_HINT}>
+              <HintTh scope="col" className="tbl__th tbl__th--right" hint={PRICE_GAP_HINT}>
                 价差
-              </th>
+              </HintTh>
             </tr>
           </thead>
           <tbody>

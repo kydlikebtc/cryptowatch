@@ -1,3 +1,4 @@
+import { PAGES } from "../../app/pageScope.ts";
 import type { HealthFactors } from "../../config.ts";
 import type { BlocksState } from "../../data/blockStore.ts";
 import { priceStalledText } from "../price-alerts/priceAlertText.ts";
@@ -19,16 +20,13 @@ function isFailing({ state }: Entry): boolean {
   return state.error !== null && (state.envelope === null || state.status !== "loading");
 }
 
-/**
- * 哨兵的两侧只要有一侧读不了或过期，就说明是哪一侧。
- * 只是延迟不说（哨兵一分钟一轮，稍慢一点就会闪）；一侧还没有数据也不说（链上服务没部署是常态）。
- */
-export function sentinelReminderAlerts(
-  states: SentinelStates,
+/** 只是延迟不说（稍慢一点就会一闪一闪）；还没有数据也不说（对应的服务没部署是常态）。 */
+function reminderAlert(
+  { id, title }: Pick<HealthAlert, "id" | "title">,
+  entries: readonly Entry[],
   nowMs: number,
   factors: HealthFactors,
 ): readonly HealthAlert[] {
-  const entries = [entryOf("sentinels", states.sentinels), entryOf("chain_sentinels", states.chain_sentinels)];
   const failing = entries.filter(isFailing);
   const stale = entries.filter((entry) => !failing.includes(entry) && levelOf(entry, nowMs, factors) === "stale");
   if (failing.length + stale.length === 0) return [];
@@ -36,7 +34,27 @@ export function sentinelReminderAlerts(
     ...(stale.length === 0 ? [] : [`很久没有更新：${agedList(stale, nowMs)}`]),
     ...(failing.length === 0 ? [] : [reasonList(failing)]),
   ];
-  return [{ id: "reminder:sentinels", kind: "age", level: "warn", title: "哨兵提醒可能收不到", detail: parts.join("；") }];
+  return [{ id, kind: "age", level: "warn", title, detail: parts.join("；") }];
+}
+
+/** 哨兵的两侧只要有一侧读不了或过期，就说明是哪一侧。 */
+export function sentinelReminderAlerts(
+  states: SentinelStates,
+  nowMs: number,
+  factors: HealthFactors,
+): readonly HealthAlert[] {
+  const entries = [entryOf("sentinels", states.sentinels), entryOf("chain_sentinels", states.chain_sentinels)];
+  return reminderAlert({ id: "reminder:sentinels", title: "哨兵提醒可能收不到" }, entries, nowMs, factors);
+}
+
+/** 妖币提醒开着、人在别的页面时用；妖币页自己已经会说「数据过期」。 */
+export function squeezeReminderAlerts(
+  state: BlocksState["squeeze"],
+  nowMs: number,
+  factors: HealthFactors,
+): readonly HealthAlert[] {
+  const entries = [{ label: PAGES.squeeze.label, state }];
+  return reminderAlert({ id: "reminder:squeeze", title: "妖币提醒可能收不到" }, entries, nowMs, factors);
 }
 
 /** stalledSinceMs：实时价从哪一刻起没更新（见 priceStalledSince）；没断、或没有等着的到价提醒时传 null。 */

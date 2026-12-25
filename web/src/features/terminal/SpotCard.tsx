@@ -1,3 +1,4 @@
+import { InfoTip } from "../../components/InfoTip.tsx";
 import { Num } from "../../components/Num.tsx";
 import { APP_CONFIG } from "../../config.ts";
 import type { SpotRow, Wall, Zone } from "../../contract/index.ts";
@@ -16,7 +17,9 @@ function Flow({ value, signed = true }: { readonly value: number | null; readonl
 function Stat({ label, children, title }: { readonly label: string; readonly children: React.ReactNode; readonly title?: string }) {
   return (
     <div className="stat" title={title}>
-      <dt className="stat__label">{label}</dt>
+      <dt className="stat__label">
+        <InfoTip text={title}>{label}</InfoTip>
+      </dt>
       <dd className="stat__value">{children}</dd>
     </div>
   );

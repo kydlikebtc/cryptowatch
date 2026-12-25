@@ -1,0 +1,37 @@
+/* 点按看说明：触发处是一段普通文字，桌面上看起来与没有它时完全一样 */
+.tip {
+  position: relative;
+}
+/* 没有鼠标悬停的设备看不到浏览器自带的提示：用虚下划线表示点得开，并把能点的范围撑大一圈（不影响排版） */
+@media (hover: none) {
+  .tip {
+    text-decoration: underline dotted var(--text-3);
+    text-underline-offset: 0.25em;
+  }
+  .tip::before {
+    content: "";
+    position: absolute;
+    inset: -0.45rem -0.25rem;
+  }
+}
+
+/* 说明本身挂在 body 上：不会被卡片、可滚动的表格裁掉，也撑不宽页面。位置由脚本按触发处算好 */
+.tipbox {
+  position: fixed;
+  top: var(--tip-top, 0);
+  left: var(--tip-left, 0);
+  /* 在抽屉之上：抽屉里的说明也要看得见 */
+  z-index: 50;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 2 * var(--pad)));
+  padding: 0.45rem 0.65rem;
+  background: var(--bg-raise);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 30%);
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}

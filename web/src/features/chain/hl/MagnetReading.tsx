@@ -1,3 +1,4 @@
+import { InfoTip } from "../../../components/InfoTip.tsx";
 import type { HlCoverage, LiqMagnet } from "../../../contract/index.ts";
 import { fmtUsdM } from "../../../lib/format.ts";
 import { fmtLevel, fmtSigned } from "../../../lib/formatMarket.ts";
@@ -6,6 +7,8 @@ import { SegmentBar } from "../shared/Bars.tsx";
 import { WhyMissing } from "../shared/Evidence.tsx";
 import { magnetMissingReason } from "./hlModel.ts";
 import { MAGNET_DIR, MAGNET_TEXT } from "./magnet.ts";
+
+const BIAS_HINT = "（上方 − 下方）÷（上方 + 下方），−1 到 1";
 
 function MagnetBar({ magnet }: { readonly magnet: LiqMagnet }) {
   const total = magnet.up_w_m + magnet.dn_w_m;
@@ -55,8 +58,8 @@ export function MagnetReading({ magnet, coverage }: MagnetReadingProps) {
         <span className="mag__label">清算磁力</span>
         <DirMark dir={MAGNET_DIR[magnet.label]} />
         <strong>{MAGNET_TEXT[magnet.label]}</strong>
-        <span className="num" title="（上方 − 下方）÷（上方 + 下方），−1 到 1">
-          {fmtSigned(magnet.bias, 2)}
+        <span className="num" title={BIAS_HINT}>
+          <InfoTip text={BIAS_HINT}>{fmtSigned(magnet.bias, 2)}</InfoTip>
         </span>
         <span className="tone-na">只看标记价 ±{magnet.range_pct}% 以内</span>
       </div>

@@ -1,4 +1,6 @@
 import { useLivePrice } from "../../app/hooks.ts";
+import { HintTh } from "../../components/HintTh.tsx";
+import { InfoTip } from "../../components/InfoTip.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import { VP_PERIODS } from "../../contract/index.ts";
 import type { NakedPoc, StructureBlock, VaRel, VpLevels, VpPeriod } from "../../contract/index.ts";
@@ -13,6 +15,8 @@ const REL_TEXT: Readonly<Record<VaRel, string>> = {
   below: "价值区下方",
 };
 
+const SHORT_HISTORY = "K 线回补不足一个完整周期";
+
 function VpRow({ label, levels }: { readonly label: string; readonly levels: VpLevels | null }) {
   if (levels === null) {
     return (
@@ -20,8 +24,8 @@ function VpRow({ label, levels }: { readonly label: string; readonly levels: VpL
         <th scope="row" className="tbl__td tbl__td--left tbl__sticky">
           {label}
         </th>
-        <td className="tbl__td tbl__td--left tone-na" colSpan={5} title="K 线回补不足一个完整周期">
-          {ACCUMULATING}
+        <td className="tbl__td tbl__td--left tone-na" colSpan={5} title={SHORT_HISTORY}>
+          <InfoTip text={SHORT_HISTORY}>{ACCUMULATING}</InfoTip>
         </td>
       </tr>
     );
@@ -63,15 +67,15 @@ function VpTable({ block }: { readonly block: StructureBlock }) {
             <th scope="col" className="tbl__th tbl__th--left tbl__sticky">
               周期
             </th>
-            <th scope="col" className="tbl__th tbl__th--right" title="价值区下沿">
+            <HintTh scope="col" className="tbl__th tbl__th--right" hint="价值区下沿">
               VAL
-            </th>
-            <th scope="col" className="tbl__th tbl__th--right" title="成交量最大的价位">
+            </HintTh>
+            <HintTh scope="col" className="tbl__th tbl__th--right" hint="成交量最大的价位">
               POC
-            </th>
-            <th scope="col" className="tbl__th tbl__th--right" title="价值区上沿">
+            </HintTh>
+            <HintTh scope="col" className="tbl__th tbl__th--right" hint="价值区上沿">
               VAH
-            </th>
+            </HintTh>
             <th scope="col" className="tbl__th tbl__th--left">
               现价位置
             </th>

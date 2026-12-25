@@ -1,4 +1,6 @@
 import { useLivePrice } from "../../app/hooks.ts";
+import { HintTh } from "../../components/HintTh.tsx";
+import { InfoTip } from "../../components/InfoTip.tsx";
 import { Num } from "../../components/Num.tsx";
 import type { ExpiryRow, OptionsBlock } from "../../contract/index.ts";
 import { fmtPct, fmtRatio, toneOf } from "../../lib/format.ts";
@@ -9,7 +11,9 @@ import { GexChartView } from "./GexChartView.tsx";
 function Stat({ label, children, title }: { readonly label: string; readonly children: React.ReactNode; readonly title?: string }) {
   return (
     <div className="stat" title={title}>
-      <dt className="stat__label">{label}</dt>
+      <dt className="stat__label">
+        <InfoTip text={title}>{label}</InfoTip>
+      </dt>
       <dd className="stat__value num">{children}</dd>
     </div>
   );
@@ -89,14 +93,14 @@ function ExpiryTable({ rows }: { readonly rows: readonly ExpiryRow[] }) {
         <thead>
           <tr>
             {HEADERS.map(([label, align, title], index) => (
-              <th
+              <HintTh
                 key={label}
                 scope="col"
-                title={title}
+                hint={title}
                 className={`tbl__th tbl__th--${align}${index === 0 ? " tbl__sticky" : ""}`}
               >
                 {label}
-              </th>
+              </HintTh>
             ))}
           </tr>
         </thead>

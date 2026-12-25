@@ -161,11 +161,11 @@ export async function listSessionIds(env: StackEnv): Promise<readonly number[]> 
     .map((line) => (JSON.parse(line) as { id: number }).id);
 }
 
-/** 回放夹具并发布到本地中继；`ageS` > 0 时把生成时刻倒退，用来构造「数据延迟 / 过期」。 */
-export async function replayFixtures(env: StackEnv, ageS = 0): Promise<void> {
+/** 回放夹具并发布到本地中继；`ageS` > 0 时把生成时刻倒退，用来构造「数据延迟 / 过期」。缺省用仓库里的契约样例。 */
+export async function replayFixtures(env: StackEnv, ageS = 0, fixturesDir = FIXTURES_DIR): Promise<void> {
   await execFileAsync(
     pythonBin(),
-    ["-m", "squeeze", "replay", "--fixtures", FIXTURES_DIR, "--age-s", String(ageS)],
+    ["-m", "squeeze", "replay", "--fixtures", fixturesDir, "--age-s", String(ageS)],
     { cwd: REPO_ROOT, env },
   );
 }

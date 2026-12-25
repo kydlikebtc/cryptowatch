@@ -5,6 +5,7 @@ import { APP_CONFIG } from "../config.ts";
 import type { Me } from "../data/auth.ts";
 import { UnauthorizedError, onUnauthorized } from "../data/http.ts";
 import { createLogger } from "../lib/logger.ts";
+import { ExtraBlocksContext, useExtraBlocksStore } from "./extraBlocks.ts";
 import { useSyncScopeEffect } from "./pageScope.ts";
 import { useServices } from "./servicesContext.ts";
 import type { AppServices } from "./servicesContext.ts";
@@ -151,7 +152,8 @@ export function SessionProvider({ initialCode, children }: SessionProviderProps)
   }, [auth, initialCode]);
 
   // 订阅范围跟着路由走；排在启动同步的 effect 之前，同步一启动拿到的就是当前页面的范围。
-  useSyncScopeEffect();
+  const extraBlocks = useExtraBlocksStore();
+  useSyncScopeEffect(extraBlocks);
   useSessionEffects(state, setState);
 
   const login = useCallback<SessionApi["login"]>(
@@ -179,5 +181,9 @@ export function SessionProvider({ initialCode, children }: SessionProviderProps)
     () => ({ state, login, logout, retry, ...pending }),
     [state, login, logout, retry, pending],
   );
-  return <SessionContext value={api}>{children}</SessionContext>;
+  return (
+    <SessionContext value={api}>
+      <ExtraBlocksContext value={extraBlocks}>{children}</ExtraBlocksContext>
+    </SessionContext>
+  );
 }

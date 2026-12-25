@@ -1,3 +1,4 @@
+import "./lib/zodConfig.ts";
 import "./styles/index.css";
 
 import { StrictMode } from "react";

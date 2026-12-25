@@ -22,7 +22,7 @@
 	# 中继自己给 /api 响应设置的头原样保留，这里只为静态文件兜底，两边不会冲突或重复。
 	header {
 		?Strict-Transport-Security "max-age=31536000"
-		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		?X-Content-Type-Options "nosniff"
 		?X-Frame-Options "DENY"
 		?Referrer-Policy "no-referrer"
@@ -78,8 +78,8 @@
 		root * /srv
 		encode
 
-		# 确实存在的带内容哈希的构建产物可以长期缓存；其余（含 index.html 与 SPA 回退）
-		# 每次都要回源校验，否则发版后浏览器会继续用旧入口。
+		# 确实存在的带内容哈希的构建产物可以长期缓存；其余（含 index.html、SPA 回退、
+		# 通知用的 sw.js 与清单）每次都要回源校验，否则发版后浏览器会继续用旧入口。
 		@hashed {
 			path /assets/*
 			file

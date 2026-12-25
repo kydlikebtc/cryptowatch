@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { createLogger } from "../../lib/logger.ts";
 import { AlertOutputContext } from "./alertOutputContext.ts";
 import type { AlertOutputApi, AlertRequest, AlertResult } from "./alertOutputContext.ts";
-import { showNotification } from "./browserAlerts.ts";
 import { useNotifySwitch, useSoundSwitch } from "./useAlertSwitches.ts";
 import type { AlertMessage, NotifySwitch, SoundSwitch } from "./useAlertSwitches.ts";
 
@@ -17,12 +16,12 @@ interface Outlets {
 
 /**
  * 按两个开关当下的状态把一次请求送出去。通知看的是偏好（wanted），不看上次渲染时算好的 on：
- * 权限可能刚被收回或刚在别的标签页重新给了，能不能弹由 showNotification 当场判断，弹不出再关开关并说明。
+ * 权限可能刚被收回或刚在别的标签页重新给了，能不能弹由 show 当场判断，弹不出再关开关并说明。
  */
-function deliver({ sound, notify }: Outlets, request: AlertRequest): AlertResult {
+function deliver({ sound, notify }: Outlets, request: AlertRequest, onNotifyFailed: () => void): AlertResult {
   const played = request.sound && sound.on && sound.play();
   const planned = notify.wanted ? request.notifications.length : 0;
-  const shown = notify.wanted ? request.notifications.filter(showNotification).length : 0;
+  const shown = notify.wanted ? request.notifications.filter((note) => notify.show(note, onNotifyFailed)).length : 0;
   log.info("alert.emit", {
     soundWanted: request.sound,
     soundOn: sound.on,
@@ -50,7 +49,13 @@ export function AlertOutputProvider({ children }: { readonly children: ReactNode
   useEffect(() => {
     outlets.current = { sound, notify };
   });
-  const emit = useCallback<AlertOutputApi["emit"]>((request) => deliver(outlets.current, request), []);
+  const emit = useCallback<AlertOutputApi["emit"]>(
+    (request) =>
+      deliver(outlets.current, request, () => {
+        outlets.current.notify.fail();
+      }),
+    [],
+  );
   const clearMessage = useCallback(() => {
     setMessage(null);
   }, []);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { usePrefs } from "../../app/prefsContext.ts";
+import { InfoTip } from "../../components/InfoTip.tsx";
 import { useAlertOutput } from "./alertOutputContext.ts";
 
 /** 静音之前开着哪些，恢复时照原样打开。 */
@@ -9,14 +10,16 @@ interface Muted {
   readonly notify: boolean;
 }
 
-/** 开关没能打开、或被自动关掉时的一句短话，全文在悬停提示里；点掉后各处的说明一起收起。 */
+/** 开关没能打开、或被自动关掉时的一句短话，全文悬停或点一下可见；点 × 后各处的说明一起收起。 */
 function MessageNote() {
   const { message, messageBrief, clearMessage } = useAlertOutput();
   if (message === null) return null;
   return (
     <span className="alert-status__note">
       <span className="live live--warn" role="status" title={message}>
-        {messageBrief}
+        <InfoTip text={message} title={message}>
+          {messageBrief}
+        </InfoTip>
       </span>
       <button type="button" className="btn btn--ghost btn--mini" aria-label="收起这句说明" onClick={clearMessage}>
         ×

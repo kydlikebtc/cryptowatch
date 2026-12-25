@@ -1,3 +1,4 @@
+import { InfoTip } from "../../components/InfoTip.tsx";
 import { Num } from "../../components/Num.tsx";
 import type { BasisAlert, BasisInfo, DerivativesBlock } from "../../contract/index.ts";
 import { fmtPct, fmtRatio, toneOf } from "../../lib/format.ts";
@@ -53,7 +54,9 @@ export function BasisSpark({ basis }: { readonly basis: BasisInfo }) {
 function Cell({ label, children, title }: { readonly label: string; readonly children: React.ReactNode; readonly title?: string }) {
   return (
     <div className="stat" title={title}>
-      <dt className="stat__label">{label}</dt>
+      <dt className="stat__label">
+        <InfoTip text={title}>{label}</InfoTip>
+      </dt>
       <dd className="stat__value num">{children}</dd>
     </div>
   );
