@@ -4,7 +4,9 @@
 常量：这里的覆盖项为 None 表示「用采集器的默认值」。
 
 P6 规格第 1.10 节新增：`CHAIN_WATCHDOG_STALL_S, CHAIN_LIQ_CALIBRATE_INTERVAL_S,
-CHAIN_CONTEXT_MAX_AGE_S`。数值留空按写错处理，不当成 0，也不用默认值。
+CHAIN_CONTEXT_MAX_AGE_S`。
+
+变量留空（`FOO=`）等同没设，用默认值；空值另有含义的列在 `_BLANK_HAS_MEANING`。
 """
 
 from __future__ import annotations
@@ -13,10 +15,17 @@ from pathlib import Path
 from typing import Annotated, Final, Literal, Self
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from chain._proxy import check_proxy_url
 from chain.errors import ConfigError
+from common.envvars import blank_is_unset
 from common.logging import get_logger
 from contract import CEX_VENUES, CexVenue
 
@@ -25,6 +34,11 @@ __all__ = ["ConfigError", "Settings", "load_settings"]
 _log = get_logger(__name__)
 _PLACEHOLDER_PREFIX: Final = "CHANGE_ME"
 _MS_PER_S: Final = 1000
+_BLANK_HAS_MEANING: Final = (
+    "CHAIN_STATUS_PATH",  # 不写状态文件
+    "CHAIN_CEX_VENUES",  # 交易所一家都不接
+)
+"""默认值不是空、而空值又有自己含义的变量；默认就是空的（如 `CHAIN_MARKET_DB_URL`）不必列。"""
 
 PosInt = Annotated[int, Field(gt=0)]
 NonNegInt = Annotated[int, Field(ge=0)]
@@ -246,6 +260,19 @@ class Settings(BaseSettings):
         if self.notify_feishu_secret is not None and self.notify_feishu_webhook is None:
             raise ValueError("配置了 NOTIFY_FEISHU_SECRET 就必须配置 NOTIFY_FEISHU_WEBHOOK")
         return self
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """留空的变量当成没设；空值另有含义的照旧传进来。"""
+        env = blank_is_unset(EnvSettingsSource(settings_cls), keep=_BLANK_HAS_MEANING)
+        return init_settings, env, dotenv_settings, file_secret_settings
 
     def health_stale_ms(self, interval_s: int | None = None) -> int:
         """健康过期时长：`http_health_stale_cycles` 个周期；`interval_s` 缺省用主周期。"""

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from contract.derivatives import DerivativesBlock, Wall
+from contract.derivatives import DerivativesBlock, SpotVenue, Wall
 from contract.ladder import LadderBlock, LadderCategory, LadderItem, LadderSide
 from contract.options import OptionLevel, OptionsBlock
 from contract.pivots import PivotsBlock
@@ -23,6 +23,7 @@ _OPTION_BASE: Final = 45
 _OPTION_SHARE_WEIGHT: Final = 80
 _CHAIN_LEVEL_PRIORITY: Final = 66
 _WALL_PRIORITY: Final = {"stable": 52, "new": 40}
+_SPOT_CN: Final[dict[SpotVenue, str]] = {"binance": "币安现货", "coinbase": "Coinbase 现货"}
 _MAX_PRIORITY: Final = 100
 
 
@@ -40,6 +41,7 @@ def _item(
     priority: int,
     kv: tuple[tuple[str, str], ...],
     amount_m: float | None = None,
+    side: LadderSide | None = None,
 ) -> LadderItem:
     capped = min(_MAX_PRIORITY, priority)
     return LadderItem(
@@ -49,7 +51,7 @@ def _item(
         detail=detail,
         strength="high" if capped >= td.STRENGTH_HIGH_MIN_PRIORITY else "med",
         priority=capped,
-        side=_side(price),
+        side=side or _side(price),
         amount_m=amount_m,
         kv=kv,
     )
@@ -64,8 +66,8 @@ def _vp_items(period: str, which: str, levels: VpLevels | None) -> tuple[LadderI
     kv = (
         ("周期", "当前" if which == "cur" else "上一个完整周期"),
         ("档宽", f"${levels.bin_usd:.0f}"),
-        ("成交量", f"{levels.volume_btc:,.0f} BTC"),
-        ("口径", "三所合成成交量"),
+        ("成交量", f"{levels.volume_btc:,.0f} 币"),
+        ("口径", f"合成成交量（{'+'.join(td.VENUES_USED)}）"),
     )
     lines = (("VAH", levels.vah, 0), ("POC", levels.poc, _POC_BONUS), ("VAL", levels.val, 0))
     return tuple(
@@ -98,21 +100,23 @@ def _option_item(level: OptionLevel, shares: dict[str, float]) -> LadderItem:
     return _item(level.price, "options", level.label, "期权位", priority, kv)
 
 
-def _wall_item(wall: Wall) -> LadderItem:
-    label = "卖墙" if wall.side == "ask" else "买墙"
+def _wall_item(venue: SpotVenue, wall: Wall) -> LadderItem:
+    """一堵现货挂单墙；两家在同一价位都有墙时各留一条。方向以订单簿的买卖侧为准。"""
+    is_ask, spot = wall.side == "ask", _SPOT_CN[venue]
     kv = (
-        ("挂单量", f"{wall.btc:,.1f} BTC"),
+        ("挂单量", f"{wall.btc:,.1f} 币"),
         ("持续性", "稳" if wall.persistence == "stable" else "新"),
-        ("场所", "币安现货"),
+        ("场所", spot),
     )
     return _item(
         wall.price,
         "orderbook",
-        f"现货{label}",
-        "±3% 挂单墙",
+        f"{spot}{'卖墙' if is_ask else '买墙'}",
+        "现货挂单墙",
         _WALL_PRIORITY[wall.persistence],
         kv,
         amount_m=wall.usd_m,
+        side="resistance" if is_ask else "support",
     )
 
 
@@ -129,7 +133,7 @@ def build_ladder_from(
         _structure_items(structure)
         + tuple(_naked_item(poc) for poc in structure.naked_pocs)
         + tuple(_option_item(level, shares) for level in options.levels)
-        + tuple(_wall_item(wall) for wall in derivatives.spot[0].walls)
+        + tuple(_wall_item(row.venue, wall) for row in derivatives.spot for wall in row.walls)
         + p2_upcoming(range_block)
     )
     past = p2_past(range_block, pivots)

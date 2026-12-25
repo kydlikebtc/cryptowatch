@@ -1,12 +1,12 @@
 {
   "block": "panorama",
   "cadence_s": 60,
-  "content_hash": "b20062559b467df7ea1000e3d66ea43a4800d36307e72ad0e36a8dc9209e71eb",
+  "content_hash": "db213cc00c734edfc0fcd2711017ae235e492dfc36113eaf777741715f714509",
   "generated_ms": 1797674400000,
   "payload": {
     "as_of_ms": 1797674400000,
     "primary_venue": "binance.perp",
-    "rule_version": "panorama-rules-v1",
+    "rule_version": "panorama-rules-v2",
     "symbol": "BTC",
     "views": [
       {
@@ -563,6 +563,7 @@
           "min_pos_usd": 1000000.0
         },
         "hl_entry": null,
+        "hl_entry_gap": "few_addresses",
         "id": "1h",
         "lanes": {
           "cvd_btc": [
@@ -1765,9 +1766,12 @@
             "n": 5,
             "trapped_usd_m": 12.176
           },
+          "min_addresses": 5,
           "ref_px": 97405.0,
-          "short": null
+          "short": null,
+          "since_ms": 1797660000000
         },
+        "hl_entry_gap": null,
         "id": "4h",
         "lanes": {
           "cvd_btc": [
@@ -3087,14 +3091,17 @@
             "n": 6,
             "trapped_usd_m": 12.176
           },
+          "min_addresses": 5,
           "ref_px": 97405.0,
           "short": {
             "add_btc": 162.9,
             "avg_px": 97385.9,
             "n": 5,
             "trapped_usd_m": 1.987
-          }
+          },
+          "since_ms": 1797631200000
         },
+        "hl_entry_gap": null,
         "id": "12h",
         "lanes": {
           "cvd_btc": [
@@ -4548,14 +4555,17 @@
             "n": 7,
             "trapped_usd_m": 13.081
           },
+          "min_addresses": 5,
           "ref_px": 97405.0,
           "short": {
             "add_btc": 174.5,
             "avg_px": 97410.4,
             "n": 6,
             "trapped_usd_m": 1.987
-          }
+          },
+          "since_ms": 1797588000000
         },
+        "hl_entry_gap": null,
         "id": "24h",
         "lanes": {
           "cvd_btc": [
@@ -6309,14 +6319,17 @@
             "n": 11,
             "trapped_usd_m": 20.689
           },
+          "min_addresses": 5,
           "ref_px": 97405.0,
           "short": {
             "add_btc": 183.6,
             "avg_px": 97342.8,
             "n": 7,
             "trapped_usd_m": 2.873
-          }
+          },
+          "since_ms": 1797415200000
         },
+        "hl_entry_gap": null,
         "id": "72h",
         "lanes": {
           "cvd_btc": [
@@ -8699,14 +8712,17 @@
             "n": 13,
             "trapped_usd_m": 20.689
           },
+          "min_addresses": 5,
           "ref_px": 97405.0,
           "short": {
             "add_btc": 198.1,
             "avg_px": 97349.8,
             "n": 9,
             "trapped_usd_m": 3.516
-          }
+          },
+          "since_ms": 1797116400000
         },
+        "hl_entry_gap": null,
         "id": "7d",
         "lanes": {
           "cvd_btc": [

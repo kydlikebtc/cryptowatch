@@ -1,9 +1,10 @@
 import { Panel } from "../../../../src/components/Panel.tsx";
 import { StateView } from "../../../../src/components/StateView.tsx";
-import { fmtDateTime, fmtInt } from "../../../../src/lib/format.ts";
+import { fmtInt } from "../../../../src/lib/format.ts";
 import type { Health } from "../../api/schemas.ts";
 import { DataTable } from "../../components/DataTable.tsx";
 import type { Column } from "../../components/DataTable.tsx";
+import { windowNote } from "./countWindow.ts";
 
 const STATUSES = ["2xx", "3xx", "4xx", "5xx"] as const;
 const SERVER_ERROR = "5xx";
@@ -54,9 +55,8 @@ const COLUMNS: readonly Column<RouteRow>[] = [
 
 export function RequestsPanel({ requests }: Pick<Health, "requests">) {
   const rows = byRoute(requests.rows);
-  const since = `最近 ${requests.window_min} 分钟，自 ${fmtDateTime(requests.since_ms)} 起（重启清零）`;
   return (
-    <Panel title="用户端请求" meta={since}>
+    <Panel title="用户端请求" meta={windowNote(requests)}>
       {rows.length === 0 ? (
         <StateView kind="empty" title="这段时间没有用户端请求" />
       ) : (

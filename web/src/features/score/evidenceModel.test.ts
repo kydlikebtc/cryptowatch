@@ -57,6 +57,18 @@ describe("因子表的「长历史检验」", () => {
     expect(factorEvidence(factor(id), true)).toMatchObject({ text, sub });
   });
 
+  it("预设方向与计分方向分开看：回测给了方向，规则文件没给，仍写「没有预设方向」", () => {
+    const fitted: FactorRow = { ...factor("O_dvol_pct"), sign: 1, weight: 20, points: 20 };
+    expect(factorEvidence(fitted, true)).toMatchObject({ text: "有关联", sub: "没有预设方向 · 72h IC +0.066 · 15/18 折同号" });
+    expect(factorEvidence({ ...fitted, prior_sign: 1 }, true).text).toBe("支持");
+  });
+
+  it("快照没带预设方向：退回看计分方向，与旧页面一致", () => {
+    const unknown = { ...factor("O_dvol_pct"), prior_sign: null };
+    expect(factorEvidence({ ...unknown, sign: 0 }, true).text).toBe("有关联");
+    expect(factorEvidence({ ...unknown, sign: 1 }, true).text).toBe("支持");
+  });
+
   it("折数照块里的写，不当成固定的 18 折", () => {
     const evidence = { verdict: "supports", windows: [windowOf({ passed_fdr: true, same_sign_folds: 10, folds: 17 })] } as const;
     expect(factorEvidence({ ...factor("P_funding_8h"), evidence: { ...evidence, windows: [...evidence.windows] } }, true).sub).toContain("10/17 折同号");

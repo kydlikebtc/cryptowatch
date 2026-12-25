@@ -49,7 +49,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     ScoreView: [
         "scorer_version", "config_hash", "status", "score", "band", "band_label", "coverage",
         "core_coverage", "n_used", "n_total", "top", "conflict", "trained",
-        "evidence",
+        "evidence", "factor_set_version",
     ],
     TopFactor: ["factor_id", "label", "points"],
     ScoreConflict: ["active", "reason"],
@@ -60,7 +60,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     FactorRow: [
         "id", "family", "label", "layer", "history_class", "parity", "raw", "raw_unit", "norm",
         "cat", "coverage", "reason", "as_of_ms", "weight", "sign", "points", "baseline_n",
-        "seed_share", "evidence",
+        "seed_share", "evidence", "prior_sign",
     ],
     Disclosure: [
         "sample", "ic", "hypotheses_tested", "holdout_checked", "live_since_ms", "live_days",
@@ -83,8 +83,8 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
 }  # fmt: skip
 MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
     ScoreBlock: {"shadow_track", "replayed"},
-    ScoreView: {"evidence"},
-    FactorRow: {"evidence"},
+    ScoreView: {"evidence", "factor_set_version"},
+    FactorRow: {"evidence", "prior_sign"},
     BaselineRow: {"source"},
 }
 """1.1 为兼容 1.0 payload 而带默认值的键（仅此几个；序列化时恒输出）。"""
@@ -160,7 +160,8 @@ def test_live_prior_version_claims_no_backtest() -> None:
     disclosure = build_score_block().disclosure
     assert (disclosure.sample, disclosure.ic, disclosure.hypotheses_tested) == (None, None, None)
     assert not disclosure.holdout_checked
-    assert len(disclosure.notes) == 4
+    assert len(disclosure.notes) == 5
+    assert not any("没有经过回测" in note for note in disclosure.notes), "线上已换掉这半句"
 
 
 # ---------------------------------------------------------------- score 约束

@@ -72,7 +72,7 @@ check "默认不读链上库、不用自己的规则文件" \
 check "备份默认不联网、不带原始快照归档、没有收尾命令" \
   expr_ok "s['backup']['network_mode'] == 'none' and (e('backup')['BACKUP_MARKET_RAW'], e('backup')['BACKUP_AFTER_COMMAND']) == ('0', '')"
 cp "${CONFIG}" "${WORK}/template.json"
-readonly P6_VARS='MARKET_(BACKFILL_DAYS|COINBASE_BACKFILL_DAYS|RAW_ARCHIVE_[A-Z_]+|CHAIN_DB_URL|WATCHDOG_STALL_S|RULES_PATH|STRUCTURE_RULES_PATH|SENTINEL_RULES_PATH|MACRO_SENTINEL_RULES_PATH)|CHAIN_(WATCHDOG_STALL_S|LIQ_CALIBRATE_INTERVAL_S|CONTEXT_MAX_AGE_S)|SQUEEZE_(WATCHDOG_STALL_S|INPUTS_[A-Z_]+|RULES_PATH)|RELAY_(LOGIN_RESERVED_LIMIT|INGEST_ACCESS_LOG)|[A-Z]+_MEM_LIMIT|BACKUP_(MARKET_RAW|AFTER_[A-Z_]+|NETWORK_MODE)'
+readonly P6_VARS='MARKET_(BACKFILL_DAYS|COINBASE_BACKFILL_DAYS|RAW_ARCHIVE_[A-Z_]+|CHAIN_DB_URL|WATCHDOG_STALL_S|RULES_PATH|STRUCTURE_RULES_PATH|SENTINEL_RULES_PATH|MACRO_SENTINEL_RULES_PATH)|CHAIN_(WATCHDOG_STALL_S|LIQ_CALIBRATE_INTERVAL_S|CONTEXT_MAX_AGE_S)|SQUEEZE_(WATCHDOG_STALL_S|INPUTS_[A-Z_]+|RULES_PATH)|RELAY_(LOGIN_RESERVED_LIMIT|INGEST_ACCESS_LOG|BLOCKS_ACCESS_LOG)|[A-Z]+_MEM_LIMIT|BACKUP_(MARKET_RAW|AFTER_[A-Z_]+|NETWORK_MODE)'
 grep -vE "^(${P6_VARS})=" "${TEMPLATE}" >"${WORK}/before.env"
 check "升级前的 ops/.env（没有任何 P6 变量）照样能解析" render "${WORK}/before.env"
 check "解析结果与新模板逐字节相同" cmp -s "${CONFIG}" "${WORK}/template.json"
@@ -100,13 +100,14 @@ chain CHAIN_CONTEXT_MAX_AGE_S 600
 squeeze SQUEEZE_INPUTS_INTERVAL_S 3600
 squeeze SQUEEZE_INPUTS_DAYS 180
 relay RELAY_LOGIN_RESERVED_LIMIT 60
-relay RELAY_INGEST_ACCESS_LOG false"
+relay RELAY_INGEST_ACCESS_LOG false
+relay RELAY_BLOCKS_ACCESS_LOG false"
 overrides=()
 while read -r service name value; do
   check "${name} 传进 ${service}，缺省是「${value}」" expr_ok "e('${service}')['${name}'] == '${value}'"
   case "${name}" in
     *_DB_URL) overrides+=("${name}=sqlite:////data/other.db") ;;
-    RELAY_INGEST_ACCESS_LOG) overrides+=("${name}=true") ;;
+    RELAY_INGEST_ACCESS_LOG | RELAY_BLOCKS_ACCESS_LOG) overrides+=("${name}=true") ;;
     *) overrides+=("${name}=4321") ;;
   esac
 done <<<"${SPEC}"

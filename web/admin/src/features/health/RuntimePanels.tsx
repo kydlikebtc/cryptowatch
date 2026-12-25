@@ -6,6 +6,7 @@ import { DataTable } from "../../components/DataTable.tsx";
 import type { Column } from "../../components/DataTable.tsx";
 import { When } from "../../components/When.tsx";
 import { fmtBytes } from "../../lib/format.ts";
+import { windowNote, windowText } from "./countWindow.ts";
 
 export function StreamsPanel({ sse }: Pick<Health, "sse">) {
   return (
@@ -17,7 +18,6 @@ export function StreamsPanel({ sse }: Pick<Health, "sse">) {
   );
 }
 
-const INGEST_WINDOW = "最近 60 分钟";
 /** 实时价不是数据块，中继把它记在这个名字下。 */
 const PRICE_NAME = "price";
 /** 两位小数能显示的最小份额（%）。 */
@@ -63,9 +63,9 @@ export function IngestPanel({ ingest }: Pick<Health, "ingest">) {
   ].map((row) => ({ ...row, share: shareText(row.count, total) }));
   const totals = `：接受 ${fmtInt(accepted)}，拒绝 ${fmtInt(rejected)}（${shareText(rejected, total)}）`;
   return (
-    <Panel title="写入口计数" meta={`${INGEST_WINDOW}（重启清零）${total === 0 ? "" : totals}`}>
+    <Panel title="写入口计数" meta={`${windowNote(ingest)}${total === 0 ? "" : totals}`}>
       {total === 0 ? (
-        <StateView kind="empty" title={`${INGEST_WINDOW}没有收到推送`} />
+        <StateView kind="empty" title={`${windowText(ingest)}没有收到推送`} />
       ) : (
         <DataTable
           caption="写入口计数"

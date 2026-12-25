@@ -25,7 +25,7 @@ interface Template {
   readonly kv: readonly (readonly [string, string])[];
 }
 
-const CONTEXT = "4H 箱体内，位于价值区内";
+const CONTEXT = "4H 箱体内，现价在价值区内";
 
 /** 轮流出现的样例事件：覆盖各类别、三种严重度、三种方向，以及「没有上下文行」的情况。 */
 const TEMPLATES: readonly Template[] = [
@@ -65,7 +65,7 @@ const TEMPLATES: readonly Template[] = [
     price: 96_940,
     title: "多头强平放量（模拟）",
     lines: ["近 5 分钟强平额 $21.3M，为 7 日同窗口均值的 5.2 倍", "多头 $19.8M · 空头 $1.5M"],
-    context: "4H 箱体内，位于价值区下沿附近",
+    context: "4H 箱体内，现价在价值区下方",
     kv: [
       ["强平额", "$21.3M"],
       ["倍数", "5.2"],
@@ -79,7 +79,7 @@ const TEMPLATES: readonly Template[] = [
     price: 97_530,
     title: "1H 向上破位到达 TP1（模拟）",
     lines: ["最高 97,540 触及 TP1 97,525", "破位后 6 小时，已延伸 0.80 倍箱宽"],
-    context: "1H 向上破位后 6 小时，温和放量，已到 TP1",
+    context: "4H 向上破位后第 7 小时，温和放量，已到 TP1",
     kv: [
       ["周期", "1H"],
       ["TP1", "97,525"],

@@ -303,6 +303,7 @@ def test_the_live_version_keeps_its_factor_set_while_the_table_shows_the_panel_o
     block = rig.block(EIGHT + SETTLE)
     assert block.factor_set_version == PANEL.factor_set_version != FACTORS.factor_set_version
     assert (block.live.config_hash, block.live.score) == ("05991043542c", 100)
+    assert block.live.factor_set_version == FACTORS.factor_set_version
     extra = {row.id: row for row in block.factors if row.id not in FACTORS.ids}
     assert set(extra) == set(PANEL.ids) - set(FACTORS.ids)
     assert {(row.layer, row.weight, row.points) for row in extra.values()} == {("watch", 0, None)}
@@ -317,6 +318,8 @@ def test_a_shadow_bound_to_the_newer_factor_set_runs_beside_the_live_one(
     block = rig.block(EIGHT + SETTLE)
     assert block.shadow is not None
     assert (block.live.score, block.shadow.scorer_version) == (100, version)
+    bound = (block.live.factor_set_version, block.shadow.factor_set_version)
+    assert bound == (FACTORS.factor_set_version, PANEL.factor_set_version)
     if version == "scorer_v0_2":  # 同权重、只换绑因子集：分数必须一样
         assert block.shadow.score == block.live.score
     assert {(r.scorer_version, r.role) for r in rig.stored()} == {
@@ -408,6 +411,19 @@ def test_a_changed_label_or_grade_does_not_matter(rig: ScorerRig, tmp_path: Path
     rig.restart(p4_rules_dir=folder)
     put_panel(rig.store, EIGHT, bullish())
     assert rig.block(EIGHT + SETTLE).live.score == 100
+
+
+def test_rows_give_the_registered_direction_next_to_the_scored_one(rig: ScorerRig) -> None:
+    """回测定权版可以给没有预设方向的因子一个计分方向：两个方向都下发，页面才说得清。"""
+    registered = {spec.id: spec.prior_sign for spec in PANEL.factors}
+    put_panel(rig.store, EIGHT, {**bullish(), "F_cvd_px_gap": 1.0, "V_atr_pct_4h": 1.0})
+    rows = rig.block(EIGHT + SETTLE).factors
+    assert {row.id: row.prior_sign for row in rows} == registered
+    assert all(row.sign == row.prior_sign for row in rows), "先验等权版的方向就是预设方向"
+    rig.restart(scorer_live="scorer_v1_0")
+    rows = rig.block(EIGHT + SETTLE).factors
+    assert {row.id: row.prior_sign for row in rows} == registered
+    assert any(row.weight and row.prior_sign == 0 for row in rows)
 
 
 # ---------------------------------------------------------------- 检验结论与影子对照

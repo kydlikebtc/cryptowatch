@@ -120,6 +120,8 @@ class PanoramaPart:
                 net_min_cover_pct=self.tuning.net_min_cover_pct,
                 entries=None if minutes is None else tuple(f for m in minutes for f in m.entries),
                 hl_mark_px=hl_mark_px,
+                # 窗口比最长的视图多出一列，最早一分钟落在多出的那段里就说明整个视图都覆盖到了
+                entries_since_ms=minutes[0].ts_ms if minutes else None,
             ),
             self.rules,
         )
@@ -169,5 +171,6 @@ class PanoramaPart:
                 rows, self.symbol, min_pos_usd=self.rules.hl.min_pos_usd,
                 bin_usd=self.rules.big.store_bin_usd,
             )  # fmt: skip
-            kept += by_minute(marks, compact_entries(rows))
+            covered = {floor_to(row.ts_ms, MINUTE_MS) for row in rows}
+            kept += by_minute(marks, compact_entries(rows), covered)
         return tuple(kept)

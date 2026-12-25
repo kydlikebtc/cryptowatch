@@ -126,7 +126,7 @@ test("链上事件也有历史统计徽标，点开是链上那一份；梯度�
   await badge.click();
   const drawer = page.getByRole("dialog", { name: "哨兵体检" });
   await expect(drawer).toContainText("hl_smart_move");
-  await expect(drawer).toContainText("chain-sentinel-rules-v2");
+  await expect(drawer).toContainText("chain-sentinel-rules-v3");
   await expect(drawer.getByRole("region", { name: "线上" })).toContainText("n=41");
   await expect(drawer.getByRole("table", { name: "同期基准" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("chain-sentinel-stats.png") });

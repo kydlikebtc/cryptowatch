@@ -37,7 +37,7 @@ def can_pair(price: float, other: float, rules: SqueezeRules) -> bool:
 
 
 def missing_factors(seed: CandidateSeed) -> tuple[FactorId, ...]:
-    """打分要用的输入一项都没有的因子，这些因子按 0 分计。"""
+    """有输入缺失的因子：缺一项就列，缺的那一项按 0 分计，这个因子的分就可能偏低。"""
     inputs: dict[FactorId, tuple[float | None, ...]] = {
         "f1": (seed.fr_int_h,),
         "f2": (seed.oi_m,),
@@ -46,7 +46,7 @@ def missing_factors(seed: CandidateSeed) -> tuple[FactorId, ...]:
         "f5": (seed.top_ls, seed.glb_ls),
         "f6": (seed.max_3d_30d_pct, seed.dd_7d_pct),
     }
-    return tuple(f for f in FACTOR_IDS if all(v is None for v in inputs[f]))
+    return tuple(f for f in FACTOR_IDS if any(v is None for v in inputs[f]))
 
 
 def bench_returns(seed: SignalSeed, window_h: int) -> tuple[float | None, float | None]:

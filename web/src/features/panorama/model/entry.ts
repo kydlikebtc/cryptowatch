@@ -1,5 +1,5 @@
-import type { EntrySide, HlEntryStats } from "../../../contract/index.ts";
-import { fmtUsdM } from "../../../lib/format.ts";
+import type { EntrySide, HlEntryGap, HlEntryStats, PanoramaView } from "../../../contract/index.ts";
+import { fmtDateTime, fmtUsdM } from "../../../lib/format.ts";
 import { fmtBtc, fmtLevel } from "../../../lib/formatMarket.ts";
 import { priceToY } from "../geometry/scale.ts";
 import type { Rect, Span } from "../geometry/scale.ts";
@@ -46,13 +46,27 @@ export function entryLines(stats: HlEntryStats | null, domain: Span, rect: Rect)
   });
 }
 
-function sideText(name: string, row: EntrySide | null): string {
-  if (row === null) return `${name}户数不足，不给均价`;
+function sideText(name: string, row: EntrySide | null, floor: number | null): string {
+  if (row === null) return `${name}${floor === null ? "户数不足" : `不足 ${floor} 户`}，不给均价`;
   return `${name}均价 ${fmtLevel(row.avg_px)}（${row.n} 户，加仓 ${fmtBtc(row.add_btc)} BTC，被套 ${fmtUsdM(row.trapped_usd_m)}）`;
 }
 
-/** 图例与文字摘要里的两侧读数；线在视野外时靠它读数。 */
-export function entryText(stats: HlEntryStats | null): string {
-  if (stats === null) return "这个视图没有：加过仓的户数不足，或当时没有这项统计";
-  return SIDES.map(({ side, name }) => sideText(name, stats[side])).join("；");
+const GAP_TEXT: Readonly<Record<HlEntryGap, string>> = {
+  source_off: "这个视图没有：HL 数据源已停用",
+  mark_stale: "这个视图没有：当时取不到新鲜的 HL 标记价，算不出被套金额",
+  few_addresses: "这个视图没有：时间窗内加过仓的被追踪地址，两侧户数都不足",
+};
+
+/** 统计实际从何时起。追踪开始得比视图左边界晚，均价就只代表后面那一段；旧快照不知道起点，不写。 */
+function sinceText({ since_ms: since }: HlEntryStats, startMs: number): readonly string[] {
+  if (since === null) return [];
+  return [since > startMs ? `统计从 ${fmtDateTime(since)} 起，再往前没有被追踪的成交` : "统计从时间窗起点算起"];
+}
+
+/** 图例与文字摘要里的两侧读数与统计的起点，或者没有这项统计的原因；线在视野外时靠它读数。 */
+export function entryText(view: Pick<PanoramaView, "hl_entry" | "hl_entry_gap" | "start_ms">): string {
+  const { hl_entry: stats, hl_entry_gap: gap } = view;
+  if (stats === null) return gap === null ? "这份数据没有带这项统计" : GAP_TEXT[gap];
+  const sides = SIDES.map(({ side, name }) => sideText(name, stats[side], stats.min_addresses));
+  return [...sides, ...sinceText(stats, view.start_ms)].join("；");
 }

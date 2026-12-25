@@ -24,9 +24,9 @@ HL_CALC_VERSION: Final = "hl-calc-rules-v1"
 PROFILE_VERSION: Final = "hl-profile-rules-v1"
 CEX_VERSION: Final = "cex-rules-v1"
 LIQ_EST_VERSION: Final = "liq-est-rules-v1"
-PANORAMA_VERSION: Final = "panorama-rules-v1"
+PANORAMA_VERSION: Final = "panorama-rules-v2"
 CHAIN_LADDER_VERSION: Final = "chain-ladder-rules-v1"
-CHAIN_SENTINEL_VERSION: Final = "chain-sentinel-rules-v2"
+CHAIN_SENTINEL_VERSION: Final = "chain-sentinel-rules-v3"
 
 
 def sample_address(index: int) -> str:
@@ -311,3 +311,8 @@ def ago_min_ms(minutes: int) -> int:
 def event_ms(minutes: int) -> int:
     """`minutes` 分钟前开盘的那一分钟里的事件时刻。"""
     return ago_min_ms(minutes) + EVENT_OFFSET_MS
+
+
+def minute_ms(ts_ms: int) -> int:
+    """所在分钟的起点。"""
+    return ts_ms - ts_ms % 60_000

@@ -11,12 +11,12 @@ import { SentinelStatsHost } from "./SentinelStatsHost.tsx";
 import type { StatsKey } from "./statsModel.ts";
 
 const envelope = blockFixture("sentinel_stats");
-const SPIKE: StatsKey = { rule_id: "price_spike", rule_version: "sentinel-rules-v1", dir: -1, severity: "warn" };
+const SPIKE: StatsKey = { rule_id: "price_spike", rule_version: "sentinel-rules-v2", dir: -1, severity: "warn" };
 const BREAKOUT: StatsKey = { ...SPIKE, rule_id: "box_breakout", dir: 1 };
 const DIVERGENCE: StatsKey = { ...SPIKE, rule_id: "cvd_divergence" };
 const SMART: StatsKey = {
   rule_id: "hl_smart_move",
-  rule_version: "chain-sentinel-rules-v2",
+  rule_version: "chain-sentinel-rules-v3",
   dir: -1,
   severity: "warn",
 };
@@ -107,7 +107,7 @@ describe("哨兵体检抽屉", () => {
   it("线上与回放分两栏各自标注；回放写明是样本内", async () => {
     const { dialog } = await openDrawer(DIVERGENCE);
     expect(dialog).toHaveTextContent("cvd_divergence");
-    expect(dialog).toHaveTextContent("sentinel-rules-v1");
+    expect(dialog).toHaveTextContent("sentinel-rules-v2");
     const live = within(dialog).getByRole("region", { name: "线上" });
     const replay = within(dialog).getByRole("region", { name: "回放" });
     expect(live).toHaveTextContent("n=1");
@@ -215,7 +215,7 @@ describe("链上侧的统计", () => {
     const { dialog } = await openDrawer(SMART, {
       services: { chain_sentinel_stats: { ...chain, payload: { ...chain.payload, baseline } } },
     });
-    expect(dialog).toHaveTextContent("chain-sentinel-rules-v2");
+    expect(dialog).toHaveTextContent("chain-sentinel-rules-v3");
     expect(within(dialog).getByRole("region", { name: "线上" })).toHaveTextContent("n=41");
     expect(within(dialog).getByRole("table", { name: "同期基准" })).toHaveTextContent("177");
   });

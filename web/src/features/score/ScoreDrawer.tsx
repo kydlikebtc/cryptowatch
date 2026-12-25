@@ -10,7 +10,17 @@ import { FactorTable } from "./FactorTable.tsx";
 import { ScoreHistory } from "./ScoreHistory.tsx";
 import { ShadowTrackTable } from "./ShadowTrackTable.tsx";
 import { evidenceLegend, hasEvidence, scorerEvidenceText } from "./evidenceModel.ts";
-import { bandTone, icText, sampleText, scoreText, shareText, splitFactors, statusText } from "./scoreModel.ts";
+import {
+  bandTone,
+  icText,
+  sampleText,
+  scoreText,
+  shareText,
+  splitFactors,
+  statusText,
+  tableSetText,
+  versionText,
+} from "./scoreModel.ts";
 
 interface SectionProps {
   readonly title: string;
@@ -68,9 +78,10 @@ function About({ block }: { readonly block: ScoreBlock }) {
         <Coverage view={live} />
       </Fact>
       <Fact name="版本">
-        <span className="num">
-          {live.scorer_version} · {live.config_hash} · 因子表 {block.factor_set_version}
-        </span>
+        <span className="num">{versionText(live)}</span>
+      </Fact>
+      <Fact name="因子表">
+        <span className="num">{tableSetText(block)}</span>
       </Fact>
       <Fact name="上线">
         {fmtInt(disclosure.live_days)} 天（自 {fmtDate(disclosure.live_since_ms)}）
@@ -120,9 +131,7 @@ function Shadow({ view, track }: { readonly view: ScoreView; readonly track: Sha
           <Coverage view={view} />
         </Fact>
         <Fact name="版本">
-          <span className="num">
-            {view.scorer_version} · {view.config_hash}
-          </span>
+          <span className="num">{versionText(view)}</span>
         </Fact>
         <Fact name="长历史检验">{scorerEvidenceText(view.evidence)}</Fact>
       </dl>

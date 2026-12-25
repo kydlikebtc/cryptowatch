@@ -102,7 +102,7 @@ def test_important_is_capped() -> None:
 
 # ---------------------------------------------------------------- 梯度图
 def test_ladder_samples_name_their_rules() -> None:
-    assert build_ladder_block().rule_version == "market-rules-v1+structure-rules-v1"
+    assert build_ladder_block().rule_version == "market-rules-v2+structure-rules-v1"
     assert build_chain_ladder_block().rule_version == "chain-ladder-rules-v1"
     with pytest.raises(ValidationError, match="rule_version"):
         type(build_ladder_block()).model_validate(
@@ -268,7 +268,7 @@ def test_stage_perf_constraints() -> None:
 
 def test_signal_rules_sample_states_the_new_keys() -> None:
     rules = build_squeeze_block().rules
-    assert rules.rule_version == "v0.2"
+    assert rules.rule_version == "v0.3"
     signals = rules.signals
     assert (signals.repeat_in_stage, signals.stage_gap_min) == (False, 30)
     for patch, message in (

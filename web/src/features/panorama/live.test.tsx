@@ -168,7 +168,16 @@ describe("加仓均价线", () => {
   it("户数不足的一侧不画，图例写明", async () => {
     await renderCard({ prefs: { viewId: "4h" } });
     expect(screen.getAllByTestId("pano-entry")).toHaveLength(1);
-    expect(legend("实测 / 已发生")).toHaveTextContent("空头户数不足，不给均价");
+    expect(legend("实测 / 已发生")).toHaveTextContent("空头不足 5 户，不给均价");
+  });
+
+  it("图例写明统计从何时起；整项都没有时写明原因，不画线", async () => {
+    const first = await renderCard({ prefs: { viewId: "7d" } });
+    expect(legend("实测 / 已发生")).toHaveTextContent(/统计从 .+ 起，再往前没有被追踪的成交/);
+    first.unmount();
+    await renderCard({ prefs: { viewId: "1h" } });
+    expect(screen.queryAllByTestId("pano-entry")).toHaveLength(0);
+    expect(legend("实测 / 已发生")).toHaveTextContent("这个视图没有：时间窗内加过仓的被追踪地址，两侧户数都不足");
   });
 });
 

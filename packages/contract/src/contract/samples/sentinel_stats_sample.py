@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from contract.range import Dir3
+from contract.samples.structure_data import SENTINEL_RULE_VERSION
 from contract.sentinel_stats import (
     BaselineRow,
     SentinelStatsBlock,
@@ -18,7 +19,6 @@ from contract.sentinel_stats import (
 )
 from contract.sentinels import Severity
 
-SENTINEL_RULE_VERSION: Final = "sentinel-rules-v1"
 OUTCOME_RULE_VERSION: Final = "outcomes-v1"
 WINDOWS_H: Final = (1, 4, 24, 72)
 _Z95: Final = 1.959964

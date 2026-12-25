@@ -128,7 +128,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     PanoramaBlock: ["symbol", "as_of_ms", "rule_version", "primary_venue", "views"],
     PanoramaView: [
         "id", "col_ms", "cols", "start_ms", "bin_usd", "candles", "net", "quad", "hl", "big",
-        "lanes", "live_candle", "hl_entry",
+        "lanes", "live_candle", "hl_entry", "hl_entry_gap",
     ],
     NetLayer: ["venues_used", "cells"],
     QuadLayer: ["unknown_pct", "cells"],
@@ -142,7 +142,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
 MINOR_UPGRADE_DEFAULTED: dict[type[BaseModel], set[str]] = {
     TagGroup: set(SPEC_FIELDS[TagGroup][4:]),
     LiqCalibration: {"progress"},
-    PanoramaView: {"live_candle", "hl_entry"},
+    PanoramaView: {"live_candle", "hl_entry", "hl_entry_gap"},
 }
 """1.1 为兼容 1.0 payload 而带默认值的键（仅此几个；序列化时恒输出）。"""
 

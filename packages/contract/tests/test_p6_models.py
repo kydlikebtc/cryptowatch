@@ -15,6 +15,7 @@ from contract import (
     EntrySide,
     EvidenceWindow,
     FactorEvidence,
+    FactorRow,
     GroupFlow,
     HlEntryStats,
     LiqCalibration,
@@ -24,6 +25,7 @@ from contract import (
     RangeInfo,
     ScoreBlock,
     ScorerEvidence,
+    ScoreView,
     SentinelStatsBlock,
     ShadowTrack,
     SpotRow,
@@ -60,7 +62,7 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
         "vol_x", "perp_net_btc", "spot_net_btc", "oi_chg_pct", "liq_long_usd_m",
         "liq_short_usd_m", "funding_pctile",
     ],
-    HlEntryStats: ["ref_px", "long", "short"],
+    HlEntryStats: ["ref_px", "long", "short", "since_ms", "min_addresses"],
     EntrySide: ["avg_px", "add_btc", "trapped_usd_m", "n"],
     GroupFlow: ["traded_net_btc", "enrolled_net_btc", "traded_n"],
     CalibrationProgress: [
@@ -82,6 +84,9 @@ SPEC_FIELDS: dict[type[BaseModel], list[str]] = {
     ],
 }  # fmt: skip
 
+ADDED_LATER: dict[type[BaseModel], set[str]] = {HlEntryStats: {"since_ms", "min_addresses"}}
+"""同一个版本号里后补的键：带默认值 null，补之前推出的快照仍能读。"""
+
 
 def _dump(model: BaseModel) -> dict[str, Any]:
     data: dict[str, Any] = model.model_dump(mode="json", by_alias=True)
@@ -97,7 +102,9 @@ def _refuses(model: type[BaseModel], data: dict[str, Any], patch: dict[str, Any]
 @pytest.mark.parametrize("model", list(SPEC_FIELDS), ids=lambda m: m.__name__)
 def test_new_models_lock_their_fields(model: type[BaseModel]) -> None:
     assert list(model.model_fields) == SPEC_FIELDS[model]
-    assert all(f.is_required() for f in model.model_fields.values()), "键必填，缺数据为 null"
+    optional = {name for name, field in model.model_fields.items() if not field.is_required()}
+    assert optional == ADDED_LATER.get(model, set()), "键必填，缺数据为 null"
+    assert all(model.model_fields[name].default is None for name in optional)
 
 
 def test_variant_fixtures_match_generator(fixtures_dir: Path) -> None:
@@ -211,7 +218,7 @@ def test_hl_entry_sample_covers_none_one_side_and_both() -> None:
     for stats in entries.values():
         for side in () if stats is None else (stats.long, stats.short):
             if side is not None and stats is not None:
-                assert side.n >= 5, "户数少于规则下限的一侧应为 null"
+                assert side.n >= (stats.min_addresses or 0) == 5, "户数少于下限的一侧应为 null"
                 assert side.trapped_usd_m <= side.add_btc * stats.ref_px / 1e6 + 1e-3
     week, day = entries["7d"], entries["24h"]
     assert week is not None
@@ -220,6 +227,45 @@ def test_hl_entry_sample_covers_none_one_side_and_both() -> None:
     assert week.long.trapped_usd_m > 0
     if day.long is not None:
         assert week.long.add_btc >= day.long.add_btc, "窗口更长，加仓只多不少"
+
+
+def test_hl_entry_sample_says_since_when_and_why_not() -> None:
+    views = {view.id: view for view in build_panorama_block().views}
+    assert views["1h"].hl_entry_gap == "few_addresses"
+    for view in views.values():
+        assert (view.hl_entry is None) != (view.hl_entry_gap is None), "有统计或有原因，必居其一"
+    day, week = views["24h"].hl_entry, views["7d"].hl_entry
+    assert day is not None
+    assert week is not None
+    assert day.since_ms == views["24h"].start_ms, "追踪早于左边界：从左边界算起"
+    assert week.since_ms is not None
+    assert week.since_ms > views["7d"].start_ms, "7 天窗口的开头还没有追踪"
+
+
+def test_hl_entry_gap_and_since_constraints() -> None:
+    view = _dump(build_panorama_block().views[-1])
+    _refuses(PanoramaView, view, {"hl_entry_gap": "few_addresses"}, "hl_entry_gap")
+    for gap in ("source_off", "mark_stale", "few_addresses", None):
+        found = PanoramaView.model_validate({**view, "hl_entry": None, "hl_entry_gap": gap})
+        assert found.hl_entry_gap == gap
+    _refuses(PanoramaView, view, {"hl_entry": None, "hl_entry_gap": "unknown"}, "Input should be")
+    end_ms = view["start_ms"] + view["cols"] * view["col_ms"]
+    for since_ms in (view["start_ms"] - 1, end_ms):
+        _refuses(PanoramaView, view, {"hl_entry": {**view["hl_entry"], "since_ms": since_ms}},
+                 "since_ms")  # fmt: skip
+    for since_ms in (view["start_ms"], end_ms - 1, None):
+        entry = {**view["hl_entry"], "since_ms": since_ms}
+        PanoramaView.model_validate({**view, "hl_entry": entry})
+
+
+def test_hl_entry_sides_reach_the_floor() -> None:
+    stats = build_panorama_block().views[-1].hl_entry
+    assert stats is not None
+    data = _dump(stats)
+    low = min(side["n"] for side in (data["long"], data["short"]))
+    HlEntryStats.model_validate({**data, "min_addresses": low})
+    _refuses(HlEntryStats, data, {"min_addresses": low + 1}, "min_addresses")
+    HlEntryStats.model_validate({**data, "min_addresses": None})
 
 
 def test_hl_entry_constraints() -> None:
@@ -323,11 +369,11 @@ def test_calibration_progress_constraints() -> None:
 def test_missing_factors_sample() -> None:
     rows = build_squeeze_block().candidates
     missing = {c.sym: c.missing_factors for c in rows if c.missing_factors}
-    assert missing == {"QUILL": ("f5",)}
+    assert missing == {"QUILL": ("f3", "f4", "f5")}
     for c in rows:
         assert c.missing_factors is not None, "本轮的候选一定知道缺哪几项；空元组表示都有"
-        scores = _dump(c.factor_scores)
-        assert all(scores[factor] == 0 for factor in c.missing_factors)
+    quill = next(c for c in rows if c.sym == "QUILL").factor_scores
+    assert (quill.f3, quill.f4, quill.f5) == (20, 14, 0), "只缺一项的因子，剩下那项照常计分"
 
 
 def test_missing_factors_constraints() -> None:
@@ -423,6 +469,19 @@ def test_factor_evidence_sample_covers_every_verdict() -> None:
         expected = {"supports": 1, "opposite": -1}.get(row.evidence.verdict)
         assert bool(passed) == (expected is not None), row.id
         assert all(w.ic * row.sign * (expected or 0) > 0 for w in passed), row.id
+
+
+def test_registered_directions_and_bound_factor_sets_in_the_sample() -> None:
+    block = build_score_block()
+    assert all(row.prior_sign is not None for row in block.factors)
+    assert any(row.prior_sign == 0 and row.evidence for row in block.factors)
+    assert block.shadow is not None
+    bound = (block.live.factor_set_version, block.shadow.factor_set_version)
+    assert bound == ("factors-v1", "factors-v2")
+    assert block.factor_set_version == "factors-v2", "因子表用的是面板那一套，不是线上评分绑定的"
+    row = _dump(block.factors[0])
+    _refuses(FactorRow, row, {"prior_sign": 2}, "Input should be")
+    _refuses(ScoreView, _dump(block.live), {"factor_set_version": ""}, "at least 1")
 
 
 def test_evidence_constraints() -> None:

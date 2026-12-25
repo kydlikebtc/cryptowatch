@@ -328,7 +328,7 @@ def build_chain_ladder(
     """七个类别的条目；任一来源为 None 时只是少几类，不报错。
 
     对照基准：用契约样例的三个块与 `hl.price` 调用，结果应与 `contract.samples` 的 `chain_ladder`
-    样例逐条相同（条目文案、优先级、kv 都以样例为准；样例里的动向只列了开仓与反手）。
+    样例逐条相同（条目文案、优先级、kv 都以样例为准）。
 
     - `strength`：优先级 ≥ `strength_high_min` 为 high，否则 med。`side` 由条目价位与 `price` 比较。
     - `hl_liq`：每侧按待清算额从大到小，条数 = `priority.hl_liq` 的长度；价位取档的中点，

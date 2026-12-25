@@ -29,14 +29,14 @@ describe("终端页 · 价格梯度图", () => {
   it("两侧都排出来：左「已发生」、右「未发生」，步长随跨度自适应", async () => {
     await renderTerminal();
     const card = panel("价格梯度图");
-    // 55 条未发生 + 11 条已发生，全部落在现价 ±15% 内。
-    expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("每档 $1000 · 66 条 · 折叠 6 · 现价 ±15% 内");
+    // 59 条未发生 + 10 条已发生，全部落在现价 ±15% 内。
+    expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("每档 $500 · 69 条 · 现价 ±15% 内");
     expect(within(card).getByTestId("ladder-price-row")).toHaveTextContent("现价97,412.50快照价");
     expect(card).toHaveTextContent("自定基线");
     const first = within(card).getAllByTestId("ladder-bucket")[0]!;
-    expect(first).toHaveTextContent("108,000");
-    expect(first).toHaveTextContent("+11.38%");
-    expect(first).toHaveTextContent("大级别高点");
+    expect(first).toHaveTextContent("103,000");
+    expect(first).toHaveTextContent("+5.99%");
+    expect(first).toHaveTextContent("预期波动上沿 12-25");
     // P1 时左侧的「第 3 期」占位已经撤掉。
     expect(within(card).queryByRole("complementary")).not.toBeInTheDocument();
     expect(card).not.toHaveTextContent("第 3 期");
@@ -46,16 +46,16 @@ describe("终端页 · 价格梯度图", () => {
     const user = userEvent.setup();
     await renderTerminal();
     const card = panel("价格梯度图");
-    const pivot = within(card).getByRole("button", { name: "大级别高点，108,400，已确认拐点，阻力，偏空，40 天前" });
-    expect(pivot).toHaveTextContent("▼");
-    expect(pivot).toHaveTextContent("40 天前");
+    const pivot = within(card).getByRole("button", { name: "大级别低点，84,300，已确认拐点，支撑，偏多，12 天前" });
+    expect(pivot).toHaveTextContent("▲");
+    expect(pivot).toHaveTextContent("12 天前");
     const brk = within(card).getByRole("button", { name: /^1H 向上破位位，97,275，破位与目标，支撑，偏多，5 小时前/ });
     expect(brk).toHaveTextContent("▲");
     await user.hover(brk);
     const tip = within(card).getByRole("tooltip");
     expect(tip).toHaveTextContent("方向偏多 / 向上");
     expect(tip).toHaveTextContent(/发生时间\d{2}-\d{2} \d{2}:\d{2} · 5 小时前/);
-    expect(tip).toHaveTextContent("量能倍数1.82");
+    expect(tip).toHaveTextContent("量能1.82 倍（温和放量）");
   });
 
   it("已确认拐点的时间是确认时刻：明细里写「确认时间」，不写成「发生时间」（评审 U-10）", async () => {
@@ -63,24 +63,28 @@ describe("终端页 · 价格梯度图", () => {
     await renderTerminal();
     const card = panel("价格梯度图");
     await user.hover(
-      within(card).getByRole("button", { name: "大级别高点，108,400，已确认拐点，阻力，偏空，40 天前" }),
+      within(card).getByRole("button", { name: "大级别低点，84,300，已确认拐点，支撑，偏多，12 天前" }),
     );
     const tip = within(card).getByRole("tooltip");
-    expect(tip).toHaveTextContent(/确认时间\d{2}-\d{2} \d{2}:\d{2} · 40 天前/);
+    expect(tip).toHaveTextContent(/确认时间\d{2}-\d{2} \d{2}:\d{2} · 12 天前/);
     expect(tip).not.toHaveTextContent("发生时间");
   });
 
   it("同一档里已发生的条目按发生时间从近到远排", async () => {
-    await renderTerminal();
-    const buckets = within(panel("价格梯度图")).getAllByTestId("ladder-bucket");
-    const bucket = buckets.find((row) => row.textContent.includes("币安多单被套区"))!;
+    const base = ladder.payload.past[0]!;
+    const at = (label: string, price: number, hoursAgo: number, priority: number) => ({
+      ...base, label, price, priority, time_ms: ladder.generated_ms - hoursAgo * 3_600_000,
+    });
+    // 价位从高到低给出，时间与优先级都和它不同序：只有按时间排才会得到下面的顺序。
+    const past = [at("很早", 98_580, 70, 90), at("中间", 98_560, 28, 40), at("最近", 98_540, 14, 40), at("同刻更优先", 98_520, 14, 60)];
+    await renderTerminal({ ladder: withPayload({ upcoming: [], past }) });
+    const bucket = within(panel("价格梯度图")).getByTestId("ladder-bucket");
     const labels = within(bucket)
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label")!)
       .filter((label) => label.includes("前"))
       .map((label) => label.split("，")[0]);
-    // 98,000 档：被套区与小级别高点（98,600）同刻（14 小时前）→ 保持优先级顺序；其后是 1H 背离、更早的小级别高点。
-    expect(labels).toEqual(["币安多单被套区", "小级别高点", "1H 看跌背离", "小级别高点"]);
+    expect(labels).toEqual(["同刻更优先", "最近", "中间", "很早"]);
   });
 
   it("现价行随实时价移动", async () => {
@@ -113,18 +117,18 @@ describe("终端页 · 价格梯度图", () => {
     expect(toggles).toHaveTextContent(/未发生.*动态箱体.*已发生.*背离与套单.*已确认拐点.*破位与目标/);
     const wall = within(toggles).getByRole("button", { name: /现货挂单墙/ });
     expect(wall).toHaveAttribute("aria-pressed", "true");
-    expect(wall).toHaveTextContent("6");
-    expect(within(card).getAllByText("现货卖墙").length).toBeGreaterThan(0);
+    expect(wall).toHaveTextContent("10");
+    expect(within(card).getAllByText("币安现货卖墙").length).toBeGreaterThan(0);
     await user.click(wall);
     expect(wall).toHaveAttribute("aria-pressed", "false");
-    expect(within(card).queryByText("现货卖墙")).not.toBeInTheDocument();
-    expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("60 条");
+    expect(within(card).queryByText("币安现货卖墙")).not.toBeInTheDocument();
+    expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("59 条");
     await user.click(wall);
-    expect(within(card).getAllByText("现货卖墙").length).toBeGreaterThan(0);
+    expect(within(card).getAllByText("币安现货卖墙").length).toBeGreaterThan(0);
     const pivots = within(toggles).getByRole("button", { name: /已确认拐点/ });
-    expect(pivots).toHaveTextContent("8");
+    expect(pivots).toHaveTextContent("7");
     await user.click(pivots);
-    expect(within(card).queryByText("大级别高点")).not.toBeInTheDocument();
+    expect(within(card).queryByText("大级别低点")).not.toBeInTheDocument();
     await user.click(pivots);
     for (const button of within(toggles).getAllByRole("button")) await user.click(button);
     expect(within(card).getByText("所有类别都已关闭")).toBeInTheDocument();
@@ -150,7 +154,7 @@ describe("终端页 · 价格梯度图", () => {
     const user = userEvent.setup();
     await renderTerminal();
     const card = panel("价格梯度图");
-    const chip = within(card).getByRole("button", { name: /^现货卖墙，98,500/ });
+    const chip = within(card).getByRole("button", { name: /^币安现货卖墙，98,500/ });
     await user.click(chip);
     expect(chip).toHaveAttribute("aria-expanded", "true");
     expect(within(card).getByRole("tooltip")).toHaveTextContent("名义金额$40.6M");
@@ -192,28 +196,28 @@ describe("终端页 · 价格梯度图 · 视野截断", () => {
     await renderTerminal({ ladder: withPayload({ view_pct: 3 }) });
     const card = panel("价格梯度图");
     const meta = within(card).getByTestId("ladder-meta");
-    // 现价 97,412.5 的 ±3% 是 94,490.1 – 100,334.9：未发生 38 条 + 已发生 7 条在内，其余 21 条在外。
-    expect(meta).toHaveTextContent("每档 $250 · 45 条");
-    expect(meta).toHaveTextContent("现价 ±3% 外另有 21 条");
-    expect(within(card).queryByText("大级别高点")).not.toBeInTheDocument();
+    // 现价 97,412.5 的 ±3% 是 94,490.1 – 100,334.9：未发生 42 条 + 已发生 7 条在内，其余 20 条在外。
+    expect(meta).toHaveTextContent("每档 $250 · 49 条");
+    expect(meta).toHaveTextContent("现价 ±3% 外另有 20 条");
+    expect(within(card).queryByText("大级别低点")).not.toBeInTheDocument();
     const all = within(card).getByRole("button", { name: "显示全部" });
     expect(all).toHaveAttribute("aria-pressed", "false");
     await user.click(all);
     expect(all).toHaveAttribute("aria-pressed", "true");
-    expect(meta).toHaveTextContent("每档 $1000 · 66 条 · 折叠 6 · 全部价位");
-    expect(within(card).getByText("大级别高点")).toBeInTheDocument();
+    expect(meta).toHaveTextContent("每档 $500 · 69 条 · 全部价位");
+    expect(within(card).getByText("大级别低点")).toBeInTheDocument();
     await user.click(all);
-    expect(meta).toHaveTextContent("45 条");
+    expect(meta).toHaveTextContent("49 条");
   });
 
   it("截断跟着实时价走：现价移动后原先视野外的条目进入视野", async () => {
     const { services } = await renderTerminal({ ladder: withPayload({ view_pct: 3 }), price: TICK });
     const card = panel("价格梯度图");
-    expect(within(card).queryByText("大级别高点")).not.toBeInTheDocument();
+    expect(within(card).queryByText("大级别低点")).not.toBeInTheDocument();
     act(() => {
-      services.priceStore.apply({ ...TICK, price: 106_000, ts_ms: TICK.ts_ms + 1000 });
+      services.priceStore.apply({ ...TICK, price: 86_000, ts_ms: TICK.ts_ms + 1000 });
     });
-    expect(within(card).getByText("大级别高点")).toBeInTheDocument();
+    expect(within(card).getByText("大级别低点")).toBeInTheDocument();
   });
 
   it("视野内一条都没有时提示可以切到「显示全部」", async () => {
@@ -227,7 +231,7 @@ describe("终端页 · 价格梯度图 · 视野截断", () => {
   it("没有现价时无从截断：全部排出来，「显示全部」不可用", async () => {
     await renderTerminal({ ladder: withPayload({ view_pct: 3, price: null }) });
     const card = panel("价格梯度图");
-    expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("66 条");
+    expect(within(card).getByTestId("ladder-meta")).toHaveTextContent("69 条");
     expect(within(card).getByRole("button", { name: "显示全部" })).toBeDisabled();
   });
 });

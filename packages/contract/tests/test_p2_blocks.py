@@ -350,7 +350,8 @@ def test_sentinels_sample() -> None:
     for count in block.counts_24h:
         assert count.n == sum(1 for e in block.events if e.cat == count.cat and e.ts_ms >= since)
     health = [e for e in block.events if e.rule_id == "data_health"]
-    assert [(e.severity, e.cat, e.price) for e in health] == [("info", "system", None)]
+    assert [(e.severity, e.cat) for e in health] == [("info", "system")]
+    assert all(e.price is not None for e in health), "规则按当轮快照的现价填，不留空"
 
 
 def test_sentinel_event_matches_range_and_pivot_samples() -> None:

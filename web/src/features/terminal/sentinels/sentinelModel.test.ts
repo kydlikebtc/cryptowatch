@@ -39,13 +39,13 @@ describe("filterEvents · 类别与方向筛选", () => {
     const shown = filterEvents(EVENTS, new Set(["structure", "system"]), "all");
     expect(shown.map((e) => e.cat)).not.toContain("structure");
     expect(shown.map((e) => e.cat)).not.toContain("system");
-    expect(shown).toHaveLength(6);
+    expect(shown).toHaveLength(9);
   });
 
   it("按方向筛选：偏多 / 偏空 / 无方向", () => {
     expect(filterEvents(EVENTS, new Set(), "up").map((e) => e.rule_id)).toEqual(["box_breakout", "new_trap"]);
-    expect(filterEvents(EVENTS, new Set(), "down")).toHaveLength(5);
-    expect(filterEvents(EVENTS, new Set(), "none")).toHaveLength(4);
+    expect(filterEvents(EVENTS, new Set(), "down")).toHaveLength(6);
+    expect(filterEvents(EVENTS, new Set(), "none")).toHaveLength(6);
   });
 
   it("两个条件同时生效", () => {

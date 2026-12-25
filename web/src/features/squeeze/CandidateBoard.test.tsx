@@ -25,7 +25,7 @@ describe("总榜 · 在当前阶段停留多久", () => {
     show();
     const lumo = rowOf("LUMO", "币安");
     const stay = within(lumo).getByText("已 27 小时");
-    expect(stay.getAttribute("title")).toMatch(/^雷达自 \d\d-\d\d \d\d:\d\d 起看到它处于「潜伏蓄势」$/);
+    expect(stay.getAttribute("title")).toMatch(/^雷达自 \d\d-\d\d \d\d:\d\d 起看到它处于「隐蔽蓄力」$/);
     expect(rowOf("ZEPH", "OKX")).toHaveTextContent("已 1 小时");
     expect(rowOf("VANTA", "币安")).toHaveTextContent("已 2 天");
   });
@@ -49,10 +49,10 @@ describe("总榜 · 因子缺数据", () => {
   it("分数旁写缺几项、分数偏低，悬停与详情写明是哪几项；不缺的不写", async () => {
     const user = userEvent.setup();
     show();
-    expect(within(quill()).getByText("缺 1 项，分数偏低")).toHaveAttribute("title", "没取到数据：筹码背离");
+    expect(within(quill()).getByText("缺 3 项，分数偏低")).toHaveAttribute("title", "没取到数据：OI 暴增、费率与基差、筹码背离");
     expect(within(board()).getAllByText(/分数偏低/)).toHaveLength(1);
     await user.click(within(quill()).getByRole("button", { name: "展开 QUILL 详情" }));
-    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("没取到数据：筹码背离。缺的部分按 0 分算，总分偏低。");
+    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("没取到数据：OI 暴增、费率与基差、筹码背离。缺的部分按 0 分算，总分偏低。");
   });
 
   it("旧快照不知道缺没缺：表里不写，详情里说没有记录", async () => {

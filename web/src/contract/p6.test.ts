@@ -17,6 +17,7 @@ import {
   FactorEvidenceSchema,
   FactorRowSchema,
   GroupFlowSchema,
+  HL_ENTRY_GAPS,
   HlEntryStatsSchema,
   LiqCalibrationSchema,
   MAX_SCORE_REPLAYED,
@@ -132,6 +133,8 @@ describe("P6 · 与 JSON Schema 逐键一致", () => {
     const itemEnum = (node: Json | undefined): unknown => (node?.["items"] as Json | undefined)?.["enum"];
     expect(itemEnum(modelSchema("liq_est", "CalibrationProgress").properties["blocked_by"])).toEqual([...CALIBRATION_GAPS]);
     expect(modelSchema("score", "FactorEvidence").properties["verdict"]?.["enum"]).toEqual([...EVIDENCE_VERDICTS]);
+    const gap = rows(modelSchema("panorama", "PanoramaView").properties["hl_entry_gap"]?.["anyOf"]);
+    expect(gap[0]?.["enum"]).toEqual([...HL_ENTRY_GAPS]);
     expect(modelSchema("score", "ScoreBlock").properties["replayed"]?.["maxItems"]).toBe(MAX_SCORE_REPLAYED);
     const missing = rows(modelSchema("squeeze", "SqueezeCandidate").properties["missing_factors"]?.["anyOf"]);
     expect(itemEnum(missing[0])).toEqual([...FACTOR_KEYS]);
@@ -166,7 +169,7 @@ describe("P6 · 旧快照的新键取「不知道」，不取 0", () => {
 
   it("挂单墙、全景图", () => {
     for (const row of legacy("derivatives").spot) expect(row.wall_covered_pct).toBeNull();
-    for (const view of legacy("panorama").views) expect(view).toMatchObject({ live_candle: null, hl_entry: null });
+    for (const view of legacy("panorama").views) expect(view).toMatchObject({ live_candle: null, hl_entry: null, hl_entry_gap: null });
   });
 
   it("链上群体与校准进度", () => {
@@ -195,7 +198,10 @@ describe("P6 · 旧快照的新键取「不知道」，不取 0", () => {
     const score = legacy("score");
     expect(score).toMatchObject({ shadow_track: null, replayed: [] });
     expect([score.live.evidence, score.shadow?.evidence]).toEqual([null, null]);
-    for (const row of score.factors) expect(row.evidence).toBeNull();
+    for (const row of score.factors) expect(row).toMatchObject({ evidence: null, prior_sign: null });
+    // 块级那一套是因子表用的，不能拿来冒充评分绑定的那一套
+    expect(score.factor_set_version).not.toBe("");
+    expect([score.live.factor_set_version, score.shadow?.factor_set_version]).toEqual([null, null]);
     for (const block of ["sentinel_stats", "chain_sentinel_stats"] as const) {
       expect(new Set(legacy(block).baseline.map((row) => row.source)), block).toEqual(new Set(["live"]));
     }
@@ -210,6 +216,15 @@ describe("P6 · 样例覆盖页面要画的每一种状态", () => {
     }
     const sides = views.map(({ hl_entry }) => (hl_entry ? [hl_entry.long, hl_entry.short].filter(Boolean).length : 0));
     expect(new Set(sides)).toEqual(new Set([0, 1, 2]));
+    for (const view of views) expect(view.hl_entry === null, view.id).toBe(view.hl_entry_gap !== null);
+    const since = views.map((view) => (view.hl_entry?.since_ms ?? view.start_ms) > view.start_ms);
+    expect(new Set(since), "有的窗口从左边界起，有的从半路起").toEqual(new Set([false, true]));
+  });
+
+  it("因子有「没有预设方向」的；两版评分绑定的因子集不同", () => {
+    const { factors, live, shadow } = blockFixture("score").payload;
+    expect(new Set(factors.map((row) => row.prior_sign))).toEqual(new Set([-1, 0, 1]));
+    expect(live.factor_set_version).not.toBe(shadow?.factor_set_version);
   });
 
   it("证据的四种结论都有，也有没做过检验的因子", () => {
@@ -270,6 +285,21 @@ function chainRules(): readonly Rule[] {
       bad: { live_candle: [candle[0] - view.col_ms, ...candle.slice(1)] },
     },
     { name: "加仓统计至少一侧有值", schema: HlEntryStatsSchema, good: { ...entry, short: null }, bad: { long: null } },
+    { name: "户数不到下限的一侧应为 null", schema: HlEntryStatsSchema, good: { ...entry, min_addresses: null }, bad: { min_addresses: 1_000 } },
+    { name: "有统计就没有「为什么没有」", schema: PanoramaViewSchema, good: view, bad: { hl_entry_gap: "few_addresses" } },
+    { name: "没有统计的原因只有三种", schema: PanoramaViewSchema, good: { ...view, hl_entry: null, hl_entry_gap: "mark_stale" }, bad: { hl_entry_gap: "other" } },
+    {
+      name: "统计的起点不早于左边界",
+      schema: PanoramaViewSchema,
+      good: { ...view, hl_entry: { ...entry, since_ms: view.start_ms } },
+      bad: { hl_entry: { ...entry, since_ms: view.start_ms - 1 } },
+    },
+    {
+      name: "统计的起点早于右边界",
+      schema: PanoramaViewSchema,
+      good: { ...view, hl_entry: { ...entry, since_ms: null } },
+      bad: { hl_entry: { ...entry, since_ms: view.start_ms + view.cols * view.col_ms } },
+    },
     { name: "给了一侧就至少有一户", schema: EntrySideSchema, good: entry.long, bad: { n: 0 } },
     { name: "两侧户数同有同无", schema: TagGroupSchema, good: { ...group, long_n: null, short_n: null }, bad: { long_n: 1 } },
     { name: "没有空头就没有空头均价", schema: TagGroupSchema, good: longOnly, bad: { short_avg_px: 97_000 } },

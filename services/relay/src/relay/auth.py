@@ -121,9 +121,11 @@ class AuthService:
         return self._verify_and_open(self._hash_or_none(raw_code), ip, user_agent, now_ms)
 
     def _admit(self, ip: str, now_ms: int) -> RateDecision:
-        """过限速。只有因全局名额被拒时才去认来源，平时登录不多查一次库。"""
+        """过限速。只有因全局名额被拒、又确有预留名额时才去认来源，平时登录不多查一次库。"""
         decision = self._limiter.check_and_record(ip, now_ms)
-        if decision.scope != "global" or not self._known.contains(ip, now_ms):
+        if decision.scope != "global" or self._settings.login_reserved_limit == 0:
+            return decision
+        if not self._known.contains(ip, now_ms):
             return decision
         retried = self._limiter.check_and_record(ip, now_ms, known=True)
         if retried.reserved:

@@ -29,7 +29,10 @@ STAT_PERIOD_MS: Final[dict[str, int]] = {
 class CollectorSettings(BaseSettings):
     """两个交易所采集器共用的配置。"""
 
-    model_config = SettingsConfigDict(env_prefix="SQUEEZE_", frozen=True, extra="ignore")
+    # env_ignore_empty：变量留空等同没设，与 squeeze.config 一致
+    model_config = SettingsConfigDict(
+        env_prefix="SQUEEZE_", frozen=True, extra="ignore", env_ignore_empty=True
+    )
 
     # ------------------------------------------------------------ HTTP
     http_proxy: str | None = Field(

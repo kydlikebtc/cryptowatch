@@ -1,7 +1,7 @@
 {
   "block": "options",
   "cadence_s": 300,
-  "content_hash": "6ab7a1e0d03a307e1c34ac1f45fc2b10345e5546b325c53f79585d8aa42e0513",
+  "content_hash": "ca56b7562a670832e2b11c1ec2905ada5685b96480cf4b9d6f58f66887ec157a",
   "generated_ms": 1797674400000,
   "payload": {
     "dealer_assumption": "假设做市商净多看涨、净空看跌期权（自定基线）；实际持仓方向无公开数据",
@@ -213,7 +213,7 @@
       }
     ],
     "pc_ratio_oi": 0.62,
-    "rule_version": "market-rules-v1",
+    "rule_version": "market-rules-v2",
     "skew_25d_7d": 2.37,
     "underlying": "BTC"
   },

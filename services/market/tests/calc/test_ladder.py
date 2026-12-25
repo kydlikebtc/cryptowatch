@@ -81,15 +81,11 @@ def test_matches_contract_sample_ladder(rules: LadderRules) -> None:
             item.amount_m,
         )
 
-    # 样例的挂单墙只列了币安、标签不带场所名（场所名与另一家由下面的测试单独核对）
-    def without_venue(item: LadderItem) -> LadderItem:
-        return item.model_copy(update={"label": item.label.removeprefix("币安")})
-
-    upcoming = [without_venue(i) for i in block.upcoming if ("场所", "Coinbase 现货") not in i.kv]
     # 样例是 1.1 的完整梯度图；不给 extras 时只出 1.0 的四类，所以先把 P2 的类别滤掉再比
+    # （两侧与说明逐条相同由 test_ladder_samples.py 核对）
     p1_cats = set(rules.categories)
     p1_sample = [i for i in sample.upcoming if i.cat in p1_cats]
-    assert [key(i) for i in upcoming] == [key(i) for i in p1_sample]
+    assert [key(i) for i in block.upcoming] == [key(i) for i in p1_sample]
     assert block.categories == tuple(c for c in sample.categories if c.id in p1_cats)
     assert block.price == sample.price
     assert block.bucket_usd == sample.bucket_usd

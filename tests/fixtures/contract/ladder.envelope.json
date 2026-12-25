@@ -1,7 +1,7 @@
 {
   "block": "ladder",
   "cadence_s": 60,
-  "content_hash": "259431124eded6ed730a8fcc8e8ce30d4e6b5e980d9da4d9d808f155e433c92e",
+  "content_hash": "c5ba17bfb25c932bdf84082751c110b0092722c9eb53459cf8fd07ec212ce32e",
   "generated_ms": 1797674400000,
   "payload": {
     "bucket_usd": 50.0,
@@ -56,37 +56,11 @@
         "kv": [
           [
             "级别",
-            "大级别（1W）"
+            "中级别（日线）"
           ],
           [
             "确认倍数",
-            "1.5 × ATR"
-          ],
-          [
-            "上一段",
-            "—"
-          ]
-        ],
-        "label": "大级别高点",
-        "price": 108400.0,
-        "priority": 86,
-        "side": "resistance",
-        "strength": "high",
-        "time_ms": 1794182400000
-      },
-      {
-        "amount_m": null,
-        "cat": "pivot",
-        "detail": "已确认拐点",
-        "dir": -1,
-        "kv": [
-          [
-            "级别",
-            "中级别（1D）"
-          ],
-          [
-            "确认倍数",
-            "2.0 × ATR"
+            "2 × ATR"
           ],
           [
             "上一段",
@@ -112,7 +86,7 @@
           ],
           [
             "确认倍数",
-            "2.0 × ATR"
+            "2 × ATR"
           ],
           [
             "上一段",
@@ -129,19 +103,23 @@
       {
         "amount_m": null,
         "cat": "div_trap",
-        "detail": "CVD 背离（待确认）",
+        "detail": "CVD 背离（待确认（缩量））",
         "dir": -1,
         "kv": [
           [
-            "周期",
-            "1H"
-          ],
-          [
             "判定",
             "待确认（缩量）"
+          ],
+          [
+            "量能",
+            "0.82 倍"
+          ],
+          [
+            "前一极值",
+            "98,420"
           ]
         ],
-        "label": "1H 看跌背离",
+        "label": "看跌背离",
         "price": 98560.0,
         "priority": 66,
         "side": "resistance",
@@ -151,7 +129,7 @@
       {
         "amount_m": null,
         "cat": "div_trap",
-        "detail": "套单成本区",
+        "detail": "套单成本区（被套）",
         "dir": -1,
         "kv": [
           [
@@ -171,12 +149,12 @@
             "中"
           ]
         ],
-        "label": "币安多单被套区",
+        "label": "币安多单成本区",
         "price": 98325.0,
         "priority": 70,
         "side": "resistance",
         "strength": "high",
-        "time_ms": 1797624000000
+        "time_ms": 1797566400000
       },
       {
         "amount_m": null,
@@ -190,7 +168,7 @@
           ],
           [
             "确认倍数",
-            "2.0 × ATR"
+            "2 × ATR"
           ],
           [
             "上一段",
@@ -215,12 +193,12 @@
             "1H"
           ],
           [
-            "量能倍数",
-            "1.82"
+            "箱体",
+            "96,650 – 97,150"
           ],
           [
-            "破位后",
-            "5 小时"
+            "量能",
+            "1.82 倍（温和放量）"
           ],
           [
             "状态",
@@ -229,9 +207,9 @@
         ],
         "label": "1H 向上破位位",
         "price": 97275.0,
-        "priority": 72,
+        "priority": 58,
         "side": "support",
-        "strength": "high",
+        "strength": "med",
         "time_ms": 1797656400000
       },
       {
@@ -246,7 +224,7 @@
           ],
           [
             "确认倍数",
-            "2.0 × ATR"
+            "2 × ATR"
           ],
           [
             "上一段",
@@ -272,7 +250,7 @@
           ],
           [
             "确认倍数",
-            "2.0 × ATR"
+            "2 × ATR"
           ],
           [
             "上一段",
@@ -294,11 +272,11 @@
         "kv": [
           [
             "级别",
-            "中级别（1D）"
+            "中级别（日线）"
           ],
           [
             "确认倍数",
-            "2.0 × ATR"
+            "2 × ATR"
           ],
           [
             "上一段",
@@ -320,7 +298,7 @@
         "kv": [
           [
             "级别",
-            "大级别（1W）"
+            "大级别（周线）"
           ],
           [
             "确认倍数",
@@ -340,7 +318,7 @@
       }
     ],
     "price": 97412.5,
-    "rule_version": "market-rules-v1+structure-rules-v1",
+    "rule_version": "market-rules-v2+structure-rules-v1",
     "upcoming": [
       {
         "amount_m": null,
@@ -497,12 +475,12 @@
       {
         "amount_m": 35.69,
         "cat": "orderbook",
-        "detail": "±3% 挂单墙",
+        "detail": "现货挂单墙",
         "dir": null,
         "kv": [
           [
             "挂单量",
-            "356.9 BTC"
+            "356.9 币"
           ],
           [
             "持续性",
@@ -513,7 +491,7 @@
             "币安现货"
           ]
         ],
-        "label": "现货卖墙",
+        "label": "币安现货卖墙",
         "price": 100000.0,
         "priority": 40,
         "side": "resistance",
@@ -573,6 +551,32 @@
         "time_ms": null
       },
       {
+        "amount_m": 8.13,
+        "cat": "orderbook",
+        "detail": "现货挂单墙",
+        "dir": null,
+        "kv": [
+          [
+            "挂单量",
+            "81.7 币"
+          ],
+          [
+            "持续性",
+            "新"
+          ],
+          [
+            "场所",
+            "Coinbase 现货"
+          ]
+        ],
+        "label": "Coinbase 现货卖墙",
+        "price": 99500.0,
+        "priority": 40,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
         "amount_m": null,
         "cat": "range",
         "detail": "上沿 + 0.25 箱宽",
@@ -601,12 +605,12 @@
       {
         "amount_m": 38.43,
         "cat": "orderbook",
-        "detail": "±3% 挂单墙",
+        "detail": "现货挂单墙",
         "dir": null,
         "kv": [
           [
             "挂单量",
-            "388.2 BTC"
+            "388.2 币"
           ],
           [
             "持续性",
@@ -617,7 +621,7 @@
             "币安现货"
           ]
         ],
-        "label": "现货卖墙",
+        "label": "币安现货卖墙",
         "price": 99000.0,
         "priority": 52,
         "side": "resistance",
@@ -679,12 +683,12 @@
       {
         "amount_m": 40.64,
         "cat": "orderbook",
-        "detail": "±3% 挂单墙",
+        "detail": "现货挂单墙",
         "dir": null,
         "kv": [
           [
             "挂单量",
-            "412.6 BTC"
+            "412.6 币"
           ],
           [
             "持续性",
@@ -695,7 +699,7 @@
             "币安现货"
           ]
         ],
-        "label": "现货卖墙",
+        "label": "币安现货卖墙",
         "price": 98500.0,
         "priority": 52,
         "side": "resistance",
@@ -724,6 +728,32 @@
         "label": "4H 箱内 VAH",
         "price": 98050.0,
         "priority": 64,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 9.45,
+        "cat": "orderbook",
+        "detail": "现货挂单墙",
+        "dir": null,
+        "kv": [
+          [
+            "挂单量",
+            "96.4 币"
+          ],
+          [
+            "持续性",
+            "稳"
+          ],
+          [
+            "场所",
+            "Coinbase 现货"
+          ]
+        ],
+        "label": "Coinbase 现货卖墙",
+        "price": 98000.0,
+        "priority": 52,
         "side": "resistance",
         "strength": "med",
         "time_ms": null
@@ -796,11 +826,11 @@
           ],
           [
             "成交量",
-            "41,872 BTC"
+            "41,872 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "日 VAH",
@@ -826,11 +856,11 @@
           ],
           [
             "成交量",
-            "742,616 BTC"
+            "742,616 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "周 VAH",
@@ -908,11 +938,11 @@
           ],
           [
             "成交量",
-            "41,872 BTC"
+            "41,872 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "日 POC",
@@ -938,11 +968,11 @@
           ],
           [
             "成交量",
-            "2,914,881 BTC"
+            "2,914,881 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "月 VAH",
@@ -1016,11 +1046,11 @@
           ],
           [
             "成交量",
-            "41,872 BTC"
+            "41,872 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "日 VAL",
@@ -1046,11 +1076,11 @@
           ],
           [
             "成交量",
-            "118,340 BTC"
+            "118,340 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上日 VAH",
@@ -1089,12 +1119,12 @@
       {
         "amount_m": 29.21,
         "cat": "orderbook",
-        "detail": "±3% 挂单墙",
+        "detail": "现货挂单墙",
         "dir": null,
         "kv": [
           [
             "挂单量",
-            "302.7 BTC"
+            "302.7 币"
           ],
           [
             "持续性",
@@ -1105,7 +1135,7 @@
             "币安现货"
           ]
         ],
-        "label": "现货买墙",
+        "label": "币安现货买墙",
         "price": 96500.0,
         "priority": 40,
         "side": "support",
@@ -1128,11 +1158,11 @@
           ],
           [
             "成交量",
-            "742,616 BTC"
+            "742,616 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "周 POC",
@@ -1158,11 +1188,11 @@
           ],
           [
             "成交量",
-            "118,340 BTC"
+            "118,340 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上日 POC",
@@ -1173,14 +1203,40 @@
         "time_ms": null
       },
       {
-        "amount_m": 50.33,
+        "amount_m": 11.41,
         "cat": "orderbook",
-        "detail": "±3% 挂单墙",
+        "detail": "现货挂单墙",
         "dir": null,
         "kv": [
           [
             "挂单量",
-            "524.3 BTC"
+            "118.9 币"
+          ],
+          [
+            "持续性",
+            "稳"
+          ],
+          [
+            "场所",
+            "Coinbase 现货"
+          ]
+        ],
+        "label": "Coinbase 现货买墙",
+        "price": 96000.0,
+        "priority": 52,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 50.33,
+        "cat": "orderbook",
+        "detail": "现货挂单墙",
+        "dir": null,
+        "kv": [
+          [
+            "挂单量",
+            "524.3 币"
           ],
           [
             "持续性",
@@ -1191,7 +1247,7 @@
             "币安现货"
           ]
         ],
-        "label": "现货买墙",
+        "label": "币安现货买墙",
         "price": 96000.0,
         "priority": 52,
         "side": "support",
@@ -1266,15 +1322,41 @@
           ],
           [
             "成交量",
-            "118,340 BTC"
+            "118,340 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上日 VAL",
         "price": 95620.0,
+        "priority": 52,
+        "side": "support",
+        "strength": "med",
+        "time_ms": null
+      },
+      {
+        "amount_m": 7.09,
+        "cat": "orderbook",
+        "detail": "现货挂单墙",
+        "dir": null,
+        "kv": [
+          [
+            "挂单量",
+            "74.2 币"
+          ],
+          [
+            "持续性",
+            "稳"
+          ],
+          [
+            "场所",
+            "Coinbase 现货"
+          ]
+        ],
+        "label": "Coinbase 现货买墙",
+        "price": 95500.0,
         "priority": 52,
         "side": "support",
         "strength": "med",
@@ -1383,12 +1465,12 @@
       {
         "amount_m": 44.47,
         "cat": "orderbook",
-        "detail": "±3% 挂单墙",
+        "detail": "现货挂单墙",
         "dir": null,
         "kv": [
           [
             "挂单量",
-            "468.1 BTC"
+            "468.1 币"
           ],
           [
             "持续性",
@@ -1399,7 +1481,7 @@
             "币安现货"
           ]
         ],
-        "label": "现货买墙",
+        "label": "币安现货买墙",
         "price": 95000.0,
         "priority": 52,
         "side": "support",
@@ -1448,11 +1530,11 @@
           ],
           [
             "成交量",
-            "742,616 BTC"
+            "742,616 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "周 VAL",
@@ -1478,11 +1560,11 @@
           ],
           [
             "成交量",
-            "1,105,220 BTC"
+            "1,105,220 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上周 VAH",
@@ -1534,11 +1616,11 @@
           ],
           [
             "成交量",
-            "2,914,881 BTC"
+            "2,914,881 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "月 POC",
@@ -1564,11 +1646,11 @@
           ],
           [
             "成交量",
-            "1,105,220 BTC"
+            "1,105,220 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上周 POC",
@@ -1620,11 +1702,11 @@
           ],
           [
             "成交量",
-            "4,920,417 BTC"
+            "4,920,417 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上月 VAH",
@@ -1650,11 +1732,11 @@
           ],
           [
             "成交量",
-            "1,105,220 BTC"
+            "1,105,220 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上周 VAL",
@@ -1706,11 +1788,11 @@
           ],
           [
             "成交量",
-            "2,914,881 BTC"
+            "2,914,881 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "月 VAL",
@@ -1788,11 +1870,11 @@
           ],
           [
             "成交量",
-            "4,920,417 BTC"
+            "4,920,417 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上月 POC",
@@ -1818,11 +1900,11 @@
           ],
           [
             "成交量",
-            "4,920,417 BTC"
+            "4,920,417 币"
           ],
           [
             "口径",
-            "三所合成成交量"
+            "合成成交量（binance+bybit+okx）"
           ]
         ],
         "label": "上月 VAL",

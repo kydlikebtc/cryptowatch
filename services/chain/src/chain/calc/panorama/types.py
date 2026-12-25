@@ -30,6 +30,8 @@ class PanoramaInputs:
         net_min_cover_pct: 每条参与序列在一列里至少要有这么多比例的分钟，否则该列净量为 null。
         entries: 被追踪地址的加仓，按时刻升序；HL 停用为 None（`hl_entry` 为 null）。
         hl_mark_px: 发布时刻的 HL 标记价；取不到新鲜的为 None（`hl_entry` 为 null）。
+        entries_since_ms: 窗口里最早一笔被追踪成交所在的分钟，加仓统计实际从它算起；没有成交、
+            或不知道为 None。
     """
 
     symbol: str
@@ -45,3 +47,4 @@ class PanoramaInputs:
     net_min_cover_pct: float = 90.0
     entries: tuple[EntryFill, ...] | None = None
     hl_mark_px: float | None = None
+    entries_since_ms: int | None = None

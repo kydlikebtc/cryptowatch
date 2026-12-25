@@ -7,6 +7,8 @@
 
 1.1 相对 1.0 的增量，都带默认值，1.0 的 payload 仍能通过校验：
 - `FactorRow.evidence`、`ScoreView.evidence`：长历史检验的结论，模型见 `contract.score_evidence`；
+- `FactorRow.prior_sign`：因子集登记的预设方向，与计分方向 `sign` 分开；
+- `ScoreView.factor_set_version`：这一版评分绑定的因子集，可以与因子表用的不同；
 - `ScoreBlock.shadow_track`：线上与影子两版的并行对照；
 - `ScoreBlock.replayed`：事后补算的历史分数，与当时真实发布的 `history` 分开放。
 """
@@ -103,6 +105,13 @@ class ScoreView(FrozenModel):
     evidence: ScorerEvidence | None = Field(
         default=None, description="这一版在长历史上的检验；没有做过、或旧快照为 null"
     )
+    factor_set_version: Annotated[str, Field(min_length=1)] | None = Field(
+        default=None,
+        description=(
+            "这一版评分绑定的因子集；与块级 factor_set_version（因子表用的那一套）可以不同；"
+            "旧快照为 null"
+        ),
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -185,6 +194,13 @@ class FactorRow(FrozenModel):
     seed_share: Share = Field(description="基线里来自长历史回灌的占比")
     evidence: FactorEvidence | None = Field(
         default=None, description="这个因子在长历史上的检验；没有做过、或旧快照为 null"
+    )
+    prior_sign: Literal[1, -1, 0] | None = Field(
+        default=None,
+        description=(
+            "因子集登记的预设方向：1 越大越偏多、-1 越大越偏空、0 没有预设方向；"
+            "计分方向 sign 由回测定时可以与它不同；旧快照为 null"
+        ),
     )
 
     @model_validator(mode="after")

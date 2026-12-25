@@ -83,7 +83,7 @@ describe("数据健康", () => {
     const empty = {
       ...body,
       sources: [],
-      ingest: { accepted: [], rejected: [] },
+      ingest: { ...body.ingest, accepted: [], rejected: [] },
       requests: { ...body.requests, rows: [] },
     };
     installServer({ [HEALTH]: () => jsonResponse(empty) });

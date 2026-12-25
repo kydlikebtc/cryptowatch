@@ -51,14 +51,17 @@ def _fill_ms(fill: EntryFill) -> int:
 
 
 def build_entry_stats(
-    fills: Sequence[EntryFill], grid: Grid, ref_px: float, min_addresses: int, digits: int
-) -> HlEntryStats | None:
+    fills: Sequence[EntryFill], grid: Grid, ref_px: float, min_addresses: int, digits: int,
+    covered_ms: int | None = None,
+) -> HlEntryStats | None:  # fmt: skip
     """视图窗口内两侧的加仓统计；两侧都不够 `min_addresses` 户为 None。
 
     Args:
         fills: 按 `ts_ms` 升序。
         ref_px: 判断加仓价位盈亏的参考价（HL 标记价），也用来折算金额。
         digits: 数量与金额保留的有效数字。
+        covered_ms: 从哪一刻起有被追踪的成交；晚于视图左边界时，统计实际从它算起。
+            不知道为 None，`since_ms` 也就给 null。
     """
     left = bisect_left(fills, grid.start_ms, key=_fill_ms)
     inside = fills[left : bisect_left(fills, grid.end_ms, lo=left, key=_fill_ms)]
@@ -66,7 +69,10 @@ def build_entry_stats(
     shorts = _side(inside, "short", grid, ref_px, min_addresses, digits)
     if longs is None and shorts is None:
         return None
-    return HlEntryStats(ref_px=ref_px, long=longs, short=shorts)
+    since_ms = None if covered_ms is None else max(grid.start_ms, covered_ms)
+    return HlEntryStats(
+        ref_px=ref_px, long=longs, short=shorts, since_ms=since_ms, min_addresses=min_addresses
+    )
 
 
 def _side(

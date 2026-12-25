@@ -258,6 +258,8 @@ export function health(): Health {
     ],
     sse: { streams: 4, max_streams: 200 },
     ingest: {
+      window_min: 60,
+      since_ms: NOW - 20 * MIN,
       accepted: [{ block: "core", count: 12 }],
       rejected: [{ status: 401, error: "bad_signature", count: 3 }],
     },

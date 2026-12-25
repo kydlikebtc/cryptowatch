@@ -1,5 +1,5 @@
 {
-  "rule_version": "panorama-rules-v1",
+  "rule_version": "panorama-rules-v2",
   "primary": { "venue": "binance", "market": "perp" },
   "net_series": [
     { "venue": "binance", "market": "perp" },

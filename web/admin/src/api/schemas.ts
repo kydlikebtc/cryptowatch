@@ -203,6 +203,9 @@ export const HealthSchema = z.object({
   sources: z.array(HealthSourceSchema),
   sse: z.object({ streams: z.number(), max_streams: z.number() }),
   ingest: z.object({
+    window_min: z.number(),
+    /** 从何时算起；不会早于服务启动。 */
+    since_ms: ms,
     accepted: z.array(z.object({ block: z.string(), count: z.number() })),
     rejected: z.array(z.object({ status: z.number(), error: z.string(), count: z.number() })),
   }),

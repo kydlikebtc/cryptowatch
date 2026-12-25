@@ -21,9 +21,11 @@ EXIT_CONFIG: Final = 2
 
 
 class ToolSettings(BaseSettings):
-    """离线命令的配置；变量名与默认值同常驻服务。"""
+    """离线命令的配置；变量名、默认值与「留空等同没设」都同常驻服务。"""
 
-    model_config = SettingsConfigDict(frozen=True, extra="ignore", env_file=None)
+    model_config = SettingsConfigDict(
+        frozen=True, extra="ignore", env_file=None, env_ignore_empty=True
+    )
 
     db_url: str = Field(
         Settings.model_fields["db_url"].default, min_length=1, validation_alias="SQUEEZE_DB_URL"

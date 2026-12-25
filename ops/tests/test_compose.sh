@@ -195,7 +195,7 @@ check "此时渠道全部为空、最低严重度回落到 warn" \
   printf 'NOTIFY_MIN_SEVERITY=\n'
 } >"${WORK}/blank-severity.env"
 check "NOTIFY_MIN_SEVERITY 留空时能解析" render "${WORK}/blank-severity.env" "${WORK}/config.json"
-check "留空的最低严重度按 warn 处理（服务不接受空串）" expr_ok "${menv}['NOTIFY_MIN_SEVERITY'] == 'warn'"
+check "留空的最低严重度按 warn 处理" expr_ok "${menv}['NOTIFY_MIN_SEVERITY'] == 'warn'"
 
 # 填满三个渠道：全部是假值（.invalid 是保留的不可解析域名），只验证取值原样传进容器。
 {

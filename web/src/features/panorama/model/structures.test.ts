@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { blockFixture } from "../../../test/fixtures.ts";
+import { PANORAMA_CONFIG } from "../config.ts";
 import { collectStructures, markerPath, placeLines, placeMarkers } from "./structures.ts";
 
 const ladder = blockFixture("ladder").payload;
@@ -48,7 +49,11 @@ describe("拼接梯度块", () => {
 describe("结构线", () => {
   it("只画视野内的，视野外的只计数", () => {
     const { lines, outside } = placeLines({ items: set.upcoming, off: NONE, domain: DOMAIN, rect: RECT });
-    expect(lines.length + outside).toBe(set.upcoming.length);
+    const inside = set.upcoming.filter(({ item }) => item.price > DOMAIN.lo && item.price < DOMAIN.hi).length;
+    expect(outside).toBe(set.upcoming.length - inside);
+    expect(lines).toHaveLength(Math.min(inside, PANORAMA_CONFIG.marks.maxLines));
+    expect(inside).toBeGreaterThan(0);
+    expect(outside).toBeGreaterThan(0);
     for (const line of lines) {
       expect(line.y).toBeGreaterThan(RECT.y);
       expect(line.y).toBeLessThan(RECT.y + RECT.height);

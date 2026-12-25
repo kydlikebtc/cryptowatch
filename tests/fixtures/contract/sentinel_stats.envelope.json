@@ -1,7 +1,7 @@
 {
   "block": "sentinel_stats",
   "cadence_s": 900,
-  "content_hash": "0cbf9474c8882ff57d0935e1410d2dbde67450b337dd473dbadbc51bb22883d3",
+  "content_hash": "16f1bf64b79f22b88fe602ad1a8bf6b34d3142d02161c5ecef82091e4f71c9ca",
   "generated_ms": 1797674400000,
   "payload": {
     "baseline": [
@@ -186,7 +186,7 @@
         "n": 412,
         "period": "all",
         "rule_id": "cvd_divergence",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "warn",
         "source": "replay"
       },
@@ -261,7 +261,7 @@
         "n": 168,
         "period": "all",
         "rule_id": "price_spike",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "warn",
         "source": "live"
       },
@@ -336,7 +336,7 @@
         "n": 139,
         "period": "all",
         "rule_id": "box_breakout",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "warn",
         "source": "replay"
       },
@@ -411,7 +411,7 @@
         "n": 64,
         "period": "30d",
         "rule_id": "price_spike",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "warn",
         "source": "live"
       },
@@ -486,7 +486,7 @@
         "n": 47,
         "period": "30d",
         "rule_id": "wave_phase",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "info",
         "source": "live"
       },
@@ -561,7 +561,7 @@
         "n": 34,
         "period": "all",
         "rule_id": "box_breakout",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "warn",
         "source": "live"
       },
@@ -636,7 +636,7 @@
         "n": 12,
         "period": "30d",
         "rule_id": "box_breakout",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "warn",
         "source": "live"
       },
@@ -711,7 +711,7 @@
         "n": 1,
         "period": "30d",
         "rule_id": "cvd_divergence",
-        "rule_version": "sentinel-rules-v1",
+        "rule_version": "sentinel-rules-v2",
         "severity": "warn",
         "source": "live"
       }

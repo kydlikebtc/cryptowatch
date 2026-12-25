@@ -62,8 +62,10 @@ function liveText({ live_candle: live }: PanoramaView): string {
   return `${fmtDateTime(openMs)} 起的一列还没收盘：开 ${fmtPrice(open)}，最新 ${fmtPrice(close)}，最高 ${fmtPrice(high)}，最低 ${fmtPrice(low)}。`;
 }
 
-function entrySummary({ hl_entry: entry }: PanoramaView): string {
-  return entry === null ? "" : `HL 加仓（${ENTRY_BASIS}）：${entryText(entry)}。`;
+/** 旧快照没带这项统计时不提；知道为什么没有就说出原因。 */
+function entrySummary(view: PanoramaView): string {
+  if (view.hl_entry === null && view.hl_entry_gap === null) return "";
+  return `HL 加仓（${ENTRY_BASIS}）：${entryText(view)}。`;
 }
 
 function oiText(series: Series): string {

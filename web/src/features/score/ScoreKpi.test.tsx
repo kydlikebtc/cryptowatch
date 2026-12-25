@@ -101,7 +101,7 @@ describe("评分卡没有数据时", () => {
   it("服务端还没有这个块", async () => {
     const { card } = await renderKpi({ score: null });
     expect(card).toHaveTextContent("暂无数据");
-    expect(within(card).queryByRole("button")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "口径与局限" })).toBeNull();
   });
 
   it("加载失败可以重试", async () => {
@@ -126,7 +126,7 @@ describe("口径与局限抽屉", () => {
     expect(within(notes).getAllByRole("listitem").map((item) => item.textContent)).toEqual(block.disclosure.notes);
     const about = within(dialog).getByRole("region", { name: "版本与依据" });
     for (const text of [
-      "scorer_v0_1", block.live.config_hash, "因子表 factors-v1", "42 天", "实验评分 · 先验等权 · 长历史检验不显著",
+      `scorer_v0_1 · ${block.live.config_hash} · 因子集 factors-v1`, "factors-v2（线上版本用的是 factors-v1", "42 天", "实验评分 · 先验等权 · 长历史检验不显著",
       "24 小时 IC −0.017", "权重是预设的", "权重不是试出来的", "未核对",
     ]) {
       expect(about).toHaveTextContent(text);
@@ -189,6 +189,9 @@ describe("口径与局限抽屉", () => {
     expect(dialog).not.toHaveTextContent("折同号");
     expect(dialog).not.toHaveTextContent("事后补算");
     expect(within(dialog).queryByRole("table", { name: "线上与影子对照" })).toBeNull();
+    // 各版绑定的因子集也不知道：只写因子表的那一套，不拿它冒充
+    expect(dialog).not.toHaveTextContent(/因子集 factors/);
+    expect(dialog).toHaveTextContent(`因子表${legacy.payload.factor_set_version}`);
     expect(within(dialog).getByRole("region", { name: "影子版本" })).toHaveTextContent("没有与线上版本的对照");
   });
 
@@ -215,7 +218,7 @@ describe("口径与局限抽屉", () => {
   it("影子版本单独一节，写明不影响线上分数；没有影子就没有这一节", async () => {
     const first = await openDrawer();
     const shadow = within(first.dialog).getByRole("region", { name: "影子版本" });
-    expect(shadow).toHaveTextContent("scorer_v1_0");
+    expect(shadow).toHaveTextContent(`scorer_v1_0 · ${block.shadow!.config_hash} · 因子集 factors-v2`);
     expect(shadow).toHaveTextContent("+18 偏多");
     expect(shadow).toHaveTextContent("不影响线上分数");
     first.unmount();

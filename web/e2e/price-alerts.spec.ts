@@ -1,7 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-import { RECORD_SCRIPT, TONES_PER_BEEP, titles, tones } from "./alertRecorder.ts";
+import {
+  DROP_STREAMS,
+  RECORD_SCRIPT,
+  TONES_PER_BEEP,
+  TRACK_STREAMS_SCRIPT,
+  requireSound,
+  titles,
+  tones,
+} from "./alertRecorder.ts";
 import { pushPrice, stackFromEnv } from "./stack.ts";
 import { card, logout, openTerminal } from "./terminalPage.ts";
 
@@ -20,19 +28,6 @@ const QUIET_SETTLE_MS = 2_000;
 const GAP_MS = 10_000;
 const RECONNECT_TIMEOUT_MS = 45_000;
 const NARROW_VIEWPORT = { width: 375, height: 812 };
-
-/**
- * 「断网」只拦新请求，掐不断已经连着的推送。这里记下页面开的推送连接，断网时由用例当成断线报给页面；
- * 之后的重连、失败与恢复都是真实的。
- */
-const TRACK_STREAMS_SCRIPT = `
-window.__streams = [];
-const NativeEventSource = window.EventSource;
-window.EventSource = class extends NativeEventSource {
-  constructor(url) { super(url); window.__streams.push(this); }
-};
-`;
-const DROP_STREAMS = `window.__streams.splice(0).forEach((stream) => { stream.close(); stream.onerror(new Event("error")); })`;
 
 const entry = (page: Page): Locator => page.getByRole("button", { name: /^到价提醒/ });
 const drawer = (page: Page): Locator => page.getByRole("dialog", { name: "到价提醒" });
@@ -99,10 +94,11 @@ test("在现价旁设价位：到价时停在妖币页也提醒，只提醒一�
 });
 
 test("从梯度图条目设提醒：两个标签页一致，到价只响一声，一边点「知道了」两边都收起", async ({ page, context }, testInfo) => {
+  await requireSound(page);
   await openTerminal(page, code);
   await expectPrice(page, "97,400.00");
   const ladder = card(page, "价格梯度图");
-  const chip = ladder.getByRole("button", { name: /^现货卖墙，98,500/ });
+  const chip = ladder.getByRole("button", { name: /^币安现货卖墙，98,500/ });
   await chip.click();
   await ladder.getByRole("button", { name: "到 98,500 提醒我" }).click();
   await expect(ladder).toContainText("已设：涨到 98,500 时提醒一次");
@@ -120,8 +116,8 @@ test("从梯度图条目设提醒：两个标签页一致，到价只响一声�
 
   const before = (await tones(page)) + (await tones(other));
   await pushPrice(env, 98_600);
-  await expect(notice(page)).toContainText("BTC 涨到 98,500 · 现货卖墙");
-  await expect(notice(other)).toContainText("BTC 涨到 98,500 · 现货卖墙");
+  await expect(notice(page)).toContainText("BTC 涨到 98,500 · 币安现货卖墙");
+  await expect(notice(other)).toContainText("BTC 涨到 98,500 · 币安现货卖墙");
   await page.waitForTimeout(QUIET_SETTLE_MS);
   expect((await tones(page)) + (await tones(other)) - before).toBe(TONES_PER_BEEP);
 

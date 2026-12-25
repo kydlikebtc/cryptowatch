@@ -116,7 +116,7 @@ export const SqueezeCandidateSchema = z.object({
   trigger_hits: z.array(TriggerHitSchema).default([]),
   /** 进入当前阶段的时刻；旧快照或没有记录为 null。 */
   stage_entered_ms: EpochMs.nullable().default(null),
-  /** 本轮缺输入、按 0 分计的因子；空数组 = 都有，null = 旧快照不知道。 */
+  /** 本轮有输入缺失的因子：缺一项就列，缺的那一项按 0 分计；空数组 = 都有，null = 旧快照不知道。 */
   missing_factors: z
     .array(z.enum(FACTOR_KEYS))
     .refine((v) => followsOrder(v, FACTOR_KEYS), "missing_factors 必须升序且不重复")
@@ -151,7 +151,10 @@ export const DualRowSchema = z.object({
 });
 export type DualRow = z.infer<typeof DualRowSchema>;
 
-/** 代号相同、但价差超过阈值所以没有配对的标的：多半不是同一个币。 */
+/**
+ * 代号相同、但价差超过阈值所以没有配对的标的。两种可能，这里分不出来，页面要都写上：
+ * 同名不同币；或者是同一个币，但充提暂停等原因让两所价格脱节。
+ */
 export const UnpairedRowSchema = z.object({
   sym: NonEmptyString,
   binance: CandidateBriefSchema,

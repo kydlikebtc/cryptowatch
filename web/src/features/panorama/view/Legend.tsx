@@ -116,7 +116,7 @@ function priceEntries(
       ? {
           id: "entry",
           basis: "measured",
-          body: <><Key kind="entry" /> <b>HL 加仓均价</b> {ENTRY_BASIS}；{entryText(view.hl_entry)}</>,
+          body: <><Key kind="entry" /> <b>HL 加仓均价</b> {ENTRY_BASIS}；{entryText(view)}</>,
         }
       : null,
     prefs.rangeBox === "off"

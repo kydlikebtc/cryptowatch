@@ -17,7 +17,8 @@ MARKET_CALENDAR_INTERVAL_S, MARKET_MACRO_SOURCES, MARKET_HTTP_CONTACT`。
 P6 规格第 1.10 节新增：`MARKET_RAW_ARCHIVE_DB_URL, MARKET_RAW_ARCHIVE_INTERVAL_S,
 MARKET_RAW_ARCHIVE_DAYS, MARKET_COINBASE_BACKFILL_DAYS, MARKET_CHAIN_DB_URL,
 MARKET_WATCHDOG_STALL_S`，并把 `MARKET_BACKFILL_DAYS` 的默认值从 63 改成 98。
-两个库地址留空表示不用；数值留空按写错处理，不当成 0，也不用默认值。
+
+变量留空（`FOO=`）等同没设，用默认值；空值另有含义的列在 `_BLANK_HAS_MEANING`。
 """
 
 from __future__ import annotations
@@ -38,10 +39,17 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from common.envvars import blank_is_unset
 from common.logging import get_logger
 
 __all__ = [
@@ -62,6 +70,12 @@ _DB_FILE_ENV: Final[Mapping[str, str]] = MappingProxyType(
     {"db_url": "MARKET_DB_URL", "raw_archive_db_url": "MARKET_RAW_ARCHIVE_DB_URL"}
 )
 """本服务会写的库：字段名 → 变量名。旁路库不能与它们是同一个文件。"""
+_BLANK_HAS_MEANING: Final = (
+    "MARKET_STATUS_PATH",  # 不写状态文件
+    "MARKET_RAW_ARCHIVE_DB_URL",  # 不归档
+    "MARKET_MACRO_SOURCES",  # 一个宏观来源都不启用
+)
+"""默认值不是空、而空值又有自己含义的变量；默认就是空的（如 `MARKET_CHAIN_DB_URL`）不必列。"""
 
 MacroSourceName = Literal["qqq", "bitview", "bea", "fed", "bls"]
 """可启用的宏观来源；`bls` 只有同时配置了 `MARKET_HTTP_CONTACT` 才会真的发请求。"""
@@ -461,6 +475,19 @@ class Settings(BaseSettings):
         if self.scorer_shadow is not None and self.scorer_shadow == self.scorer_live:
             raise ValueError("MARKET_SCORER_SHADOW 不能与 MARKET_SCORER_LIVE 相同")
         return self
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """留空的变量当成没设；空值另有含义的照旧传进来。"""
+        env = blank_is_unset(EnvSettingsSource(settings_cls), keep=_BLANK_HAS_MEANING)
+        return init_settings, env, dotenv_settings, file_secret_settings
 
     def notify_channels(self) -> tuple[Literal["telegram", "feishu", "wecom"], ...]:
         """已配置（因而启用）的推送渠道，固定顺序 telegram、feishu、wecom；都没配为空。"""

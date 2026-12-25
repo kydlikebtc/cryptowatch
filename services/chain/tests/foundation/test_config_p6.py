@@ -60,16 +60,6 @@ def test_bad_values_are_reported_by_name(
         load_settings()
 
 
-@pytest.mark.parametrize(
-    "name", ["CHAIN_WATCHDOG_STALL_S", "CHAIN_LIQ_CALIBRATE_INTERVAL_S", "CHAIN_CONTEXT_MAX_AGE_S"]
-)
-def test_blank_numbers_are_an_error(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    """留空按写错处理：既不当成 0（关闭），也不悄悄用默认值。"""
-    monkeypatch.setenv(name, "")
-    with pytest.raises(ConfigError, match=name):
-        load_settings()
-
-
 def test_config_loaded_reports_the_new_switches(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     load_settings()

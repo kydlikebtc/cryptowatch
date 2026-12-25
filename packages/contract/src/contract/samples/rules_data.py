@@ -1,6 +1,7 @@
-"""样例规则：评分数值取自规格 4.2，信号口径取自 P5 规格的 v0.2；文案为自拟。
+"""样例规则：与妖币服务现行规则文件（v0.3）逐项相同，含阶段名、说明与提示的文案。
 
-仅用于夹具，不是引擎的规则文件。
+仅用于夹具，不是引擎的规则文件；契约包不能依赖服务，是否走样由
+`services/squeeze/tests/test_contract_samples.py` 看着。
 """
 
 from __future__ import annotations
@@ -66,38 +67,38 @@ _FACTORS: Final = FactorRules(
 _STAGES: Final = (
     StageMeta(
         code="PUMPING",
-        label="暴拉中",
+        label="主升暴拉",
         description="24h 涨幅 ≥ 40%",
-        action_hint="行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+        action_hint="已进入加速段，逆势做空风险极高；不追高，等回踩或费率回正后再评估。",
     ),
     StageMeta(
         code="IGNITE",
-        label="点火",
-        description="24h 涨幅在 12%–40% 之间且总分 ≥ 52",
-        action_hint="刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+        label="刚点火",
+        description="24h 涨幅在 12%（含）到 40% 之间，且总分 ≥ 52",
+        action_hint="行情刚启动且筹码条件仍在，盯住 OI 与费率能否延续，回踩不破再考虑。",
     ),
     StageMeta(
         code="STEALTH",
-        label="潜伏蓄势",
-        description="总分 ≥ 56 且 24h 涨跌在 −10%–12% 之间",
-        action_hint="价格未动但条件齐备，适合加入重点观察并设好提醒。",
+        label="隐蔽蓄力",
+        description="总分 ≥ 56，且 24h 涨跌幅在 −10%（含）到 12% 之间",
+        action_hint="价格尚未表态但条件齐备，列入重点观察并设置价格与 OI 提醒。",
     ),
     StageMeta(
         code="WASHOUT",
-        label="洗盘回踩",
-        description="30 日内有过 ≥ 60% 的 3 日涨幅、近 7 日回撤 ≤ −15%、24h 涨幅 < 12%",
-        action_hint="有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+        label="洗盘观察",
+        description="30 日内出现过 ≥ 60% 的 3 日涨幅，近 7 日回撤 ≤ −15%，且 24h 涨幅 < 12%",
+        action_hint="有爆发前科的回调段，等回撤企稳、OI 重新累积后再看。",
     ),
     StageMeta(
         code="WATCH",
-        label="观察",
+        label="常规观察",
         description="未命中以上任何阶段",
-        action_hint="条件不足，仅列入观察。",
+        action_hint="条件不足，仅作跟踪。",
     ),
 )
 
 SAMPLE_RULES: Final = SqueezeRules(
-    rule_version="v0.2",
+    rule_version="v0.3",
     score_cap=100,
     list_min_score=40,
     factors=_FACTORS,
@@ -127,10 +128,14 @@ SAMPLE_RULES: Final = SqueezeRules(
         neg_funding_lte_pct=-0.01,
         funding_diff_gte_pct=0.02,
         tags=(
-            DualTag(prio=4, tag="🔥 双所强共振", description="两所阶段都是潜伏、点火或暴拉"),
-            DualTag(prio=3, tag="🩸 双所负费共振", description="两所资金费率都 ≤ −0.01%"),
-            DualTag(prio=2, tag="⚡ 费率差领跑", description="两所资金费率相差 ≥ 0.02 个百分点"),
-            DualTag(prio=1, tag="⚖️ 双所同步观察", description="两所都入围但未命中以上条件"),
+            DualTag(
+                prio=4, tag="🔥 双所强共振", description="两所阶段都处于隐蔽蓄力、刚点火或主升暴拉"
+            ),
+            DualTag(prio=3, tag="🩸 双所负费共振", description="两所单期资金费率都 ≤ −0.01%"),
+            DualTag(
+                prio=2, tag="⚡ 费率差领跑", description="两所单期资金费率相差 ≥ 0.02 个百分点"
+            ),
+            DualTag(prio=1, tag="⚖️ 双所同步观察", description="两所都入围，但未命中以上任何条件"),
         ),
         max_price_diff_pct=5.0,
     ),

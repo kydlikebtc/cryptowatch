@@ -1,4 +1,4 @@
-"""写入口的日志量：一次收块只留一条，成功的请求不打访问日志，失败的一条不少。"""
+"""日志量：一次收块只留一条；成功的写入与读块不打访问日志，失败的一条不少。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from relay.accesslog import quiet_ingest_access
+from relay.accesslog import quiet_blocks_access, quiet_ingest_access
 from relay.broadcast import Broadcaster
 from relay.ingest import create_ingest_app
 from relay.runtime import Runtime
@@ -146,3 +146,39 @@ async def test_a_price_push_leaves_only_the_periodic_summary(
     ours = [e for e, _ in _events(caplog) if not e.startswith("HTTP Request")]
     assert set(ours) == {"price_ingest_summary"}
     assert len(ours) <= 2
+
+
+def test_only_successful_block_reads_are_silenced(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    kept = [
+        ("GET", "/api/blocks/core", 401),
+        ("GET", "/api/blocks/nope", 404),
+        ("GET", "/api/blocks/core", 503),  # 还没有数据
+        ("GET", "/api/blocks/core", 500),
+        ("HEAD", "/api/blocks/core", 405),
+        ("GET", "/api/blocks", 200),  # 没有块名，不是读块
+        ("GET", "/api/blocksx/core", 200),
+        ("GET", "/api/x?next=/api/blocks/core", 200),
+        ("GET", "/api/me", 200),
+        ("POST", "/ingest/price", 200),  # 归另一个开关管
+    ]
+    with quiet_blocks_access(enabled=True):
+        for path in ("/api/blocks/core", "/api/blocks/core?t=1"):
+            _access("GET", path, 200)
+            _access("GET", path, 304)
+        for item in kept:
+            _access(*item)
+    assert _lines(caplog) == [f'{m} {p} HTTP/1.1" {s}' for m, p, s in kept]
+
+
+def test_the_two_switches_do_not_affect_each_other(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    before = list(logging.getLogger(ACCESS).filters)
+    with quiet_ingest_access(enabled=True), quiet_blocks_access(enabled=False):
+        _access("POST", "/ingest/price", 200)
+        _access("GET", "/api/blocks/core", 304)
+    with quiet_ingest_access(enabled=True), quiet_blocks_access(enabled=True):
+        _access("POST", "/ingest/price", 200)
+        _access("GET", "/api/blocks/core", 304)
+    assert _lines(caplog) == ['GET /api/blocks/core HTTP/1.1" 304']
+    assert logging.getLogger(ACCESS).filters == before, "退出后两个过滤器都要撤掉"

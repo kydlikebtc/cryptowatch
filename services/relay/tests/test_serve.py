@@ -168,20 +168,34 @@ def test_serve_command_runs_both_servers(monkeypatch: pytest.MonkeyPatch, tmp_pa
     [(None, False), ("false", False), ("true", True)],
     ids=["不设", "关", "开"],
 )
-def test_the_switch_brings_successful_pushes_back_to_the_access_log(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str | None, printed: bool
+@pytest.mark.parametrize(
+    ("switch", "method", "path"),
+    [
+        ("RELAY_INGEST_ACCESS_LOG", "POST", "/ingest/price"),
+        ("RELAY_BLOCKS_ACCESS_LOG", "GET", "/api/blocks/core"),
+    ],
+    ids=["写入", "读块"],
+)
+def test_the_switches_bring_successful_requests_back_to_the_access_log(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    switch: str,
+    method: str,
+    path: str,
+    value: str | None,
+    printed: bool,
 ) -> None:
     _serve_env(monkeypatch, tmp_path)
     if value is None:
-        monkeypatch.delenv("RELAY_INGEST_ACCESS_LOG", raising=False)
+        monkeypatch.delenv(switch, raising=False)
     else:
-        monkeypatch.setenv("RELAY_INGEST_ACCESS_LOG", value)
+        monkeypatch.setenv(switch, value)
     access = logging.getLogger("uvicorn.access")
     kept: list[bool] = []
 
     async def fake_run(_servers: list[object]) -> None:
         for status in (200, 401):
-            args = ("127.0.0.1:5", "POST", "/ingest/price", "1.1", status)
+            args = ("127.0.0.1:5", method, path, "1.1", status)
             record = access.makeRecord(
                 access.name, logging.INFO, "", 0, "%s %s %s %s %d", args, None
             )

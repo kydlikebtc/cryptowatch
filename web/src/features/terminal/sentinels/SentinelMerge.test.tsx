@@ -49,15 +49,16 @@ describe("哨兵流 · 两块都在", () => {
     expect(items()[0]).toHaveTextContent("HL 常盈利地址开仓（空头）");
     const cats = within(card()).getByRole("group", { name: "类别筛选" });
     expect(within(cats).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "结构3", "行情31", "衍生品0", "持仓13", "期权1", "系统0",
+      "结构3", "行情32", "衍生品0", "持仓15", "期权1", "系统0",
     ]);
-    expect(card()).toHaveTextContent("自定基线（sentinel-rules-v1、chain-sentinel-rules-v2）");
+    expect(card()).toHaveTextContent("自定基线（sentinel-rules-v2、chain-sentinel-rules-v3）");
     expect(within(card()).queryByRole("note")).not.toBeInTheDocument();
   });
 
-  it("链上事件不写「箱体状态暂不可用」", async () => {
+  it("链上事件写出触发时的箱体状态；当时没有附上的写明，不写「箱体状态暂不可用」", async () => {
     await renderTerminal({ sentinels: null });
-    expect(items()[0]).toHaveTextContent("持仓与清算事件，不带箱体状态");
+    expect(items()[0]).toHaveTextContent("4H 箱体内，现价在价值区内");
+    expect(items().at(-1)).toHaveTextContent("触发时没有附上箱体状态");
     expect(card()).not.toHaveTextContent("箱体状态暂不可用");
   });
 

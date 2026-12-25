@@ -64,8 +64,12 @@ class MacroEvent(FrozenModel):
     ts_ms: Ms = Field(description="公布 / 声明时刻")
     importance: MacroImportance
     tentative: bool = Field(description="官方尚未确认的暂定日期")
-    verified: bool = Field(description="本轮在线核对过官方日程；false = 来自兜底表")
-    verified_ms: Ms | None = Field(description="最近一次核对的时刻；从未核对为 null")
+    verified: bool = Field(
+        description="本轮在线核对过官方日程；false 不等于没校验过，是否未校验看 verified_ms"
+    )
+    verified_ms: Ms | None = Field(
+        description="最近一次核对成功的时刻；从未核对过为 null，页面据此显示「日程未校验」"
+    )
     source: str = Field(min_length=1, description="来源机构名")
 
     @model_validator(mode="after")

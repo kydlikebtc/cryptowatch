@@ -357,7 +357,9 @@ def test_ladder_is_built_from_the_other_blocks(
     assert sorted(by_cat["structure"]) == sorted(vp_prices)
     assert sorted(by_cat["naked_poc"]) == sorted(p.price for p in structure.naked_pocs)
     assert sorted(by_cat["options"]) == sorted(lv.price for lv in options.levels)
-    assert sorted(by_cat["orderbook"]) == sorted(w.price for w in derivatives.spot[0].walls)
+    assert sorted(by_cat["orderbook"]) == sorted(
+        w.price for venue in derivatives.spot for w in venue.walls
+    ), "两家现货场所的墙都列，靠标签里的场所名区分"
 
 
 def test_ladder_items(ladder: LadderBlock) -> None:

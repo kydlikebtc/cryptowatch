@@ -245,8 +245,8 @@ describe("终端各块与实时价", () => {
       "okx",
       "hyperliquid",
     ]);
-    expect(parseEnvelope("ladder", rawFixture("ladder")).payload.upcoming).toHaveLength(55);
-    expect(parseEnvelope("ladder", rawFixture("ladder")).payload.past).toHaveLength(11);
+    expect(parseEnvelope("ladder", rawFixture("ladder")).payload.upcoming).toHaveLength(59);
+    expect(parseEnvelope("ladder", rawFixture("ladder")).payload.past).toHaveLength(10);
     expect(parseEnvelope("options", rawFixture("options")).payload.gex_profile).toHaveLength(15);
     expect(parseEnvelope("macro", rawFixture("macro")).payload.items).toHaveLength(7);
   });

@@ -47,7 +47,7 @@ describe("阶段事后表现：行与格", () => {
   it("同一阶段出现两个规则版本时各占一行，不合并也不丢", () => {
     const old = { ...block.stage_perf.find((row) => row.stage_code === "PUMPING" && row.period_d === 7)!, rule_version: "v0.0" };
     const rows = perfRows({ ...block, stage_perf: [...block.stage_perf, old] }, 7);
-    expect(rows.filter((row) => row.stage.code === "PUMPING").map((row) => row.perf?.rule_version)).toEqual(["v0.2", "v0.0"]);
+    expect(rows.filter((row) => row.stage.code === "PUMPING").map((row) => row.perf?.rule_version)).toEqual(["v0.3", "v0.0"]);
   });
 
   it("样本不足：只有次数，没有任何统计值", () => {

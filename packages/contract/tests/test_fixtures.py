@@ -189,7 +189,7 @@ def test_scores_and_stages_follow_rules(squeeze: BlockEnvelope[SqueezeBlock]) ->
         assert c.squeeze_score == min(rules.score_cap, total), key
         assert c.stage_code == _expected_stage(c, rules), key
         assert c.stage_label == labels[c.stage_code].label, key
-        assert c.action_hint == labels[c.stage_code].action_hint, key
+        assert c.action_hint.startswith(labels[c.stage_code].action_hint), key
 
 
 def test_derived_ratios_are_consistent(squeeze: BlockEnvelope[SqueezeBlock]) -> None:

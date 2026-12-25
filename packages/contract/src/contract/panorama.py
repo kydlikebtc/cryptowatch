@@ -13,7 +13,8 @@
 `net`、`quad` 是由公开成交与持仓量推断的（全市场推断），`hl` 是被追踪地址的实测，`big` 是大额主动
 成交（不是「巨鲸」：拆单识别不出来，做市对冲单会被计入）。
 
-1.1 相对 1.0 的增量是视图的 `live_candle` 与 `hl_entry`，默认 null，1.0 的 payload 仍能通过校验。
+1.1 相对 1.0 的增量是视图的 `live_candle`、`hl_entry` 与 `hl_entry_gap`，默认 null，1.0 的 payload
+仍能通过校验。
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ from contract.base import FrozenModel, Ms, NonNegFloat, NonNegInt, PosFloat, Sym
 
 PanoramaViewId = Literal["1h", "4h", "12h", "24h", "72h", "7d"]
 PANORAMA_VIEWS: Final[tuple[PanoramaViewId, ...]] = ("1h", "4h", "12h", "24h", "72h", "7d")
+HlEntryGap = Literal["source_off", "mark_stale", "few_addresses"]
+"""没有加仓统计的原因：HL 停用 / 没有新鲜的 HL 标记价 / 两侧加过仓的户数都不到规则下限。"""
 MAX_LAYER_CELLS: Final = 1_200
 
 BigTier = Annotated[int, Field(ge=1, le=3, strict=True)]
@@ -108,11 +111,28 @@ class HlEntryStats(FrozenModel):
     ref_px: PosFloat = Field(description="判断加仓价位盈亏的参考价，也用来折算 trapped_usd_m")
     long: EntrySide | None = Field(description="没有加仓、或户数少于规则下限为 null")
     short: EntrySide | None = Field(description="同上")
+    since_ms: Ms | None = Field(
+        default=None,
+        description=(
+            "统计实际从何时起：窗口内最早一笔被追踪成交所在的分钟；覆盖了整个窗口时等于视图左边界。"
+            "中途停机留下的空档不体现；不知道为 null"
+        ),
+    )
+    min_addresses: Annotated[int, Field(ge=1, strict=True)] | None = Field(
+        default=None, description="一侧至少要有几户加过仓才给统计；不知道为 null"
+    )
 
     @model_validator(mode="after")
     def _some_side(self) -> Self:
         if self.long is None and self.short is None:
             raise ValueError("long 与 short 至少一侧有值：都没有时整个 hl_entry 应为 null")
+        return self
+
+    @model_validator(mode="after")
+    def _enough_addresses(self) -> Self:
+        floor = self.min_addresses
+        if floor is not None and any(s and s.n < floor for s in (self.long, self.short)):
+            raise ValueError(f"户数少于 min_addresses（{floor}）的一侧应为 null")
         return self
 
 
@@ -140,7 +160,15 @@ class PanoramaView(FrozenModel):
         ),
     )
     hl_entry: HlEntryStats | None = Field(
-        default=None, description="窗口内被追踪地址的加仓统计；两侧都不够户数、或旧快照为 null"
+        default=None, description="窗口内被追踪地址的加仓统计；为 null 的原因见 hl_entry_gap"
+    )
+    hl_entry_gap: HlEntryGap | None = Field(
+        default=None,
+        description=(
+            "hl_entry 为 null 的原因：source_off HL 停用；mark_stale 没有新鲜的 HL 标记价；"
+            "few_addresses 两侧加过仓的户数都不到规则下限。hl_entry 有值时为 null；"
+            "两个都是 null 表示旧快照不知道"
+        ),
     )
 
     @model_validator(mode="after")
@@ -160,6 +188,18 @@ class PanoramaView(FrozenModel):
         lengths |= {len(lanes.liq_long_usd_m), len(lanes.liq_short_usd_m)}
         if lengths != {self.cols}:
             raise ValueError("泳道数组的长度必须等于 cols")
+        return self
+
+    @model_validator(mode="after")
+    def _entry_stats(self) -> Self:
+        if self.hl_entry is None:
+            return self
+        if self.hl_entry_gap is not None:
+            raise ValueError("hl_entry 有值时 hl_entry_gap 必须为 null")
+        since_ms = self.hl_entry.since_ms
+        end_ms = self.start_ms + self.cols * self.col_ms
+        if since_ms is not None and not self.start_ms <= since_ms < end_ms:
+            raise ValueError("hl_entry.since_ms 必须落在视图窗口内")
         return self
 
     @model_validator(mode="after")

@@ -28,13 +28,13 @@ const withSignal = (patch: Partial<SignalRow>): SqueezeBlock => ({
 describe("信号列表 · 由哪个阶段进入", () => {
   it("写在阶段下面", () => {
     show();
-    expect(signalRow("NIMB", "点火")).toHaveTextContent("由观察进入");
-    expect(signalRow("PYRE", "暴拉中")).toHaveTextContent("由点火进入");
+    expect(signalRow("NIMB", "刚点火")).toHaveTextContent("由常规观察进入");
+    expect(signalRow("PYRE", "主升暴拉")).toHaveTextContent("由刚点火进入");
   });
 
   it("没有记录的不写，悬停列全可能的原因：第一次见到、断档太久后重新出现、旧规则记下的", () => {
     show();
-    const halo = signalRow("HALO", "洗盘回踩");
+    const halo = signalRow("HALO", "洗盘观察");
     expect(halo).not.toHaveTextContent("进入");
     const { title } = within(halo).getByTitle(/没有记录进入之前的阶段/);
     for (const reason of ["第一次见到", "中断太久后重新出现", "旧规则记下的"]) expect(title).toContain(reason);
@@ -44,18 +44,18 @@ describe("信号列表 · 由哪个阶段进入", () => {
     show(withSignal({ stage_code: "STEALTH", prev_stage_code: "STEALTH" }));
     const row = screen.getByTestId("signal-row");
     expect(row).toHaveTextContent("中断后再次进入");
-    expect(row).not.toHaveTextContent("由潜伏蓄势进入");
+    expect(row).not.toHaveTextContent("由隐蔽蓄力进入");
   });
 });
 
 describe("信号列表 · 归因窗口的三态", () => {
   it("未到期、无法回填分开写，各有说明", () => {
     show();
-    expect(windowsOf(signalRow("NIMB", "点火")).slice(1)).toEqual(["未到期", "未到期", "未到期"]);
-    const torq = signalRow("TORQ", "潜伏蓄势");
+    expect(windowsOf(signalRow("NIMB", "刚点火")).slice(1)).toEqual(["未到期", "未到期", "未到期"]);
+    const torq = signalRow("TORQ", "隐蔽蓄力");
     expect(windowsOf(torq).at(-1)).toBe("无法回填");
     expect(within(torq).getByTitle("超过期限仍没有完整的 K 线，不会再补")).toBeInTheDocument();
-    expect(within(signalRow("NIMB", "点火")).getAllByTitle(/^\d\d-\d\d \d\d:\d\d 之后回填$/)).toHaveLength(3);
+    expect(within(signalRow("NIMB", "刚点火")).getAllByTitle(/^\d\d-\d\d \d\d:\d\d 之后回填$/)).toHaveLength(3);
   });
 
   it("到期了还没有结果的才写待回填", () => {
@@ -113,7 +113,7 @@ describe("阶段事后表现", () => {
     show();
     const headers = within(table(90)).getAllByRole("columnheader").map((cell) => cell.textContent);
     expect(headers).toEqual(["阶段", "信号数", "+4h", "+24h", "+48h", "+72h"]);
-    const stealth = cells(within(table(90)).getByRole("row", { name: /潜伏蓄势/ }));
+    const stealth = cells(within(table(90)).getByRole("row", { name: /隐蔽蓄力/ }));
     expect(stealth[0]).toBe("164");
     expect(stealth[2]).toContain("+1.39%");
     expect(stealth[2]).toContain("胜率 57%（49–65）");
@@ -122,17 +122,17 @@ describe("阶段事后表现", () => {
 
   it("样本不足的格只写次数，没有百分数也没有 0；低置信的标出来", () => {
     show();
-    const [n, ...pumping] = cells(within(table(90)).getByRole("row", { name: /暴拉中/ }));
+    const [n, ...pumping] = cells(within(table(90)).getByRole("row", { name: /主升暴拉/ }));
     expect(n).toBe("23");
     expect(pumping).toEqual(["样本不足已回填 23 次", "样本不足已回填 22 次", "样本不足已回填 21 次", "样本不足已回填 20 次"]);
-    expect(within(table(90)).getByRole("row", { name: /点火/ })).toHaveTextContent("低置信");
+    expect(within(table(90)).getByRole("row", { name: /刚点火/ })).toHaveTextContent("低置信");
   });
 
   it("可以切到短周期", async () => {
     const user = userEvent.setup();
     show();
     await user.click(screen.getByRole("radio", { name: "近 7 日" }));
-    expect(within(table(7)).getByRole("row", { name: /潜伏蓄势/ })).toHaveTextContent("样本不足已回填 5 次");
+    expect(within(table(7)).getByRole("row", { name: /隐蔽蓄力/ })).toHaveTextContent("样本不足已回填 5 次");
     expect(screen.queryByRole("table", { name: "近 90 日阶段表现" })).not.toBeInTheDocument();
   });
 
@@ -142,22 +142,22 @@ describe("阶段事后表现", () => {
     expect(note).toHaveTextContent("95% 区间");
     expect(note).toHaveTextContent("不满 30 次只写次数");
     expect(note).toHaveTextContent("减去同一批信号各自窗口里 BTC 永续、同所扫描范围等权的平均收益");
-    expect(note).toHaveTextContent("v0.2");
+    expect(note).toHaveTextContent("v0.3");
   });
 
   it("每格写比同期多还是少；基准样本不满 30 次的说明不足，不写差值", () => {
     show();
-    const stealth = cells(within(table(90)).getByRole("row", { name: /潜伏蓄势/ }));
+    const stealth = cells(within(table(90)).getByRole("row", { name: /隐蔽蓄力/ }));
     expect(stealth[2]).toContain("比 BTC 多 1.08%");
     expect(stealth[2]).toContain("比同所多 2.03%");
-    const ignite = cells(within(table(90)).getByRole("row", { name: /点火/ }));
+    const ignite = cells(within(table(90)).getByRole("row", { name: /刚点火/ }));
     expect(ignite[2]).toContain("比 BTC 少 0.72%");
     expect(ignite[2]).toContain("比同所多 0.23%");
 
     const row = block.stage_perf.find((item) => item.stage_code === "STEALTH" && item.period_d === 90)!;
     const thin = { ...row, edges: [{ window_h: 4, n: 29, vs_btc_pct: null, vs_peers_pct: null }] };
     show({ ...block, stage_perf: [thin] });
-    const [, h4, h24] = cells(within(screen.getAllByRole("table", { name: "近 90 日阶段表现" }).at(-1)!).getByRole("row", { name: /潜伏蓄势/ }));
+    const [, h4, h24] = cells(within(screen.getAllByRole("table", { name: "近 90 日阶段表现" }).at(-1)!).getByRole("row", { name: /隐蔽蓄力/ }));
     expect(h4).toContain("同期基准 样本不足");
     expect(h24).toContain("同期基准 —");
   });
@@ -173,14 +173,14 @@ describe("阶段事后表现", () => {
   it("不是现行规则版本的行标出版本，现行的不标", () => {
     const pumping = block.stage_perf.find((row) => row.stage_code === "PUMPING" && row.period_d === 90)!;
     show({ ...block, stage_perf: [...block.stage_perf, { ...pumping, rule_version: "v0.1" }] });
-    const rows = within(table(90)).getAllByRole("rowheader", { name: /暴拉中/ });
+    const rows = within(table(90)).getAllByRole("rowheader", { name: /主升暴拉/ });
     expect(rows.map((cell) => cell.textContent.includes("v0.1"))).toEqual([false, true]);
-    expect(rows[0]).not.toHaveTextContent("v0.2");
+    expect(rows[0]).not.toHaveTextContent("v0.3");
   });
 
   it("周期里没有信号的阶段写明没有信号", () => {
     show({ ...block, stage_perf: block.stage_perf.filter((row) => row.stage_code !== "WASHOUT") });
-    expect(within(table(90)).getByRole("row", { name: /洗盘回踩/ })).toHaveTextContent("近 90 日没有信号");
+    expect(within(table(90)).getByRole("row", { name: /洗盘观察/ })).toHaveTextContent("近 90 日没有信号");
   });
 
   it("旧快照：只有当时的 24 小时统计，信号照常列出；样本不足同样只写次数，不写百分数", () => {

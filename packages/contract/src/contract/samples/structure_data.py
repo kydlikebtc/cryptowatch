@@ -12,7 +12,8 @@ from __future__ import annotations
 from typing import Final
 
 STRUCTURE_RULE_VERSION: Final = "structure-rules-v1"
-SENTINEL_RULE_VERSION: Final = "sentinel-rules-v1"
+SENTINEL_RULE_VERSION: Final = "sentinel-rules-v2"
+MACRO_SENTINEL_RULE_VERSION: Final = "macro-sentinel-rules-v2"
 
 LAST_CLOSE_4H: Final = 97_380.0
 """最近一根已收盘 4H K 线的收盘价（拐点的回撤倍数以它为准）。"""
@@ -139,3 +140,5 @@ PIVOT_CN: Final = {"large": "大级别", "mid": "中级别", "small": "小级别
 BREAKOUT_PRIORITY: Final = 72
 DIV_PRIORITY: Final = 66
 TRAP_PRIORITY: Final = 70
+PAST_MAX_AGE_H: Final = 720.0
+"""已发生的条目最多往回列多久。"""

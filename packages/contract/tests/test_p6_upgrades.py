@@ -19,6 +19,7 @@ from contract import (
     HlPositionsBlock,
     LiqCalibration,
     Outcome,
+    PanoramaBlock,
     PanoramaView,
     PivotPoint,
     RangeInfo,
@@ -58,7 +59,7 @@ NEW_KEYS: dict[type[BaseModel], dict[str, Any]] = {
     RangeInfo: {"prior_breakout": None},
     PivotPoint: {"context": None},
     SpotRow: {"wall_covered_pct": None},
-    PanoramaView: {"live_candle": None, "hl_entry": None},
+    PanoramaView: {"live_candle": None, "hl_entry": None, "hl_entry_gap": None},
     TagGroup: dict.fromkeys(TAG_GROUP_KEYS),
     LiqCalibration: {"progress": None},
     SqueezeCandidate: {"missing_factors": None},
@@ -67,8 +68,8 @@ NEW_KEYS: dict[type[BaseModel], dict[str, Any]] = {
     Outcome: {"btc_ret_pct": None, "peers_ret_pct": None},
     StagePerf: {"edges": ()},
     SqueezeBlock: {"unpaired": ()},
-    FactorRow: {"evidence": None},
-    ScoreView: {"evidence": None},
+    FactorRow: {"evidence": None, "prior_sign": None},
+    ScoreView: {"evidence": None, "factor_set_version": None},
     ScoreBlock: {"shadow_track": None, "replayed": ()},
     BaselineRow: {"source": "live"},
 }
@@ -104,13 +105,19 @@ def _strip(value: Any, names: frozenset[str]) -> Any:
 
 
 def _without_new_keys(block: str, payload: dict[str, Any]) -> Any:
-    """一个块的 payload 去掉 P6 新键；统计块的 `source` 只有基准行里的才是新键。"""
+    """一个块的 payload 去掉 P6 新键。
+
+    有两个键同名不同处：统计块的 `source` 只有基准行里的是新键；评分块的 `factor_set_version`
+    只有两版评分里的是新键，块级那个 1.0 就有。
+    """
     if block.endswith("sentinel_stats"):
         rows = [{k: v for k, v in row.items() if k != "source"} for row in payload["baseline"]]
         return {**payload, "baseline": rows}
-    return _strip(
-        payload, frozenset(name for model in BLOCK_MODELS[block] for name in NEW_KEYS[model])
-    )
+    names = frozenset(name for model in BLOCK_MODELS[block] for name in NEW_KEYS[model])
+    if block != "score":
+        return _strip(payload, names)
+    stripped: dict[str, Any] = _strip(payload, names)
+    return {**stripped, "factor_set_version": payload["factor_set_version"]}
 
 
 @pytest.mark.parametrize("model", list(NEW_KEYS), ids=lambda m: m.__name__)
@@ -157,6 +164,12 @@ def test_old_snapshots_are_distinguishable_from_none(fixtures_dir: Path) -> None
     assert squeeze.rules.dual.max_price_diff_pct is None
     hl = HlPositionsBlock.model_validate(_legacy(fixtures_dir, "hl_positions")["payload"])
     assert all(group.n > 0 and group.long_n is None for group in hl.tags)
+    panorama = PanoramaBlock.model_validate(_legacy(fixtures_dir, "panorama")["payload"])
+    assert {(view.hl_entry, view.hl_entry_gap) for view in panorama.views} == {(None, None)}
+    score = ScoreBlock.model_validate(_legacy(fixtures_dir, "score")["payload"])
+    assert score.factor_set_version
+    assert score.live.factor_set_version is None, "块级那一套不等于评分绑定的那一套"
+    assert {row.prior_sign for row in score.factors} == {None}
     stats = SentinelStatsBlock.model_validate(_legacy(fixtures_dir, "sentinel_stats")["payload"])
     assert {row.source for row in stats.rows} == {"live", "replay"}
     assert {row.source for row in stats.baseline} == {"live"}, "旧版的基准都是线上那段的"

@@ -27,7 +27,7 @@ from contract.samples import (
 from contract.samples.score_data import CATEGORY_POINTS, UNLICENSED, WEIGHTS
 from quant import outcomes
 from quant.factors import spec
-from quant.factors.spec import FactorSpec, load_factor_set
+from quant.factors.spec import FactorSpec, load_factor_set_version
 from quant.outcomes import load_outcome_rules, sample_tag
 from quant.pivots.models import load_pivot_rules
 from quant.scorer import model as scorer_model
@@ -67,7 +67,7 @@ def test_sample_tag_thresholds_match() -> None:
 
 
 def test_score_sample_rows_follow_the_factor_file() -> None:
-    factors = load_factor_set()
+    factors = load_factor_set_version("factors-v2")
     block = build_score_block()
     assert block.factor_set_version == factors.factor_set_version
     assert [row.id for row in block.factors] == list(factors.ids)
@@ -75,10 +75,7 @@ def test_score_sample_rows_follow_the_factor_file() -> None:
         assert (row.family, row.label, row.history_class, row.parity, row.raw_unit) == (
             item.family, item.label, item.history_class, item.parity, item.raw_unit,
         ), row.id  # fmt: skip
-        if row.weight:
-            assert row.sign == item.prior_sign, "先验等权版的方向必须等于先验方向"
-        else:
-            assert row.sign == item.prior_sign
+        assert row.sign == row.prior_sign == item.prior_sign, "先验等权版的方向必须等于先验方向"
         assert (row.id in UNLICENSED) == (item.license_cleared is False)
         if row.cat is not None:
             assert row.cat in (item.categories or ())
@@ -110,7 +107,8 @@ def _expected_norm(raw: float, item: FactorSpec) -> float | None:
 def test_score_sample_norms_follow_the_declared_method() -> None:
     """不需要基线的标准化方法可以直接核对样例数值。"""
     checked = 0
-    for row, item in zip(build_score_block().factors, load_factor_set().factors, strict=True):
+    factors = load_factor_set_version("factors-v2").factors
+    for row, item in zip(build_score_block().factors, factors, strict=True):
         if row.raw is None or row.norm is None:
             continue
         expected = _expected_norm(row.raw, item)

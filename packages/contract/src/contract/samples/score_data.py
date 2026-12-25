@@ -1,8 +1,9 @@
-"""score 块样例的原始数据：53 个因子的一行读数（虚构但量级真实）。
+"""score 块样例的原始数据：60 个因子的一行读数（虚构但量级真实）。
 
-静态列（族、名称、级别、口径、单位）与顺序必须与 `quant/rules/factors_v1.json` 一致，由
+静态列（族、名称、级别、口径、单位、预设方向）与顺序必须与 `quant/rules/factors_v2.json` 一致，由
 `packages/quant/tests/test_contract_alignment.py` 核对（契约包不依赖 quant）。读数取自同一时刻的
-market / derivatives / options / structure / range 样例，权重是先验等权版的那一套。
+market / derivatives / options / structure / range / hl_positions / cex_positions 样例，权重是先验
+等权版的那一套：它绑定 `LIVE_FACTOR_SET`，只用得到因子表里的一部分。
 """
 
 from __future__ import annotations
@@ -12,7 +13,11 @@ from typing import Final, Literal
 
 from contract.score import FactorFamily, FactorHistory, FactorLayer, FactorParity, FactorReason
 
-FACTOR_SET_VERSION: Final = "factors-v1"
+FACTOR_SET_VERSION: Final = "factors-v2"
+"""因子表用的因子集：线上服务的面板只出这一套，它包含旧版的全部因子。"""
+LIVE_FACTOR_SET: Final = "factors-v1"
+SHADOW_FACTOR_SET: Final = "factors-v2"
+"""线上与影子两版评分各自绑定的因子集。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +36,7 @@ class FactorSeed:
     reason: FactorReason | None = None
     baseline_n: int = 0
     seed_share: float = 0.0
+    coverage: float = 1.0
 
 
 WEIGHTS: Final[dict[str, tuple[int, Literal[1, -1], FactorLayer]]] = {
@@ -137,8 +143,8 @@ FACTORS: Final = (
         baseline_n=540,
         seed_share=0.3,
     ),
-    FactorSeed("P_oi_chg_4h", "P", "OI 变化 4h", "B", "same", "pct", 1.06, 0.35, baseline_n=180),
-    FactorSeed("P_oi_chg_24h", "P", "OI 变化 24h", "B", "same", "pct", 2.75, 0.47, baseline_n=180),
+    FactorSeed("P_oi_chg_4h", "P", "OI 变化 4h", "A", "same", "pct", 1.06, 0.35, baseline_n=180),
+    FactorSeed("P_oi_chg_24h", "P", "OI 变化 24h", "A", "same", "pct", 2.75, 0.47, baseline_n=180),
     FactorSeed(
         "P_oi_px_quadrant",
         "P",
@@ -150,7 +156,7 @@ FACTORS: Final = (
         None,
         cat="open_long",
     ),
-    FactorSeed("P_oi_to_vol", "P", "OI ÷ 24h 成交额", "B", "same", "x", 0.88, 0.12, baseline_n=378),
+    FactorSeed("P_oi_to_vol", "P", "OI ÷ 24h 成交额", "A", "same", "x", 0.88, 0.12, baseline_n=378),
     FactorSeed(
         "P_ls_top_pos",
         "P",
@@ -187,8 +193,58 @@ FACTORS: Final = (
         baseline_n=540,
         seed_share=0.3,
     ),
+    FactorSeed(
+        "P_ls_acct",
+        "P",
+        "Bybit 账户多空比",
+        "A",
+        "same",
+        "ratio",
+        1.34,
+        -0.05,
+        baseline_n=540,
+        seed_share=0.3,
+    ),
     FactorSeed("P_liq_imb_1h", "P", "强平多空失衡 1h", "C", "same", "sign", -0.36, -0.36),
     FactorSeed("P_trap_net", "P", "被套仓位净偏向", "B", "same", "share", 0.012, 0.24),
+    FactorSeed("P_hl_magnet", "P", "链上清算磁力偏向", "C", "same", "sign", 0.2227, 0.2227),
+    FactorSeed("P_hl_trap_skew", "P", "链上被套偏斜", "C", "same", "sign", 0.5277, 0.5277),
+    FactorSeed(
+        "P_hl_smart_chg",
+        "P",
+        "常盈利地址净加仓 24h",
+        "C",
+        "same",
+        "btc",
+        186.4,
+        None,
+        reason="short_baseline",
+        baseline_n=54,
+    ),
+    FactorSeed(
+        "P_hl_whale_chg",
+        "P",
+        "巨鲸净加仓 24h",
+        "C",
+        "same",
+        "btc",
+        -412.0,
+        None,
+        reason="short_baseline",
+        baseline_n=54,
+    ),
+    FactorSeed(
+        "P_cex_lots_skew",
+        "P",
+        "交易所批次偏向",
+        "C",
+        "same",
+        "sign",
+        0.1221,
+        0.1221,
+        coverage=0.6667,
+    ),
+    FactorSeed("P_hl_coverage", "P", "链上持仓覆盖率", "C", "same", "pct", 79.08, 0.7908),
     FactorSeed("O_dvol_pct", "O", "DVOL 1年分位", "A", "same", "pctile", 38.0, -0.24),
     FactorSeed(
         "O_dvol_chg_24h",
@@ -276,10 +332,10 @@ FACTORS: Final = (
         "S_va_pos", "S", "上周价值区位置", "B", "proxy", "category", None, None, cat="above"
     ),
     FactorSeed("S_naked_poc_pull", "S", "裸 POC 吸引", "B", "proxy", "sign", 0.21, 0.21),
-    FactorSeed("S_range_pos_4h", "S", "4H 箱内位置", "B", "same", "pctile", 57.59, 0.1518),
-    FactorSeed("S_box_age_rel", "S", "4H 箱龄 ÷ 中位", "B", "same", "x", 1.2273, 0.1864),
-    FactorSeed("S_pivot_leg", "S", "中级拐点回撤进度", "B", "same", "sign", -0.2336, -0.2336),
-    FactorSeed("S_div_active", "S", "未过期背离方向", "B", "same", "sign", -1.0, -1.0),
+    FactorSeed("S_range_pos_4h", "S", "4H 箱内位置", "A", "same", "pctile", 57.59, 0.1518),
+    FactorSeed("S_box_age_rel", "S", "4H 箱龄 ÷ 中位", "A", "same", "x", 1.2273, 0.1864),
+    FactorSeed("S_pivot_leg", "S", "中级拐点回撤进度", "A", "same", "sign", -0.2336, -0.2336),
+    FactorSeed("S_div_active", "S", "未过期背离方向", "A", "same", "sign", -1.0, -1.0),
     FactorSeed(
         "S_breakout_state", "S", "4H 破位状态", "B", "same", "category", None, None, cat="none"
     ),

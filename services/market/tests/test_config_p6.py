@@ -68,21 +68,15 @@ def test_blank_database_urls_mean_not_used(env: pytest.MonkeyPatch, blank: str) 
     ("name", "value"),
     [
         ("MARKET_BACKFILL_DAYS", "0"),
-        ("MARKET_BACKFILL_DAYS", ""),
         ("MARKET_RAW_ARCHIVE_INTERVAL_S", "0"),
-        ("MARKET_RAW_ARCHIVE_INTERVAL_S", ""),
         ("MARKET_RAW_ARCHIVE_DAYS", "0"),
         ("MARKET_RAW_ARCHIVE_DAYS", "inf"),
-        ("MARKET_RAW_ARCHIVE_DAYS", ""),
         ("MARKET_COINBASE_BACKFILL_DAYS", "-1"),
-        ("MARKET_COINBASE_BACKFILL_DAYS", ""),
         ("MARKET_WATCHDOG_STALL_S", "-1"),
         ("MARKET_WATCHDOG_STALL_S", "15m"),
-        ("MARKET_WATCHDOG_STALL_S", ""),
     ],
 )
 def test_invalid_numbers_name_the_variable(env: pytest.MonkeyPatch, name: str, value: str) -> None:
-    """数值留空按写错处理：既不当成 0（关闭），也不悄悄用默认值。"""
     env.setenv(name, value)
     with pytest.raises(ConfigError, match=name):
         load_settings()

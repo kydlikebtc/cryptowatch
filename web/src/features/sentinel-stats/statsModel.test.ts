@@ -7,7 +7,7 @@ import type { RuleStats, StatsKey } from "./statsModel.ts";
 
 const block = blockFixture("sentinel_stats").payload;
 
-const SPIKE: StatsKey = { rule_id: "price_spike", rule_version: "sentinel-rules-v1", dir: -1, severity: "warn" };
+const SPIKE: StatsKey = { rule_id: "price_spike", rule_version: "sentinel-rules-v2", dir: -1, severity: "warn" };
 const BREAKOUT: StatsKey = { ...SPIKE, rule_id: "box_breakout", dir: 1 };
 const PHASE: StatsKey = { ...SPIKE, rule_id: "wave_phase", dir: 0, severity: "info" };
 

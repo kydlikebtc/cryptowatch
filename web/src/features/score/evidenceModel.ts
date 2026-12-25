@@ -84,8 +84,9 @@ export function factorEvidence(row: FactorRow, tested: boolean): EvidenceCell {
     return { text: VERDICT_TEXT.insufficient, sub, title: title === "" ? "历史太短，下不了结论" : title };
   }
   const numbers = key === null ? [] : [`${key.window_h}h IC ${fmtSigned(key.ic, 3)}`, foldsText(key)];
-  // 显著，但规则文件没有给它预设方向：谈不上「支持」哪个方向
-  const loose = evidence.verdict === "supports" && row.sign === 0;
+  // 显著，但规则文件没有给它预设方向：谈不上「支持」哪个方向。计分方向由回测定的版本里，这样的因子也有
+  // 非零的 sign，所以看预设方向；旧快照没带预设方向，退回看 sign。
+  const loose = evidence.verdict === "supports" && (row.prior_sign ?? row.sign) === 0;
   return {
     text: loose ? "有关联" : VERDICT_TEXT[evidence.verdict],
     sub: [...(loose ? ["没有预设方向"] : []), ...numbers].join(" · "),

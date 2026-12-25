@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { fmtDateTime } from "../../../lib/format.ts";
 import { blockFixture } from "../../../test/fixtures.ts";
 import { ENTRY_BASIS, entryLines, entryText } from "./entry.ts";
 
@@ -10,6 +11,8 @@ const stats = (long: number | null, short: number | null) => ({
   ref_px: 100,
   long: long === null ? null : side(long),
   short: short === null ? null : side(short),
+  since_ms: null,
+  min_addresses: null,
 });
 
 describe("加仓均价线", () => {
@@ -50,10 +53,27 @@ describe("加仓均价的文字", () => {
 
   it("两侧读数来自数据块；一侧为空写户数不足，整体为空不假装有数", () => {
     const [, fourHours, , day] = blockFixture("panorama").payload.views;
-    expect(entryText(day!.hl_entry)).toBe(
-      "多头均价 97,412.4（7 户，加仓 342 BTC，被套 $13.1M）；空头均价 97,410.4（6 户，加仓 175 BTC，被套 $2.0M）",
+    expect(entryText(day!)).toBe(
+      "多头均价 97,412.4（7 户，加仓 342 BTC，被套 $13.1M）；空头均价 97,410.4（6 户，加仓 175 BTC，被套 $2.0M）；统计从时间窗起点算起",
     );
-    expect(entryText(fourHours!.hl_entry)).toContain("空头户数不足，不给均价");
-    expect(entryText(null)).toMatch(/^这个视图没有/);
+    expect(entryText(fourHours!)).toContain("空头不足 5 户，不给均价");
+  });
+
+  it("追踪开始得比视图晚：写明从何时起；旧快照不知道起点与下限，不编", () => {
+    const week = blockFixture("panorama").payload.views.at(-1)!;
+    const entry = week.hl_entry!;
+    expect(entry.since_ms).toBeGreaterThan(week.start_ms);
+    expect(entryText(week)).toContain(`统计从 ${fmtDateTime(entry.since_ms)} 起`);
+    const old = entryText({ ...week, hl_entry: { ...entry, short: null, since_ms: null, min_addresses: null } });
+    expect(old).toMatch(/空头户数不足，不给均价$/);
+  });
+
+  it.each([
+    ["source_off", "HL 数据源已停用"],
+    ["mark_stale", "取不到新鲜的 HL 标记价"],
+    ["few_addresses", "两侧户数都不足"],
+    [null, "没有带这项统计"],
+  ] as const)("没有统计时写明原因：%s → %s", (gap, text) => {
+    expect(entryText({ hl_entry: null, hl_entry_gap: gap, start_ms: 0 })).toContain(text);
   });
 });

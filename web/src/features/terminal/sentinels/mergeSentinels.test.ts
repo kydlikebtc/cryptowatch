@@ -42,9 +42,9 @@ describe("mergeSentinels · 两路哨兵事件合成一条流", () => {
     expect(times).toEqual([...times].sort((a, b) => b - a));
     expect(merged.counts_24h.map((c) => [c.name, c.n])).toEqual([
       ["结构", 3],
-      ["行情", 31],
+      ["行情", 32],
       ["衍生品", 0],
-      ["持仓", 13],
+      ["持仓", 15],
       ["期权", 1],
       ["系统", 0],
     ]);
@@ -71,12 +71,12 @@ describe("mergeSentinels · 两路哨兵事件合成一条流", () => {
     expect(mergeSentinels(null, null)).toBeNull();
   });
 
-  it("链上事件本来就不带箱体状态：写明不带，不让它显示成「暂不可用」；行情侧缺失的保持缺失", () => {
+  it("链上事件触发时附上的箱体状态原样显示；没附上的写明是触发时没有，行情侧缺失的保持缺失", () => {
     const merged = mergeSentinels(
       block([event("m1", 2, { context: null })]),
-      block([event("c1", 1, { context: null }), event("c2", 0, { context: "自带的说明" })]),
+      block([event("c1", 1, { context: null }), event("c2", 0, { context: "4H 箱体内，位于上沿附近" })]),
     )!;
-    expect(merged.events.map((e) => e.context)).toEqual([null, CHAIN_CONTEXT, "自带的说明"]);
+    expect(merged.events.map((e) => e.context)).toEqual([null, CHAIN_CONTEXT, "4H 箱体内，位于上沿附近"]);
   });
 
   it("重要清单：两侧合并去重、时间降序，总数是两侧之和（含没列出的）", () => {
@@ -89,7 +89,7 @@ describe("mergeSentinels · 两路哨兵事件合成一条流", () => {
     expect(merged.important).toMatchObject({ total: 72, unknown: [] });
   });
 
-  it("重要清单里的链上事件同样写明不带箱体状态", () => {
+  it("重要清单里的链上事件同样写明没有附上", () => {
     const merged = mergeSentinels(null, block([], { important: [event("c1", 1, { context: null })], important_n_24h: 1 }))!;
     expect(merged.important!.events[0]!.context).toBe(CHAIN_CONTEXT);
   });

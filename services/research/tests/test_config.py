@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from research.config import ConfigError, load_settings
+from research.config import ConfigError, Settings, load_settings
 
 NAMES = (
     "RESEARCH_DB_URL", "RESEARCH_DATA_DIR", "RESEARCH_FROM", "RESEARCH_SYMBOL",
@@ -45,6 +45,13 @@ def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> No
     assert load_settings().http_proxy is None
 
 
+def test_blank_is_the_same_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    unset = load_settings()
+    for info in Settings.model_fields.values():
+        monkeypatch.setenv(str(info.validation_alias), "")
+    assert load_settings() == unset
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [
@@ -52,7 +59,6 @@ def test_values_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> No
         ("RESEARCH_SYMBOL", "btc-secret"),
         ("RESEARCH_BACKFILL_RATE_SHARE", "0"),
         ("RESEARCH_BACKFILL_RATE_SHARE", "1.5"),
-        ("RESEARCH_DB_URL", ""),
     ],
 )
 def test_bad_values_name_the_variable_but_not_the_value(

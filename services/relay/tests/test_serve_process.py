@@ -169,3 +169,21 @@ def test_access_log_keeps_every_failure_but_no_successful_push(stack: Stack) -> 
     assert 'GET /api/me HTTP/1.1" 401' in requests
     assert events.count("ingest_accepted") == 1
     assert not {"block_stored", "block_broadcast"} & set(events)
+
+
+def test_access_log_keeps_failed_block_reads_but_no_successful_ones(stack: Stack) -> None:
+    """真实进程里走一遍：200 与 304 不留访问日志，没登录的 401、还没有数据的 503 照留。"""
+    public, ingest, _admin = stack.bases
+    body, read = fixture_bytes("core"), f"{public}/api/blocks/core"
+    with httpx.Client(trust_env=False, timeout=10) as client:
+        assert client.get(read).status_code == 401
+        client.post(f"{public}/api/auth/login", json={"code": _issue_code(stack)})
+        assert client.get(read).status_code == 503
+        headers = signed_headers("core", body, int(time.time() * 1000))
+        client.post(f"{ingest}/ingest/blocks/core", content=body, headers=headers)
+        fresh = client.get(read)
+        again = client.get(read, headers={"If-None-Match": fresh.headers["etag"]})
+        assert (fresh.status_code, again.status_code) == (200, 304)
+    events = [json.loads(line)["event"] for line in stack.log_file.read_text().splitlines()]
+    reads = [event.split('"', 1)[1] for event in events if "GET /api/blocks/" in event]
+    assert reads == [f'GET /api/blocks/core HTTP/1.1" {status}' for status in (401, 503)]

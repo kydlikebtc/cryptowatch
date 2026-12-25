@@ -84,7 +84,7 @@
           "type": "integer"
         },
         "verified": {
-          "description": "本轮在线核对过官方日程；false = 来自兜底表",
+          "description": "本轮在线核对过官方日程；false 不等于没校验过，是否未校验看 verified_ms",
           "title": "Verified",
           "type": "boolean"
         },
@@ -99,7 +99,7 @@
               "type": "null"
             }
           ],
-          "description": "最近一次核对的时刻；从未核对为 null",
+          "description": "最近一次核对成功的时刻；从未核对过为 null，页面据此显示「日程未校验」",
           "title": "Verified Ms"
         }
       },

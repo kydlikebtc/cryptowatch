@@ -17,7 +17,7 @@ GLOBAL, RESERVED, PER_IP = 20, 4, 3
 HOME = "203.0.113.7"
 WRONG = "TEST-AAAA-AAAA"
 
-type Start = Callable[[], Runtime]
+type Start = Callable[..., Runtime]
 
 
 @pytest.fixture
@@ -25,9 +25,9 @@ def start(make_settings: SettingsFactory, clock: MutableClock) -> Iterator[Start
     """每调用一次就用同一个库起一个新的运行时：第二次相当于重启。"""
     opened: list[Runtime] = []
 
-    def factory() -> Runtime:
+    def factory(reserved: int = RESERVED) -> Runtime:
         settings = make_settings(
-            login_ip_limit=PER_IP, login_global_limit=GLOBAL, login_reserved_limit=RESERVED
+            login_ip_limit=PER_IP, login_global_limit=GLOBAL, login_reserved_limit=reserved
         )
         opened.append(build_runtime(settings, clock))
         return opened[-1]
@@ -90,6 +90,29 @@ def test_guessing_from_a_known_network_is_still_bounded(runtime: Runtime, code: 
         outcome = _login(runtime, WRONG, f"203.0.113.{host}")
         allowed += outcome.result is not LoginResult.RATE_LIMITED
     assert allowed == GLOBAL + RESERVED
+
+
+def test_zero_reserves_nothing(
+    runtime: Runtime,
+    code: IssuedCode,
+    clock: MutableClock,
+    start: Start,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """设成 0：名额用满后老来源与新来源一样被拒，算在「全局」那一层，也不为它去查名单。"""
+    runtime.close()
+    without = start(0)
+    caplog.set_level(logging.INFO)
+    assert _flood(without) == GLOBAL
+    refused = _login(without, code.plaintext, HOME)
+    assert refused.result is LoginResult.RATE_LIMITED
+    assert 0 < refused.retry_after_s <= 600
+    now_ms, stats = clock.now_ms(), without.login_stats
+    assert stats.count(LoginEvent.RATE_LIMITED_RESERVED, now_ms, minutes=10) == 0
+    assert stats.count(LoginEvent.RATE_LIMITED_GLOBAL, now_ms, minutes=10) == 200 - GLOBAL + 1
+    assert not [r for r in caplog.records if r.getMessage() == "known_networks_loaded"]
+    clock.advance(s=600)
+    assert _login(without, code.plaintext, HOME).result is LoginResult.SUCCESS, "窗口滑过照常能进"
 
 
 def test_the_per_ip_limit_is_unchanged(runtime: Runtime, code: IssuedCode) -> None:

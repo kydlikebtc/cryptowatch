@@ -107,7 +107,7 @@ describe("热图缺层的原因", () => {
 describe("卡片口径", () => {
   it("门槛、档位、采集起点、规则版本都取自数据", () => {
     const text = cardNote(block);
-    for (const part of ["binance.perp", "binance.spot", "$1.0M", "$100K / $500K / $1.0M", "panorama-rules-v1", "不是真实持仓"]) {
+    for (const part of ["binance.perp", "binance.spot", "$1.0M", "$100K / $500K / $1.0M", "panorama-rules-v2", "不是真实持仓"]) {
       expect(text).toContain(part);
     }
     const bare = { ...block, views: block.views.map((view) => ({ ...view, hl: null, big: null, net: null })) };

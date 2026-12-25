@@ -15,6 +15,7 @@ from contract.panorama import (
     Candle,
     EntrySide,
     HlCell,
+    HlEntryGap,
     HlEntryStats,
     HlLayer,
     NetCell,
@@ -200,11 +201,20 @@ def _entry_side(grid: _Grid, side: PositionSide) -> EntrySide | None:
     )
 
 
-def _hl_entry(grid: _Grid) -> HlEntryStats | None:
+def _hl_entry(grid: _Grid) -> tuple[HlEntryStats | None, HlEntryGap | None]:
+    """加仓统计；样例里 HL 一直在线，两侧户数都不够是唯一会没有统计的原因。"""
     long, short = _entry_side(grid, "long"), _entry_side(grid, "short")
     if long is None and short is None:
-        return None
-    return HlEntryStats(ref_px=cd.HL_MARK, long=long, short=short)
+        return None, "few_addresses"
+    first_ms = min(cd.minute_ms(ts_ms) for ts_ms, *_ in _entries())
+    stats = HlEntryStats(
+        ref_px=cd.HL_MARK,
+        long=long,
+        short=short,
+        since_ms=max(grid.start_ms, first_ms),
+        min_addresses=cd.ENTRY_MIN_N,
+    )
+    return stats, None
 
 
 def _live_candle(grid: _Grid) -> Candle | None:
@@ -259,6 +269,7 @@ def _view(view_id: PanoramaViewId) -> PanoramaView:
     grid = _Grid(col_ms, cols, GENERATED_MS - cols * col_ms, bin_usd)
     bars = [b for b in path_bars() if grid.has(b.open_ms)]
     has_oi = col_ms >= _OI_STEP_MS
+    hl_entry, hl_entry_gap = _hl_entry(grid)
     return PanoramaView(
         id=view_id,
         col_ms=col_ms,
@@ -272,7 +283,8 @@ def _view(view_id: PanoramaViewId) -> PanoramaView:
         big=_big(grid),
         lanes=_lanes(bars, grid, with_oi=has_oi),
         live_candle=_live_candle(grid),
-        hl_entry=_hl_entry(grid),
+        hl_entry=hl_entry,
+        hl_entry_gap=hl_entry_gap,
     )
 
 

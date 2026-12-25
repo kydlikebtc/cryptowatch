@@ -63,6 +63,7 @@ def view(result: ScoreResult, bound: BoundScorer, evidence: Evidence | None) -> 
             from_ms=origin.train_from_ms, to_ms=origin.train_to_ms, run_id=origin.run_id
         ),
         evidence=scorer_evidence(evidence, bound.version),
+        factor_set_version=bound.factors.factor_set_version,
     )  # fmt: skip
 
 
@@ -81,6 +82,8 @@ def _factor_row(
         points=None if scored is None else scored.points,
         baseline_n=value.baseline_n, seed_share=value.seed_share,
         evidence=factor_evidence(evidence, spec.id),
+        # 计分方向由回测定时可以与预设方向不同，没有预设方向的也可能计分，所以两个都下发
+        prior_sign=spec.prior_sign,
     )  # fmt: skip
 
 

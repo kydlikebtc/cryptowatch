@@ -3,21 +3,31 @@
 采集器自己的限流 / 重试参数在 `squeeze.collectors.config`，不在这里。
 
 P6 规格第 1.10 节新增：`SQUEEZE_WATCHDOG_STALL_S, SQUEEZE_INPUTS_INTERVAL_S,
-SQUEEZE_INPUTS_DAYS`。数值留空按写错处理，不当成 0，也不用默认值。
+SQUEEZE_INPUTS_DAYS`。
+
+变量留空（`FOO=`）等同没设，用默认值；空值另有含义的列在 `_BLANK_HAS_MEANING`。
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Final
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
+from common.envvars import blank_is_unset
 from common.logging import get_logger
 
 _log = get_logger(__name__)
 _PLACEHOLDER_PREFIX = "CHANGE_ME"
+_BLANK_HAS_MEANING: Final = ("SQUEEZE_STATUS_PATH",)  # 不写状态文件
+"""默认值不是空、而空值又有自己含义的变量；默认就是空的（如 `SQUEEZE_RULES_PATH`）不必列。"""
 
 
 class ConfigError(Exception):
@@ -113,6 +123,19 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_is_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """留空的变量当成没设；空值另有含义的照旧传进来。"""
+        env = blank_is_unset(EnvSettingsSource(settings_cls), keep=_BLANK_HAS_MEANING)
+        return init_settings, env, dotenv_settings, file_secret_settings
 
 
 def load_settings() -> Settings:

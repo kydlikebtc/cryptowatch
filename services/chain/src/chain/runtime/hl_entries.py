@@ -25,7 +25,11 @@ _QTY_DECIMALS: Final = 8
 
 @dataclass(frozen=True, slots=True)
 class MinuteTrades:
-    """一分钟里被追踪成交的两种压缩结果：足迹（不分地址）与加仓明细，同一次读库得到。"""
+    """一分钟里被追踪成交的两种压缩结果：足迹（不分地址）与加仓明细，同一次读库得到。
+
+    两样都空的分钟也留一行：那一分钟确实有被追踪的成交（只是既不够足迹的门槛、也没有加仓），
+    统计从何时起要靠它判断。
+    """
 
     ts_ms: int
     footprint: tuple[HlTrackedTrade, ...]
@@ -59,12 +63,16 @@ def compact_entries(trades: Iterable[HlTrackedTrade]) -> tuple[EntryFill, ...]:
 
 
 def by_minute(
-    footprint: Iterable[HlTrackedTrade], entries: Iterable[EntryFill]
+    footprint: Iterable[HlTrackedTrade], entries: Iterable[EntryFill], covered: Iterable[int] = ()
 ) -> tuple[MinuteTrades, ...]:
-    """按分钟配对；两边都须按时刻升序、时刻都是整分钟。"""
+    """按分钟配对；两边都须按时刻升序、时刻都是整分钟。
+
+    Args:
+        covered: 有被追踪成交的分钟；两边都没有东西的也各出一行。
+    """
     marks = {ts_ms: tuple(rows) for ts_ms, rows in groupby(footprint, key=lambda row: row.ts_ms)}
     fills = {ts_ms: tuple(rows) for ts_ms, rows in groupby(entries, key=lambda row: row.ts_ms)}
     return tuple(
         MinuteTrades(ts_ms, marks.get(ts_ms, ()), fills.get(ts_ms, ()))
-        for ts_ms in sorted(marks.keys() | fills.keys())
+        for ts_ms in sorted(marks.keys() | fills.keys() | set(covered))
     )

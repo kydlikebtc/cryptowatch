@@ -21,6 +21,9 @@ from contract.samples import (
     build_range_block,
     build_sentinels_block,
 )
+from contract.samples.data import GENERATED_MS
+from contract.samples.sentinels_data import HOUR_MS
+from contract.samples.structure_data import PAST_MAX_AGE_H
 
 
 def _dump(model: BaseModel) -> dict[str, Any]:
@@ -56,17 +59,21 @@ def test_ladder_p2_items_come_from_the_p2_samples() -> None:
     )
     broke = [i for i in past if i.cat == "breakout"]
     assert [(i.price, i.time_ms, i.dir) for i in broke] == [(brk.brk_px, brk.brk_ms, brk.dir)]
-    confirmed = {p.price: p for level in pivots.levels for p in level.confirmed}
+    oldest = GENERATED_MS - int(PAST_MAX_AGE_H * HOUR_MS)
+    confirmed = {
+        p.price: p for level in pivots.levels for p in level.confirmed if p.confirmed_ms >= oldest
+    }
     pivot_items = [i for i in past if i.cat == "pivot"]
     assert sorted(i.price for i in pivot_items) == sorted(confirmed)
     for item in pivot_items:
         assert item.dir == (-1 if confirmed[item.price].kind == "high" else 1)
-    assert next(i for i in pivot_items if i.price == 108_400).label == "大级别高点"
+    assert next(i for i in pivot_items if i.price == 84_300).label == "大级别低点"
+    assert 108_400 not in confirmed, "大级别高点已超过最远列出时长，不再列"
     events = {e.rule_id: e for e in build_sentinels_block().events}
     div, trap = (i for i in past if i.cat == "div_trap")
     assert div.time_ms == events["cvd_divergence"].ts_ms
-    assert dict(events["cvd_divergence"].kv)["价位"] == f"{div.price:,.0f}"
-    assert trap.time_ms == events["trap_state"].ts_ms
+    assert dict(events["cvd_divergence"].kv)["新极值"] == f"{div.price:,.0f}"
+    assert trap.time_ms == events["new_trap"].ts_ms, "时刻是识别出成本区的那一刻，不是状态变化"
     assert dict(trap.kv)["成本区"] == dict(events["trap_state"].kv)["成本区"]
 
 
@@ -99,10 +106,10 @@ def test_ladder_1_0_payload_still_validates(fixtures_dir: Path) -> None:
     assert dumped == raw["payload"], "去掉后来新增的键后与 1.0 payload 完全一致"
     assert content_hash(dumped) == raw["content_hash"]
     current = build_ladder_block()
-    p1_cats = {"structure", "naked_poc", "options", "orderbook"}
+    p1_cats = {"structure", "naked_poc", "options"}
     assert [i.price for i in current.upcoming if i.cat in p1_cats] == [
-        i.price for i in block.upcoming
-    ], "P1 类别的条目没有变"
+        i.price for i in block.upcoming if i.cat in p1_cats
+    ], "P1 类别的条目没有变（墙除外：现行样例列全部现货场所，1.0 时期只列第一家）"
 
 
 def test_ladder_1_0_envelope_is_refused_at_the_envelope_layer(fixtures_dir: Path) -> None:

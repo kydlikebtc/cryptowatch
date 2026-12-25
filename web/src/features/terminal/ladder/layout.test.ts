@@ -190,8 +190,8 @@ describe("buildLadder · 排布", () => {
       { upcoming: block.upcoming, past: block.past, price: block.price, bucketUsd: block.bucket_usd },
       CONFIG,
     );
-    // 大级别拐点把跨度拉到 24,300 美元：500 一档要 49 档，超过上限，改用 1000。
-    expect(layout.step).toBe(1000);
+    // 两侧合计跨 19,400 美元（84,100 – 103,485.5）：250 一档装不下，500 一档在上限之内。
+    expect(layout.step).toBe(500);
     const rows = buckets(layout.rows);
     const shown = rows.reduce((sum, row) => sum + row.upcoming.shown.length + row.past.shown.length, 0);
     expect(shown + layout.hidden).toBe(block.upcoming.length + block.past.length);

@@ -47,14 +47,9 @@ def _priorities(**changes: Any) -> ChainLadderRules:
     return RULES.model_copy(update={"priority": RULES.priority.model_copy(update=changes)})
 
 
-def _entries_only(hl: HlPositionsBlock) -> HlPositionsBlock:
-    """只留开仓与反手：契约样例的梯度条目是按这两种动作写的。"""
-    kept = tuple(e for e in hl.smart_events if e.action in ("open", "flip"))
-    return hl.model_copy(update={"smart_events": kept})
-
-
 def test_reproduces_the_contract_sample_item_by_item() -> None:
-    built = _build(hl=_entries_only(HL))
+    assert {e.action for e in HL.smart_events} == {"open", "add", "reduce", "close", "flip"}
+    built = _build()
     for got, want in zip(built.upcoming, SAMPLE.upcoming, strict=True):
         assert got == want
     for got, want in zip(built.past, SAMPLE.past, strict=True):

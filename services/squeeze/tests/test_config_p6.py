@@ -60,16 +60,6 @@ def test_invalid_values_name_the_variable(
         load_settings()
 
 
-@pytest.mark.parametrize(
-    "name", ["SQUEEZE_WATCHDOG_STALL_S", "SQUEEZE_INPUTS_INTERVAL_S", "SQUEEZE_INPUTS_DAYS"]
-)
-def test_blank_numbers_are_an_error(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    """留空按写错处理：既不当成 0（关闭），也不悄悄用默认值。"""
-    monkeypatch.setenv(name, "")
-    with pytest.raises(ConfigError, match=name):
-        load_settings()
-
-
 def test_config_loaded_reports_the_switches_without_secrets(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

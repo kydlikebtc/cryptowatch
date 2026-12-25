@@ -26,6 +26,7 @@ _VERSION_SUFFIX: Final = "_version"
 _NESTED_VERSIONS: Final[Mapping[str, tuple[str, ...]]] = {
     "squeeze": ("rules.rule_version", "run.rule_version"),
     "pivots": ("suspected.rule_version",),
+    "score": ("live.factor_set_version", "shadow.factor_set_version"),
 }
 _SOURCE_KEYS: Final = ("source", "ok", "last_ok_ms", "latency_ms", "error")
 

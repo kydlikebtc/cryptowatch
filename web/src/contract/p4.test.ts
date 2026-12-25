@@ -49,7 +49,7 @@ describe("P4 新块 · 夹具内容", () => {
     expect(payload.disclosure.ic).toBeNull();
     expect(payload.disclosure.notes.length).toBeGreaterThan(0);
     expect(payload.history).toHaveLength(MAX_SCORE_HISTORY);
-    expect(payload.factors).toHaveLength(53);
+    expect(payload.factors).toHaveLength(60);
     const missing = payload.factors.filter((f) => f.reason !== null);
     expect(missing.length).toBeGreaterThan(0);
     expect(missing.every((f) => f.norm === null && f.cat === null && f.points === null)).toBe(true);

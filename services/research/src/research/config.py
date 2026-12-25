@@ -1,4 +1,4 @@
-"""运行配置（P4 规格第 14 节）：全部来自环境变量，都有默认值，没有密钥。"""
+"""运行配置（P4 规格第 14 节）：全部来自环境变量，都有默认值，没有密钥；留空等同没设。"""
 
 from __future__ import annotations
 
@@ -23,7 +23,9 @@ class ConfigError(Exception):
 class Settings(BaseSettings):
     """离线研究的运行配置；字段的环境变量名见各自的 `validation_alias`。"""
 
-    model_config = SettingsConfigDict(frozen=True, extra="ignore", env_file=None)
+    model_config = SettingsConfigDict(
+        frozen=True, extra="ignore", env_file=None, env_ignore_empty=True
+    )
 
     db_url: str = Field(
         "sqlite:///data/research.db", min_length=1, validation_alias="RESEARCH_DB_URL"

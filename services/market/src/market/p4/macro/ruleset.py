@@ -125,7 +125,7 @@ class CalendarRules(RuleModel):
     attribution: Text = Field(description="署名，`{agencies}` 换成所列事件的发布机构")
     horizon_days: PosInt
     max_events: Annotated[int, Field(ge=1, le=MAX_MACRO_EVENTS)]
-    verified_max_age_h: Pos = Field(description="在线日程多久没更新就改用兜底表并标「未校验」")
+    verified_max_age_h: Pos = Field(description="在线日程多久没更新就改用兜底表")
     tz: TzName
     fomc_statement_local: str = Field(
         pattern=r"^\d{2}:\d{2}$", description="声明时刻缺失时按会议最后一天的这个当地时刻"

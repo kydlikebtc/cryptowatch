@@ -13,7 +13,7 @@ from contract.base import Tone
 from contract.derivatives import FundingVenue, OiVenue, SpotVenue, WallPersistence, WallSide
 
 SYMBOL: Final = "BTC"
-RULE_VERSION: Final = "market-rules-v1"
+RULE_VERSION: Final = "market-rules-v2"
 
 PRICE: Final = 97_412.5
 """币安 U 本位永续最新价。"""

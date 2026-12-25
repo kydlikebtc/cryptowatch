@@ -26,6 +26,7 @@ from contract.samples.squeeze_p6 import (
     price_diff_pct,
     with_edges,
 )
+from contract.samples.squeeze_texts import action_hint, triggers
 from contract.squeeze import (
     CandidateBrief,
     DualRow,
@@ -59,28 +60,6 @@ def _trade_url(exchange: Exchange, sym: str) -> str:
     return f"https://www.okx.com/zh-hans/trade-swap/{sym.lower()}-usdt-swap"
 
 
-def _triggers(seed: CandidateSeed, rules: SqueezeRules) -> tuple[str, ...]:
-    f1, f2, f3, f4, f5, f6 = seed.factors
-    labels = rules.factors
-    parts: list[str] = []
-    if f1:
-        spot = "" if seed.has_spot else "无现货"
-        interval = f"费率 {seed.fr_int_h}h 一结" if seed.fr_int_h in (1, 4) else ""
-        parts.append(f"{labels.f1.label}：{'，'.join(p for p in (spot, interval) if p)}")
-    if f2 and seed.oi_m is not None:
-        parts.append(f"{labels.f2.label}：OI/成交额 {seed.oi_m / seed.vol_24h_m:.2f}")
-    if f3:
-        doi = max(v for v in (seed.doi_24h_pct, seed.doi_48h_pct) if v is not None)
-        parts.append(f"{labels.f3.label}：+{doi:.1f}%")
-    if f4:
-        parts.append(f"{labels.f4.label}：费率 {seed.funding_pct}%")
-    if f5 and seed.top_ls is not None and seed.glb_ls:
-        parts.append(f"{labels.f5.label}：大户/全体 {seed.top_ls / seed.glb_ls:.2f}")
-    if f6:
-        parts.append(f"{labels.f6.label}：30 日最大 3 日涨幅 {seed.max_3d_30d_pct}%")
-    return tuple(parts) or ("未命中任何因子",)
-
-
 def _cross_prio(a: CandidateSeed, b: CandidateSeed, rules: SqueezeRules) -> int:
     dual = rules.dual
     if a.stage in dual.strong_stages and b.stage in dual.strong_stages:
@@ -109,6 +88,7 @@ def _candidate(
     prio = _cross_prio(seed, peer, rules) if peer else None
     tag = next(t for t in rules.dual.tags if t.prio == prio) if prio else None
     has_ls = seed.top_ls is not None and seed.glb_ls is not None and seed.glb_ls > 0
+    hits = trigger_hits(seed, rules)
     return SqueezeCandidate(
         exchange=seed.exchange,
         sym=seed.sym,
@@ -137,8 +117,8 @@ def _candidate(
         ),
         stage_code=seed.stage,
         stage_label=meta.label,
-        triggers=_triggers(seed, rules),
-        action_hint=meta.action_hint,
+        triggers=triggers(hits, rules),
+        action_hint=action_hint(meta.action_hint, hits),
         rule_version=rules.rule_version,
         updated_ms=_RUN_FINISHED_MS,
         is_dual=peer is not None,
@@ -147,7 +127,7 @@ def _candidate(
         peer_score=min(rules.score_cap, sum(peer.factors)) if peer else None,
         peer_stage=peer.stage if peer else None,
         trade_url=_trade_url(seed.exchange, seed.sym),
-        trigger_hits=trigger_hits(seed, rules),
+        trigger_hits=hits,
         stage_entered_ms=_stage_entered_ms(seed),
         missing_factors=missing_factors(seed),
     )

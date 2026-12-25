@@ -5,7 +5,8 @@ import { SAMPLE_MIN_N } from "./sentinelStats.ts";
 
 /**
  * score 块（`score-1.1`，cadence 3600s）：综合评分。与 packages/contract 的 score.py、score_evidence.py 一一对应。
- * 1.1 加了因子与评分版本的长历史检验、影子对照与补算的历史分数，都带默认值，1.0 的快照仍能解析。
+ * 1.1 加了因子与评分版本的长历史检验、因子的预设方向、各版绑定的因子集、影子对照与补算的历史分数，
+ * 都带默认值，1.0 的快照仍能解析。
  *
  * 展示纪律：score 为 null 时显示「数据不足」，绝不显示 0；disclosure.notes 的每一句都必须原样显示。
  */
@@ -163,6 +164,8 @@ export const ScoreViewSchema = z.object({
   trained: TrainedSpanSchema.nullable(),
   /** 长历史检验；没有做过、或旧快照为 null。 */
   evidence: ScorerEvidenceSchema.nullable().default(null),
+  /** 这一版评分绑定的因子集；与块级那个（因子表用的）可以不同；旧快照为 null。 */
+  factor_set_version: NonEmptyString.nullable().default(null),
 });
 export type ScoreView = z.infer<typeof ScoreViewSchema>;
 
@@ -220,6 +223,8 @@ export const FactorRowSchema = z.object({
   seed_share: Share,
   /** 长历史检验；没有做过、或旧快照为 null。 */
   evidence: FactorEvidenceSchema.nullable().default(null),
+  /** 因子集登记的预设方向，0 = 没有预设方向；与计分方向 `sign` 可以不同；旧快照为 null。 */
+  prior_sign: z.literal([1, -1, 0]).nullable().default(null),
 });
 export type FactorRow = z.infer<typeof FactorRowSchema>;
 

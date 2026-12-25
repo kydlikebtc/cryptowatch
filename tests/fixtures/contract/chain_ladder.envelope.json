@@ -1,7 +1,7 @@
 {
   "block": "chain_ladder",
   "cadence_s": 60,
-  "content_hash": "5db1bd430e431175f8db1d8e4ec83fe68916f66fc8529f7132cb10306073b6a5",
+  "content_hash": "fe9da644a13f649dc93c27de14ca7a51a1bbdd42b3e276e06a0e6f1ab09dd02b",
   "generated_ms": 1797674400000,
   "payload": {
     "bucket_usd": 50.0,
@@ -180,6 +180,74 @@
         "time_ms": 1797598800000
       },
       {
+        "amount_m": 6.29,
+        "cat": "hl_smart",
+        "detail": "平仓 64.3 BTC",
+        "dir": -1,
+        "kv": [
+          [
+            "地址",
+            "0xb5a0…9fbe"
+          ],
+          [
+            "标签",
+            "常盈利"
+          ],
+          [
+            "变动",
+            "$6.3M"
+          ],
+          [
+            "规则版本",
+            "hl-profile-rules-v1"
+          ],
+          [
+            "口径",
+            "实测 · 实验规则"
+          ]
+        ],
+        "label": "常盈利平多",
+        "price": 97819.2,
+        "priority": 68,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797604220000
+      },
+      {
+        "amount_m": 3.527,
+        "cat": "hl_smart",
+        "detail": "加仓 36.2 BTC",
+        "dir": 1,
+        "kv": [
+          [
+            "地址",
+            "0xdf03…355f"
+          ],
+          [
+            "标签",
+            "常亏损"
+          ],
+          [
+            "变动",
+            "$3.5M"
+          ],
+          [
+            "规则版本",
+            "hl-profile-rules-v1"
+          ],
+          [
+            "口径",
+            "实测 · 实验规则"
+          ]
+        ],
+        "label": "常亏损做多",
+        "price": 97441.7,
+        "priority": 56,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797671300000
+      },
+      {
         "amount_m": 13.883,
         "cat": "hl_smart",
         "detail": "开仓 142.5 BTC",
@@ -212,6 +280,40 @@
         "side": "resistance",
         "strength": "med",
         "time_ms": 1797674060000
+      },
+      {
+        "amount_m": 8.28,
+        "cat": "hl_smart",
+        "detail": "加仓 85 BTC",
+        "dir": 1,
+        "kv": [
+          [
+            "地址",
+            "0xedde…a387"
+          ],
+          [
+            "标签",
+            "中性"
+          ],
+          [
+            "变动",
+            "$8.3M"
+          ],
+          [
+            "规则版本",
+            "hl-profile-rules-v1"
+          ],
+          [
+            "口径",
+            "实测 · 实验规则"
+          ]
+        ],
+        "label": "中性鲸做多",
+        "price": 97411.8,
+        "priority": 58,
+        "side": "resistance",
+        "strength": "med",
+        "time_ms": 1797674360000
       },
       {
         "amount_m": 30.389,
@@ -336,6 +438,40 @@
         "side": "support",
         "strength": "med",
         "time_ms": 1797656400000
+      },
+      {
+        "amount_m": 20.381,
+        "cat": "hl_smart",
+        "detail": "减仓 210 BTC",
+        "dir": 1,
+        "kv": [
+          [
+            "地址",
+            "0x6bb8…5bc9"
+          ],
+          [
+            "标签",
+            "画像中"
+          ],
+          [
+            "变动",
+            "$20.4M"
+          ],
+          [
+            "规则版本",
+            "hl-profile-rules-v1"
+          ],
+          [
+            "口径",
+            "实测 · 实验规则"
+          ]
+        ],
+        "label": "画像中鲸减空",
+        "price": 97054.1,
+        "priority": 58,
+        "side": "support",
+        "strength": "med",
+        "time_ms": 1797649220000
       },
       {
         "amount_m": 158.785,

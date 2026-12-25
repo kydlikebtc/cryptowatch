@@ -12,7 +12,9 @@ from contract.samples.score_data import (
     CATEGORY_POINTS,
     FACTOR_SET_VERSION,
     FACTORS,
+    LIVE_FACTOR_SET,
     PRIOR_SIGNS,
+    SHADOW_FACTOR_SET,
     UNLICENSED,
     WEIGHTS,
     FactorSeed,
@@ -61,11 +63,17 @@ _BANDS: Final[tuple[tuple[int, ScoreBand, str], ...]] = (
 )
 """（分数下限，代码，名称），从高到低。"""
 _NOTES: Final = (
-    "权重与方向是预设的，没有经过回测；分数是各因子按预设方向的合计，不代表历史胜率。",
+    "权重与方向是预设的，不是由回测定的；分数是各因子按预设方向的合计，不代表历史胜率。",
+    "用 2022-01-01 至 2025-07-31 的历史检验过：分数与之后的涨跌没有可靠的关系，"
+    "和一直给 0 分没有明显区别（24 小时秩相关 -0.017，t 值 -1.03）。",
     "线上并行只能发现实现与口径问题，不构成统计显著性证明。",
     "部分因子的历史口径与线上口径不同（如已结算费率 / 预测费率）。",
     "稳定币市值因子的数据许可未确认，暂不计分。",
 )
+"""线上服务实际下发的几句：规则文件里过时的半句已经换掉，第二句由检验结论生成。
+
+由 `services/market/tests/p4/test_score_samples.py` 与服务端的生成函数逐字核对。
+"""
 
 
 def _band(score: int) -> tuple[ScoreBand, str]:
@@ -98,7 +106,7 @@ def _factor_row(seed: FactorSeed) -> FactorRow:
         raw_unit=seed.raw_unit,
         norm=seed.norm,
         cat=seed.cat,
-        coverage=1.0 if connected else None,
+        coverage=seed.coverage if connected else None,
         reason=seed.reason,
         as_of_ms=SCORE_AS_OF_MS if connected else None,
         weight=weight,
@@ -107,6 +115,7 @@ def _factor_row(seed: FactorSeed) -> FactorRow:
         baseline_n=seed.baseline_n,
         seed_share=seed.seed_share,
         evidence=factor_evidence(seed.id, seed.history, connected=connected),
+        prior_sign=sign,
     )
 
 
@@ -141,6 +150,7 @@ def _live_view(rows: tuple[FactorRow, ...]) -> ScoreView:
         conflict=ScoreConflict(active=False, reason=None),
         trained=None,
         evidence=scorer_evidence("scorer_v0_1", trained=None),
+        factor_set_version=LIVE_FACTOR_SET,
     )
 
 
@@ -162,6 +172,7 @@ def _shadow_view(live: ScoreView) -> ScoreView:
         conflict=ScoreConflict(active=False, reason=None),
         trained=trained,
         evidence=scorer_evidence("scorer_v1_0", trained=trained),
+        factor_set_version=SHADOW_FACTOR_SET,
     )
 
 

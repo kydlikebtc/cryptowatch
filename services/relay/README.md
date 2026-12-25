@@ -53,7 +53,7 @@ uv run python -m relay admin ops-test --channel telegram|feishu|wecom    # 给�
 |---|---|---|
 | `RELAY_PUBLIC_HOST` / `RELAY_INGEST_HOST` | `0.0.0.0` / `127.0.0.1` | 容器里写入口要让 squeeze 访问到时，把后者改成容器网络地址 |
 | `RELAY_LOGIN_IP_LIMIT` / `RELAY_LOGIN_GLOBAL_LIMIT` / `RELAY_LOGIN_WINDOW_S` | `10` / `300` / `600` | 登录限速：每个来源、全部来源在一个窗口（秒）里各最多尝试几次 |
-| `RELAY_LOGIN_RESERVED_LIMIT` | `60` | 全局名额用满后，另外留给近期登录过的来源的名额，窗口同上；按来源的上限照旧。见下面「限速」 |
+| `RELAY_LOGIN_RESERVED_LIMIT` | `60` | 全局名额用满后，另外留给近期登录过的来源的名额，窗口同上；按来源的上限照旧；`0` = 不预留。见下面「限速」 |
 | `RELAY_LAST_SEEN_THROTTLE_S` | `30` | `last_seen_at` 刷新节流 |
 | `RELAY_COOKIE_MAX_AGE_S` | `15552000`（180 天） | Cookie 寿命上限；会话是否有效始终由服务端判定 |
 | `RELAY_INGEST_WINDOW_S` / `RELAY_INGEST_MAX_BODY_BYTES` | `60` / `5242880` | 写入口时间窗与请求体上限 |
@@ -108,6 +108,7 @@ P6 新增（规格 `09` 第 6 节；`RELAY_LOGIN_RESERVED_LIMIT` 也是这一期
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `RELAY_INGEST_ACCESS_LOG` | `false` | 写入口成功的请求要不要打访问日志。失败的（4xx / 5xx）不受它影响，一律照打。只对 `python -m relay serve` 有效 |
+| `RELAY_BLOCKS_ACCESS_LOG` | `false` | 读块（`GET /api/blocks/{name}`）成功的请求（200 与 304）要不要打访问日志。401 / 404 / 503 等照打；请求次数仍计在管理后台的接口统计里。同样只对 `python -m relay serve` 有效 |
 
 `RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 为空、仍是 `CHANGE_ME…` 占位值或不足 32 个字符时启动即报错；
 `RELAY_ADMIN_TOKEN` 设了就按同样的标准检查。
@@ -150,7 +151,7 @@ P6 新增（规格 `09` 第 6 节；`RELAY_LOGIN_RESERVED_LIMIT` 也是这一期
   每次心跳复查会话，被踢 / 过期 / 吊销后最多一个心跳周期内断流。
 - **设备淘汰**在一个串行事务里完成；若设备上限被调低（网页与命令行都能改），不立即踢人，下次登录会一次踢到上限以内。
   过期或被吊销的订阅码，其会话在下次请求时被删除。
-- **静态托管**：`/api/*` 与带扩展名的路径不存在时返回 404，其余回退到 `index.html`（`Cache-Control: no-cache`）。
+- **静态托管**：`/api/*` 与带扩展名的路径不存在时返回 404，其余回退到 `index.html`；除带内容哈希的 `assets/` 外一律 `Cache-Control: no-cache`。
 - **客户端 IP**：uvicorn 的 `proxy_headers` 被关闭，由本服务按 `RELAY_TRUSTED_PROXIES` 从右往左解析 XFF。
 - **进程退出**：SIGINT 优雅退出码 0；SIGTERM 优雅关闭、收尾之后以 143 结束（收尾完再把信号重放一次）。
   在途请求最多等 3 秒，到点后还开着的事件流由服务端正常结束（日志 `response_cut_at_shutdown`）。

@@ -46,7 +46,8 @@ _ARCHIVE_FLOORS: Final = {
 }
 _DEFAULT_CSP: Final = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
+    "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; "
+    "manifest-src 'self'; object-src 'none'; "
     "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
 
@@ -113,6 +114,7 @@ BlockNames = Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split_comma)]
 BlockSteps = Annotated[tuple[tuple[str, int], ...], NoDecode, BeforeValidator(_split_steps)]
 Port = Annotated[int, Field(ge=1, le=65535)]
 PositiveInt = Annotated[int, Field(gt=0)]
+NonNegativeInt = Annotated[int, Field(ge=0)]
 
 
 class AdminSettings(BaseSettings):
@@ -161,18 +163,18 @@ class Settings(OpsSettings, AdminSettings):
     # 以下是规格里写了默认值的阈值，全部可用同名环境变量覆盖。
     login_ip_limit: PositiveInt = 10
     login_global_limit: PositiveInt = 300
-    login_reserved_limit: PositiveInt = Field(
+    login_reserved_limit: NonNegativeInt = Field(
         default=60,
         description=(
             "全局名额用满后，另外留给近期成功登录过的来源的名额，窗口同 `RELAY_LOGIN_WINDOW_S`；"
-            "按 IP 的上限照旧生效"
+            "按 IP 的上限照旧生效；0 = 不预留"
         ),
     )
     login_window_s: PositiveInt = 600
     login_max_body_bytes: PositiveInt = 4096
     max_code_chars: PositiveInt = 64
-    last_seen_throttle_s: Annotated[int, Field(ge=0)] = 30
-    ingest_window_s: Annotated[int, Field(ge=0)] = 60
+    last_seen_throttle_s: NonNegativeInt = 30
+    ingest_window_s: NonNegativeInt = 60
     ingest_max_body_bytes: PositiveInt = 5 * 1024 * 1024
     sse_ping_s: Annotated[float, Field(gt=0)] = 20
     sse_queue_size: PositiveInt = 32
@@ -196,6 +198,10 @@ class Settings(OpsSettings, AdminSettings):
         default=False,
         description="写入口的成功请求是否也打访问日志；失败的请求不受它影响，一律照打",
     )
+    blocks_access_log: bool = Field(
+        default=False,
+        description="读块成功（200 与 304）是否也打访问日志；失败的请求不受它影响，一律照打",
+    )
     price_max_body_bytes: PositiveInt = Field(default=1024, description="实时价请求体上限")
     price_max_symbols: PositiveInt = Field(
         default=16, description="内存里最多保存多少个标的的最新价（每个订阅者的待发槽位同此上限）"
@@ -206,7 +212,7 @@ class Settings(OpsSettings, AdminSettings):
     client_ip_warning_interval_s: PositiveInt = Field(
         default=300, description="「代理没有透传真实客户端 IP」告警的最小间隔"
     )
-    hsts_max_age_s: Annotated[int, Field(ge=0)] = 31_536_000
+    hsts_max_age_s: NonNegativeInt = 31_536_000
     csp: str = _DEFAULT_CSP
 
     # 管理后台（P4 规格第 10 节）：`admin_token` 不设就不启动管理应用。
@@ -323,6 +329,7 @@ def load_settings() -> Settings:
         login_reserved_limit=settings.login_reserved_limit,
         login_window_s=settings.login_window_s,
         ingest_access_log=settings.ingest_access_log,
+        blocks_access_log=settings.blocks_access_log,
         archive_enabled=settings.archive_enabled,
     )
     return settings

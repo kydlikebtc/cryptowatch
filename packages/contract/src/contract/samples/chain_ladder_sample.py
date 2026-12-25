@@ -27,6 +27,10 @@ SIDE_CN: Final = {"long": "多头", "short": "空头", "unknown": "方向不明"
 ACTION_CN: Final = {
     "open": "开仓", "add": "加仓", "reduce": "减仓", "close": "平仓", "flip": "反手",
 }  # fmt: skip
+_EXIT_CN: Final = {
+    ("reduce", "long"): "减多", ("close", "long"): "平多",
+    ("reduce", "short"): "减空", ("close", "short"): "平空",
+}  # fmt: skip
 TAG_CN: Final = {"smart": "常盈利", "weak": "常亏损", "mm": "做市类", "neutral": "中性"}
 CONFIDENCE_CN: Final = {"high": "高", "mid": "中", "low": "低"}
 UNCALIBRATED: Final = "未校准"
@@ -184,11 +188,20 @@ def _hl_liq_past(hl: HlPositionsBlock) -> list[LadderItem]:
     ]  # fmt: skip
 
 
+def _smart_move(event: SmartEvent) -> tuple[str, LadderDir]:
+    """（叫法, 方向）：按推动价格的方向归类，平多、减多算空方，平空、减空算多方。"""
+    held: LadderDir = 1 if event.side == "long" else -1
+    exit_word = _EXIT_CN.get((event.action, event.side))
+    if exit_word is None:
+        return ("做多" if held == 1 else "做空"), held
+    return exit_word, -1 if held == 1 else 1
+
+
 def _hl_smart(hl: HlPositionsBlock) -> list[LadderItem]:
     def one(event: SmartEvent) -> LadderItem:
         tag = "画像中" if event.tag is None else TAG_CN[event.tag]
         priority = _HL_SMART_PRIORITY[event.tag] + (_WHALE_BONUS if event.is_whale else 0)
-        word = "做多" if event.side == "long" else "做空"
+        word, direction = _smart_move(event)
         return _item(
             event.price, "hl_smart", f"{tag}{'鲸' if event.is_whale else ''}{word}",
             f"{ACTION_CN[event.action]} {event.delta_btc:g} BTC", priority,
@@ -199,14 +212,10 @@ def _hl_smart(hl: HlPositionsBlock) -> list[LadderItem]:
                 ("规则版本", hl.profile_rule_version),
                 ("口径", "实测 · 实验规则"),
             ),
-            event.delta_usd_m, time_ms=event.ts_ms, direction=1 if event.side == "long" else -1,
+            event.delta_usd_m, time_ms=event.ts_ms, direction=direction,
         )  # fmt: skip
 
-    return [
-        one(event)
-        for event in hl.smart_events
-        if event.action in ("open", "flip") and event.ts_ms >= _MIN_PAST_MS
-    ]
+    return [one(event) for event in hl.smart_events if event.ts_ms >= _MIN_PAST_MS]
 
 
 def _swept_items(block: LiqEstBlock) -> list[LadderItem]:

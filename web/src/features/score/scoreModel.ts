@@ -1,4 +1,4 @@
-import type { Disclosure, FactorReason, FactorRow, ScoreBand, ScorePoint, ScoreView } from "../../contract/index.ts";
+import type { Disclosure, FactorReason, FactorRow, ScoreBand, ScoreBlock, ScorePoint, ScoreView } from "../../contract/index.ts";
 import { DASH, fmtDate, fmtInt, fmtPct, fmtRatio, toneOf } from "../../lib/format.ts";
 import type { Tone } from "../../lib/format.ts";
 import { ACCUMULATING, fmtBtc, fmtSigned } from "../../lib/formatMarket.ts";
@@ -39,6 +39,19 @@ export function scoreText(score: number | null): string {
 /** 0–1 的占比 → "96%"。 */
 export function shareText(share: number): string {
   return fmtPct(share * 100, { digits: 0, signed: false });
+}
+
+/** 评分版本、配置指纹与它绑定的因子集；旧快照没带因子集就不写，不拿因子表用的那一套冒充。 */
+export function versionText(view: ScoreView): string {
+  const set = view.factor_set_version;
+  return [view.scorer_version, view.config_hash, ...(set === null ? [] : [`因子集 ${set}`])].join(" · ");
+}
+
+/** 因子表用的因子集；线上版本绑定的是另一套时一并写出，说明表里为什么有它没用到的因子。 */
+export function tableSetText(block: ScoreBlock): string {
+  const bound = block.live.factor_set_version;
+  const table = block.factor_set_version;
+  return bound === null || bound === table ? table : `${table}（线上版本用的是 ${bound}，多出的因子只观察）`;
 }
 
 export function spanText(fromMs: number, toMs: number): string {

@@ -1,0 +1,57 @@
+"""环境变量留空等同没设；空值另有含义的几个照旧。"""
+
+from __future__ import annotations
+
+import pytest
+
+from market.config import ConfigError, Settings, load_settings
+
+HAS_MEANING = {
+    "MARKET_STATUS_PATH": ("status_path", None),  # 不写状态文件
+    "MARKET_RAW_ARCHIVE_DB_URL": ("raw_archive_db_url", None),  # 不归档
+    "MARKET_MACRO_SOURCES": ("macro_sources", ()),  # 宏观来源一个都不启用
+}
+REQUIRED = "RELAY_INGEST_SECRET"
+ALL_NAMES = sorted(str(info.validation_alias) for info in Settings.model_fields.values())
+
+
+@pytest.fixture
+def env(clean_env: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    clean_env.setenv(REQUIRED, "blank-test-secret")
+    return clean_env
+
+
+@pytest.mark.parametrize("name", [n for n in ALL_NAMES if n not in HAS_MEANING and n != REQUIRED])
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_blank_is_the_same_as_unset(env: pytest.MonkeyPatch, name: str, blank: str) -> None:
+    """数值不当成 0（看门狗不会因此关掉），开关不当成关，也不拒绝启动。"""
+    unset = load_settings()
+    env.setenv(name, blank)
+    assert load_settings() == unset
+
+
+@pytest.mark.parametrize("name", sorted(HAS_MEANING))
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_that_means_something_still_does(
+    env: pytest.MonkeyPatch, name: str, blank: str
+) -> None:
+    field, value = HAS_MEANING[name]
+    default = getattr(load_settings(), field)
+    env.setenv(name, blank)
+    assert getattr(load_settings(), field) == value
+    assert default != value, "默认值就是空的话不必列为例外"
+
+
+def test_everything_blank_at_once_starts(env: pytest.MonkeyPatch) -> None:
+    unset = load_settings()
+    for name in ALL_NAMES:
+        if name != REQUIRED:
+            env.setenv(name, "")
+    changed = dict(HAS_MEANING.values())
+    assert load_settings() == unset.model_copy(update=changed)
+
+
+def test_a_blank_secret_is_still_refused(env: pytest.MonkeyPatch) -> None:
+    env.setenv(REQUIRED, "")
+    with pytest.raises(ConfigError, match=REQUIRED):
+        load_settings()

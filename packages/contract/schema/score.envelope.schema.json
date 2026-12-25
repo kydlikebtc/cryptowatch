@@ -368,6 +368,24 @@
           "description": "得分；不计分、缺数据或许可未清时为 null，不是 0",
           "title": "Points"
         },
+        "prior_sign": {
+          "anyOf": [
+            {
+              "enum": [
+                1,
+                -1,
+                0
+              ],
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "因子集登记的预设方向：1 越大越偏多、-1 越大越偏空、0 没有预设方向；计分方向 sign 由回测定时可以与它不同；旧快照为 null",
+          "title": "Prior Sign"
+        },
         "raw": {
           "anyOf": [
             {
@@ -451,7 +469,8 @@
         "points",
         "baseline_n",
         "seed_share",
-        "evidence"
+        "evidence",
+        "prior_sign"
       ],
       "title": "FactorRow",
       "type": "object"
@@ -794,6 +813,20 @@
           "default": null,
           "description": "这一版在长历史上的检验；没有做过、或旧快照为 null"
         },
+        "factor_set_version": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "这一版评分绑定的因子集；与块级 factor_set_version（因子表用的那一套）可以不同；旧快照为 null",
+          "title": "Factor Set Version"
+        },
         "n_total": {
           "description": "权重大于 0 的因子数",
           "minimum": 0,
@@ -867,7 +900,8 @@
         "top",
         "conflict",
         "trained",
-        "evidence"
+        "evidence",
+        "factor_set_version"
       ],
       "title": "ScoreView",
       "type": "object"

@@ -24,6 +24,7 @@ from contract.base import FrozenModel
 from contract.panorama import (
     BigLayer,
     Candle,
+    HlEntryGap,
     HlEntryStats,
     HlLayer,
     NetLayer,
@@ -62,6 +63,7 @@ class ViewParts:
     cells: Mapping[str, tuple[RawCell, ...]]
     live_candle: Candle | None = None
     hl_entry: HlEntryStats | None = None
+    hl_entry_gap: HlEntryGap | None = None
 
 
 def _load_sources(inputs: PanoramaInputs, rules: PanoramaRules) -> _Sources:
@@ -112,6 +114,7 @@ def _build_parts(
         name: cap_cells(cells, rules.max_cells, view=grid.id, layer=name)
         for name, cells in layers.items()
     }
+    hl_entry, hl_entry_gap = _entry_stats(grid, inputs, rules)
     return ViewParts(
         grid=grid,
         candles=build_candles(sources.primary, grid),
@@ -120,16 +123,24 @@ def _build_parts(
         unknown_pct=None if quad is None else quad.unknown_pct,
         cells=capped,
         live_candle=build_live_candle(sources.primary, grid, inputs.now_ms, inputs.net_max_lag_ms),
-        hl_entry=_entry_stats(grid, inputs, rules),
+        hl_entry=hl_entry,
+        hl_entry_gap=hl_entry_gap,
     )
 
 
-def _entry_stats(grid: Grid, inputs: PanoramaInputs, rules: PanoramaRules) -> HlEntryStats | None:
-    if inputs.entries is None or inputs.hl_mark_px is None:
-        return None
-    return build_entry_stats(
-        inputs.entries, grid, inputs.hl_mark_px, rules.hl.entry_min_addresses, rules.sig_digits
-    )
+def _entry_stats(
+    grid: Grid, inputs: PanoramaInputs, rules: PanoramaRules
+) -> tuple[HlEntryStats | None, HlEntryGap | None]:
+    """加仓统计，或没有它的原因。HL 停用时标记价也一定没有，先判停用。"""
+    if inputs.entries is None:
+        return None, "source_off"
+    if inputs.hl_mark_px is None:
+        return None, "mark_stale"
+    stats = build_entry_stats(
+        inputs.entries, grid, inputs.hl_mark_px, rules.hl.entry_min_addresses, rules.sig_digits,
+        covered_ms=inputs.entries_since_ms,
+    )  # fmt: skip
+    return stats, "few_addresses" if stats is None else None
 
 
 def _layer_models(
@@ -176,6 +187,7 @@ def _assemble(
                 lanes=parts.lanes,
                 live_candle=parts.live_candle,
                 hl_entry=parts.hl_entry,
+                hl_entry_gap=parts.hl_entry_gap,
                 **_layer_models(parts, inputs, rules, cap),
             )
             for parts in views
@@ -222,7 +234,9 @@ def build_panorama_block(inputs: PanoramaInputs, rules: PanoramaRules) -> Panora
     - `live_candle`：右边界那一列里已收盘的分钟条合成的一根，其余各层都不含这一列；行情落后超过
       `net_max_lag_ms` 时为 null，不拿旧数据当「当前」。
     - `hl_entry`：窗口内被追踪地址的加仓，不扣之后的减仓；户数不足 `hl.entry_min_addresses`
-      的一侧为 null。
+      的一侧为 null，两侧都不足时整项为 null。`since_ms` 是统计实际的起点：追踪开始得比视图左边界晚
+      就取开始那一分钟；中途停机的空档不体现在里面。
+    - `hl_entry_gap`：`hl_entry` 为 null 的原因，依次判断 HL 停用、没有新鲜的标记价、户数不足。
     - 每层超过 `max_cells` 时丢弃绝对值（各分量绝对值之和）最小的，并记日志（丢了几个）。
       之后整块仍超过 `max_bytes` 时，各层一起再降低上限直到放得下，同样记日志。
     - 数值保留 `sig_digits` 位有效数字；舍入后全为 0 的单元不输出。

@@ -70,22 +70,22 @@ describe("终端页 · 哨兵流", () => {
     await renderTerminal();
     const card = panel("哨兵");
     const list = items(card);
-    expect(list).toHaveLength(11);
-    expect(within(card).getByTestId("sentinel-meta")).toHaveTextContent("显示 11 / 11 条");
+    expect(list).toHaveLength(14);
+    expect(within(card).getByTestId("sentinel-meta")).toHaveTextContent("显示 14 / 14 条");
     const first = list[0]!;
     expect(first).toHaveTextContent("注意结构");
     expect(first).toHaveTextContent("偏多");
     expect(first).toHaveTextContent("5 小时前");
     expect(first).toHaveTextContent("1H 箱体向上破位@ 97,290");
-    expect(first).toHaveTextContent("收盘 97,290 越过确认位 97,275");
-    expect(first).toHaveTextContent("4H 箱体内，位于价值区内");
+    expect(first).toHaveTextContent("收盘价越过确认位 97,275");
+    expect(first).toHaveTextContent("4H 箱体内，现价在价值区内");
     expect(first).toHaveTextContent("确认位97,275");
     expect(first).toHaveTextContent("规则box_breakout");
-    expect(card).toHaveTextContent("自定基线（sentinel-rules-v1）");
+    expect(card).toHaveTextContent("自定基线（sentinel-rules-v2）");
   });
 
   it("严重度分色：提示 / 注意 / 告警 各有自己的样式类", async () => {
-    await renderTerminal();
+    await renderTerminal({ sentinels: withEvents([...EVENTS, { ...EVENTS[0]!, id: "feed000000000000", ts_ms: 1, price: null }]) });
     const list = items(panel("哨兵"));
     expect(list[0]).toHaveClass("sev--warn");
     expect(list[1]).toHaveClass("sev--info");
@@ -93,7 +93,8 @@ describe("终端页 · 哨兵流", () => {
     expect(list[3]).toHaveClass("sev--alert");
     expect(list[3]).toHaveTextContent("告警行情");
     // 取不到现价的事件不显示价格。
-    expect(list[10]).not.toHaveTextContent("@");
+    expect(list.at(-1)).not.toHaveTextContent("@");
+    expect(list.at(-2)).toHaveTextContent("@");
   });
 
   it("上下文行缺失时明确说明，不留空", async () => {
@@ -133,15 +134,15 @@ describe("终端页 · 哨兵流 · 筛选", () => {
       within(cats)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["结构3", "行情2", "衍生品0", "持仓1", "期权1", "系统0"]);
+    ).toEqual(["结构3", "行情4", "衍生品0", "持仓1", "期权1", "系统0"]);
     const structure = within(cats).getByRole("button", { name: /结构/ });
     expect(structure).toHaveAttribute("aria-pressed", "true");
     await user.click(structure);
     expect(structure).toHaveAttribute("aria-pressed", "false");
-    expect(items(card)).toHaveLength(7);
-    expect(within(card).getByTestId("sentinel-meta")).toHaveTextContent("显示 7 / 11 条");
+    expect(items(card)).toHaveLength(10);
+    expect(within(card).getByTestId("sentinel-meta")).toHaveTextContent("显示 10 / 14 条");
     await user.click(structure);
-    expect(items(card)).toHaveLength(11);
+    expect(items(card)).toHaveLength(14);
   });
 
   it("方向筛选：偏多 / 偏空 / 无方向 / 全部", async () => {
@@ -150,16 +151,16 @@ describe("终端页 · 哨兵流 · 筛选", () => {
     const card = panel("哨兵");
     expect(within(card).getByRole("radio", { name: "全部" })).toBeChecked();
     await user.click(within(card).getByRole("radio", { name: "偏空" }));
-    expect(items(card)).toHaveLength(5);
+    expect(items(card)).toHaveLength(6);
     await user.click(within(card).getByRole("radio", { name: "偏多" }));
     expect(items(card).map((li) => li.querySelector(".sev__title")?.textContent)).toEqual([
       "1H 箱体向上破位@ 97,290",
-      "币安出现集中开多@ 98,320",
+      "币安出现集中进场的多单@ 98,320",
     ]);
     await user.click(within(card).getByRole("radio", { name: "无方向" }));
-    expect(items(card)).toHaveLength(4);
+    expect(items(card)).toHaveLength(6);
     await user.click(within(card).getByRole("radio", { name: "全部" }));
-    expect(items(card)).toHaveLength(11);
+    expect(items(card)).toHaveLength(14);
   });
 
   it("筛到一条都不剩时说明", async () => {

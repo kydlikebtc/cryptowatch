@@ -1,7 +1,7 @@
 {
   "block": "derivatives",
   "cadence_s": 60,
-  "content_hash": "240d5115d0906a5ef35d12b6752268b07bffe1bf93ade40ce9e29bebd2a45c67",
+  "content_hash": "e2281e82bd6ecf3a1dca5dde3432d47988b2d9377bc1ef8654d5f6547a553bb7",
   "generated_ms": 1797674400000,
   "payload": {
     "basis": {
@@ -1362,7 +1362,7 @@
         "verdict": null
       }
     ],
-    "rule_version": "market-rules-v1",
+    "rule_version": "market-rules-v2",
     "spot": [
       {
         "base_30d_btc": 288.9,

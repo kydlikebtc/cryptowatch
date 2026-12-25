@@ -110,10 +110,10 @@ async def test_versions_are_recorded_through_the_ingest_app(
     seen = {"first_seen_ms": seen_ms, "last_seen_ms": seen_ms}
     assert blocks["options"]["versions"] == [
         {"key": "schema_version", "version": "options-1.0", **seen},
-        {"key": "rule_version", "version": "market-rules-v1", **seen},
+        {"key": "rule_version", "version": "market-rules-v2", **seen},
     ]
     assert body["scorer"] == {
-        "factor_set_version": "factors-v1",
+        "factor_set_version": "factors-v2",
         "live": {
             "scorer_version": "scorer_v0_1",
             "config_hash": "0f3a9c1d5e72",

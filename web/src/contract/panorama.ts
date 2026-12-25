@@ -4,7 +4,7 @@ import { EpochMs, NonEmptyString, NonNegInt, NonNegNumber, Pct100, PositiveInt, 
 
 /**
  * panorama 块（`panorama-1.1`，cadence 60s）：主战区全景图。与 packages/contract 的 panorama.py 一一对应。
- * 1.1 加了视图的 `live_candle` 与 `hl_entry`，都带默认值，1.0 的快照仍能解析。
+ * 1.1 加了视图的 `live_candle`、`hl_entry` 与 `hl_entry_gap`，都带默认值，1.0 的快照仍能解析。
  *
  * - `col` 是列下标（0 起），列起点 = start_ms + col × col_ms；`bin_px` 是价格桶下沿。
  * - 单元按 (col, bin_px[, tier]) 升序；每层每视图至多 1,200 个。
@@ -117,9 +117,23 @@ export const HlEntryStatsSchema = z
     ref_px: PositiveNumber,
     long: EntrySideSchema.nullable(),
     short: EntrySideSchema.nullable(),
+    /** 统计实际从何时起；覆盖了整个窗口时等于视图左边界。中途停机的空档不体现；不知道为 null。 */
+    since_ms: EpochMs.nullable().default(null),
+    /** 一侧至少要有几户加过仓才给统计；不知道为 null。 */
+    min_addresses: PositiveInt.nullable().default(null),
   })
-  .refine((v) => v.long !== null || v.short !== null, "long 与 short 至少一侧有值");
+  .refine((v) => v.long !== null || v.short !== null, "long 与 short 至少一侧有值")
+  .refine(
+    ({ long, short, min_addresses: floor }) =>
+      floor === null || [long, short].every((side) => side === null || side.n >= floor),
+    "户数少于 min_addresses 的一侧应为 null",
+  );
 export type HlEntryStats = z.infer<typeof HlEntryStatsSchema>;
+
+/** 没有加仓统计的原因：HL 停用 / 没有新鲜的 HL 标记价 / 两侧加过仓的户数都不到规则下限。 */
+export const HL_ENTRY_GAPS = ["source_off", "mark_stale", "few_addresses"] as const;
+export const HlEntryGapSchema = z.enum(HL_ENTRY_GAPS);
+export type HlEntryGap = z.infer<typeof HlEntryGapSchema>;
 
 export const PanoramaViewSchema = z
   .object({
@@ -138,11 +152,24 @@ export const PanoramaViewSchema = z
     /** 当前还没收盘的那一列，紧贴在视图右边界之外；没有或旧快照为 null。 */
     live_candle: CandleSchema.nullable().default(null),
     hl_entry: HlEntryStatsSchema.nullable().default(null),
+    /** `hl_entry` 为 null 的原因；`hl_entry` 有值时为 null，两个都是 null 表示旧快照不知道。 */
+    hl_entry_gap: HlEntryGapSchema.nullable().default(null),
   })
   .refine((v) => v.live_candle === null || v.live_candle[0] === v.start_ms + v.cols * v.col_ms, {
     error: "live_candle 的 open_ms 必须等于视图右边界",
     path: ["live_candle"],
-  });
+  })
+  .refine((v) => v.hl_entry === null || v.hl_entry_gap === null, {
+    error: "hl_entry 有值时 hl_entry_gap 必须为 null",
+    path: ["hl_entry_gap"],
+  })
+  .refine(
+    ({ hl_entry: entry, start_ms, cols, col_ms }) =>
+      entry === null ||
+      entry.since_ms === null ||
+      (entry.since_ms >= start_ms && entry.since_ms < start_ms + cols * col_ms),
+    { error: "hl_entry.since_ms 必须落在视图窗口内", path: ["hl_entry", "since_ms"] },
+  );
 export type PanoramaView = z.infer<typeof PanoramaViewSchema>;
 
 export const PanoramaBlockSchema = z.object({

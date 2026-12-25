@@ -52,6 +52,15 @@ def test_level_filtering_and_all_levels() -> None:
     assert [(r["level"], r["event"]) for r in _lines(stream)] == [("warning", "w"), ("error", "e")]
 
 
+def test_a_blank_level_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOG_LEVEL", " ")
+    stream = io.StringIO()
+    configure("svc", stream=stream)
+    get_logger("t").debug("hidden")
+    get_logger("t").info("shown")
+    assert [line["event"] for line in _lines(stream)] == ["shown"]
+
+
 def test_level_falls_back_to_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOG_LEVEL", "debug")
     stream = io.StringIO()

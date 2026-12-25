@@ -126,6 +126,20 @@
           ],
           "description": "没有加仓、或户数少于规则下限为 null"
         },
+        "min_addresses": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "一侧至少要有几户加过仓才给统计；不知道为 null",
+          "title": "Min Addresses"
+        },
         "ref_px": {
           "description": "判断加仓价位盈亏的参考价，也用来折算 trapped_usd_m",
           "exclusiveMinimum": 0,
@@ -142,12 +156,29 @@
             }
           ],
           "description": "同上"
+        },
+        "since_ms": {
+          "anyOf": [
+            {
+              "description": "UTC Unix 毫秒",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "统计实际从何时起：窗口内最早一笔被追踪成交所在的分钟；覆盖了整个窗口时等于视图左边界。中途停机留下的空档不体现；不知道为 null",
+          "title": "Since Ms"
         }
       },
       "required": [
         "ref_px",
         "long",
-        "short"
+        "short",
+        "since_ms",
+        "min_addresses"
       ],
       "title": "HlEntryStats",
       "type": "object"
@@ -474,7 +505,25 @@
             }
           ],
           "default": null,
-          "description": "窗口内被追踪地址的加仓统计；两侧都不够户数、或旧快照为 null"
+          "description": "窗口内被追踪地址的加仓统计；为 null 的原因见 hl_entry_gap"
+        },
+        "hl_entry_gap": {
+          "anyOf": [
+            {
+              "enum": [
+                "source_off",
+                "mark_stale",
+                "few_addresses"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "hl_entry 为 null 的原因：source_off HL 停用；mark_stale 没有新鲜的 HL 标记价；few_addresses 两侧加过仓的户数都不到规则下限。hl_entry 有值时为 null；两个都是 null 表示旧快照不知道",
+          "title": "Hl Entry Gap"
         },
         "id": {
           "enum": [
@@ -573,7 +622,8 @@
         "big",
         "lanes",
         "live_candle",
-        "hl_entry"
+        "hl_entry",
+        "hl_entry_gap"
       ],
       "title": "PanoramaView",
       "type": "object"

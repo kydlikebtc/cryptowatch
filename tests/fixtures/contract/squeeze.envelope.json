@@ -1,12 +1,12 @@
 {
   "block": "squeeze",
   "cadence_s": 600,
-  "content_hash": "6101f3df3078cacc19d94e2f858b6f668f58d54b428b8b6cb856e723bbc543d3",
+  "content_hash": "3bec8fae036f07b6c9fbbff42408d5c81d180e7b0f45c6310fb41c9dca66be34",
   "generated_ms": 1797674400000,
   "payload": {
     "candidates": [
       {
-        "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+        "action_hint": "已进入加速段，逆势做空风险极高；不追高，等回踩或费率回正后再评估。负费率下空头在付费，轧空燃料充足。无现货可对冲，波动会被放大，仓位从轻。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.52,
         "chg_24h_pct": 58.4,
         "chg_4h_pct": 12.1,
@@ -38,11 +38,11 @@
         "peer_score": 100,
         "peer_stage": "PUMPING",
         "price": 0.4821,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 100,
         "stage_code": "PUMPING",
         "stage_entered_ms": 1797669000000,
-        "stage_label": "暴拉中",
+        "stage_label": "主升暴拉",
         "sym": "ZEPH",
         "taker_bs": 1.21,
         "top_ls": 1.92,
@@ -95,18 +95,18 @@
           }
         ],
         "triggers": [
-          "盘面结构：无现货，费率 4h 一结",
-          "中小盘换手：OI/成交额 0.08",
-          "OI 暴增：+142.0%",
-          "费率与基差：费率 -0.182%",
-          "筹码背离：大户/全体 2.18",
-          "基因与洗盘：30 日最大 3 日涨幅 112.5%"
+          "盘面结构 +32：无现货纯合约，费率 4h 一结",
+          "中小盘换手 +10：OI/成交额 0.08",
+          "OI 暴增 +26：24h/48h 最大增幅 +142.0%",
+          "费率与基差 +18：单期费率 -0.1820%，基差 -0.52%",
+          "筹码背离 +12：大户/全体 2.18，全体多空比 0.88",
+          "基因与洗盘 +10：30 日内 3 日最大涨幅 +112.5%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 412.5
       },
       {
-        "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+        "action_hint": "已进入加速段，逆势做空风险极高；不追高，等回踩或费率回正后再评估。负费率下空头在付费，轧空燃料充足。无现货可对冲，波动会被放大，仓位从轻。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.47,
         "chg_24h_pct": 56.9,
         "chg_4h_pct": 11.8,
@@ -138,11 +138,11 @@
         "peer_score": 100,
         "peer_stage": "PUMPING",
         "price": 0.4817,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 100,
         "stage_code": "PUMPING",
         "stage_entered_ms": 1797669360000,
-        "stage_label": "暴拉中",
+        "stage_label": "主升暴拉",
         "sym": "ZEPH",
         "taker_bs": 1.15,
         "top_ls": 1.75,
@@ -195,18 +195,18 @@
           }
         ],
         "triggers": [
-          "盘面结构：无现货，费率 4h 一结",
-          "中小盘换手：OI/成交额 0.08",
-          "OI 暴增：+120.4%",
-          "费率与基差：费率 -0.141%",
-          "筹码背离：大户/全体 1.92",
-          "基因与洗盘：30 日最大 3 日涨幅 111.9%"
+          "盘面结构 +32：无现货纯合约，费率 4h 一结",
+          "中小盘换手 +10：OI/成交额 0.08",
+          "OI 暴增 +26：24h/48h 最大增幅 +120.4%",
+          "费率与基差 +18：单期费率 -0.1410%，基差 -0.47%",
+          "筹码背离 +12：大户/全体 1.92，全体多空比 0.91",
+          "基因与洗盘 +10：30 日内 3 日最大涨幅 +111.9%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 188.3
       },
       {
-        "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+        "action_hint": "价格尚未表态但条件齐备，列入重点观察并设置价格与 OI 提醒。负费率下空头在付费，轧空燃料充足。无现货可对冲，波动会被放大，仓位从轻。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.38,
         "chg_24h_pct": 4.2,
         "chg_4h_pct": 1.1,
@@ -238,11 +238,11 @@
         "peer_score": 88,
         "peer_stage": "STEALTH",
         "price": 0.07315,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 88,
         "stage_code": "STEALTH",
         "stage_entered_ms": 1797577200000,
-        "stage_label": "潜伏蓄势",
+        "stage_label": "隐蔽蓄力",
         "sym": "LUMO",
         "taker_bs": 1.08,
         "top_ls": 1.62,
@@ -300,18 +300,18 @@
           }
         ],
         "triggers": [
-          "盘面结构：无现货，费率 4h 一结",
-          "中小盘换手：OI/成交额 0.32",
-          "OI 暴增：+31.0%",
-          "费率与基差：费率 -0.021%",
-          "筹码背离：大户/全体 1.74",
-          "基因与洗盘：30 日最大 3 日涨幅 48.0%"
+          "盘面结构 +32：无现货纯合约，费率 4h 一结",
+          "中小盘换手 +6：OI/成交额 0.32",
+          "OI 暴增 +14：24h/48h 最大增幅 +31.0%",
+          "费率与基差 +12：单期费率 -0.0210%，基差 -0.38%",
+          "筹码背离 +12：大户/全体 1.74，全体多空比 0.93",
+          "基因与洗盘 +12：30 日内 3 日最大涨幅 +48.0%，7 日回撤 -18.5%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 38.6
       },
       {
-        "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+        "action_hint": "价格尚未表态但条件齐备，列入重点观察并设置价格与 OI 提醒。负费率下空头在付费，轧空燃料充足。无现货可对冲，波动会被放大，仓位从轻。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.36,
         "chg_24h_pct": 3.9,
         "chg_4h_pct": 0.9,
@@ -343,11 +343,11 @@
         "peer_score": 88,
         "peer_stage": "STEALTH",
         "price": 0.07309,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 88,
         "stage_code": "STEALTH",
         "stage_entered_ms": 1797579000000,
-        "stage_label": "潜伏蓄势",
+        "stage_label": "隐蔽蓄力",
         "sym": "LUMO",
         "taker_bs": 1.05,
         "top_ls": 1.55,
@@ -405,18 +405,18 @@
           }
         ],
         "triggers": [
-          "盘面结构：无现货，费率 4h 一结",
-          "中小盘换手：OI/成交额 0.35",
-          "OI 暴增：+26.4%",
-          "费率与基差：费率 -0.015%",
-          "筹码背离：大户/全体 1.65",
-          "基因与洗盘：30 日最大 3 日涨幅 47.5%"
+          "盘面结构 +32：无现货纯合约，费率 4h 一结",
+          "中小盘换手 +6：OI/成交额 0.35",
+          "OI 暴增 +14：24h/48h 最大增幅 +26.4%",
+          "费率与基差 +12：单期费率 -0.0150%，基差 -0.36%",
+          "筹码背离 +12：大户/全体 1.65，全体多空比 0.94",
+          "基因与洗盘 +12：30 日内 3 日最大涨幅 +47.5%，7 日回撤 -18.9%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 17.2
       },
       {
-        "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+        "action_hint": "价格尚未表态但条件齐备，列入重点观察并设置价格与 OI 提醒。负费率下空头在付费，轧空燃料充足。无现货可对冲，波动会被放大，仓位从轻。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": null,
         "chg_24h_pct": -2.4,
         "chg_4h_pct": null,
@@ -443,6 +443,8 @@
         "ls_div": null,
         "max_3d_30d_pct": 85.0,
         "missing_factors": [
+          "f3",
+          "f4",
           "f5"
         ],
         "oi_m": 4.4,
@@ -450,11 +452,11 @@
         "peer_score": null,
         "peer_stage": null,
         "price": 0.1875,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 88,
         "stage_code": "STEALTH",
         "stage_entered_ms": 1797642000000,
-        "stage_label": "潜伏蓄势",
+        "stage_label": "隐蔽蓄力",
         "sym": "QUILL",
         "taker_bs": null,
         "top_ls": null,
@@ -497,17 +499,17 @@
           }
         ],
         "triggers": [
-          "盘面结构：无现货，费率 4h 一结",
-          "中小盘换手：OI/成交额 0.35",
-          "OI 暴增：+41.0%",
-          "费率与基差：费率 -0.074%",
-          "基因与洗盘：30 日最大 3 日涨幅 85.0%"
+          "盘面结构 +32：无现货纯合约，费率 4h 一结",
+          "中小盘换手 +6：OI/成交额 0.35",
+          "OI 暴增 +20：24h/48h 最大增幅 +41.0%",
+          "费率与基差 +14：单期费率 -0.0740%",
+          "基因与洗盘 +16：30 日内 3 日最大涨幅 +85.0%，7 日回撤 -22.0%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 12.6
       },
       {
-        "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+        "action_hint": "行情刚启动且筹码条件仍在，盯住 OI 与费率能否延续，回踩不破再考虑。负费率下空头在付费，轧空燃料充足。无现货可对冲，波动会被放大，仓位从轻。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.21,
         "chg_24h_pct": 15.8,
         "chg_4h_pct": 5.5,
@@ -539,11 +541,11 @@
         "peer_score": null,
         "peer_stage": null,
         "price": 0.3344,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 78,
         "stage_code": "IGNITE",
         "stage_entered_ms": 1797654600000,
-        "stage_label": "点火",
+        "stage_label": "刚点火",
         "sym": "NIMB",
         "taker_bs": 1.18,
         "top_ls": 1.2,
@@ -576,16 +578,16 @@
           }
         ],
         "triggers": [
-          "盘面结构：无现货，费率 4h 一结",
-          "中小盘换手：OI/成交额 0.28",
-          "OI 暴增：+82.5%",
-          "费率与基差：费率 -0.058%"
+          "盘面结构 +32：无现货纯合约，费率 4h 一结",
+          "中小盘换手 +6：OI/成交额 0.28",
+          "OI 暴增 +26：24h/48h 最大增幅 +82.5%",
+          "费率与基差 +14：单期费率 -0.0580%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 28.4
       },
       {
-        "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+        "action_hint": "行情刚启动且筹码条件仍在，盯住 OI 与费率能否延续，回踩不破再考虑。负费率下空头在付费，轧空燃料充足。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.61,
         "chg_24h_pct": 31.2,
         "chg_4h_pct": 9.7,
@@ -617,11 +619,11 @@
         "peer_score": null,
         "peer_stage": null,
         "price": 0.845,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 76,
         "stage_code": "IGNITE",
         "stage_entered_ms": 1797663600000,
-        "stage_label": "点火",
+        "stage_label": "刚点火",
         "sym": "EMBER",
         "taker_bs": 1.5,
         "top_ls": 2.05,
@@ -674,18 +676,18 @@
           }
         ],
         "triggers": [
-          "盘面结构：费率 1h 一结",
-          "中小盘换手：OI/成交额 0.38",
-          "OI 暴增：+35.0%",
-          "费率与基差：费率 -0.26%",
-          "筹码背离：大户/全体 2.28",
-          "基因与洗盘：30 日最大 3 日涨幅 58.0%"
+          "盘面结构 +14：费率 1h 一结",
+          "中小盘换手 +6：OI/成交额 0.38",
+          "OI 暴增 +14：24h/48h 最大增幅 +35.0%",
+          "费率与基差 +18：单期费率 -0.2600%，基差 -0.61%",
+          "筹码背离 +12：大户/全体 2.28，全体多空比 0.90",
+          "基因与洗盘 +12：30 日内 3 日最大涨幅 +58.0%，7 日回撤 -12.5%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 74.0
       },
       {
-        "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+        "action_hint": "行情刚启动且筹码条件仍在，盯住 OI 与费率能否延续，回踩不破再考虑。负费率下空头在付费，轧空燃料充足。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.12,
         "chg_24h_pct": 23.6,
         "chg_4h_pct": 6.4,
@@ -717,11 +719,11 @@
         "peer_score": 44,
         "peer_stage": "WATCH",
         "price": 2.314,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 58,
         "stage_code": "IGNITE",
         "stage_entered_ms": 1797624000000,
-        "stage_label": "点火",
+        "stage_label": "刚点火",
         "sym": "KRKN",
         "taker_bs": 1.32,
         "top_ls": 1.48,
@@ -759,18 +761,18 @@
           }
         ],
         "triggers": [
-          "盘面结构：费率 4h 一结",
-          "中小盘换手：OI/成交额 0.24",
-          "OI 暴增：+51.7%",
-          "费率与基差：费率 -0.032%",
-          "筹码背离：大户/全体 1.41",
-          "基因与洗盘：30 日最大 3 日涨幅 52.3%"
+          "盘面结构 +12：费率 4h 一结",
+          "中小盘换手 +6：OI/成交额 0.24",
+          "OI 暴增 +20：24h/48h 最大增幅 +51.7%",
+          "费率与基差 +8：单期费率 -0.0320%",
+          "筹码背离 +6：大户/全体 1.41",
+          "基因与洗盘 +6：30 日内 3 日最大涨幅 +52.3%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 96.4
       },
       {
-        "action_hint": "条件不足，仅列入观察。",
+        "action_hint": "条件不足，仅作跟踪。负费率下空头在付费，轧空燃料充足。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.02,
         "chg_24h_pct": 9.5,
         "chg_4h_pct": 2.0,
@@ -802,11 +804,11 @@
         "peer_score": 40,
         "peer_stage": "WATCH",
         "price": 12.84,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 46,
         "stage_code": "WATCH",
         "stage_entered_ms": 1797433200000,
-        "stage_label": "观察",
+        "stage_label": "常规观察",
         "sym": "VANTA",
         "taker_bs": 1.02,
         "top_ls": 1.4,
@@ -839,17 +841,17 @@
           }
         ],
         "triggers": [
-          "盘面结构：费率 1h 一结",
-          "OI 暴增：+21.0%",
-          "费率与基差：费率 -0.006%",
-          "筹码背离：大户/全体 1.35",
-          "基因与洗盘：30 日最大 3 日涨幅 30.0%"
+          "盘面结构 +14：费率 1h 一结",
+          "OI 暴增 +14：24h/48h 最大增幅 +21.0%",
+          "费率与基差 +6：单期费率 -0.0060%",
+          "筹码背离 +6：大户/全体 1.35",
+          "基因与洗盘 +6：7 日回撤 -11.0%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 210.0
       },
       {
-        "action_hint": "条件不足，仅列入观察。",
+        "action_hint": "条件不足，仅作跟踪。负费率下空头在付费，轧空燃料充足。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.09,
         "chg_24h_pct": 22.9,
         "chg_4h_pct": 6.1,
@@ -881,11 +883,11 @@
         "peer_score": 58,
         "peer_stage": "IGNITE",
         "price": 2.3125,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 44,
         "stage_code": "WATCH",
         "stage_entered_ms": 1797517800000,
-        "stage_label": "观察",
+        "stage_label": "常规观察",
         "sym": "KRKN",
         "taker_bs": 1.27,
         "top_ls": 1.36,
@@ -918,17 +920,17 @@
           }
         ],
         "triggers": [
-          "中小盘换手：OI/成交额 0.22",
-          "OI 暴增：+47.0%",
-          "费率与基差：费率 -0.008%",
-          "筹码背离：大户/全体 1.33",
-          "基因与洗盘：30 日最大 3 日涨幅 51.8%"
+          "中小盘换手 +6：OI/成交额 0.22",
+          "OI 暴增 +20：24h/48h 最大增幅 +47.0%",
+          "费率与基差 +6：单期费率 -0.0080%",
+          "筹码背离 +6：大户/全体 1.33",
+          "基因与洗盘 +6：30 日内 3 日最大涨幅 +51.8%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 41.7
       },
       {
-        "action_hint": "条件不足，仅列入观察。",
+        "action_hint": "条件不足，仅作跟踪。无现货可对冲，波动会被放大，仓位从轻。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": -0.1,
         "chg_24h_pct": -4.0,
         "chg_4h_pct": -0.6,
@@ -960,11 +962,11 @@
         "peer_score": null,
         "peer_stage": null,
         "price": 0.02231,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 40,
         "stage_code": "WATCH",
         "stage_entered_ms": null,
-        "stage_label": "观察",
+        "stage_label": "常规观察",
         "sym": "PYRE",
         "taker_bs": 0.95,
         "top_ls": 1.1,
@@ -987,15 +989,15 @@
           }
         ],
         "triggers": [
-          "盘面结构：无现货",
-          "中小盘换手：OI/成交额 0.32",
-          "OI 暴增：+24.0%"
+          "盘面结构 +20：无现货纯合约",
+          "中小盘换手 +6：OI/成交额 0.32",
+          "OI 暴增 +14：24h/48h 最大增幅 +24.0%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 9.8
       },
       {
-        "action_hint": "条件不足，仅列入观察。",
+        "action_hint": "条件不足，仅作跟踪。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": 0.01,
         "chg_24h_pct": 9.2,
         "chg_4h_pct": 1.8,
@@ -1027,11 +1029,11 @@
         "peer_score": 46,
         "peer_stage": "WATCH",
         "price": 12.83,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 40,
         "stage_code": "WATCH",
         "stage_entered_ms": 1797431400000,
-        "stage_label": "观察",
+        "stage_label": "常规观察",
         "sym": "VANTA",
         "taker_bs": 1.0,
         "top_ls": 1.38,
@@ -1059,16 +1061,16 @@
           }
         ],
         "triggers": [
-          "盘面结构：费率 1h 一结",
-          "OI 暴增：+20.5%",
-          "筹码背离：大户/全体 1.34",
-          "基因与洗盘：30 日最大 3 日涨幅 29.5%"
+          "盘面结构 +14：费率 1h 一结",
+          "OI 暴增 +14：24h/48h 最大增幅 +20.5%",
+          "筹码背离 +6：大户/全体 1.34",
+          "基因与洗盘 +6：7 日回撤 -11.2%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 95.0
       },
       {
-        "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+        "action_hint": "已进入加速段，逆势做空风险极高；不追高，等回踩或费率回正后再评估。OI 快速堆积，留意放量时的方向选择。",
         "basis_pct": 0.08,
         "chg_24h_pct": 47.3,
         "chg_4h_pct": 18.9,
@@ -1100,11 +1102,11 @@
         "peer_score": null,
         "peer_stage": null,
         "price": 0.009412,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 36,
         "stage_code": "PUMPING",
         "stage_entered_ms": 1797483600000,
-        "stage_label": "暴拉中",
+        "stage_label": "主升暴拉",
         "sym": "PYRE",
         "taker_bs": 1.4,
         "top_ls": 0.92,
@@ -1127,15 +1129,15 @@
           }
         ],
         "triggers": [
-          "中小盘换手：OI/成交额 0.12",
-          "OI 暴增：+61.0%",
-          "基因与洗盘：30 日最大 3 日涨幅 66.0%"
+          "中小盘换手 +10：OI/成交额 0.12",
+          "OI 暴增 +20：24h/48h 最大增幅 +61.0%",
+          "基因与洗盘 +6：30 日内 3 日最大涨幅 +66.0%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 156.0
       },
       {
-        "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+        "action_hint": "有爆发前科的回调段，等回撤企稳、OI 重新累积后再看。负费率下空头在付费，轧空燃料充足。",
         "basis_pct": -0.05,
         "chg_24h_pct": -7.8,
         "chg_4h_pct": -2.3,
@@ -1167,11 +1169,11 @@
         "peer_score": 20,
         "peer_stage": "WASHOUT",
         "price": 1.052,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 20,
         "stage_code": "WASHOUT",
         "stage_entered_ms": 1797562800000,
-        "stage_label": "洗盘回踩",
+        "stage_label": "洗盘观察",
         "sym": "ORBX",
         "taker_bs": 0.86,
         "top_ls": 1.1,
@@ -1194,14 +1196,14 @@
           }
         ],
         "triggers": [
-          "费率与基差：费率 -0.018%",
-          "基因与洗盘：30 日最大 3 日涨幅 74.0%"
+          "费率与基差 +8：单期费率 -0.0180%",
+          "基因与洗盘 +12：30 日内 3 日最大涨幅 +74.0%，7 日回撤 -32.6%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 64.9
       },
       {
-        "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+        "action_hint": "有爆发前科的回调段，等回撤企稳、OI 重新累积后再看。负费率下空头在付费，轧空燃料充足。",
         "basis_pct": -0.04,
         "chg_24h_pct": -8.1,
         "chg_4h_pct": -2.5,
@@ -1233,11 +1235,11 @@
         "peer_score": 20,
         "peer_stage": "WASHOUT",
         "price": 1.0514,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 20,
         "stage_code": "WASHOUT",
         "stage_entered_ms": 1797170400000,
-        "stage_label": "洗盘回踩",
+        "stage_label": "洗盘观察",
         "sym": "ORBX",
         "taker_bs": 0.9,
         "top_ls": 1.05,
@@ -1260,14 +1262,14 @@
           }
         ],
         "triggers": [
-          "费率与基差：费率 -0.012%",
-          "基因与洗盘：30 日最大 3 日涨幅 73.2%"
+          "费率与基差 +8：单期费率 -0.0120%",
+          "基因与洗盘 +12：30 日内 3 日最大涨幅 +73.2%，7 日回撤 -33.0%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 22.3
       },
       {
-        "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+        "action_hint": "有爆发前科的回调段，等回撤企稳、OI 重新累积后再看。",
         "basis_pct": 0.03,
         "chg_24h_pct": 3.1,
         "chg_4h_pct": 0.4,
@@ -1299,11 +1301,11 @@
         "peer_score": null,
         "peer_stage": null,
         "price": 5.612,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "squeeze_score": 16,
         "stage_code": "WASHOUT",
         "stage_entered_ms": 1797494400000,
-        "stage_label": "洗盘回踩",
+        "stage_label": "洗盘观察",
         "sym": "HALO",
         "taker_bs": 0.97,
         "top_ls": 1.15,
@@ -1321,7 +1323,7 @@
           }
         ],
         "triggers": [
-          "基因与洗盘：30 日最大 3 日涨幅 92.0%"
+          "基因与洗盘 +16：30 日内 3 日最大涨幅 +92.0%，7 日回撤 -28.4%"
         ],
         "updated_ms": 1797674398200,
         "vol_24h_m": 33.0
@@ -1337,7 +1339,7 @@
           "price": 0.07315,
           "squeeze_score": 88,
           "stage_code": "STEALTH",
-          "stage_label": "潜伏蓄势",
+          "stage_label": "隐蔽蓄力",
           "trade_url": "https://www.binance.com/zh-CN/futures/LUMOUSDT",
           "vol_24h_m": 38.6
         },
@@ -1352,7 +1354,7 @@
           "price": 0.07309,
           "squeeze_score": 88,
           "stage_code": "STEALTH",
-          "stage_label": "潜伏蓄势",
+          "stage_label": "隐蔽蓄力",
           "trade_url": "https://www.okx.com/zh-hans/trade-swap/lumo-usdt-swap",
           "vol_24h_m": 17.2
         },
@@ -1368,7 +1370,7 @@
           "price": 0.4821,
           "squeeze_score": 100,
           "stage_code": "PUMPING",
-          "stage_label": "暴拉中",
+          "stage_label": "主升暴拉",
           "trade_url": "https://www.binance.com/zh-CN/futures/ZEPHUSDT",
           "vol_24h_m": 412.5
         },
@@ -1383,7 +1385,7 @@
           "price": 0.4817,
           "squeeze_score": 100,
           "stage_code": "PUMPING",
-          "stage_label": "暴拉中",
+          "stage_label": "主升暴拉",
           "trade_url": "https://www.okx.com/zh-hans/trade-swap/zeph-usdt-swap",
           "vol_24h_m": 188.3
         },
@@ -1399,7 +1401,7 @@
           "price": 1.052,
           "squeeze_score": 20,
           "stage_code": "WASHOUT",
-          "stage_label": "洗盘回踩",
+          "stage_label": "洗盘观察",
           "trade_url": "https://www.binance.com/zh-CN/futures/ORBXUSDT",
           "vol_24h_m": 64.9
         },
@@ -1414,7 +1416,7 @@
           "price": 1.0514,
           "squeeze_score": 20,
           "stage_code": "WASHOUT",
-          "stage_label": "洗盘回踩",
+          "stage_label": "洗盘观察",
           "trade_url": "https://www.okx.com/zh-hans/trade-swap/orbx-usdt-swap",
           "vol_24h_m": 22.3
         },
@@ -1430,7 +1432,7 @@
           "price": 2.314,
           "squeeze_score": 58,
           "stage_code": "IGNITE",
-          "stage_label": "点火",
+          "stage_label": "刚点火",
           "trade_url": "https://www.binance.com/zh-CN/futures/KRKNUSDT",
           "vol_24h_m": 96.4
         },
@@ -1445,7 +1447,7 @@
           "price": 2.3125,
           "squeeze_score": 44,
           "stage_code": "WATCH",
-          "stage_label": "观察",
+          "stage_label": "常规观察",
           "trade_url": "https://www.okx.com/zh-hans/trade-swap/krkn-usdt-swap",
           "vol_24h_m": 41.7
         },
@@ -1461,7 +1463,7 @@
           "price": 12.84,
           "squeeze_score": 46,
           "stage_code": "WATCH",
-          "stage_label": "观察",
+          "stage_label": "常规观察",
           "trade_url": "https://www.binance.com/zh-CN/futures/VANTAUSDT",
           "vol_24h_m": 210.0
         },
@@ -1476,7 +1478,7 @@
           "price": 12.83,
           "squeeze_score": 40,
           "stage_code": "WATCH",
-          "stage_label": "观察",
+          "stage_label": "常规观察",
           "trade_url": "https://www.okx.com/zh-hans/trade-swap/vanta-usdt-swap",
           "vol_24h_m": 95.0
         },
@@ -1496,22 +1498,22 @@
         ],
         "tags": [
           {
-            "description": "两所阶段都是潜伏、点火或暴拉",
+            "description": "两所阶段都处于隐蔽蓄力、刚点火或主升暴拉",
             "prio": 4,
             "tag": "🔥 双所强共振"
           },
           {
-            "description": "两所资金费率都 ≤ −0.01%",
+            "description": "两所单期资金费率都 ≤ −0.01%",
             "prio": 3,
             "tag": "🩸 双所负费共振"
           },
           {
-            "description": "两所资金费率相差 ≥ 0.02 个百分点",
+            "description": "两所单期资金费率相差 ≥ 0.02 个百分点",
             "prio": 2,
             "tag": "⚡ 费率差领跑"
           },
           {
-            "description": "两所都入围但未命中以上条件",
+            "description": "两所都入围，但未命中以上任何条件",
             "prio": 1,
             "tag": "⚖️ 双所同步观察"
           }
@@ -1627,7 +1629,7 @@
         "min_vol_24h_usd": 5000000.0,
         "top_vol_rank": 150
       },
-      "rule_version": "v0.2",
+      "rule_version": "v0.3",
       "score_cap": 100,
       "signals": {
         "cooldown_h": 6.0,
@@ -1662,34 +1664,34 @@
       },
       "stages": [
         {
-          "action_hint": "行情已在加速，追高风险大；只跟踪，等回踩或费率转正后再评估。",
+          "action_hint": "已进入加速段，逆势做空风险极高；不追高，等回踩或费率回正后再评估。",
           "code": "PUMPING",
           "description": "24h 涨幅 ≥ 40%",
-          "label": "暴拉中"
+          "label": "主升暴拉"
         },
         {
-          "action_hint": "刚启动且筹码条件仍在，留意 OI 与负费率能否延续。",
+          "action_hint": "行情刚启动且筹码条件仍在，盯住 OI 与费率能否延续，回踩不破再考虑。",
           "code": "IGNITE",
-          "description": "24h 涨幅在 12%–40% 之间且总分 ≥ 52",
-          "label": "点火"
+          "description": "24h 涨幅在 12%（含）到 40% 之间，且总分 ≥ 52",
+          "label": "刚点火"
         },
         {
-          "action_hint": "价格未动但条件齐备，适合加入重点观察并设好提醒。",
+          "action_hint": "价格尚未表态但条件齐备，列入重点观察并设置价格与 OI 提醒。",
           "code": "STEALTH",
-          "description": "总分 ≥ 56 且 24h 涨跌在 −10%–12% 之间",
-          "label": "潜伏蓄势"
+          "description": "总分 ≥ 56，且 24h 涨跌幅在 −10%（含）到 12% 之间",
+          "label": "隐蔽蓄力"
         },
         {
-          "action_hint": "有爆发基因的回调段，观察回撤是否企稳、OI 是否重新累积。",
+          "action_hint": "有爆发前科的回调段，等回撤企稳、OI 重新累积后再看。",
           "code": "WASHOUT",
-          "description": "30 日内有过 ≥ 60% 的 3 日涨幅、近 7 日回撤 ≤ −15%、24h 涨幅 < 12%",
-          "label": "洗盘回踩"
+          "description": "30 日内出现过 ≥ 60% 的 3 日涨幅，近 7 日回撤 ≤ −15%，且 24h 涨幅 < 12%",
+          "label": "洗盘观察"
         },
         {
-          "action_hint": "条件不足，仅列入观察。",
+          "action_hint": "条件不足，仅作跟踪。",
           "code": "WATCH",
           "description": "未命中以上任何阶段",
-          "label": "观察"
+          "label": "常规观察"
         }
       ]
     },
@@ -1704,7 +1706,7 @@
       ],
       "finished_ms": 1797674398200,
       "id": "run-20261219T095822Z",
-      "rule_version": "v0.2",
+      "rule_version": "v0.3",
       "started_ms": 1797674302600,
       "universe": {
         "binance": 542,
@@ -2321,7 +2323,7 @@
         ],
         "n": 4,
         "period_d": 7,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "PUMPING"
       },
       {
@@ -2419,7 +2421,7 @@
         ],
         "n": 4,
         "period_d": 7,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "IGNITE"
       },
       {
@@ -2517,7 +2519,7 @@
         ],
         "n": 5,
         "period_d": 7,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "STEALTH"
       },
       {
@@ -2615,7 +2617,7 @@
         ],
         "n": 3,
         "period_d": 7,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "WASHOUT"
       },
       {
@@ -2713,7 +2715,7 @@
         ],
         "n": 23,
         "period_d": 90,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "PUMPING"
       },
       {
@@ -2811,7 +2813,7 @@
         ],
         "n": 96,
         "period_d": 90,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "IGNITE"
       },
       {
@@ -2909,7 +2911,7 @@
         ],
         "n": 164,
         "period_d": 90,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "STEALTH"
       },
       {
@@ -3007,7 +3009,7 @@
         ],
         "n": 34,
         "period_d": 90,
-        "rule_version": "v0.2",
+        "rule_version": "v0.3",
         "stage_code": "WASHOUT"
       }
     ],
@@ -3068,7 +3070,7 @@
           "price": 0.009412,
           "squeeze_score": 36,
           "stage_code": "PUMPING",
-          "stage_label": "暴拉中",
+          "stage_label": "主升暴拉",
           "trade_url": "https://www.binance.com/zh-CN/futures/PYREUSDT",
           "vol_24h_m": 156.0
         },
@@ -3080,7 +3082,7 @@
           "price": 0.02231,
           "squeeze_score": 40,
           "stage_code": "WATCH",
-          "stage_label": "观察",
+          "stage_label": "常规观察",
           "trade_url": "https://www.okx.com/zh-hans/trade-swap/pyre-usdt-swap",
           "vol_24h_m": 9.8
         },

@@ -90,6 +90,21 @@ def test_tiny_amounts_stay_positive() -> None:
     assert stats.long.add_btc > 0
 
 
+@pytest.mark.parametrize(
+    ("covered", "since"),
+    [
+        (None, None),
+        (DAY.start_ms - 5 * MIN, DAY.start_ms),
+        (DAY.start_ms, DAY.start_ms),
+        (DAY.start_ms + MIN, DAY.start_ms + MIN),
+    ],
+)
+def test_says_since_when_the_statistics_really_run(covered: int | None, since: int | None) -> None:
+    stats = build_entry_stats(LONGS, DAY, REF, 5, 4, covered)
+    assert stats is not None
+    assert (stats.since_ms, stats.min_addresses) == (since, 5)
+
+
 def test_block_reports_each_view_by_its_own_window() -> None:
     fills = (*(fill(i, "short", 101_000.0, 1.0, ago_min=3_000) for i in range(5)), *LONGS)
     block = build_panorama_block(inputs(entries=fills, hl_mark_px=REF), RULES)
@@ -98,15 +113,38 @@ def test_block_reports_each_view_by_its_own_window() -> None:
         assert stats is not None
         assert stats.long is not None
         assert (stats.short is not None) == (view_id in ("72h", "7d"))
+        assert view(block, view_id).hl_entry_gap is None
     assert_no_full_address(block)
 
 
-@pytest.mark.parametrize(("entries", "mark"), [(None, REF), ((), REF), (LONGS, None)])
-def test_block_leaves_it_null_without_data_or_mark(
-    entries: tuple[EntryFill, ...] | None, mark: float | None
+@pytest.mark.parametrize(
+    ("entries", "mark", "gap"),
+    [
+        (None, REF, "source_off"),
+        (None, None, "source_off"),
+        (LONGS, None, "mark_stale"),
+        ((), None, "mark_stale"),
+        ((), REF, "few_addresses"),
+        (LONGS[:4], REF, "few_addresses"),
+    ],
+)
+def test_block_says_why_there_is_nothing(
+    entries: tuple[EntryFill, ...] | None, mark: float | None, gap: str
 ) -> None:
     block = build_panorama_block(inputs(entries=entries, hl_mark_px=mark), RULES)
-    assert all(v.hl_entry is None for v in block.views)
+    assert all((v.hl_entry, v.hl_entry_gap) == (None, gap) for v in block.views)
+
+
+def test_short_views_can_be_covered_while_long_ones_are_not() -> None:
+    """追踪了两天：72 小时与 7 天的视图从追踪开始那一刻算起，其余从各自的左边界算起。"""
+    began = NOW_MS - 2 * 1_440 * MIN
+    block = build_panorama_block(
+        inputs(entries=LONGS, hl_mark_px=REF, entries_since_ms=began), RULES
+    )
+    for item in block.views:
+        assert item.hl_entry is not None
+        late = item.id in ("72h", "7d")
+        assert item.hl_entry.since_ms == (began if late else item.start_ms), item.id
 
 
 def test_floor_comes_from_the_rule_file() -> None:

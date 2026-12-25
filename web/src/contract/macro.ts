@@ -46,8 +46,9 @@ export const MacroEventSchema = z.object({
   importance: z.enum(["high", "med"]),
   /** 官方尚未确认的暂定日期。 */
   tentative: z.boolean(),
-  /** 本轮在线核对过官方日程；false = 来自兜底表，显示「日程未校验」。 */
+  /** 本轮在线核对过官方日程；false 只说明这一轮没核对成，不等于没校验过，页面不拿它判断。 */
   verified: z.boolean(),
+  /** 最近一次核对成功的时刻；从未核对过为 null，这时才显示「日程未校验」。 */
   verified_ms: EpochMs.nullable(),
   source: NonEmptyString,
 });

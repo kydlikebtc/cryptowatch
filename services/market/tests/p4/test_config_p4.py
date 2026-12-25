@@ -67,7 +67,6 @@ def test_blank_means_unset(env: pytest.MonkeyPatch) -> None:
     [
         ("MARKET_P4_ENABLED", "maybe"),
         ("MARKET_SCORER_LIVE", "../etc/passwd"),
-        ("MARKET_SCORER_LIVE", ""),
         ("MARKET_SCORER_SHADOW", "v2"),
         ("MARKET_P4_PANEL_SETTLE_S", "-1"),
         ("MARKET_P4_PANEL_SETTLE_S", "3600"),

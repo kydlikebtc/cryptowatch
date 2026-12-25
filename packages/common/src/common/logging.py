@@ -95,7 +95,7 @@ class StructLogger:
 
 
 def _resolve_level(level: str | int | None) -> int:
-    raw = level if level is not None else os.environ.get(LOG_LEVEL_ENV, DEFAULT_LEVEL)
+    raw = level if level is not None else os.environ.get(LOG_LEVEL_ENV, "").strip() or DEFAULT_LEVEL
     if isinstance(raw, int):
         return raw
     resolved = logging.getLevelNamesMapping().get(raw.strip().upper())
@@ -111,7 +111,7 @@ def configure(
 
     Args:
         service: 服务名（如 "squeeze"、"relay"），写进每条日志的 `service` 字段。
-        level: 日志级别；缺省读环境变量 `LOG_LEVEL`，再缺省为 INFO。
+        level: 日志级别；缺省读环境变量 `LOG_LEVEL`，没设或留空为 INFO。
         stream: 输出流，缺省 stderr。
     """
     resolved = _resolve_level(level)

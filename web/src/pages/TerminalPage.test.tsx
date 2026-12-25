@@ -228,7 +228,7 @@ describe("终端页 · 衍生品四卡", () => {
     expect(rows[3]).toHaveTextContent("1h");
     expect(rows[3]).toHaveTextContent("偏高·追多加速");
     expect(card).toHaveTextContent("自定基线");
-    expect(card).toHaveTextContent("market-rules-v1");
+    expect(card).toHaveTextContent("market-rules-v2");
   });
 
   it("资金费率：历史不足的变化量与状态显示「积累中」，缺失的费率显示「—」", async () => {
@@ -390,7 +390,7 @@ describe("终端页 · 结构 / 期权 / 宏观", () => {
     expect(within(card).getByTestId("gex-marker-flip")).toHaveTextContent("Flip 96,870");
     expect(within(card).getByTestId("gex-marker-price")).toHaveTextContent("现价");
     expect(card).toHaveTextContent(options.payload.dealer_assumption);
-    expect(card).toHaveTextContent("market-rules-v1");
+    expect(card).toHaveTextContent("market-rules-v2");
   });
 
   it("期权：空值显示「—」；没有数据时图表与表格各自说明", async () => {

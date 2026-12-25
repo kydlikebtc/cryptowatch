@@ -114,9 +114,10 @@ services:
       RELAY_OPS_HEARTBEAT_URL: ${RELAY_OPS_HEARTBEAT_URL:-}
       # 备份任务每次结束时写的状态文件，与下面 backup 的 BACKUP_STATUS_PATH 是同一个。
       RELAY_OPS_BACKUP_STATUS_PATH: /data/backup.status.json
-      # 登录的全局名额用满后留给老来源的名额；写入口成功请求是否打访问日志（P6）。
+      # 登录的全局名额用满后留给老来源的名额（0 = 不预留）；写入口、读块的成功请求是否打访问日志（P6）。
       RELAY_LOGIN_RESERVED_LIMIT: ${RELAY_LOGIN_RESERVED_LIMIT:-60}
       RELAY_INGEST_ACCESS_LOG: ${RELAY_INGEST_ACCESS_LOG:-false}
+      RELAY_BLOCKS_ACCESS_LOG: ${RELAY_BLOCKS_ACCESS_LOG:-false}
     extra_hosts: *host-gateway
     # 只声明、不映射：两个端口都只在容器网络里可达。
     expose:

@@ -72,7 +72,7 @@ describe("妖币页 · 概览", () => {
   it("页头显示规则版本、更新时间与本轮错误", async () => {
     await renderReady();
     const header = screen.getByTestId("squeeze-header");
-    expect(header).toHaveTextContent("规则v0.2");
+    expect(header).toHaveTextContent("规则v0.3");
     expect(header).toHaveTextContent("1 分钟前");
     expect(header).toHaveTextContent("每 10 分钟");
     expect(within(header).getByText("本轮 1 条采集错误")).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("妖币页 · 概览", () => {
     expect(cell("双所重合")).toHaveTextContent("5");
     expect(cell("双所重合")).toHaveTextContent("强共振 2");
     expect(cell("S 级")).toHaveTextContent("3");
-    expect(cell("S 级")).toHaveTextContent("潜伏蓄势");
+    expect(cell("S 级")).toHaveTextContent("隐蔽蓄力");
     expect(cell("A 级")).toHaveTextContent("3");
     expect(cell("暴拉 / 负费率")).toHaveTextContent("3/13");
     expect(cell("头号标的")).toHaveTextContent("ZEPH");
@@ -112,7 +112,7 @@ describe("妖币页 · 筛选总榜", () => {
     expect(link).toHaveAttribute("target", "_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
     expect(link.getAttribute("rel")).toContain("noreferrer");
-    expect(rows[0]).toHaveTextContent("暴拉中");
+    expect(rows[0]).toHaveTextContent("主升暴拉");
     expect(rows[0]).toHaveTextContent("+58.40%");
     expect(rows[0]).toHaveTextContent("−0.182%");
     expect(rows[0]).toHaveTextContent("$412.5M");
@@ -141,11 +141,11 @@ describe("妖币页 · 筛选总榜", () => {
     const user = userEvent.setup();
     await renderReady();
     const filters = screen.getByRole("group", { name: "阶段" });
-    await user.click(within(filters).getByRole("checkbox", { name: /潜伏蓄势/ }));
+    await user.click(within(filters).getByRole("checkbox", { name: /隐蔽蓄力/ }));
     expect(boardRows()).toHaveLength(3);
-    await user.click(within(filters).getByRole("checkbox", { name: /点火/ }));
+    await user.click(within(filters).getByRole("checkbox", { name: /刚点火/ }));
     expect(boardRows()).toHaveLength(6);
-    await user.click(within(filters).getByRole("checkbox", { name: /潜伏蓄势/ }));
+    await user.click(within(filters).getByRole("checkbox", { name: /隐蔽蓄力/ }));
     expect(boardRows()).toHaveLength(3);
   });
 
@@ -192,8 +192,8 @@ describe("妖币页 · 筛选总榜", () => {
     const row = boardRows()[0]!;
     await user.click(within(row).getByRole("button", { name: "展开 ZEPH 详情" }));
     const detail = screen.getByTestId("candidate-detail");
-    expect(detail).toHaveTextContent("盘面结构：无现货，费率 4h 一结");
-    expect(detail).toHaveTextContent("行情已在加速");
+    expect(detail).toHaveTextContent("盘面结构 +32：无现货纯合约，费率 4h 一结");
+    expect(detail).toHaveTextContent("已进入加速段，逆势做空风险极高");
     expect(detail).toHaveTextContent("双所强共振");
     await user.click(within(row).getByRole("button", { name: "收起 ZEPH 详情" }));
     expect(screen.queryByTestId("candidate-detail")).not.toBeInTheDocument();
@@ -268,7 +268,7 @@ describe("妖币页 · 标签页", () => {
     expect(panel).toHaveTextContent("24h 涨幅 ≥ 40%");
     expect(panel).toHaveTextContent("双所负费共振");
     expect(panel).toHaveTextContent("总分封顶 100");
-    expect(panel).toHaveTextContent("规则版本 v0.2");
+    expect(panel).toHaveTextContent("规则版本 v0.3");
     expect(panel).toHaveTextContent("只在标的进入非观察阶段时记一条，停留期间不重复记");
     expect(panel).toHaveTextContent("中断不超过 30 分钟仍算连续停留");
   });
