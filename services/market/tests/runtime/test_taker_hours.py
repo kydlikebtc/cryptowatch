@@ -184,6 +184,83 @@ async def test_disagreeing_complete_hours_reject_the_lot(
     assert len(source.calls) == 2
 
 
+def _half_of(hour_ms: int) -> Official:
+    """交易所先挂出半截数：这一个小时只有一半，其余照常。"""
+    return Official(
+        buy=lambda t: 180.0 if t == hour_ms else 360.0,
+        sell=lambda t: 120.0 if t == hour_ms else 240.0,
+    )
+
+
+async def test_a_half_filled_latest_hour_is_asked_for_again_soon(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """刚结束的小时合计偏少，是还没收全，不是口径不对：过 10 分钟就再取。"""
+    latest = HOUR0 + 9 * HOUR_MS
+    _seed(repo, gaps={545})
+    source = _half_of(latest)
+    filler = _filler(source, repo, clock)
+    with caplog.at_level(logging.INFO):
+        assert await filler.step() == 0
+    assert _logged(caplog, "taker_hours_unsettled")[0]["dev_pct"] == {str(latest): 50.0}
+    assert not _logged(caplog, "taker_hours_off_volume")
+    source.buy, source.sell = (lambda _: 360.0), (lambda _: 240.0)
+    clock.advance(9 * MINUTE_MS)
+    assert await filler.step() == 0
+    clock.advance(MINUTE_MS)
+    assert await filler.step() == 1
+    assert _stored(repo) == [9]
+
+
+async def test_a_half_filled_latest_hour_does_not_reject_the_others(
+    repo: MarketRepo, clock: ManualClock
+) -> None:
+    """最后一小时逐分钟齐全、官方值却还是半截：不拿它当对照，别的小时照常写。"""
+    _seed(repo, gaps={125})
+    assert await _filler(_half_of(HOUR0 + 9 * HOUR_MS), repo, clock).step() == 1
+    assert _stored(repo) == [2]
+
+
+async def test_a_shortfall_in_an_old_hour_is_not_called_unsettled(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """早就结束的小时还偏少，是口径对不上：要告警，不能每 10 分钟悄悄重取。"""
+    _seed(repo, gaps={125})
+    with caplog.at_level(logging.INFO):
+        assert await _filler(_half_of(HOUR0 + 2 * HOUR_MS), repo, clock).step() == 0
+    assert _logged(caplog, "taker_hours_off_volume")
+    assert not _logged(caplog, "taker_hours_unsettled")
+
+
+@pytest.mark.parametrize(
+    ("buy", "settled"), [(354.0, True), (353.9, False)], ids=["刚好少 1%", "再少一点"]
+)
+async def test_the_settled_line_is_one_percent(
+    repo: MarketRepo,
+    clock: ManualClock,
+    caplog: pytest.LogCaptureFixture,
+    buy: float,
+    settled: bool,
+) -> None:
+    latest = HOUR0 + 9 * HOUR_MS
+    _seed(repo, gaps={545})
+    source = Official(buy=lambda t: buy if t == latest else 360.0)
+    with caplog.at_level(logging.INFO):
+        assert await _filler(source, repo, clock).step() == int(settled)
+    assert bool(_logged(caplog, "taker_hours_unsettled")) is not settled
+
+
+async def test_too_much_volume_in_the_latest_hour_is_still_off(
+    repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """偏多就不是没收全，照旧按对不上处理。"""
+    _seed(repo, gaps={545})
+    source = Official(buy=lambda t: 400.0 if t == HOUR0 + 9 * HOUR_MS else 360.0)
+    with caplog.at_level(logging.INFO):
+        assert await _filler(source, repo, clock).step() == 0
+    assert _logged(caplog, "taker_hours_off_volume")
+
+
 async def test_without_any_complete_hour_the_bars_are_the_only_check(
     repo: MarketRepo, clock: ManualClock, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -5,7 +5,7 @@
 
 from chain.calc.cex.batches import initial_batch_state, step_batches, venue_batches
 from chain.calc.cex.block import build_cex_block, replay_venue
-from chain.calc.cex.hours import aggregate_hours
+from chain.calc.cex.hours import aggregate_hours, settled_taker
 from chain.calc.cex.tilt import build_tilt
 from chain.calc.cex.types import BatchState, CexBlockInputs, CexHour, CostZone, VenueReplay
 
@@ -20,6 +20,7 @@ __all__ = [
     "build_tilt",
     "initial_batch_state",
     "replay_venue",
+    "settled_taker",
     "step_batches",
     "venue_batches",
 ]

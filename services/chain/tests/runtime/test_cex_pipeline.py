@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import replace
 from itertools import pairwise
 from typing import Any
 
@@ -248,6 +249,33 @@ async def test_hourly_taker_is_fetched_again_once_it_is_final() -> None:
     await run_feed(make_feed([okx], store, clock, sleep), on_data, done)
     assert calls[1] - NOW_MS == 155_000
     assert store.taker_points("okx", "BTC", "1h", NOW_MS - HOUR_MS, NOW_MS)
+
+
+async def test_half_filled_hourly_taker_is_replaced_by_a_later_poll() -> None:
+    """交易所先挂出半截数、之后才补全：每一轮都往回重取，库里的旧值会被换掉。"""
+    clock, store = clock_at(75_000), MemoryChainStore()
+    okx = FakeOkx(clock)
+    real = okx.fetch_taker
+    share = 0.48
+
+    async def partial(*args: Any, **kwargs: Any) -> Any:
+        points = await real(*args, **kwargs)
+        return [
+            replace(p, buy_base=p.buy_base * share, sell_base=p.sell_base * share) for p in points
+        ]
+
+    def total() -> float:
+        (point,) = store.taker_points("okx", "BTC", "1h", NOW_MS - HOUR_MS, NOW_MS)
+        return point.buy_base + point.sell_base
+
+    okx.fetch_taker = partial  # type: ignore[method-assign]
+    feed = make_feed([okx], store, clock, no_sleep)
+    await feed.poll()
+    assert total() == pytest.approx(48.0)
+    share = 1.0
+    clock.advance(15 * MINUTE_MS)
+    await feed.poll()
+    assert total() == pytest.approx(100.0)
 
 
 async def test_staged_store_puts_failed_writes_back() -> None:

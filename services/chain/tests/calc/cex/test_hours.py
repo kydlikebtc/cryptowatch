@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from chain.calc.cex import CexHour, aggregate_hours
+from chain.calc.cex import CexHour, aggregate_hours, settled_taker
 from chain.calc.mathx import weighted_mean, weighted_quantile
 from chain.domain import CexVenue, MktBar1m, OiPoint, TakerPoint
 from chain.testing import make_bars, make_oi_points
@@ -97,6 +97,33 @@ def test_okx_partial_flow_gives_way_to_the_official_hour(
     """缺一分钟也算残缺：官方值到了就用官方值，60 分钟齐全才用自己的成交流。"""
     (item,) = _agg(_okx_hour(flow_minutes), taker=[OFFICIAL], venue="okx")
     assert item.cvd_base == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("total", "bars_n", "kept"),
+    [
+        (600.0, 60, True),
+        (594.0, 60, True),  # 刚好少 1%
+        (593.9, 60, False),
+        (290.0, 60, False),  # 交易所先挂出来的半截数
+        (900.0, 60, True),  # 偏多不是没收全
+        (590.0, 59, True),  # K 线缺了一根，按已有的 590 比
+        (0.0, 60, False),
+    ],
+)
+def test_a_half_filled_official_hour_does_not_count(total: float, bars_n: int, kept: bool) -> None:
+    point = TakerPoint("okx", "BTC", START_MS, "1h", total / 2, total / 2)
+    assert settled_taker(_okx_hour(0, bars_n=bars_n), [point]) == ((point,) if kept else ())
+
+
+def test_settling_looks_only_at_the_same_hour_and_venue() -> None:
+    """没有 K 线可比的、别的粒度的，原样留下。"""
+    others = (
+        TakerPoint("okx", "BTC", START_MS + HOUR, "1h", 1.0, 1.0),
+        TakerPoint("okx", "BTC", START_MS, "5m", 1.0, 1.0),
+        TakerPoint("bybit", "BTC", START_MS, "1h", 1.0, 1.0),
+    )
+    assert settled_taker(_okx_hour(60), others) == others
 
 
 def test_a_missing_bar_also_makes_the_flow_partial() -> None:

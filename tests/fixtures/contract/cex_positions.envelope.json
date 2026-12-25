@@ -1,7 +1,7 @@
 {
   "block": "cex_positions",
   "cadence_s": 300,
-  "content_hash": "45f3c5553f45ffa222226c00390b38942a4a86da2a01f1847e071539d3877f2f",
+  "content_hash": "9e186b8b42f59f500f7982fcbd7da7852135a2f7f98653a3d5210bb4ff33e24a",
   "generated_ms": 1797674400000,
   "payload": {
     "as_of_ms": 1797674400000,
@@ -184,7 +184,7 @@
       }
     ],
     "price": 97412.5,
-    "rule_version": "cex-rules-v2",
+    "rule_version": "cex-rules-v3",
     "symbol": "BTC",
     "tilt": {
       "consensus": {

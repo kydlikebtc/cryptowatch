@@ -238,14 +238,28 @@ def test_once_computes_in_memory_only() -> None:
 
 
 # ---------------------------------------------------------------- OKX 的 1 小时主动买卖量
+def _official_hour(at: int, volume: float, net: float) -> TakerPoint:
+    """收全了的官方 1 小时值：买卖合计等于这一小时的成交量。"""
+    return TakerPoint("okx", "BTC", at, "1h", (volume + net) / 2, (volume - net) / 2)
+
+
+def _hourly(bars: Any, pick: Any) -> dict[int, float]:
+    """按整点把 1 分钟条的某一项加起来。"""
+    out: dict[int, float] = {}
+    for bar in bars:
+        hour = bar.open_ms - bar.open_ms % HOUR_MS
+        out[hour] = out.get(hour, 0.0) + (pick(bar) or 0.0)
+    return out
+
+
 def _okx_world() -> tuple[MemoryChainStore, FakeMarketReader, list[TakerPoint]]:
     bars, oi = make_history("okx", flow=False)
     store = MemoryChainStore()
     store.upsert_oi(oi)
     dice = random.Random(3)  # noqa: S311
+    volumes = _hourly(bars, lambda bar: bar.vol_base)
     taker = [
-        TakerPoint("okx", "BTC", at, "1h", 600 + dice.gauss(0, 80), 600 + dice.gauss(0, 80))
-        for at in range(START, NOW_MS + 2 * HOUR_MS, HOUR_MS)
+        _official_hour(at, volume, dice.gauss(0, 113)) for at, volume in sorted(volumes.items())
     ]
     return store, FakeMarketReader(clock_at(), bars=bars), taker
 
@@ -293,14 +307,9 @@ def _partial_world(missing: int, *hours_back: int) -> tuple[Any, FakeMarketReade
         replace(bar, buy_base=None, sell_base=None) if bar.open_ms in holes else bar
         for bar in upto(bars, NOW_MS, "open_ms")
     )
-    nets: dict[int, float] = {}
-    for bar in holed:
-        hour = bar.open_ms - bar.open_ms % HOUR_MS
-        nets[hour] = nets.get(hour, 0.0) + (bar.net_base or 0.0)
-    taker = tuple(
-        TakerPoint("okx", "BTC", at, "1h", 600.0 - net / 2, 600.0 + net / 2)
-        for at, net in sorted(nets.items())
-    )
+    nets = _hourly(holed, lambda bar: bar.net_base)
+    volumes = _hourly(holed, lambda bar: bar.vol_base)
+    taker = tuple(_official_hour(at, volumes[at], -net) for at, net in sorted(nets.items()))
     store = MemoryChainStore()
     store.upsert_oi(oi)
     return store, FakeMarketReader(clock_at(), bars=holed), taker
@@ -366,6 +375,67 @@ def test_result_does_not_depend_on_when_the_official_value_arrives(restart: bool
     held = after._held["okx"]
     after.build(late + 10 * MINUTE_MS, None)
     assert after._held["okx"] is held
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["同一进程", "重启"])
+def test_a_half_filled_official_value_counts_as_not_published(restart: bool) -> None:
+    """交易所先挂出半截数：照样等；等不到先按成交流走并记账，补全之后从零重建。"""
+    store, market, taker = _partial_world(3, 1)
+    full = taker[-1]
+    half = replace(full, buy_base=full.buy_base * 0.48, sell_base=full.sell_base * 0.48)
+    store.upsert_taker((*taker[:-1], half))
+    part = cex_part(store, market, "okx")
+    part.build(NOW_MS + 80 * S_MS, None)
+    assert part._states["okx"].cursor_ms == NOW_MS - HOUR_MS
+
+    late = NOW_MS + round(TUNING.taker_grace_s * S_MS)
+    part.build(late, None)
+    assert part._states["okx"].cursor_ms == NOW_MS
+    assert _taker_debts(part) == [NOW_MS - HOUR_MS]
+    assert _cvd(part, 1) != pytest.approx(half.buy_base - half.sell_base)
+    held = part._held["okx"]
+    part.build(late + 5 * MINUTE_MS, None)
+    assert part._held["okx"] is held  # 还是半截，不算补上，不白白重建
+
+    store.upsert_taker(taker)
+    after = cex_part(store, market, "okx") if restart else part
+    after.build(late + 10 * MINUTE_MS, None)
+    assert _taker_debts(after) == []
+    assert _cvd(after, 1) == pytest.approx(full.buy_base - full.sell_base)
+    assert after._states["okx"] == rebuilt(after, late + 10 * MINUTE_MS)
+
+
+def test_half_filled_hours_in_a_row_do_not_rebuild_every_round() -> None:
+    """连着几个小时都是半截：核对欠账时每个小时都要拿自己的 K 线去比，不能只看第一个。"""
+    store, market, taker = _partial_world(3, 3, 2, 1)
+    halves = [replace(p, buy_base=p.buy_base * 0.48, sell_base=p.sell_base * 0.48) for p in taker]
+    store.upsert_taker((*taker[:-3], *halves[-3:]))
+    part = cex_part(store, market, "okx")
+    late = NOW_MS + round(TUNING.taker_grace_s * S_MS)
+    part.build(late, None)
+    held = part._held["okx"]
+    (debt,) = (item for item in held.receipt.short if item.kind == "taker")  # 相邻的合成一段
+    assert (debt.start_ms, debt.end_ms) == (NOW_MS - 3 * HOUR_MS, NOW_MS)
+    part.build(late + 5 * MINUTE_MS, None)
+    assert part._held["okx"] is held
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["同一进程", "重启"])
+def test_unreadable_market_db_does_not_settle_a_half_filled_hour(restart: bool) -> None:
+    """行情库恰好打不开：没有 K 线可比，不等于官方值收全了，状态保持不动。"""
+    store, market, taker = _partial_world(3, 1)
+    half = replace(taker[-1], buy_base=1.0, sell_base=1.0)
+    store.upsert_taker((*taker[:-1], half))
+    part = cex_part(store, market, "okx")
+    late = NOW_MS + round(TUNING.taker_grace_s * S_MS)
+    part.build(late, None)
+    assert _taker_debts(part) == [NOW_MS - HOUR_MS]
+    state = part._states["okx"]
+    market.available = False
+    after = cex_part(store, market, "okx") if restart else part
+    after.build(late + MINUTE_MS, None)
+    assert after._states["okx"] == state
+    assert _taker_debts(after) == [NOW_MS - HOUR_MS]
 
 
 def test_venue_without_official_hours_neither_waits_nor_owes() -> None:

@@ -22,7 +22,7 @@ HL_OI_BTC: Final = 29_640.0
 
 HL_CALC_VERSION: Final = "hl-calc-rules-v2"
 PROFILE_VERSION: Final = "hl-profile-rules-v1"
-CEX_VERSION: Final = "cex-rules-v2"
+CEX_VERSION: Final = "cex-rules-v3"
 LIQ_EST_VERSION: Final = "liq-est-rules-v1"
 PANORAMA_VERSION: Final = "panorama-rules-v2"
 CHAIN_LADDER_VERSION: Final = "chain-ladder-rules-v1"

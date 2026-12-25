@@ -13,13 +13,15 @@ from chain.rules import CexRules
 from common.logging import get_logger
 from contract import CexVenue
 
-__all__ = ["aggregate_hours"]
+__all__ = ["aggregate_hours", "settled_taker"]
 
 _log = get_logger(__name__)
 _MINUTE_MS: Final = 60_000
 _MINUTES: Final = 60
 _HOUR_MS: Final = _MINUTES * _MINUTE_MS
 _PCT: Final = 100.0
+_SETTLED_SHARE: Final = 0.99
+"""官方 1 小时值的买卖合计至少要有 K 线成交量的这么多，才算收全了。"""
 
 
 def aggregate_hours(
@@ -75,6 +77,24 @@ def aggregate_hours(
         official_net=sum(1 for at, g in grouped.items() if _uses_official(g, taker_net.get(at))),
     )  # fmt: skip
     return tuple(hours)
+
+
+def settled_taker(bars: Iterable[MktBar1m], taker: Iterable[TakerPoint]) -> tuple[TakerPoint, ...]:
+    """去掉还没收全的官方 1 小时值：买卖合计明显少于这一小时已收到的 K 线成交量。
+
+    交易所会先挂出半截数，过一阵才补全（OKX 实测有一次到整点后 18 分钟）；拿它算净量，
+    正负号都可能是反的。K 线自己缺了分钟时按已有的比，只会更宽松；一根都没有就无从判断，原样留下。
+    """
+    volume: dict[tuple[str, int], float] = {}
+    for bar in bars:
+        key = (bar.venue, bar.open_ms - bar.open_ms % _HOUR_MS)
+        volume[key] = volume.get(key, 0.0) + bar.vol_base
+    return tuple(
+        p
+        for p in taker
+        if p.res != "1h"
+        or p.buy_base + p.sell_base >= volume.get((p.venue, p.ts_ms), 0.0) * _SETTLED_SHARE
+    )
 
 
 def _bars_by_hour(

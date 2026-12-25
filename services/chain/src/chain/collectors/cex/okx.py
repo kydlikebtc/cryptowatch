@@ -64,7 +64,8 @@ _MAX_ROWS: Final = 1_440
 _UNIT_BASE: Final = 0
 _MAX_LIQ_PAGES: Final = 500
 _TAKER_SETTLE_MS: Final = 150_000
-"""主动买卖量在周期结束后还会补计：60 秒时最多比定稿少三分之一，约 120 秒后稳定（实测）。"""
+"""主动买卖量在周期结束后还会补计：60 秒时最多比定稿少三分之一，多数约 120 秒后稳定；
+也有到 18 分钟才补全的，所以用之前还要与 K 线成交量比（`settled_taker`）。"""
 
 
 class OkxRest(CexRestBase):
@@ -123,7 +124,8 @@ class OkxRest(CexRestBase):
     async def fetch_taker(
         self, symbol: str, start_ms: int, end_ms: int, res: str
     ) -> list[TakerPoint]:
-        """币数量口径；进行中的、结束不到 150 秒（还没定稿）的周期不返回。"""
+        """币数量口径；进行中的、结束不到 150 秒的周期不返回。
+        返回的也可能还没收全，见 `_TAKER_SETTLE_MS`。"""
         grain = data_res(res)
         step_ms = STEP_MS[grain]
 

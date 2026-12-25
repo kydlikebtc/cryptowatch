@@ -103,7 +103,7 @@ class CexInputs:
         """把读好的 1 分钟条与库里的 OI、主动买卖量聚合成小时。"""
         margin = HOUR_MS  # 整点两端的 OI 允许有几分钟偏差
         points = oi_window(self.store, venue, self.symbol, start_ms - margin, end_ms + 1)
-        taker = self.store.taker_points(venue, self.symbol, "1h", start_ms, end_ms)
+        taker = self._official(venue, bars, start_ms, end_ms)
         hours = cex_calc.aggregate_hours(
             venue,
             bars,
@@ -115,6 +115,17 @@ class CexInputs:
         )
         owed = _owed_taker(venue, hours, bars, taker)
         return HourSlice(hours, (*self._short(venue, bars, points, start_ms, end_ms), *owed))
+
+    def _official(
+        self, venue: CexVenue, bars: Sequence[MktBar1m], start_ms: int, end_ms: int
+    ) -> tuple[TakerPoint, ...]:
+        """这一段里已经收全的官方 1 小时值；半截的当作还没公布。"""
+        points = self.store.taker_points(venue, self.symbol, "1h", start_ms, end_ms)
+        settled = cex_calc.settled_taker(bars, points)
+        if len(settled) < len(points):
+            partial = sorted({p.ts_ms for p in points} - {p.ts_ms for p in settled})
+            _log.info("cex_taker_unsettled", venue=venue, hours=partial)
+        return settled
 
     def _short(
         self,
@@ -145,7 +156,12 @@ class CexInputs:
             return oi_moments(oi_window(self.store, venue, self.symbol, lo + 1, hi + 1))
 
         def taker(venue: CexVenue, lo: int, hi: int) -> Sequence[int]:
-            return [p.ts_ms for p in self.store.taker_points(venue, self.symbol, "1h", lo, hi)]
+            if not self.store.taker_points(venue, self.symbol, "1h", lo, hi):
+                return []  # 多半还没有，省得每轮都去读行情库
+            held = self.market.bars_1m(venue, "perp", self.symbol, lo, hi)
+            if not held:
+                return []  # 库暂时打不开：没有 K 线可比，不能当成补上了
+            return [p.ts_ms for p in self._official(venue, held, lo, hi)]
 
         return {"bars": bars, "oi": oi, "taker": taker}
 
@@ -183,7 +199,7 @@ class CexInputs:
         flows = _flow_minutes(bars)[open_ms]
         if flows >= _MINUTES:
             return end_ms
-        if self.store.taker_points(venue, self.symbol, "1h", open_ms, end_ms):
+        if self._official(venue, bars, open_ms, end_ms):
             return end_ms
         _log.info("cex_taker_awaited", venue=venue, hour_ms=open_ms, flow_minutes=flows)
         return open_ms

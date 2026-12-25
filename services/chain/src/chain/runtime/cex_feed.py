@@ -46,7 +46,8 @@ class CexFeed:
         poll_limit_s: 一所一轮取数的总时限（含等新点的重试），到点就放下，下一轮接着取。
         first_repair_s: 启动后第一次计算之前最多等补历史多久：正常一两分钟就齐，等一下免得先算一遍
             缺历史的；某一所连不上时到点就不等它了。
-        taker_ready_s: 整点后多久 1 小时主动买卖量才定稿（OKX），那时再单独取一次。
+        taker_ready_s: 整点后多久 1 小时主动买卖量通常已经收全（OKX），那时再单独取一次；偶尔更晚，
+            靠之后每一轮往回重取。
     """
 
     def __init__(
@@ -223,9 +224,9 @@ class CexFeed:
         return True
 
     async def _poll_hourly_taker(self) -> bool:
-        """整点那一轮之后，等 1 小时主动买卖量定稿再单独取一次；拿到了新点返回 True。
+        """整点那一轮之后，等 1 小时主动买卖量大致收全再单独取一次；拿到了新点返回 True。
 
-        它比 OI 晚一分多钟定稿；等下一个 5 分钟边界的话，这一小时的批次要晚五分钟才出来。
+        它通常比 OI 晚一分多钟收全；等下一个 5 分钟边界的话，这一小时的批次要晚五分钟才出来。
         """
         now_ms = self._clock.now_ms()
         hour_ms = floor_to(now_ms, HOUR_MS)

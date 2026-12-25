@@ -31,7 +31,7 @@ describe("CexBatchesCard", () => {
     expect(items[0]).toHaveTextContent("不少于 3,120 BTC");
     expect(items[0]).toHaveTextContent("≥ $306.7M");
     expect(items[0]).toHaveTextContent("浮亏减仓");
-    expect(within(card).getByText(/cex-rules-v2/)).toBeInTheDocument();
+    expect(within(card).getByText(/cex-rules-v3/)).toBeInTheDocument();
   });
 
   it("留存条一律画斜纹，和实测的实心条区分开", async () => {
@@ -124,7 +124,7 @@ describe("CexTiltCard", () => {
     expect(rows[0]).toHaveTextContent("大户 · 持仓量");
     expect(rows[3]).toHaveTextContent("精英 · 持仓量");
     expect(within(card).getByText(/前 5% 的用户/)).toBeInTheDocument();
-    expect(within(card).getByText(/cex-rules-v2/)).toBeInTheDocument();
+    expect(within(card).getByText(/cex-rules-v3/)).toBeInTheDocument();
     expect(screen.getByTestId("unavailable-cex_account_level")).toHaveTextContent("未接入");
   });
 

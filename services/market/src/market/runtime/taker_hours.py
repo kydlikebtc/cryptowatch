@@ -3,6 +3,9 @@
 逐分钟的主动买卖量来自成交流，断线、重启那几分钟就没有；交易所公布的小时值不受影响。所以只在某个
 小时的分钟不齐时才去取，写库前核对两次：该小时的买卖合计与 60 根 1m K 线的成交量比，同一批里逐分钟
 齐全的小时两边各比一次（买卖两列弄反也查得出来）。用哪一个由计算那一侧定：分钟够就用分钟的。
+
+交易所会先挂出没收全的数，过一阵才补全（OKX 实测有一次到整点后 18 分钟）。
+所以刚结束的那个小时合计偏少时当作还没公布：不写、不拿它当对照，过几分钟再取。
 """
 
 from __future__ import annotations
@@ -28,6 +31,8 @@ _LOOKBACK_HOURS: Final = 25
 _MINUTES: Final = HOUR_MS // MINUTE_MS
 _MAX_DEV_PCT: Final = 1.0
 _NOT_PUBLISHED_RETRY_MS: Final = 10 * MINUTE_MS
+_SETTLE_MS: Final = HOUR_MS
+"""一个小时结束后多久之内，合计偏少算「还没收全」；再久就算口径对不上。"""
 _REJECTED_RETRY_MS: Final = HOUR_MS
 _ERROR_CHARS: Final = 200
 
@@ -66,6 +71,21 @@ def _against_minutes(
         for hour, flow in pairs
     )
     return len(pairs), _dev_pct(diff, sum(flow.buy_base + flow.sell_base for _, flow in pairs))
+
+
+def _unsettled(
+    hours: Sequence[TakerHour], volumes: Mapping[int, float], now_ms: int
+) -> dict[int, float]:
+    """刚结束、合计又比 K 线成交量少出容差的小时 → 少了百分之几。"""
+    found: dict[int, float] = {}
+    for hour in hours:
+        volume = volumes.get(hour.open_ms)
+        if volume is None or now_ms >= hour.open_ms + HOUR_MS + _SETTLE_MS:
+            continue
+        dev = _dev_pct(volume - hour.buy_base - hour.sell_base, volume)
+        if dev > _MAX_DEV_PCT:
+            found[hour.open_ms] = dev
+    return found
 
 
 class TakerHourFiller:
@@ -110,7 +130,8 @@ class TakerHourFiller:
             wanted = self._wanted(minutes, volumes, start_ms, end_ms, now_ms)
             if not wanted:
                 return 0
-            hours = await self._source.fetch_taker_hours(self._symbol, start_ms, end_ms)
+            fetched = await self._source.fetch_taker_hours(self._symbol, start_ms, end_ms)
+            hours = self._settled(fetched, volumes, now_ms)
             return self._store_checked(hours, wanted, minutes, volumes, now_ms)
         except Exception as exc:  # 拿不到就少一个小时的归因，不影响别的
             self._postpone(wanted, now_ms + _NOT_PUBLISHED_RETRY_MS)
@@ -160,6 +181,17 @@ class TakerHourFiller:
 
     def _postpone(self, hours: Sequence[int], retry_ms: int) -> None:
         self._retry_ms = {**self._retry_ms, **dict.fromkeys(hours, retry_ms)}
+
+    def _settled(
+        self, hours: Sequence[TakerHour], volumes: Mapping[int, float], now_ms: int
+    ) -> tuple[TakerHour, ...]:
+        """去掉还没收全的；它们随后按「没公布」安排重取。"""
+        partial = _unsettled(hours, volumes, now_ms)
+        if partial:
+            _log.info("taker_hours_unsettled", venue=self._venue,
+                      dev_pct={str(open_ms): dev for open_ms, dev in partial.items()},
+                      retry_min=_NOT_PUBLISHED_RETRY_MS // MINUTE_MS)  # fmt: skip
+        return tuple(hour for hour in hours if hour.open_ms not in partial)
 
     def _store_checked(
         self,
