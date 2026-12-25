@@ -73,7 +73,7 @@ export function RankPanels({ block }: { readonly block: SqueezeBlock }) {
   });
   return (
     <div className="pair">
-      <Panel title={`48h OI 暴增 Top${oiSurgeTopN}`} meta="按 48 小时持仓增幅" resetKey={block}>
+      <Panel title={`48h OI 暴增 Top${oiSurgeTopN}`} meta="按 48 小时持仓价值增幅，含涨价" resetKey={block}>
         {surge.length === 0 ? (
           <StateView kind="empty" title="暂无 OI 正增长的标的" />
         ) : (

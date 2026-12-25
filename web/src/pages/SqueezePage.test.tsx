@@ -61,7 +61,7 @@ describe("妖币页 · 状态", () => {
     await renderReady({ squeeze: empty });
     expect(screen.getByText("本轮没有入围标的")).toBeInTheDocument();
     expect(screen.getByText("下一轮扫描完成后会自动更新。")).toBeInTheDocument();
-    expect(screen.getByText("本轮没有两所同时入围的标的")).toBeInTheDocument();
+    expect(screen.getByText("本轮没有两所同时上榜的标的")).toBeInTheDocument();
     expect(screen.getByText("暂无 OI 正增长的标的")).toBeInTheDocument();
     expect(screen.getByText("暂无负费率的高分标的")).toBeInTheDocument();
     expect(screen.getByText("暂无信号记录")).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe("妖币页 · 筛选总榜", () => {
     expect(rows[0]).toHaveTextContent("+58.40%");
     expect(rows[0]).toHaveTextContent("−0.182%");
     expect(rows[0]).toHaveTextContent("$412.5M");
-    expect(rows[0]).toHaveTextContent("无现货");
+    expect(rows[0]).toHaveTextContent("本所无现货");
     expect(screen.getByText("16 / 16")).toBeInTheDocument();
   });
 
@@ -149,10 +149,10 @@ describe("妖币页 · 筛选总榜", () => {
     expect(boardRows()).toHaveLength(3);
   });
 
-  it("仅无现货与最低分", async () => {
+  it("仅本所无现货与最低分", async () => {
     const user = userEvent.setup();
     await renderReady();
-    await user.click(screen.getByRole("checkbox", { name: "仅无现货" }));
+    await user.click(screen.getByRole("checkbox", { name: "仅本所无现货" }));
     expect(boardRows()).toHaveLength(7);
     const minScore = screen.getByRole("spinbutton", { name: "最低分" });
     await user.clear(minScore);
@@ -192,7 +192,7 @@ describe("妖币页 · 筛选总榜", () => {
     const row = boardRows()[0]!;
     await user.click(within(row).getByRole("button", { name: "展开 ZEPH 详情" }));
     const detail = screen.getByTestId("candidate-detail");
-    expect(detail).toHaveTextContent("盘面结构 +32：无现货纯合约，费率 4h 一结");
+    expect(detail).toHaveTextContent("盘面结构 +32：本所无现货，费率 4h 一结");
     expect(detail).toHaveTextContent("已进入加速段，逆势做空风险极高");
     expect(detail).toHaveTextContent("双所强共振");
     await user.click(within(row).getByRole("button", { name: "收起 ZEPH 详情" }));
@@ -221,6 +221,7 @@ describe("妖币页 · 双所比对与排行", () => {
   it("48h OI 暴增榜按增幅降序", async () => {
     await renderReady();
     const panel = screen.getByRole("region", { name: "48h OI 暴增 Top18" });
+    expect(panel).toHaveTextContent("按 48 小时持仓价值增幅，含涨价");
     const items = within(panel).getAllByRole("listitem");
     expect(items).toHaveLength(12);
     expect(items[0]).toHaveTextContent("ZEPH");
@@ -263,7 +264,7 @@ describe("妖币页 · 标签页", () => {
     for (const label of ["盘面结构", "中小盘换手", "OI 暴增", "费率与基差", "筹码背离", "基因与洗盘"]) {
       expect(within(panel).getByRole("heading", { name: new RegExp(label) })).toBeInTheDocument();
     }
-    expect(panel).toHaveTextContent("无现货 +20");
+    expect(panel).toHaveTextContent("本所无现货 +20");
     expect(panel).toHaveTextContent("≥ 80% +26");
     expect(panel).toHaveTextContent("24h 涨幅 ≥ 40%");
     expect(panel).toHaveTextContent("双所负费共振");

@@ -66,7 +66,7 @@ function SymbolCell({ c }: { readonly c: SqueezeCandidate }) {
         {c.sym}
       </ExtLink>
       <ExchangeTag exchange={c.exchange} />
-      {c.has_spot ? null : <Chip tone="accent">无现货</Chip>}
+      {c.has_spot ? null : <Chip tone="accent">本所无现货</Chip>}
       {c.is_dual ? <Chip>双所</Chip> : null}
     </th>
   );

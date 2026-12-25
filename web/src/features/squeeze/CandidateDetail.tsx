@@ -27,12 +27,12 @@ function Peer({ candidate, rules, unpaired }: Omit<CandidateDetailProps, "colSpa
   if (apart !== undefined) {
     return (
       <p className="detail__muted">
-        {`两所都入围，但 OKX 的价格比币安${apart.price_diff_pct > 0 ? "高" : "低"} ${fmtPct(Math.abs(apart.price_diff_pct), { digits: 1, signed: false })}，没有配对。`}
+        {`两所都上榜，但 OKX 的价格比币安${apart.price_diff_pct > 0 ? "高" : "低"} ${fmtPct(Math.abs(apart.price_diff_pct), { digits: 1, signed: false })}，没有配对。`}
       </p>
     );
   }
   if (!candidate.is_dual || candidate.cross_tag === null || candidate.cross_prio === null) {
-    return <p className="detail__muted">只在一所入围。</p>;
+    return <p className="detail__muted">只在一所上榜，另一所没上榜或没有这个合约。</p>;
   }
   return (
     <div className="detail__peer">

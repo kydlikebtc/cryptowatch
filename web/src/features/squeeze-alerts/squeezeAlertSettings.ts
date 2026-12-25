@@ -6,6 +6,7 @@ import { createLogger } from "../../lib/logger.ts";
 import type { PrefsStorage } from "../../lib/prefs.ts";
 import { createStore } from "../../lib/store.ts";
 import type { ReadableStore } from "../../lib/store.ts";
+import { currentSym } from "../squeeze/renamedSyms.ts";
 import { SQUEEZE_ALERTS_CONFIG } from "./config.ts";
 
 const log = createLogger("squeezeAlerts.settings");
@@ -36,11 +37,11 @@ const CONTRACT_SUFFIX = /[-_/]?USDT(?:[-_.]?(?:SWAP|PERP|P))?$/;
  */
 const MULTIPLIER_PREFIX = /^(?:1000000|1000|1M)(?=\p{L})/u;
 
-/** 把输入整理成数据里用的代号（大写、不带 USDT 与倍数前缀）；不像代号的返回 null。 */
+/** 把输入整理成数据里用的代号（大写、不带 USDT 与倍数前缀，改过名的换成现名）；不像代号的返回 null。 */
 export function parseSym(raw: string): string | null {
   const text = raw.trim().toUpperCase();
   const sym = (text.replace(CONTRACT_SUFFIX, "") || text).replace(MULTIPLIER_PREFIX, "");
-  return SYM.test(sym) ? sym : null;
+  return SYM.test(sym) ? currentSym(sym) : null;
 }
 
 const unique = <T>(items: readonly T[]): readonly T[] => [...new Set(items)];

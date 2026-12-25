@@ -97,6 +97,23 @@ describe("trackEntries · 哪些是新的", () => {
   });
 });
 
+describe("改过名的合约", () => {
+  it("升级前后代号从 RAYSOL 变成 RAY：同一次进入不重报，关注的照样认得", () => {
+    const before = round(1, { signals: [signalAt(1, { sym: "RAYSOL" })] });
+    const after = round(2, { signals: [signalAt(1, { sym: "RAY" })] });
+    expect(feed(round(0), before, after)).toEqual([[], ["okx:RAY:IGNITE"], []]);
+    expect(pickEntries(entriesOf(before), { stages: [], watch: ["RAY"] }).map((entry) => entry.sym)).toEqual(["RAY"]);
+  });
+
+  it("只在候选里的变化（如退回观察）也按现名认，关注名单对得上", () => {
+    const back = (sym: string) => round(1, { candidates: [candidateAt(1, { sym, stage_code: "WATCH" })] });
+    for (const sym of ["RAYSOL", "RAY"]) {
+      const picked = pickEntries(entriesOf(back(sym)), { stages: [], watch: ["RAY"] });
+      expect(picked).toMatchObject([{ sym: "RAY", stage: "WATCH", signal: false }]);
+    }
+  });
+});
+
 describe("pickEntries · 按设置挑出要提醒的", () => {
   const fresh = (() => {
     const start = trackEntries(null, round(0), LIMITS).track;

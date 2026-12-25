@@ -1,6 +1,6 @@
 """双所合并与标签（规格 4.2，自定基线）。除日志外是纯函数。
 
-同一 `sym` 在两所都入围、换算到同一单位后价格又对得上时互为对手盘：两侧候选都标 `is_dual` 并带上
+同一 `sym` 在两所都上榜、换算到同一单位后价格又对得上时互为对手盘：两侧候选都标 `is_dual` 并带上
 对方的分数与阶段，另出一行 `DualRow`。标签按优先级从高到低判定，取最高命中。
 
 价差超过 `max_price_diff_pct` 的不配对、不给标签，写进 `unpaired`：可能是同名不同币，也可能是同一个
@@ -164,7 +164,7 @@ def _log_unpaired(rows: Sequence[UnpairedRow], rule: DualRules) -> None:
 
 
 def merge_dual(candidates: Sequence[SqueezeCandidate], rules: SqueezeRules) -> MergeResult:
-    """给两所都入围且价格对得上的标的打双所标签，并生成双所比对行；价格对不上的另外列出。"""
+    """给两所都上榜且价格对得上的标的打双所标签，并生成双所比对行；价格对不上的另外列出。"""
     best: dict[Exchange, dict[str, SqueezeCandidate]] = {
         "binance": _best_by_sym(candidates, "binance"),
         "okx": _best_by_sym(candidates, "okx"),

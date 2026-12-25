@@ -19,6 +19,7 @@ from common.logging import get_logger
 from contract import Exchange, SqueezeCandidate, SqueezeRules, StageCode
 from squeeze.candidate import Facts
 from squeeze.collecting import ExchangeScan
+from squeeze.renames import current_sym
 from squeeze.storage import ArchiveRepo, RoundPrices, ScoreInputs
 from squeeze.storage.archive import pack, unpack
 
@@ -59,7 +60,7 @@ def encode_inputs(facts: Sequence[Facts], candidates: Sequence[SqueezeCandidate]
 
 
 def decode_inputs(stored: ScoreInputs) -> tuple[StoredScore, ...]:
-    """还原一份打分输入，顺序同写入时。
+    """还原一份打分输入，顺序同写入时；改过名的代号换成现在用的，其余原样。
 
     Raises:
         ValueError: 内容损坏，或是认不出的格式。
@@ -70,10 +71,11 @@ def decode_inputs(stored: ScoreInputs) -> tuple[StoredScore, ...]:
     try:
         columns: dict[str, list[Any]] = content["facts"]
         rows = zip(*(columns[name] for name in _FACT_FIELDS), strict=True)
-        facts = [
+        raw = [
             Facts(exchange=stored.exchange, **dict(zip(_FACT_FIELDS, row, strict=True)))
             for row in rows
         ]
+        facts = [dataclasses.replace(f, sym=current_sym(f.sym)) for f in raw]
         return tuple(
             StoredScore(fact, int(score), cast("StageCode", stage))
             for fact, score, stage in zip(facts, content["score"], content["stage"], strict=True)

@@ -1,11 +1,14 @@
 import { use, useState } from "react";
 
+import { currentSym } from "../squeeze/renamedSyms.ts";
 import { SqueezeAlertsContext } from "./squeezeAlertsContext.ts";
 import type { WatchReject } from "./squeezeAlertSettings.ts";
 import { REJECT_TEXT } from "./squeezeAlertText.ts";
 
 /** 标的明细里的「关注 / 不再关注」。只在妖币提醒开着时出现；历史回放、或没有提醒层时不出现。 */
-export function WatchToggle({ sym }: { readonly sym: string }) {
+export function WatchToggle({ sym: shown }: { readonly sym: string }) {
+  // 关注名单按现名存；升级前的快照里可能还是旧代号。
+  const sym = currentSym(shown);
   const api = use(SqueezeAlertsContext);
   const [reject, setReject] = useState<WatchReject | null>(null);
   if (api === null || !api.settings.on || api.locked !== null) return null;

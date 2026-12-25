@@ -1,4 +1,5 @@
 import type { Exchange, SqueezeBlock, StageCode } from "../../contract/index.ts";
+import { currentSym } from "../squeeze/renamedSyms.ts";
 
 /**
  * 从妖币快照里认出「标的进入了某个阶段」。全部是纯函数。
@@ -27,7 +28,9 @@ export interface StageEntry {
 
 type EntrySource = Pick<SqueezeBlock, "signals" | "candidates" | "rules">;
 
-const idOf = (exchange: Exchange, sym: string, stage: StageCode, ms: number): string => `${exchange}:${sym}:${stage}:${ms}`;
+/** 代号按现名算：服务升级前后，同一次进入从 RAYSOL 变成 RAY，不能当成新的再报一遍。 */
+const idOf = (exchange: Exchange, sym: string, stage: StageCode, ms: number): string =>
+  `${exchange}:${currentSym(sym)}:${stage}:${ms}`;
 
 /** 信号清单里真正算「进入」的。旧规则下来源为 null 分不清是重复还是进入，要候选的进入时刻对得上才算。 */
 function enteredSignals({ signals, candidates, rules }: EntrySource): SqueezeBlock["signals"] {
@@ -46,7 +49,7 @@ export function entriesOf(source: EntrySource): readonly StageEntry[] {
   const recorded = enteredSignals(source).map((row): StageEntry => ({
     id: idOf(row.exchange, row.sym, row.stage_code, row.triggered_ms),
     exchange: row.exchange,
-    sym: row.sym,
+    sym: currentSym(row.sym),
     stage: row.stage_code,
     prevStage: row.prev_stage_code,
     enteredMs: row.triggered_ms,
@@ -59,8 +62,8 @@ export function entriesOf(source: EntrySource): readonly StageEntry[] {
     if (row.stage_entered_ms === null) return [];
     const id = idOf(row.exchange, row.sym, row.stage_code, row.stage_entered_ms);
     if (known.has(id)) return [];
-    const { exchange, sym, stage_code: stage, stage_entered_ms: enteredMs, squeeze_score: score, price } = row;
-    return [{ id, exchange, sym, stage, prevStage: null, enteredMs, score, price, signal: false }];
+    const { exchange, stage_code: stage, stage_entered_ms: enteredMs, squeeze_score: score, price } = row;
+    return [{ id, exchange, sym: currentSym(row.sym), stage, prevStage: null, enteredMs, score, price, signal: false }];
   });
   return [...recorded, ...current];
 }

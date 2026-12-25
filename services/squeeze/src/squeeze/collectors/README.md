@@ -62,14 +62,14 @@ finally:
 | 字段 | 币安 | OKX |
 |---|---|---|
 | universe 范围 | `status=TRADING` 且 `quoteAsset=USDT` 且 `contractType=PERPETUAL` 且 `underlyingType=COIN` | `state=live` 且 `settleCcy=USDT` 且 `ctType=linear` 且 `instCategory=1`（加密） |
-| `sym` | `baseAsset` 去掉倍数前缀（`1000PEPE`→`PEPE`、`1000000MOG`→`MOG`、`1MBABYDOGE`→`BABYDOGE`） | `instFamily` 的第一段，同样去前缀 |
+| `sym` | `baseAsset` 去掉倍数前缀（`1000PEPE`→`PEPE`、`1000000MOG`→`MOG`、`1MBABYDOGE`→`BABYDOGE`），再按 `squeeze.renames` 的小表把改过名的换成现名（`RAYSOL`→`RAY`、`LUNA2`→`LUNA`、`DODOX`→`DODO`） | `instFamily` 的第一段，同样去前缀、换现名 |
 | `price` | ticker `lastPrice` | ticker `last` |
 | `chg_24h_pct` | ticker `priceChangePercent`（滚动 24h） | `(last ÷ open24h − 1) × 100` |
 | `vol_24h_usd` | ticker `quoteVolume` | `volCcy24h`（base 币数量）× `last`；缺失时 `vol24h`（张）× `ctVal` × `ctMult` × `last` |
 | `funding_pct` | premiumIndex `lastFundingRate` × 100 | funding-rate `fundingRate` × 100（下一次结算的预测费率） |
 | `mark_price` / `index_price` | premiumIndex `markPrice` / `indexPrice` | mark-price `markPx` / index-tickers `idxPx`（按 `instFamily` 对应） |
 | `oi_usd` | openInterest（base 币数量）× 标记价格 | open-interest `oiUsd`（交易所直接给美元值） |
-| `oi_hist` | openInterestHist `sumOpenInterestValue`，`period=1h` | open-interest-history 第 4 列 `oiUsd`，`period=1H` |
+| `oi_hist` | openInterestHist `sumOpenInterestValue`，`period=1h`；是美元价值，ΔOI 因此含价格涨跌 | open-interest-history 第 4 列 `oiUsd`，`period=1H`；同左 |
 | `fr_int_h` | fundingInfo `fundingIntervalHours`；未列出按 `SQUEEZE_BINANCE_DEFAULT_FUNDING_INTERVAL_H`（8） | `nextFundingTime − fundingTime`（官方文档指定的算法），非整数小时为 None |
 | `top_ls` | topLongShortPositionRatio `longShortRatio`（保证金余额前 20% 用户的**持仓量**多空比） | long-short-position-ratio-contract-top-trader（持仓价值前 5% 用户的**持仓量**多空比） |
 | `glb_ls` | globalLongShortAccountRatio `longShortRatio` | long-short-account-ratio-contract |
@@ -137,6 +137,9 @@ HTTP 200 但 `code != "0"` 是业务错误（如 `51001` 合约不存在）；`5
 - 币安 `openInterest` 的单位：文档没写。按实测（`sumOpenInterestValue ÷ sumOpenInterest ≈ 价格`，且两者数值接近）判断为 base 币数量。
 - 币安 `premiumIndex.lastFundingRate`：文档只写「最新资金费率」，没有说明是「上一期已结算」还是「本期实时预测」。
   我们把它当作 `funding_pct`（当前 / 预测费率）使用。
+- 指数价由交易所给出，成分没有逐个核对。币安个别合约的指数只取自己的合约价（2026-12-25 用 `/fapi/v1/constituents` 查到
+  `INITUSDT` 的成分只有币安合约自己，权重 1），这时基差恒接近 0，不能说明合约没有和现货脱节。没有为此置空或改分：
+  要识别得对每个候选多查一次成分（各 2 权重）。
 - 币安 `/futures/data/*` 的「1000 次 / 5 分钟」是各端点分别计还是合并计，文档没写；默认预算按**合并计**估（2.5 次 / 秒）。
 - 币安 `takerlongshortRatio` 最新一行是否可能是进行中的周期：录制样本里返回的是上一个已走完的小时桶，文档没有说明。
 - OKX `vol_24h_usd = volCcy24h × last` 是近似（真实成交额是逐笔累加）；OKX ticker 不提供 24h 报价币成交额。
@@ -146,5 +149,9 @@ HTTP 200 但 `code != "0"` 是业务错误（如 `51001` 合约不存在）；`5
   `symbol` / `symbols` 合用，实测两者合用返回 200。
 - `sym` 去倍数前缀（`1000` / `1000000` / `1M`）是我们自定的口径，前缀表可配；没有逐个核对两所的币种映射。
   合并两所时会按倍数换算后比价，价差超过规则阈值的不配对（`squeeze.merge`），所以同名不同币、面值认错都会被拦下；
-  改了名、两所代号不同的同一个币仍不会被识别。实测 262 个共同代号里 12 个带倍数前缀的都认对了，换算后只有 INIT
+  合约改了名、与现货或另一所代号不同的，靠 `squeeze.renames` 里的小表人工维护（2026-12-25 对照两所的合约与现货清单，
+  列了 3 个）；表里没有的仍不会被识别，会被当成「本所无现货」多得分，也配不了对。
+  还有几个不是改名、而是两所各叫各的（币安 / OKX：`PHAROS` / `PROS`、`AIGENSYN` / `AI`、`DATAIP` / `DATA`），现在配不了对，
+  现货判断不受影响。不能直接加进这张表：`AI` 在币安是另一个币，换了名反而会认错。
+  实测 262 个共同代号里 12 个带倍数前缀的都认对了，换算后只有 INIT
   超过 5%：两所是同一个币、面值也相同，是两家交易所充提暂停期间价格脱节。

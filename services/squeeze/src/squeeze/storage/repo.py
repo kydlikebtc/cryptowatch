@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 
 from common.logging import get_logger
 from contract import Exchange, SqueezeCandidate, StageCode
+from squeeze.renames import current_sym
 from squeeze.storage.archive import ArchiveRepo, benchmark_of
 from squeeze.storage.errors import StorageError
 from squeeze.storage.models import (
@@ -44,7 +45,7 @@ def _to_stored(row: SignalRow, outcomes: Sequence[OutcomeRow]) -> StoredSignal:
     return StoredSignal(
         id=row.id,
         exchange=cast("Exchange", row.exchange),
-        sym=row.sym,
+        sym=current_sym(row.sym),
         inst_id=row.inst_id,
         stage_code=cast("StageCode", row.stage_code),
         score=row.score,

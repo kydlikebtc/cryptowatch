@@ -80,6 +80,15 @@ def test_chg_4h_rejects_stale_or_missing_bars() -> None:
     assert chg_4h_pct(2.0, zero, NOW) is None
 
 
+def test_chg_4h_prefers_the_real_price_over_the_estimate() -> None:
+    four_h = 4 * HOUR_MS
+    bars = make_klines(NOW - HOUR_MS - 2 * four_h, [1.0, 2.0], step_ms=four_h)
+    assert chg_4h_pct(2.5, bars, NOW, past_price=2.0) == pytest.approx(25.0)
+    assert chg_4h_pct(2.5, (), NOW, past_price=2.0) == pytest.approx(25.0)
+    for useless in (None, 0.0):  # 没有真实价就退回按 K 线估算
+        assert chg_4h_pct(2.5, bars, NOW, past_price=useless) == pytest.approx(100.0)
+
+
 def test_compute_metrics_combines_and_rounds() -> None:
     market = make_market(vol_24h_usd=100e6, mark_price=0.995, index_price=1.0)
     deep = DeepRow(

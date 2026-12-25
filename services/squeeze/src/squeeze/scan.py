@@ -36,6 +36,7 @@ from squeeze.collecting import (
 from squeeze.domain import ExchangeCollector
 from squeeze.inputs import keep_round
 from squeeze.merge import MergeResult, merge_dual
+from squeeze.past_prices import load_past_prices
 from squeeze.perf import stage_perf
 from squeeze.signals import record_signals, to_signal_row
 from squeeze.source_state import drain_errors, source_health
@@ -235,7 +236,8 @@ async def _gather(
     whole_s = None if collect_s is None or backfill_s is None else collect_s + backfill_s
     for attempt in attempts(clock):
         started_ms = attempt.started_ms
-        scans = await collect(collectors, rules, started_ms, budget)
+        past = load_past_prices(repo.archive, [exchange_of(c) for c in collectors], started_ms)
+        scans = await collect(collectors, rules, started_ms, budget, past)
         if attempt.void_if_slept("collect", collect_s, collectors):
             continue
         if not any(s.collected for s in scans):
@@ -259,7 +261,8 @@ async def run_scan(
 ) -> ScanResult:
     """跑一轮完整扫描并落库，返回 squeeze 与 core 两个块的 payload。
 
-    `inputs_interval_s` 是打分输入最多多久留存一份，0 为不留存；全市场价格每轮都留（算同期基准用）。
+    `inputs_interval_s` 是打分输入最多多久留存一份，0 为不留存；全市场价格每轮都留
+    （算同期基准、算 4 小时涨跌用）。
 
     Raises:
         ValueError: 采集器的 name 不是已知交易所，或同一交易所给了多个采集器。

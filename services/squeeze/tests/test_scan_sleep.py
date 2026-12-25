@@ -13,7 +13,7 @@ from common.clock import FixedClock
 from contract import SqueezeRules
 from squeeze.collecting import ScanInterruptedError
 from squeeze.scan import SourcesDownError, run_scan
-from squeeze.storage import SqueezeRepo, create_db_engine
+from squeeze.storage import RoundPrices, SqueezeRepo, create_db_engine
 from squeeze.testing import FakeCollector, make_klines, make_scenario
 
 from .test_scan_stages import (
@@ -89,6 +89,21 @@ async def test_sleeping_through_the_backfill_collects_again(
     assert row.id == str(signal_id)
     assert row.outcomes.h4 is not None
     assert result.squeeze.run.id == "2"  # 作废的那次没有落库（1 是旧信号自己的那轮）
+
+
+async def test_collecting_again_measures_four_hours_back_from_the_new_start(
+    repo: SqueezeRepo, rules: SqueezeRules
+) -> None:
+    """采集途中睡了 8 小时再重采：4 小时涨跌的参考价按新的开始时刻取，不能沿用睡前取到的。"""
+    nap_ms = 8 * HOUR_MS
+    for at_ms, price in ((NOW - 4 * HOUR_MS, 0.5), (NOW + nap_ms - 4 * HOUR_MS, 0.8)):
+        repo.archive.save_prices(RoundPrices("binance", at_ms, {"HOTUSDT": price}, ()))
+    clock = _WallClock(NOW)
+    collectors = _napping(clock, {"fetch_universe": [nap_ms]})
+    result = await run_scan(list(collectors), repo, rules, clock, LIMITED, budget=BUDGET)
+    assert result.squeeze.run.started_ms == NOW + nap_ms
+    (hot,) = (c for c in result.squeeze.candidates if c.inst_id == "HOTUSDT")
+    assert hot.chg_4h_pct == pytest.approx((hot.price / 0.8 - 1) * 100, abs=0.01)
 
 
 async def test_naps_in_either_stage_share_the_same_three_attempts(

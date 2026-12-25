@@ -8,9 +8,9 @@
   并入 4h K 线是因为已收盘日线不含当日盘中高点，否则当日冲高回落的回撤会被算成 0；
   仍看不到的只剩「当前这根未收盘 4h K 线」内部的高点（最多滞后 4 小时）。
 - 30 日最大 3 日涨幅：最近 30 根已收盘日线里，任意连续 3 根「首根开盘 → 末根收盘」涨幅的最大值。
-- 4h 涨跌：现价相对 4 小时前价格；参考价取「覆盖 4 小时前那一刻」的已收盘 4h K 线，
-  按该根的开盘 → 收盘线性插值（通常是最后一根；一轮扫描跨过 4h 整点时是倒数第二根）。
-  K 线内部有急拉急跌时插值有误差——该值只用于展示，不参与评分。
+- 4h 涨跌：现价相对 4 小时前价格。参考价优先用留存的真实价（见 `squeeze.past_prices`）；没有时取
+  「覆盖 4 小时前那一刻」的已收盘 4h K 线，按该根的开盘 → 收盘线性插值估算（通常是最后一根；一轮扫描
+  跨过 4h 整点时是倒数第二根）。K 线内部有急拉急跌时插值会差几个点——该值只用于展示，不参与评分。
 
 输出一律四舍五入到展示精度，评分用的就是这些值：榜单上看到的数字能复算出分数。
 """
@@ -101,8 +101,16 @@ def max_3d_gain_30d_pct(klines_1d: Sequence[Kline]) -> float | None:
     return max(gains) if gains else None
 
 
-def chg_4h_pct(price: float, klines_4h: Sequence[Kline], now_ms: int) -> float | None:
-    """现价相对 4 小时前的涨跌，百分数；没有哪根已收盘 4h K 线覆盖「4 小时前」时为 None。"""
+def chg_4h_pct(
+    price: float, klines_4h: Sequence[Kline], now_ms: int, *, past_price: float | None = None
+) -> float | None:
+    """现价相对 4 小时前的涨跌，百分数。
+
+    有 `past_price`（4 小时前的真实价）就用它，否则按 K 线估算；也没有哪根已收盘 4h K 线覆盖
+    「4 小时前」时为 None。
+    """
+    if past_price is not None and past_price > 0:
+        return _pct(price, past_price)
     target_ms = now_ms - _KLINE_4H_MS
     covering = next(
         (k for k in reversed(klines_4h) if 0 <= target_ms - k.open_ms < _KLINE_4H_MS), None
@@ -126,12 +134,14 @@ def _ratio(numerator: float | None, denominator: float | None) -> float | None:
     return round(numerator / denominator, _RATIO_DIGITS)
 
 
-def compute_metrics(market: MarketRow, deep: DeepRow, now_ms: int) -> Metrics:
-    """由粗筛行与深扫行算出全部派生指标。"""
+def compute_metrics(
+    market: MarketRow, deep: DeepRow, now_ms: int, *, past_price: float | None = None
+) -> Metrics:
+    """由粗筛行与深扫行算出全部派生指标；`past_price` 是 4 小时前的真实价，没有为 None。"""
     oi_usd = _oi_usd(deep)
     funding = market.funding_pct
     return Metrics(
-        chg_4h_pct=chg_4h_pct(market.price, deep.klines_4h, now_ms),
+        chg_4h_pct=chg_4h_pct(market.price, deep.klines_4h, now_ms, past_price=past_price),
         oi_m=None if oi_usd is None else round(oi_usd / USD_PER_M, _RATIO_DIGITS),
         oi_vol_ratio=_ratio(oi_usd, market.vol_24h_usd),
         doi_24h_pct=oi_change_pct(deep.oi_hist, 24),

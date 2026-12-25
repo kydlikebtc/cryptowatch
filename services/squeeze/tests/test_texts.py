@@ -16,7 +16,7 @@ def test_triggers_one_line_per_hit_factor(rules: SqueezeRules) -> None:
     )
     triggers = build_triggers(score_all(inp, rules), rules)
     assert triggers == (
-        "盘面结构 +32：无现货纯合约，费率 4h 一结",
+        "盘面结构 +32：本所无现货，费率 4h 一结",
         "OI 暴增 +20：24h/48h 最大增幅 +50.0%",
         "费率与基差 +18：单期费率 -0.0600%，基差 -0.50%",
     )
@@ -57,6 +57,9 @@ def test_action_hint_starts_with_stage_copy_and_adds_context(rules: SqueezeRules
     hint = build_action_hint("STEALTH", loaded, rules)
     stealth = next(s for s in rules.stages if s.code == "STEALTH")
     assert hint.startswith(stealth.action_hint)
-    assert "负费率" in hint
-    assert "无现货" in hint
+    assert hint.endswith(
+        "负费率下空头在付费，轧空燃料充足。"
+        "本所没有现货，波动可能被放大，仓位从轻。"
+        "OI 价值快速上升（含涨价），留意放量时的方向选择。"
+    )
     assert hint != build_action_hint("PUMPING", loaded, rules)

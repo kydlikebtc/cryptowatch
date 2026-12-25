@@ -37,9 +37,9 @@ function f1(rule: FactorRules["f1"]): FactorText {
     key: "f1",
     label: rule.label,
     maxScore: rule.no_spot_score + maxOf(rule.interval_scores.map((s) => s.score)),
-    note: "结算周期加分可与「无现货」叠加",
+    note: "结算周期加分可与「本所无现货」叠加；没列出的结算周期不加分",
     lines: [
-      `无现货 +${rule.no_spot_score}`,
+      `本所无现货 +${rule.no_spot_score}`,
       ...rule.interval_scores.map((s) => `费率 ${s.interval_h}h 一结 +${s.score}`),
     ],
   };
@@ -60,7 +60,7 @@ function f3(rule: FactorRules["f3"]): FactorText {
     key: "f3",
     label: rule.label,
     maxScore: topTier(rule.doi_gte),
-    note: "24h 与 48h 的 OI 变化取较大者",
+    note: "24h 与 48h 的 OI 变化取较大者；按美元价值算，含价格涨跌",
     lines: tierLines("≥ ", rule.doi_gte, "%"),
   };
 }
@@ -115,7 +115,7 @@ export function describePrefilter(rule: SqueezeRules["prefilter"]): readonly str
     `24h 成交额 ≥ ${fmtUsdM(rule.min_vol_24h_usd / USD_PER_M)}`,
     `且满足任一：24h 涨跌幅绝对值 ≥ ${n(rule.abs_chg_24h_gte_pct)}%`,
     `资金费率 ≤ ${n(rule.funding_lte_pct)}%`,
-    ...(rule.include_no_spot ? ["无现货"] : []),
+    ...(rule.include_no_spot ? ["本所无现货"] : []),
     `成交额排名前 ${rule.top_vol_rank}`,
     `每所深扫上限 ${rule.deep_scan_limit} 个`,
   ];
@@ -146,7 +146,7 @@ export function describeHits(factors: FactorRules): readonly HitGroup[] {
     hits: hits.map(([code, text]) => ({ code, text })),
   });
   return [
-    group(structure.label, ["f1.no_spot", "无现货"], ["f1.interval", `费率 ${intervals} 一结`]),
+    group(structure.label, ["f1.no_spot", "本所无现货"], ["f1.interval", `费率 ${intervals} 一结`]),
     group(turnover.label, ["f2.ratio", `OI ÷ 成交额 < ${loosest(turnover.ratio_lt)}`]),
     group(oi.label, ["f3.doi", `OI 增幅 ≥ ${loosest(oi.doi_gte)}%`]),
     group(

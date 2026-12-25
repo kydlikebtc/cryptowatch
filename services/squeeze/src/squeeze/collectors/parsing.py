@@ -8,6 +8,7 @@ from typing import Any
 
 from squeeze.collectors.errors import ResponseFormatError
 from squeeze.domain import Kline, OiPoint
+from squeeze.renames import current_sym
 
 __all__ = [
     "PCT",
@@ -66,14 +67,15 @@ def normalize_sym(base: str, multiplier_prefixes: Sequence[str]) -> str:
 
     币安对低价币用「1000 倍合约」（1000PEPE、1000000MOG、1MBABYDOGE），OKX 与现货用原名；
     这里剥掉倍数前缀以便双所合并与「是否有现货」判断。前缀后必须紧跟字母才剥，
-    所以 1INCH、0G、42 之类本来就以数字开头的币不受影响。
+    所以 1INCH、0G、42 之类本来就以数字开头的币不受影响。改过名的合约（RAYSOL）再换回现货与
+    另一所用的代号（RAY），见 `squeeze.renames`。
     """
     sym = base.strip().upper()
     for prefix in multiplier_prefixes:
         rest = sym[len(prefix) :]
         if sym.startswith(prefix) and rest[:1].isalpha():
-            return rest
-    return sym
+            return current_sym(rest)
+    return current_sym(sym)
 
 
 def pct_change(current: float, previous: float) -> float | None:

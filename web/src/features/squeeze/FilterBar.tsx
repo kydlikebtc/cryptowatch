@@ -108,7 +108,7 @@ function SearchBox({ filter, onChange }: Change) {
   );
 }
 
-/** 筛选总榜的筛选条：交易所、阶段、无现货、命中条件、最低分、代码搜索。 */
+/** 筛选总榜的筛选条：交易所、阶段、本所无现货、命中条件、最低分、代码搜索。 */
 export function FilterBar({ filter, onChange, block, hitsKnown }: FilterBarProps) {
   const { rules, candidates } = block;
   return (
@@ -128,7 +128,7 @@ export function FilterBar({ filter, onChange, block, hitsKnown }: FilterBarProps
             onChange({ ...filter, noSpotOnly: event.target.checked });
           }}
         />
-        仅无现货
+        仅本所无现货
       </label>
       <HitFilter
         value={filter.hit}

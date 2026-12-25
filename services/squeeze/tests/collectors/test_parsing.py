@@ -65,6 +65,16 @@ def test_to_int(raw: object, expected: int | None) -> None:
         ("42", "42"),
         ("1000", "1000"),
         ("10001", "10001"),
+        # 改过名的合约归到现货与另一所在用的代号
+        ("RAYSOL", "RAY"),
+        ("luna2", "LUNA"),
+        ("DODOX", "DODO"),
+        ("1000DODOX", "DODO"),
+        # 只认整个代号，长得像的不动
+        ("RAY", "RAY"),
+        ("LUNC", "LUNC"),
+        ("RAYSOLX", "RAYSOLX"),
+        ("RESOLV", "RESOLV"),
     ],
 )
 def test_normalize_sym(base: str, expected: str) -> None:

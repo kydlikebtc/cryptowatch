@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { AppRoutes } from "../../app/AppRoutes.tsx";
 import { stubNotification } from "../../test/browserAlerts.ts";
+import { squeezeFixture } from "../../test/fixtures.ts";
 import { storePrefs } from "../../test/liveSync.ts";
 import { fakeServices, renderWithApp } from "../../test/render.tsx";
 import { AT, renderReplay } from "../../test/replay.tsx";
@@ -97,6 +98,30 @@ describe("妖币提醒 · 标的明细里的关注按钮", () => {
     expect(stored()).toMatchObject({ watch: [expect.any(String)] });
     await userEvent.click(detail.getByRole("button", { name: /^已关注 / }));
     expect(stored()).toMatchObject({ watch: [] });
+  });
+});
+
+describe("妖币提醒 · 改过名的合约", () => {
+  const FIXTURE = squeezeFixture();
+  const [first, ...rest] = FIXTURE.payload.candidates;
+  /** 升级前的快照：榜首还写着旧代号。 */
+  const old = {
+    ...FIXTURE,
+    payload: {
+      ...FIXTURE.payload,
+      candidates: [{ ...first!, exchange: "binance" as const, sym: "RAYSOL", inst_id: "RAYSOLUSDT", is_dual: false }, ...rest],
+    },
+  };
+
+  it("以前关注的旧代号换成现名，照样对得上榜；明细里认得已关注", async () => {
+    window.localStorage.setItem(SQUEEZE_ALERTS_KEY, JSON.stringify({ on: true, stages: [], watch: ["RAYSOL"] }));
+    renderWithApp(<AppRoutes />, { route: "/squeeze", services: fakeServices({ squeeze: old }) });
+    await userEvent.click((await screen.findAllByRole("button", { name: /展开.*RAYSOL/ }))[0]!);
+    expect(within(await screen.findByTestId("candidate-detail")).getByRole("button", { name: "已关注 RAY" })).toBeInTheDocument();
+    await userEvent.click(await entry());
+    const drawer = within(screen.getByRole("dialog", { name: "妖币提醒" }));
+    const item = within(drawer.getByRole("list", { name: "关注的标的" })).getByRole("listitem");
+    expect(item).toHaveTextContent(`RAY币安 ${stageName(first!.stage_code)}`);
   });
 });
 

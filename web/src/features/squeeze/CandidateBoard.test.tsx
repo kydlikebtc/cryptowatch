@@ -65,15 +65,15 @@ describe("总榜 · 因子缺数据", () => {
 });
 
 describe("总榜 · 价差过大没有配对的标的", () => {
-  it("详情里说明两所都入围、差多少，而不是「只在一所入围」", async () => {
+  it("详情里说明两所都上榜、差多少，而不是「只在一所上榜」", async () => {
     const user = userEvent.setup();
     show();
     await user.click(within(rowOf("PYRE", "OKX")).getByRole("button", { name: /展开/ }));
     const detail = screen.getByTestId("candidate-detail");
-    expect(detail).toHaveTextContent("两所都入围，但 OKX 的价格比币安高 137.0%，没有配对。");
-    expect(detail).not.toHaveTextContent("只在一所入围");
+    expect(detail).toHaveTextContent("两所都上榜，但 OKX 的价格比币安高 137.0%，没有配对。");
+    expect(detail).not.toHaveTextContent("只在一所上榜");
     await user.click(within(rowOf("NIMB", "OKX")).getByRole("button", { name: /展开/ }));
-    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("只在一所入围");
+    expect(screen.getByTestId("candidate-detail")).toHaveTextContent("只在一所上榜，另一所没上榜或没有这个合约。");
   });
 
   it("OKX 更便宜时写「低」，不带负号", async () => {
@@ -81,6 +81,40 @@ describe("总榜 · 价差过大没有配对的标的", () => {
     show({ ...block, unpaired: block.unpaired.map((row) => ({ ...row, price_diff_pct: -42 })) });
     await user.click(within(rowOf("PYRE", "币安")).getByRole("button", { name: /展开/ }));
     expect(screen.getByTestId("candidate-detail")).toHaveTextContent("OKX 的价格比币安低 42.0%，没有配对。");
+  });
+});
+
+describe("总榜 · 列头写明口径", () => {
+  const hintOf = (name: string) => within(board()).getByRole("button", { name }).title;
+
+  it("4h 写明两种来源；ΔOI 写明含涨跌价；基差写明什么时候不能信", () => {
+    show();
+    expect(hintOf("4h")).toBe(
+      "近 4 小时涨跌幅：优先用雷达自己记下的 4 小时前的价格（相差不超过 15 分钟）；没有时按 4 小时 K 线估算，急涨急跌时会差几个点",
+    );
+    expect(hintOf("ΔOI 24h")).toBe("OI 24 小时变化，按美元价值算，含价格涨跌");
+    expect(hintOf("ΔOI 48h")).toBe("OI 48 小时变化，按美元价值算，含价格涨跌");
+    expect(hintOf("基差")).toContain("个别合约的指数只取自己的合约价，这时基差恒接近 0，不能说明没有脱节");
+  });
+});
+
+describe("总榜 · 改过名的合约", () => {
+  const first = block.candidates[0]!;
+  const ray = { ...first, exchange: "binance" as const, sym: "RAY", inst_id: "RAYSOLUSDT", is_dual: false };
+
+  it("搜现在的代号、旧代号、合约全名里的一段都找得到；只搜计价币不会全中", async () => {
+    const user = userEvent.setup();
+    show({ ...block, candidates: [ray, ...block.candidates.slice(1)] });
+    const box = screen.getByRole("searchbox", { name: "搜索代码" });
+    for (const query of ["ray", "RAYSOL", "raysolusdt"]) {
+      await user.clear(box);
+      await user.type(box, query);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]).toHaveTextContent("RAY");
+    }
+    await user.clear(box);
+    await user.type(box, "USDT");
+    expect(rows()).toHaveLength(0);
   });
 });
 
@@ -103,9 +137,9 @@ describe("总榜 · 按命中条件筛选", () => {
     const user = userEvent.setup();
     show();
     await user.selectOptions(hitSelect(), "费率 ≤ −0.005%");
-    await user.click(screen.getByRole("checkbox", { name: "仅无现货" }));
+    await user.click(screen.getByRole("checkbox", { name: "仅本所无现货" }));
     expect(rows().length).toBeGreaterThan(0);
-    for (const row of rows()) expect(row).toHaveTextContent("无现货");
+    for (const row of rows()) expect(row).toHaveTextContent("本所无现货");
   });
 
   it("页面不认识的触发代码也能筛，原样列在「其它」里", async () => {

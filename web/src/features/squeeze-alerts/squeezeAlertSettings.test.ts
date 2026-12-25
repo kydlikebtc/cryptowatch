@@ -21,6 +21,12 @@ describe("parseSym · 用户填的代号", () => {
     ["1000PEPEUSDT", "PEPE"],
     ["1000000MOGUSDT", "MOG"],
     ["1MBABYDOGE", "BABYDOGE"],
+    // 改过名的合约：数据里用的是现货的代号。
+    ["RAYSOL", "RAY"],
+    ["raysolusdt", "RAY"],
+    ["LUNA2USDT", "LUNA"],
+    ["DODOX", "DODO"],
+    ["LUNC", "LUNC"],
     ["1000", "1000"],
     ["1INCH", "1INCH"],
     ["0G", "0G"],
@@ -48,6 +54,11 @@ describe("设置的存取", () => {
     expect(getRecentLogs().some((entry) => entry.event === "squeeze_alerts.invalid")).toBe(true);
     put({ on: true, stages: ["PUMPING", "没有这个阶段", "WATCH", "IGNITE"], watch: ["zeph", 3, "A B", "ZEPH"] });
     expect(createSettingsStore(storage).getState().settings).toEqual({ on: true, stages: ["IGNITE", "PUMPING"], watch: ["ZEPH"] });
+  });
+
+  it("以前关注的旧代号换成现在用的；新旧都关注过的只留一个", () => {
+    put({ on: true, stages: [], watch: ["RAYSOL", "ZEPH", "RAY", "DODOX"] });
+    expect(createSettingsStore(storage).getState().settings.watch).toEqual(["RAY", "ZEPH", "DODO"]);
   });
 
   it("在最新的一份上改：别的标签页刚加的不会被盖掉", () => {

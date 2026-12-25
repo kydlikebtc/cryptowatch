@@ -24,7 +24,9 @@ describe("describeFactors", () => {
   });
 
   it("条件文案完全由规则数据生成", () => {
-    expect(factors[0]!.lines).toEqual(["无现货 +20", "费率 1h 一结 +14", "费率 4h 一结 +12"]);
+    expect(factors[0]!.lines).toEqual(["本所无现货 +20", "费率 1h 一结 +14", "费率 4h 一结 +12"]);
+    expect(factors[0]!.note).toBe("结算周期加分可与「本所无现货」叠加；没列出的结算周期不加分");
+    expect(factors[2]!.note).toBe("24h 与 48h 的 OI 变化取较大者；按美元价值算，含价格涨跌");
     expect(factors[1]!.note).toBe("仅 OI ≤ $36.0M 的标的计分");
     expect(factors[1]!.lines).toEqual(["OI ÷ 24h 成交额 < 0.2 +10", "OI ÷ 24h 成交额 < 0.4 +6"]);
     expect(factors[2]!.lines[0]).toBe("≥ 80% +26");
@@ -45,7 +47,7 @@ describe("describePrefilter / describeSignals", () => {
       "24h 成交额 ≥ $5.0M",
       "且满足任一：24h 涨跌幅绝对值 ≥ 8%",
       "资金费率 ≤ −0.005%",
-      "无现货",
+      "本所无现货",
       "成交额排名前 150",
       "每所深扫上限 150 个",
     ]);
@@ -53,7 +55,7 @@ describe("describePrefilter / describeSignals", () => {
 
   it("关闭「无现货」入围条件时不输出该行", () => {
     const lines = describePrefilter({ ...rules.prefilter, include_no_spot: false });
-    expect(lines).not.toContain("无现货");
+    expect(lines).not.toContain("本所无现货");
   });
 
   it("现行规则：只在进入阶段时记，写明中断容忍期与冷却期；统计周期取自规则", () => {
@@ -98,7 +100,7 @@ describe("describeHits", () => {
     expect(groups.map((group) => group.label)).toEqual(describeFactors(rules.factors).map((factor) => factor.label));
     expect(groups.flatMap((group) => group.hits.map((hit) => hit.code))).toEqual([...HIT_CODES]);
     expect(groups.flatMap((group) => group.hits.map((hit) => hit.text))).toEqual([
-      "无现货",
+      "本所无现货",
       "费率 1h / 4h 一结",
       "OI ÷ 成交额 < 0.4",
       "OI 增幅 ≥ 10%",

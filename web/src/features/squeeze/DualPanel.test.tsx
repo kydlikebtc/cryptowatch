@@ -31,6 +31,45 @@ describe("双所比对 · 价差", () => {
   });
 });
 
+describe("双所比对 · 费率", () => {
+  const rowOf = (sym: string) => screen.getAllByTestId("dual-row").find((row) => row.textContent.includes(sym))!;
+  const ratesOf = (row: HTMLElement) => [6, 12].map((index) => within(row).getAllByRole("cell")[index - 1]?.textContent);
+  /** 改掉 LUMO 在某一所的结算周期。 */
+  const withInterval = (exchange: "binance" | "okx", hours: number | null): SqueezeBlock => ({
+    ...block,
+    candidates: block.candidates.map((c) => (c.sym === "LUMO" && c.exchange === exchange ? { ...c, fr_int_h: hours } : c)),
+  });
+
+  it("后面写几小时一结，两所各写各的", () => {
+    show(withInterval("okx", 2));
+    const [binance, okx] = ratesOf(rowOf("LUMO"));
+    expect(binance).toMatch(/%\/[148]h$/);
+    expect(okx).toMatch(/%\/2h$/);
+  });
+
+  it("周期未知、或候选里没有这个合约：只写费率", () => {
+    const first = show(withInterval("okx", null));
+    expect(ratesOf(rowOf("LUMO"))[1]).toMatch(/%$/);
+    first.unmount();
+    show({ ...block, candidates: [] });
+    for (const text of ratesOf(rowOf("LUMO"))) expect(text).toMatch(/%$/);
+  });
+
+  it("费率没取到：只写「—」，不单剩一个周期", () => {
+    const dual = block.dual.map((row) => (row.sym === "LUMO" ? { ...row, okx: { ...row.okx, funding_pct: null }, funding_diff_pct: null } : row));
+    show({ ...block, dual });
+    expect(ratesOf(rowOf("LUMO"))[1]).toBe("—");
+  });
+
+  it("费率差的提示写明周期不同时不能直接比", () => {
+    show();
+    expect(screen.getByRole("columnheader", { name: "费率差" })).toHaveAttribute(
+      "title",
+      "币安单期费率 − OKX 单期费率（百分点），两所结算周期不同时不能直接比",
+    );
+  });
+});
+
 describe("双所比对 · 价格对不上的标的", () => {
   it("单独列出：两边合约与价格、价差、原因与门槛；不给共振标签", () => {
     show();
@@ -46,7 +85,7 @@ describe("双所比对 · 价格对不上的标的", () => {
     expect(panel()).toHaveTextContent("5 个标的，另有 1 个未配对");
   });
 
-  it("只有未配对的：不说「没有两所同时入围」", () => {
+  it("只有未配对的：不说「没有两所同时上榜」", () => {
     show({ ...block, dual: [] });
     expect(screen.getByText("本轮没有能配对的标的")).toBeInTheDocument();
     expect(screen.getByTestId("unpaired-row")).toBeInTheDocument();
@@ -54,7 +93,7 @@ describe("双所比对 · 价格对不上的标的", () => {
 
   it("一个都没有时照旧", () => {
     show({ ...block, dual: [], unpaired: [] });
-    expect(screen.getByText("本轮没有两所同时入围的标的")).toBeInTheDocument();
+    expect(screen.getByText("本轮没有两所同时上榜的标的")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });

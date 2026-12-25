@@ -22,7 +22,7 @@ def _num(value: float | None, spec: str) -> str:
 
 _HIT_TEXT: Final[Mapping[HitCode, Callable[[Hit], str]]] = MappingProxyType(
     {
-        "f1.no_spot": lambda h: "无现货纯合约",
+        "f1.no_spot": lambda h: "本所无现货",
         "f1.interval": lambda h: f"费率 {_num(h.value, '.0f')}h 一结",
         "f2.ratio": lambda h: f"OI/成交额 {_num(h.value, '.2f')}",
         "f3.doi": lambda h: f"24h/48h 最大增幅 {_num(h.value, '+.1f')}%",
@@ -38,8 +38,8 @@ _HIT_TEXT: Final[Mapping[HitCode, Callable[[Hit], str]]] = MappingProxyType(
 # 命中这些条件时，在阶段提示后追加一句；按此顺序、每类最多一句。
 _HINT_ADDENDA: Final[tuple[tuple[HitCode, str], ...]] = (
     ("f4.funding", "负费率下空头在付费，轧空燃料充足。"),
-    ("f1.no_spot", "无现货可对冲，波动会被放大，仓位从轻。"),
-    ("f3.doi", "OI 快速堆积，留意放量时的方向选择。"),
+    ("f1.no_spot", "本所没有现货，波动可能被放大，仓位从轻。"),
+    ("f3.doi", "OI 价值快速上升（含涨价），留意放量时的方向选择。"),
 )
 
 

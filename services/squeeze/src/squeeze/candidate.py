@@ -34,7 +34,7 @@ _TRADE_URLS: Final[Mapping[Exchange, str]] = MappingProxyType(
     }
 )
 
-# 双所字段的初值；两所都入围时由 `squeeze.merge` 覆盖。
+# 双所字段的初值；两所都上榜时由 `squeeze.merge` 覆盖。
 _NOT_DUAL: Final[Mapping[str, Any]] = MappingProxyType(
     {
         "is_dual": False,
@@ -98,9 +98,15 @@ def _trigger_hits(result: ScoreResult) -> tuple[TriggerHit, ...]:
 
 
 def measure(
-    market: MarketRow, deep: DeepRow, has_spot: bool, *, spot_known: bool, now_ms: int
+    market: MarketRow,
+    deep: DeepRow,
+    has_spot: bool,
+    *,
+    spot_known: bool,
+    now_ms: int,
+    past_price: float | None = None,
 ) -> Facts:
-    """由粗筛行与深扫行算出全部测量值。
+    """由粗筛行与深扫行算出全部测量值；`past_price` 是 4 小时前的真实价，没有为 None。
 
     Raises:
         ValueError: 两行不是同一个合约。
@@ -123,7 +129,7 @@ def measure(
         top_ls=_rounded(deep.top_ls),
         glb_ls=_rounded(deep.glb_ls),
         taker_bs=_rounded(deep.taker_bs),
-        **dataclasses.asdict(compute_metrics(market, deep, now_ms)),
+        **dataclasses.asdict(compute_metrics(market, deep, now_ms, past_price=past_price)),
     )
 
 

@@ -8,6 +8,7 @@ import { exchangeName } from "../../components/exchange.ts";
 import type { SqueezeBlock } from "../../contract/index.ts";
 import { useAlertOutput } from "../alerts/alertOutputContext.ts";
 import { AlertSwitches } from "../alerts/AlertSwitches.tsx";
+import { currentSym } from "../squeeze/renamedSyms.ts";
 import { stageLabel } from "../squeeze/stageLabel.ts";
 import { SQUEEZE_ALERTS_CONFIG } from "./config.ts";
 import { useSqueezeAlerts } from "./squeezeAlertsContext.ts";
@@ -90,7 +91,7 @@ function StagePicker({ block }: BlockProps) {
 
 /** 这个标的现在处于哪个阶段：顺便让人看出代号有没有填对。 */
 function nowText(block: SqueezeBlock, sym: string): string {
-  const rows = block.candidates.filter((row) => row.sym === sym);
+  const rows = block.candidates.filter((row) => currentSym(row.sym) === sym);
   if (rows.length === 0) return "这一轮不在榜上";
   return rows.map((row) => `${exchangeName(row.exchange)} ${stageLabel(block.rules, row.stage_code)}`).join(" · ");
 }

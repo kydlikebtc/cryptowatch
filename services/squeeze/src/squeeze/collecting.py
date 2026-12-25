@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Final, cast, get_args
 
 from common.clock import Clock
@@ -26,6 +27,8 @@ _EXCHANGES: Final[tuple[str, ...]] = get_args(Exchange)
 _MAX_IDS_IN_ERROR: Final = 5
 _PAUSE_SLACK_MS: Final = 60_000
 MAX_ATTEMPTS: Final = 3
+_NO_PRICES: Final[Mapping[str, float]] = MappingProxyType({})
+_NO_PAST: Final[Mapping[Exchange, Mapping[str, float]]] = MappingProxyType({})
 
 
 class ScanInterruptedError(RuntimeError):
@@ -101,8 +104,9 @@ def _score_rows(
     spot: frozenset[str] | None,
     rules: SqueezeRules,
     now_ms: int,
+    past: Mapping[str, float],
 ) -> _Scored:
-    """给深扫回来的合约评分；缺行或评分失败的合约另外列出。"""
+    """给深扫回来的合约评分；缺行或评分失败的合约另外列出。`past` 是 4 小时前的价格。"""
     deep_by_id = {d.inst_id: d for d in deep_rows}
     scored: list[tuple[Facts, SqueezeCandidate]] = []
     failed: list[str] = []
@@ -113,7 +117,14 @@ def _score_rows(
             continue
         has_spot = True if spot is None else market.sym in spot
         try:
-            facts = measure(market, deep, has_spot, spot_known=spot is not None, now_ms=now_ms)
+            facts = measure(
+                market,
+                deep,
+                has_spot,
+                spot_known=spot is not None,
+                now_ms=now_ms,
+                past_price=past.get(market.inst_id),
+            )
             scored.append((facts, score_facts(facts, rules, updated_ms=now_ms)))
         except ValueError:  # 含 pydantic.ValidationError：脏数据只丢这一个合约
             _log.exception(
@@ -132,10 +143,22 @@ def _score_errors(exchange: Exchange, failed: Sequence[str]) -> tuple[str, ...]:
     return (f"{exchange}: 深扫缺失或数据异常，已跳过 {shown}{more}",)
 
 
+def _chg_4h_sources(facts: Sequence[Facts], past: Mapping[str, float]) -> dict[str, int]:
+    """4 小时涨跌各有几个取自真实价、几个是估算；其余没有这一项。只供日志。"""
+    known = [f.inst_id in past for f in facts if f.chg_4h_pct is not None]
+    return {"chg_4h_from_rounds": sum(known), "chg_4h_estimated": len(known) - sum(known)}
+
+
 async def scan_exchange(
-    collector: ExchangeCollector, rules: SqueezeRules, now_ms: int
+    collector: ExchangeCollector,
+    rules: SqueezeRules,
+    now_ms: int,
+    past: Mapping[str, float] = _NO_PRICES,
 ) -> ExchangeScan:
-    """扫描一个交易所；任何失败都转成 `errors`，不抛异常。"""
+    """扫描一个交易所；任何失败都转成 `errors`，不抛异常。
+
+    `past` 是该所 4 小时前的价格（合约标识 → 价格），没有的合约按 K 线估算。
+    """
     exchange = exchange_of(collector)
     try:
         universe = await collector.fetch_universe()
@@ -168,7 +191,7 @@ async def scan_exchange(
             failure=failure,
             prices=prices,
         )
-    scored = _score_rows(picked, deep_rows, spot, rules, now_ms)
+    scored = _score_rows(picked, deep_rows, spot, rules, now_ms, past)
     score_errors = _score_errors(exchange, scored.failed)
     _log.info(
         "exchange_scanned",
@@ -179,6 +202,7 @@ async def scan_exchange(
         scored=len(scored.candidates),
         missing_inputs=sum(bool(c.missing_factors) for c in scored.candidates),
         errors=len(errors) + len(score_errors),
+        **_chg_4h_sources(scored.facts, past),
     )
     return ExchangeScan(
         exchange,
@@ -193,14 +217,18 @@ async def scan_exchange(
 
 
 async def _scan_within_budget(
-    collector: ExchangeCollector, rules: SqueezeRules, now_ms: int, budget: ScanBudget
+    collector: ExchangeCollector,
+    rules: SqueezeRules,
+    now_ms: int,
+    budget: ScanBudget,
+    past: Mapping[str, float],
 ) -> ExchangeScan:
     """给 `scan_exchange` 套上时间预算：一所慢失败不能拖住另一所已经扫完的结果。"""
     if budget.exchange_s is None:
-        return await scan_exchange(collector, rules, now_ms)
+        return await scan_exchange(collector, rules, now_ms, past)
     try:
         return await asyncio.wait_for(
-            scan_exchange(collector, rules, now_ms), timeout=budget.exchange_s
+            scan_exchange(collector, rules, now_ms, past), timeout=budget.exchange_s
         )
     except TimeoutError:
         exchange = exchange_of(collector)
@@ -210,11 +238,18 @@ async def _scan_within_budget(
 
 
 async def collect(
-    collectors: Sequence[ExchangeCollector], rules: SqueezeRules, now_ms: int, budget: ScanBudget
+    collectors: Sequence[ExchangeCollector],
+    rules: SqueezeRules,
+    now_ms: int,
+    budget: ScanBudget,
+    past: Mapping[Exchange, Mapping[str, float]] = _NO_PAST,
 ) -> tuple[ExchangeScan, ...]:
-    """各所同时采集，结果与 `collectors` 同序。"""
+    """各所同时采集，结果与 `collectors` 同序；`past` 是各所 4 小时前的价格。"""
     scans = await asyncio.gather(
-        *(_scan_within_budget(c, rules, now_ms, budget) for c in collectors)
+        *(
+            _scan_within_budget(c, rules, now_ms, budget, past.get(exchange_of(c), _NO_PRICES))
+            for c in collectors
+        )
     )
     return tuple(scans)
 

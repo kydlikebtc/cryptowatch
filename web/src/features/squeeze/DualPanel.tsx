@@ -4,10 +4,30 @@ import { HintTh } from "../../components/HintTh.tsx";
 import { Num, Pct } from "../../components/Num.tsx";
 import { Panel } from "../../components/Panel.tsx";
 import { StateView } from "../../components/StateView.tsx";
-import type { CandidateBrief, DualRow, SqueezeBlock, UnpairedRow } from "../../contract/index.ts";
+import type { CandidateBrief, DualRow, Exchange, SqueezeBlock, SqueezeCandidate, UnpairedRow } from "../../contract/index.ts";
 import { fmtFunding, fmtPct, fmtPrice, fmtUsdM, toneOf } from "../../lib/format.ts";
+import { createLogger } from "../../lib/logger.ts";
 
-function BriefCells({ brief }: { readonly brief: CandidateBrief }) {
+const log = createLogger("squeeze.dual");
+
+/** 某所某合约的结算周期（小时）；不知道为 null。 */
+type IntervalOf = (exchange: Exchange, instId: string) => number | null;
+
+/**
+ * 比对行里没带结算周期，从候选里查；两所的合约名可能相同，按交易所加合约名认。
+ * 周期只是附注：候选读不了时不标，比对表照常显示。
+ */
+function intervalLookup(candidates: readonly SqueezeCandidate[]): IntervalOf {
+  try {
+    const known = new Map(candidates.map((c) => [`${c.exchange}:${c.inst_id}`, c.fr_int_h]));
+    return (exchange, instId) => known.get(`${exchange}:${instId}`) ?? null;
+  } catch (error) {
+    log.warn("dual.intervals_unreadable", { error });
+    return () => null;
+  }
+}
+
+function BriefCells({ brief, intervalH }: { readonly brief: CandidateBrief; readonly intervalH: number | null }) {
   return (
     <>
       <td className="tbl__td tbl__td--left dual__first">
@@ -26,6 +46,7 @@ function BriefCells({ brief }: { readonly brief: CandidateBrief }) {
       </td>
       <td className="tbl__td tbl__td--right">
         <Num tone={toneOf(brief.funding_pct)}>{fmtFunding(brief.funding_pct)}</Num>
+        {brief.funding_pct === null || intervalH === null ? null : <span className="unit">/{intervalH}h</span>}
       </td>
       <td className="tbl__td tbl__td--right">
         <Num tone={brief.oi_m === null ? "na" : "flat"}>{fmtUsdM(brief.oi_m)}</Num>
@@ -35,6 +56,9 @@ function BriefCells({ brief }: { readonly brief: CandidateBrief }) {
 }
 
 const BRIEF_HEADERS = ["合约", "阶段", "分", "24h", "费率", "OI"] as const;
+
+/** 单期费率直接相减：周期不同（4h 对 2h）时差值不代表谁更贵。 */
+const FUNDING_DIFF_HINT = "币安单期费率 − OKX 单期费率（百分点），两所结算周期不同时不能直接比";
 
 /** 比价口径。 */
 const PRICE_GAP_HINT = "按合约倍数换算后，OKX 价 ÷ 币安价 − 1";
@@ -55,7 +79,7 @@ function DualHead() {
             <th scope="colgroup" colSpan={BRIEF_HEADERS.length} className="tbl__th tbl__th--group">
               OKX
             </th>
-            <HintTh scope="col" rowSpan={2} className="tbl__th tbl__th--right" hint="币安费率 − OKX 费率（百分点）">
+            <HintTh scope="col" rowSpan={2} className="tbl__th tbl__th--right" hint={FUNDING_DIFF_HINT}>
               费率差
             </HintTh>
             <HintTh scope="col" rowSpan={2} className="tbl__th tbl__th--right" hint={PRICE_GAP_HINT}>
@@ -79,7 +103,7 @@ function DualHead() {
   );
 }
 
-function DualTable({ rows }: { readonly rows: readonly DualRow[] }) {
+function DualTable({ rows, intervalOf }: { readonly rows: readonly DualRow[]; readonly intervalOf: IntervalOf }) {
   return (
     <div className="tblwrap">
       <table className="tbl tbl--dual">
@@ -93,8 +117,8 @@ function DualTable({ rows }: { readonly rows: readonly DualRow[] }) {
               <td className="tbl__td tbl__td--left">
                 <CrossTag tag={row.cross_tag} prio={row.cross_prio} />
               </td>
-              <BriefCells brief={row.binance} />
-              <BriefCells brief={row.okx} />
+              <BriefCells brief={row.binance} intervalH={intervalOf("binance", row.binance.inst_id)} />
+              <BriefCells brief={row.okx} intervalH={intervalOf("okx", row.okx.inst_id)} />
               <td className="tbl__td tbl__td--right">
                 <Num tone={toneOf(row.funding_diff_pct)}>{fmtPct(row.funding_diff_pct, { digits: 3 })}</Num>
               </td>
@@ -175,7 +199,7 @@ function Unpaired({ rows, limitPct }: { readonly rows: readonly UnpairedRow[]; r
   );
 }
 
-/** 双所比对：两所都入围的标的，按标签优先级排列；价格对不上的另列。 */
+/** 双所比对：两所都上榜的标的，按标签优先级排列；价格对不上的另列。 */
 export function DualPanel({ block }: { readonly block: SqueezeBlock }) {
   const { unpaired } = block;
   const sorted = block.dual
@@ -196,10 +220,10 @@ export function DualPanel({ block }: { readonly block: SqueezeBlock }) {
       {sorted.length === 0 ? (
         <StateView
           kind="empty"
-          title={unpaired.length === 0 ? "本轮没有两所同时入围的标的" : "本轮没有能配对的标的"}
+          title={unpaired.length === 0 ? "本轮没有两所同时上榜的标的" : "本轮没有能配对的标的"}
         />
       ) : (
-        <DualTable rows={sorted} />
+        <DualTable rows={sorted} intervalOf={intervalLookup(block.candidates)} />
       )}
       {unpaired.length === 0 ? null : <Unpaired rows={unpaired} limitPct={block.rules.dual.max_price_diff_pct} />}
     </Panel>
