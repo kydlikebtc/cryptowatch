@@ -27,10 +27,10 @@ const MARKET_SOURCES = [
   ...["binance.rest", "binance.ws", "binance_coinm.rest", "bybit.rest", "bybit.ws", "okx.rest", "okx.ws"],
   ...["coinbase.rest", "coinbase.ws", "hyperliquid.rest", "deribit.rest", "defillama.rest"],
   ...["binance.liq.ws", "bybit.liq.ws", "binance.lsratio", "bybit.lsratio"],
-  ...["qqq.rest", "bitview.rest", "bea.rest", "fed.web", "bls.web", "market.backfill"],
+  ...["qqq.rest", "bitview.rest", "bea.rest", "fed.web", "bls.web", "market.backfill", "market.trade_fill"],
 ];
 const CHAIN_SOURCES = [
-  ...["hyperliquid.info", "hyperliquid.ws", "hyperliquid.leaderboard", "market.db", "relay.ingest"],
+  ...["hyperliquid.info", "hyperliquid.ws", "hyperliquid.leaderboard", "market.db", "relay.ingest", "chain.prune"],
   ...["binance.futures_data", "bybit.v5", "okx.v5", "binance.big.ws", "bybit.big.ws", "okx.big.ws"],
 ];
 

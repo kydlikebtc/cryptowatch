@@ -76,6 +76,8 @@ const MARKET: SourceMap = new Map<string, SourceInfo>([
   ["fed.web", { label: "美联储日程", cards: ["macro"], everyMs: DAILY }],
   ["bls.web", { label: "美国劳工统计局日程", cards: ["macro"], everyMs: DAILY }],
   ["market.backfill", { label: "历史补数", cards: ["structure", "spot"], everyMs: HOURLY }],
+  // 只补过去缺的主动买卖量；眼下的数据断了由上面两条 Coinbase 报。
+  ["market.trade_fill", { label: "Coinbase 成交回补", cards: [] }],
 ]);
 
 /** 用到三所持仓量的链上卡片；全景图的 OI 合计与四象限要三所都有数才算。 */
@@ -101,6 +103,8 @@ const CHAIN: SourceMap = new Map<string, SourceInfo>([
   ["okx.big.ws", { label: "OKX 大单", cards: ["panorama", "sentinels"] }],
   // 推送不出去时所有链上块都会停更，各卡片自己会标「数据过期」。
   ["relay.ingest", { label: "推送通道", cards: [] }],
+  // 服务自己的后台清理超期没做成：只是库会变大，读数不受影响。
+  ["chain.prune", { label: "后台清理", cards: [] }],
 ]);
 
 const MAPS: Readonly<Record<SourceSide, SourceMap>> = { market: MARKET, chain: CHAIN };
