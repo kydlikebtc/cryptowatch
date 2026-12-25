@@ -1,10 +1,11 @@
 """chain 服务的领域类型（地基阶段定稿，字段由签名锁测试固定）。
 
-一律从这里导入；定义按主题分在五个文件里：
+一律从这里导入；定义按主题分在六个文件里：
 - `chain.domain_hl`：Hyperliquid 接口数据、权重占用；
 - `chain.domain_hl_rows`：地址宇宙、逐户持仓、画像、强平识别（对应 `chain.db` 的表）；
 - `chain.domain_cex`：只读市场库的条与强平桶、CEX 的 OI / 多空统计 / 强平单 / 档位 / 大额成交；
 - `chain.domain_flow`：群体净变化要用的首末变化与查询间隔；
+- `chain.domain_fills`：做市地址的成交汇总；
 - `chain.domain_store`：小时读数、计算器状态、权重占用、健康源名字、冒烟结果。
 """
 
@@ -22,6 +23,7 @@ from chain.domain_cex import (
     TakerPoint,
     TradeTier,
 )
+from chain.domain_fills import FOLD_HOUR_MS, FillHistory, HeadState, HlFillHour
 from chain.domain_flow import PollGap, PositionEdge
 from chain.domain_hl import (
     BUDGET_CATEGORIES,
@@ -75,6 +77,7 @@ __all__ = [
     "BUDGET_CATEGORIES",
     "CEX_BIG_SOURCES",
     "CEX_REST_SOURCES",
+    "FOLD_HOUR_MS",
     "HL_TIERS",
     "SRC_HL_INFO",
     "SRC_HL_LEADERBOARD",
@@ -90,12 +93,15 @@ __all__ = [
     "ChangeCause",
     "DataRes",
     "Delivery",
+    "FillHistory",
+    "HeadState",
     "HlAccountState",
     "HlAddress",
     "HlAggSample",
     "HlCohortRow",
     "HlCtx",
     "HlFill",
+    "HlFillHour",
     "HlLeaderRow",
     "HlLiqEventRow",
     "HlPosition",

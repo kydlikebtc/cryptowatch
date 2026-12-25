@@ -6,9 +6,9 @@ import asyncio
 from collections.abc import Sequence
 from typing import Final
 
-from chain.domain import HlFill, HlProfile
+from chain.domain import FOLD_HOUR_MS, FillHistory, HlFill, HlProfile
 from chain.ports import ChainStore, HlInfoSource
-from chain.profile.rounds import build_profile
+from chain.profile.rounds import build_profile_from
 from chain.rules import ProfileRules
 from common.clock import Clock
 from common.logging import get_logger
@@ -93,18 +93,36 @@ class ProfileService:
             return window_start
         return max(window_start, min(last.cursor_ms, now) - _OVERLAP_MS)
 
-    def _rebuild(self, address: str, as_of_ms: int) -> tuple[HlProfile, HlProfile]:
-        """从库里的明细重算两个窗口并写回；两份一起写，不会只更新一半。"""
+    def _rebuild(self, address: str, cursor_ms: int) -> tuple[HlProfile, HlProfile]:
+        """从库里的明细（做市地址较早的是汇总）重算两个窗口并写回；两份一起写，不会只更新一半。"""
         rules = self._rules
-        fills = self._store.fills(address, as_of_ms - rules.window_days * _DAY_MS, as_of_ms)
+        as_of_ms, history = self._load(address, cursor_ms)
         long, short = (
-            build_profile(
-                address, fills, window_days=days, as_of_ms=as_of_ms, cursor_ms=as_of_ms, rules=rules
+            build_profile_from(
+                address,
+                history,
+                window_days=days,
+                as_of_ms=as_of_ms,
+                cursor_ms=cursor_ms,
+                rules=rules,
             )
             for days in (rules.window_days, rules.short_window_days)
         )
         self._store.upsert_profiles([long, short])
         return long, short
+
+    def _load(self, address: str, cursor_ms: int) -> tuple[int, FillHistory]:
+        """（统计截止时刻，窗口内的成交）。
+
+        折过的地址截止到上一个整点：汇总切不开，窗口起点也落在整点上，算出来的才与拿着全部明细算的
+        一模一样。最近不到一小时的成交留给下一次；游标照常推进，不会漏取。
+        """
+        window_ms = self._rules.window_days * _DAY_MS
+        history = self._store.fill_history(address, cursor_ms - window_ms, cursor_ms)
+        as_of_ms = cursor_ms - cursor_ms % FOLD_HOUR_MS
+        if history.folded_to_ms is None or as_of_ms == cursor_ms:
+            return cursor_ms, history
+        return as_of_ms, self._store.fill_history(address, as_of_ms - window_ms, as_of_ms)
 
     def _warn_if_truncated(self, address: str, fills: Sequence[HlFill], start_ms: int) -> None:
         """明细被接口截断不算错：回合切分能处理看不到开头的仓位，但统计会偏少，留日志备查。"""

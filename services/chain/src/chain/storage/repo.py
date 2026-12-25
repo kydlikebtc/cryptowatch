@@ -1,7 +1,7 @@
 """`ChainRepo`：`chain.ports.ChainStore` 的 SQLAlchemy + SQLite 实现。
 
-同步、每个方法一个短事务。方法按主题放在 `hl.py`、`hl_flow.py`、`cex.py`、`ops.py`、`events.py`、
-`outcomes.py`，这里只加上按表清理与关闭。
+同步、每个方法一个短事务。方法按主题放在 `hl.py`、`hl_fills.py`、`hl_flow.py`、`cex.py`、`ops.py`、
+`events.py`、`outcomes.py`，这里只加上按表清理与关闭。
 """
 
 from __future__ import annotations
@@ -15,18 +15,19 @@ from chain.storage.cex import CexRepo
 from chain.storage.db import Db
 from chain.storage.events import EventsRepo
 from chain.storage.hl import HlRepo
+from chain.storage.hl_fills import HlFillsRepo
 from chain.storage.hl_flow import HlFlowRepo
 from chain.storage.models import (
     Base,
     HlAggSampleRow,
     HlBudgetMinuteRow,
     HlCohortDbRow,
-    HlFillRow,
     HlLiqEventDbRow,
     HlPositionChangeRow,
     HlTrackedTradeRow,
     table_of,
 )
+from chain.storage.models_fills import HlFillRow
 from chain.storage.ops import OpsRepo
 from chain.storage.outcomes import OutcomesRepo
 from common.logging import get_logger
@@ -44,6 +45,8 @@ _BY_TS: Final[tuple[type[Base], ...]] = (
     HlLiqEventDbRow,
     HlBudgetMinuteRow,
 )
+_FILLS: Final = table_of(HlFillRow).name
+"""这张表没有按时刻的索引，清理方式不同，见 `HlFillsRepo`。"""
 
 PRUNABLE: Final[Mapping[str, Column[int]]] = {
     **{table_of(model).name: table_of(model).c.ts_ms for model in _BY_TS},
@@ -53,7 +56,7 @@ PRUNABLE: Final[Mapping[str, Column[int]]] = {
 """`prune` 支持的表名 → 用来判断过期的列；与规则文件的保留期清单一致（有测试核对）。"""
 
 
-class ChainRepo(HlRepo, HlFlowRepo, CexRepo, OpsRepo, EventsRepo, OutcomesRepo):
+class ChainRepo(HlRepo, HlFillsRepo, HlFlowRepo, CexRepo, OpsRepo, EventsRepo, OutcomesRepo):
     """`chain.db` 的完整仓储。"""
 
     def __init__(self, db: Db) -> None:
@@ -68,7 +71,10 @@ class ChainRepo(HlRepo, HlFlowRepo, CexRepo, OpsRepo, EventsRepo, OutcomesRepo):
         unknown = sorted(set(cutoffs) - set(PRUNABLE))
         if unknown:
             raise ValueError(f"不支持清理的表: {unknown}")
-        deleted = {name: self._prune_table(name, cutoff) for name, cutoff in cutoffs.items()}
+        deleted = {
+            name: self._prune_fills(cutoff) if name == _FILLS else self._prune_table(name, cutoff)
+            for name, cutoff in cutoffs.items()
+        }
         if deleted:
             _log.info("chain_db_pruned", cutoffs=dict(cutoffs), deleted=deleted)
         return deleted

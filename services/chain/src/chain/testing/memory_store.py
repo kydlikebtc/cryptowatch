@@ -100,7 +100,7 @@ class MemoryChainStore(MemoryHlStore, MemoryCexStore, MemoryOutcomeStore):
             "hl_position_changes": lambda ms: self._changes.delete(lambda r: r.ts_ms < ms),
             "hl_agg_samples": lambda ms: self._agg.delete(lambda r: r.ts_ms < ms),
             "hl_tracked_trades": lambda ms: self._trades.delete(lambda r: r.ts_ms < ms),
-            "hl_fills": lambda ms: self._fills.delete(lambda r: r.ts_ms < ms),
+            "hl_fills": self._prune_fills,
             "hl_cohorts": lambda ms: self._cohorts.delete(
                 lambda r: r.closed_ms is not None and r.closed_ms < ms
             ),

@@ -181,7 +181,6 @@ class HlFill:
     crossed: bool
     oid: int
     tid: int
-    hash: str
     liq_user: str | None = None
     liq_method: str | None = None
 

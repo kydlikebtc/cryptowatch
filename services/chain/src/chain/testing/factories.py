@@ -224,7 +224,6 @@ def make_fill(
         "crossed": True,
         "oid": tid,
         "tid": tid,
-        "hash": f"0x{tid:064x}",
         **overrides,
     }
     return HlFill(**fields)

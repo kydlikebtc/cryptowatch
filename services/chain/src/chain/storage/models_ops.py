@@ -6,6 +6,7 @@ from sqlalchemy import Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from chain.storage.models import NARROW, Base
+from chain.storage.packed import PackedText
 
 __all__ = [
     "CalcStateRow",
@@ -30,14 +31,14 @@ class ChainMetricPointRow(Base):
 
 
 class CalcStateRow(Base):
-    """计算器的增量状态；`payload` 可能有几百 KB，所以保留 rowid。"""
+    """计算器的增量状态；`payload` 可能有几百 KB，所以保留 rowid，大的压缩后存。"""
 
     __tablename__ = "calc_states"
 
     key: Mapped[str] = mapped_column(primary_key=True)
     rule_version: Mapped[str]
     cursor_ms: Mapped[int]
-    payload: Mapped[str]
+    payload: Mapped[str] = mapped_column(PackedText)
     saved_ms: Mapped[int]
 
 

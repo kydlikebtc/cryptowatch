@@ -1,5 +1,7 @@
 """`chain.db` 的表定义 · 公共部分与 Hyperliquid 逐户持仓层（规格 5.4）。
 
+成交明细与它的汇总在 `chain.storage.models_fills`。
+
 - 列名与领域类型的字段名一一相同，读写时按名字直接对应（见 `chain.storage.codec`）；
 - 时间一律 UTC 毫秒整数；主键即幂等键；
 - 行窄、主键又长（含 42 个字符的地址）的表建成 `WITHOUT ROWID`：主键只存一份，体积约减半；
@@ -22,7 +24,6 @@ __all__ = [
     "HlAggSampleRow",
     "HlBudgetMinuteRow",
     "HlCohortDbRow",
-    "HlFillRow",
     "HlLiqEventDbRow",
     "HlPositionChangeRow",
     "HlPositionCurRow",
@@ -146,30 +147,6 @@ class HlTrackedTradeRow(Base):
     prev_size_base: Mapped[float]
 
 
-class HlFillRow(Base):
-    """画像对象的成交明细（全部标的）。"""
-
-    __tablename__ = "hl_fills"
-    __table_args__ = NARROW
-
-    address: Mapped[str] = mapped_column(primary_key=True)
-    tid: Mapped[int] = mapped_column(primary_key=True)
-    symbol: Mapped[str]
-    ts_ms: Mapped[int]
-    price: Mapped[float]
-    size_base: Mapped[float]
-    side: Mapped[str]
-    dir: Mapped[str]
-    start_position_base: Mapped[float]
-    closed_pnl_usd: Mapped[float]
-    fee_usd: Mapped[float | None]
-    crossed: Mapped[bool]
-    oid: Mapped[int]
-    hash: Mapped[str]
-    liq_user: Mapped[str | None]
-    liq_method: Mapped[str | None]
-
-
 class HlProfileRow(Base):
     """地址画像，每个地址每个窗口一行。"""
 
@@ -238,5 +215,3 @@ class HlBudgetMinuteRow(Base):
 
 
 Index("ix_hl_tracked_trades_ts_ms", HlTrackedTradeRow.ts_ms)
-Index("ix_hl_fills_address_ts_ms", HlFillRow.address, HlFillRow.ts_ms)
-Index("ix_hl_fills_ts_ms", HlFillRow.ts_ms)

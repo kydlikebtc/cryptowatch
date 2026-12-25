@@ -56,6 +56,12 @@ def _cross_problems(rules: ChainRules) -> list[str]:
         problems.append("profiles.moves.merge_window_s 必须等于 hl_universe.event.debounce_s")
     if rules.universe.retention_days.fills < rules.profiles.window_days:
         problems.append("hl_universe.retention_days.fills 不能短于 profiles.window_days")
+    detail_days = rules.universe.retention_days.fills_mm_detail
+    if not rules.profiles.short_window_days <= detail_days <= rules.universe.retention_days.fills:
+        problems.append(
+            "hl_universe.retention_days.fills_mm_detail 要在 profiles.short_window_days 与 "
+            "retention_days.fills 之间"
+        )
     if rules.universe.retention_days.tracked_trades * 24 < rules.hl_calc.events.window_h:
         problems.append("hl_universe.retention_days.tracked_trades 短于 hl_calc.events.window_h")
     longest_min = max(view.col_min * (view.cols + 1) for view in rules.panorama.views)

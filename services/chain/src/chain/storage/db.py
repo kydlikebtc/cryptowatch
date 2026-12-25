@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from pathlib import Path
 from typing import Any, Final
 
 from sqlalchemy import Connection, Engine, Table
@@ -34,10 +35,17 @@ class Db:
     def __init__(self, engine: Engine, *, single_connection: bool) -> None:
         self._engine = engine
         self._writer = engine.execution_options(**{BEGIN_OPTION: "BEGIN IMMEDIATE"})
+        self._single_connection = single_connection
         self._lock = threading.RLock()
         self._read_lock: AbstractContextManager[Any] = (
             self._lock if single_connection else nullcontext()
         )
+
+    @property
+    def path(self) -> Path | None:
+        """库文件；内存库为 None。"""
+        name = self._engine.url.database
+        return None if self._single_connection or name is None else Path(name)
 
     def write[T](self, op: str, fn: Callable[[Connection], T]) -> T:
         """在一个事务里执行写操作；失败整体回滚并抛 `StorageError`。"""

@@ -230,6 +230,9 @@ class RetentionRules(RuleModel):
     agg_samples: Pos
     tracked_trades: Pos
     fills: Pos
+    fills_mm_detail: Pos = Field(
+        description="做市地址的成交明细留几天，更早的折成按小时的汇总（汇总留到 `fills` 天）"
+    )
     cohorts_closed: Pos = Field(description="关闭之后再留多久")
     liq_events: Pos
     budget_minutes: Pos

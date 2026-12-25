@@ -1,4 +1,4 @@
-"""表结构：覆盖规格 5.4 与 P5 新增的全部表、主键与规格一致、窗口查询都走索引。"""
+"""表结构：覆盖规格 5.4 与 P5、P6 新增的全部表、主键与规格一致、窗口查询都走索引。"""
 
 from __future__ import annotations
 
@@ -13,14 +13,16 @@ from chain.rules import RETENTION_TABLES
 from chain.storage import open_store
 from chain.storage.repo import PRUNABLE
 
-# 规格 5.4 与 P5 第 3 节的表 → 主键列（与物理顺序无关）。
+# 规格 5.4、P5 第 3 节与 P6 4.4 的表 → 主键列（与物理顺序无关）。
 SPEC_KEYS: dict[str, set[str]] = {
     "hl_addresses": {"address"},
     "hl_positions_cur": {"address", "symbol"},
     "hl_position_changes": {"ts_ms", "address", "symbol"},
     "hl_agg_samples": {"ts_ms", "symbol"},
     "hl_tracked_trades": {"tid", "address"},
-    "hl_fills": {"address", "tid"},
+    "hl_fills": {"addr_id", "ts_ms", "tid"},
+    "hl_fill_addresses": {"id"},
+    "hl_fill_hours": {"addr_id", "hour_ms", "symbol"},
     "hl_profiles": {"address", "window_days"},
     "hl_cohorts": {"band_lo", "side", "address"},
     "hl_liq_events": {"ts_ms", "address"},
@@ -70,12 +72,10 @@ def test_prunable_tables_match_the_retention_rules() -> None:
         "ORDER BY ts_ms, address",
         "SELECT * FROM hl_tracked_trades WHERE symbol='BTC' AND ts_ms>=1 AND ts_ms<9 "
         "ORDER BY ts_ms, tid, address",
-        "SELECT * FROM hl_fills WHERE address='0x' AND ts_ms>=1 AND ts_ms<9 ORDER BY ts_ms, tid",
         "SELECT * FROM cex_oi WHERE venue='okx' AND symbol='BTC' AND res='5m' AND ts_ms>=1 "
         "AND ts_ms<9 ORDER BY ts_ms",
         "SELECT * FROM cex_big_trades WHERE symbol='BTC' AND open_ms>=1 AND open_ms<9 "
         "ORDER BY open_ms, venue, price_bin, tier",
-        "DELETE FROM hl_fills WHERE ts_ms < 9",
         "DELETE FROM hl_tracked_trades WHERE ts_ms < 9",
         "DELETE FROM cex_big_trades WHERE open_ms < 9",
         "SELECT payload FROM sentinel_events WHERE dedup_key='k' AND ts_ms>=1 ORDER BY ts_ms",

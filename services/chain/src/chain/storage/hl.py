@@ -1,4 +1,7 @@
-"""`HlStore` 的实现：地址登记、仓位、成交、画像、原班地址、强平识别。"""
+"""`HlStore` 的实现：地址登记、仓位、被追踪地址的成交、画像、原班地址、强平识别。
+
+画像用的成交明细单独在 `chain.storage.hl_fills`。
+"""
 
 from __future__ import annotations
 
@@ -11,7 +14,6 @@ from chain.domain import (
     HlAddress,
     HlAggSample,
     HlCohortRow,
-    HlFill,
     HlLiqEventRow,
     HlPositionChange,
     HlPositionCur,
@@ -24,7 +26,6 @@ from chain.storage.models import (
     HlAddressRow,
     HlAggSampleRow,
     HlCohortDbRow,
-    HlFillRow,
     HlLiqEventDbRow,
     HlPositionChangeRow,
     HlPositionCurRow,
@@ -41,7 +42,6 @@ _ADDRESSES: Final = RowCodec(HlAddress, HlAddressRow)
 _CHANGES: Final = RowCodec(HlPositionChange, HlPositionChangeRow)
 _AGG: Final = RowCodec(HlAggSample, HlAggSampleRow)
 _TRADES: Final = RowCodec(HlTrackedTrade, HlTrackedTradeRow)
-_FILLS: Final = RowCodec(HlFill, HlFillRow)
 _PROFILES: Final = RowCodec(HlProfile, HlProfileRow)
 _COHORTS: Final = RowCodec(HlCohortRow, HlCohortDbRow)
 _LIQS: Final = RowCodec(HlLiqEventRow, HlLiqEventDbRow)
@@ -107,7 +107,7 @@ class HlRepo:
         stmt = _AGG.select(_window(_AGG, symbol, start_ms, end_ms)).order_by(_AGG.table.c.ts_ms)
         return self._db.read("agg_samples", lambda conn: _AGG.load(conn, stmt))
 
-    # ------------------------------------------------------------ 成交与画像
+    # ------------------------------------------------------------ 被追踪地址的成交与画像
     def insert_tracked_trades(self, rows: Sequence[HlTrackedTrade]) -> int:
         return self._upsert("insert_tracked_trades", _TRADES, rows)
 
@@ -116,15 +116,6 @@ class HlRepo:
         stmt = _TRADES.select(_window(_TRADES, symbol, start_ms, end_ms))
         ordered = stmt.order_by(c.ts_ms, c.tid, c.address)
         return self._db.read("tracked_trades", lambda conn: _TRADES.load(conn, ordered))
-
-    def upsert_fills(self, rows: Sequence[HlFill]) -> int:
-        return self._upsert("upsert_fills", _FILLS, rows)
-
-    def fills(self, address: str, start_ms: int, end_ms: int) -> tuple[HlFill, ...]:
-        c = _FILLS.table.c
-        stmt = _FILLS.select(c.address == address, c.ts_ms >= start_ms, c.ts_ms < end_ms)
-        ordered = stmt.order_by(c.ts_ms, c.tid)
-        return self._db.read("fills", lambda conn: _FILLS.load(conn, ordered))
 
     def upsert_profiles(self, rows: Sequence[HlProfile]) -> int:
         return self._upsert("upsert_profiles", _PROFILES, rows)

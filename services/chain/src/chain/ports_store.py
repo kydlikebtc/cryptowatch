@@ -6,7 +6,7 @@
 - 时间窗一律左闭右开 `[start_ms, end_ms)`；返回 tuple，没有数据返回空 tuple；
 - 失败抛 `chain.errors.StorageError`。
 按主题拆成几个协议只为控制文件体量，实现方给出一个全部满足的类；哨兵事后表现那一份在
-`chain.ports_outcomes`，群体净变化的汇总查询在 `chain.ports_flow`。
+`chain.ports_outcomes`，群体净变化的汇总查询在 `chain.ports_flow`，成交汇总在 `chain.ports_fills`。
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from chain.domain import (
     RatioPoint,
     TakerPoint,
 )
+from chain.ports_fills import HlFillHoursStore
 from chain.ports_flow import HlFlowStore
 from chain.ports_outcomes import OutcomeStore
 from contract import SentinelEvent
@@ -94,11 +95,14 @@ class HlStore(Protocol):
         ...
 
     def upsert_fills(self, rows: Sequence[HlFill]) -> int:
-        """写入画像对象的成交明细（主键 address + tid）。"""
+        """写入画像对象的成交明细（主键 address + ts_ms + tid）。
+
+        已经折成汇总的时段不再收明细，不计入返回值。
+        """
         ...
 
     def fills(self, address: str, start_ms: int, end_ms: int) -> tuple[HlFill, ...]:
-        """该地址窗口内的成交明细（全部标的），按 `(ts_ms, tid)` 升序。"""
+        """该地址窗口内的成交明细（全部标的），按 `(ts_ms, tid)` 升序；已经折成汇总的不在里面。"""
         ...
 
     def upsert_profiles(self, rows: Sequence[HlProfile]) -> int:
@@ -282,7 +286,7 @@ class OpsStore(Protocol):
         """按表清理过期行：表名 → 截止时刻（早于它的删除），返回表名 → 删除行数。
 
         支持的表名见 `chain.rules.hl_universe.RETENTION_TABLES`；`hl_cohorts` 按 `closed_ms`
-        判断（没关闭的不删），其余按 `ts_ms`。
+        判断（没关闭的不删），其余按 `ts_ms`；`hl_fills` 连同它的汇总一起清，行数只算明细。
 
         Raises:
             ValueError: 出现不支持的表名。
@@ -295,5 +299,7 @@ class OpsStore(Protocol):
 
 
 @runtime_checkable
-class ChainStore(HlStore, HlFlowStore, CexStore, OpsStore, OutcomeStore, Protocol):
+class ChainStore(
+    HlStore, HlFlowStore, HlFillHoursStore, CexStore, OpsStore, OutcomeStore, Protocol
+):
     """`chain.db` 的完整存储端口；天然满足 `sentinelkit.DeliveryStore`。"""

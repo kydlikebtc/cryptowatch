@@ -162,7 +162,10 @@ def test_prune_deletes_in_short_transactions(
     """一次删几十万行会长时间占着写锁：按时间切成小段，每段一个事务。"""
     hour_ms = 3_600_000
     ages = (0, 1, 2, 3, 400, 401, 402)  # 中间空了十几天：跳过去，不逐小时空转
-    repo.upsert_fills([make_fill(1, i, "buy", 1, 0, ts_ms=T0 + i * hour_ms) for i in ages])
+    trade = d.HlTrackedTrade(0, A, "BTC", T0, "buy", "open", 1.0, 9.7e4, 0.0)
+    repo.insert_tracked_trades(
+        [dataclasses.replace(trade, tid=i, ts_ms=T0 + i * hour_ms) for i in ages]
+    )
     sizes: list[int] = []
     write = repo._db.write
 
@@ -171,7 +174,8 @@ def test_prune_deletes_in_short_transactions(
         return sizes[-1]
 
     monkeypatch.setattr(repo._db, "write", spy)
-    assert repo.prune({"hl_fills": T0 + 402 * hour_ms}) == {"hl_fills": 6}
+    pruned = repo.prune({"hl_tracked_trades": T0 + 402 * hour_ms})
+    assert pruned == {"hl_tracked_trades": 6}
     assert max(sizes) == 1
     assert len(sizes) <= 8
 

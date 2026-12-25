@@ -1,4 +1,4 @@
-"""后台维护：重排待画像名单、清理过期行。"""
+"""后台维护：重排待画像名单、清理过期行、折叠做市地址较早的成交明细。"""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class Maintenance:
         )
 
     async def prune(self) -> Mapping[str, int]:
-        """按保留期清理全部表，返回表名 → 删除行数。
+        """按保留期清理全部表，再把做市地址较早的明细折成汇总；返回表名 → 删除（折掉）的行数。
 
         Raises:
             chain.errors.StorageError: 写库失败；下一次再来。
@@ -76,4 +76,14 @@ class Maintenance:
             "chain_sentinel_events": self.store.prune_sentinel_events(
                 now_ms - round(events_days * DAY_MS)
             ),
+            "hl_fills_folded": self._fold(now_ms),
         }
+
+    def _fold(self, now_ms: int) -> int:
+        folded = profile_calc.fold_market_makers(
+            self.store,
+            window_days=self.rules.profiles.window_days,
+            detail_days=self.rules.universe.retention_days.fills_mm_detail,
+            now_ms=now_ms,
+        )
+        return folded.fills_n

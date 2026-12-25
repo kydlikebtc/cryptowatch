@@ -8,7 +8,6 @@ from chain.domain import (
     HlAddress,
     HlAggSample,
     HlCohortRow,
-    HlFill,
     HlLiqEventRow,
     HlPositionChange,
     HlPositionCur,
@@ -16,24 +15,23 @@ from chain.domain import (
     HlTrackedTrade,
     PositionEdge,
 )
+from chain.testing._memory_fills import MemoryFillsStore
 from chain.testing._memory_table import MemoryTable
 
 __all__ = ["MemoryHlStore"]
 
 
-class MemoryHlStore:
+class MemoryHlStore(MemoryFillsStore):
     """语义与 `chain.ports_store.HlStore` 一致。"""
 
     def __init__(self) -> None:
+        MemoryFillsStore.__init__(self)
         self._addresses = MemoryTable[HlAddress](lambda r: r.address)
         self._positions = MemoryTable[HlPositionCur](lambda r: (r.address, r.symbol))
         self._changes = MemoryTable[HlPositionChange](lambda r: (r.ts_ms, r.address, r.symbol))
         self._agg = MemoryTable[HlAggSample](lambda r: (r.ts_ms, r.symbol))
         self._trades = MemoryTable[HlTrackedTrade](
             lambda r: (r.tid, r.address), lambda r: (r.ts_ms, r.tid, r.address)
-        )
-        self._fills = MemoryTable[HlFill](
-            lambda r: (r.address, r.tid), lambda r: (r.ts_ms, r.tid, r.address)
         )
         self._profiles = MemoryTable[HlProfile](lambda r: (r.address, r.window_days))
         self._cohorts = MemoryTable[HlCohortRow](lambda r: (r.band_lo, r.side, r.address))
@@ -80,12 +78,6 @@ class MemoryHlStore:
 
     def tracked_trades(self, symbol: str, start_ms: int, end_ms: int) -> tuple[HlTrackedTrade, ...]:
         return self._trades.select(lambda r: r.symbol == symbol and start_ms <= r.ts_ms < end_ms)
-
-    def upsert_fills(self, rows: Sequence[HlFill]) -> int:
-        return self._fills.upsert(rows)
-
-    def fills(self, address: str, start_ms: int, end_ms: int) -> tuple[HlFill, ...]:
-        return self._fills.select(lambda r: r.address == address and start_ms <= r.ts_ms < end_ms)
 
     def upsert_profiles(self, rows: Sequence[HlProfile]) -> int:
         return self._profiles.upsert(rows)

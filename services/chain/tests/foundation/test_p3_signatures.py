@@ -56,8 +56,18 @@ def _rel(path: Path) -> str:
 
 
 PURE_FILES = sorted(
-    [*(SRC / "calc").rglob("*.py"), SRC / "universe/plan.py", SRC / "profile/rounds.py"]
+    [
+        *(SRC / "calc").rglob("*.py"),
+        SRC / "universe/plan.py",
+        *(SRC / "profile" / name for name in ("rounds.py", "walk.py", "folding.py")),
+    ]
 )
+PURE_NEIGHBOURS = {
+    "universe/plan.py": {"chain.universe.types"},
+    "profile/rounds.py": {"chain.profile.walk", "chain.profile.folding"},
+    "profile/folding.py": {"chain.profile.walk"},
+}
+"""纯函数文件可以用同一个包里的哪些模块：它们自己也是纯的。"""
 ALL_FILES = sorted(SRC.rglob("*.py"))
 
 
@@ -121,8 +131,7 @@ def test_pure_code_does_not_touch_clock_network_or_db(path: Path) -> None:
     allowed = {"random"} if _rel(path) in SEEDED_RANDOM else set()
     assert not roots & (FORBIDDEN_STDLIB | FORBIDDEN_THIRD) - allowed
     crossing = {n for n in imports if n.startswith(FORBIDDEN_CHAIN)}
-    allowed_types = {"chain.universe.types"} if _rel(path) == "universe/plan.py" else set()
-    assert not crossing - allowed_types
+    assert not crossing - PURE_NEIGHBOURS.get(_rel(path), set())
 
 
 SHARED_CALC = {"chain.calc.mathx", "chain.calc.levels"}

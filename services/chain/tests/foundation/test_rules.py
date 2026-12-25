@@ -277,6 +277,8 @@ def test_missing_directory_and_unreadable_file(tmp_path: Path) -> None:
     [
         ("hl_universe_v1.json", "event.debounce_s", 9, "debounce_s"),
         ("hl_universe_v1.json", "retention_days.fills", 20, "fills"),
+        ("hl_universe_v1.json", "retention_days.fills_mm_detail", 6.5, "short_window_days"),
+        ("hl_universe_v1.json", "retention_days.fills_mm_detail", 36, "fills_mm_detail"),
         ("hl_universe_v1.json", "retention_days.tracked_trades", 2, "tracked_trades"),
         ("hl_universe_v1.json", "retention_days.tracked_trades", 7, "最长的视图"),
     ],

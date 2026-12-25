@@ -136,7 +136,6 @@ def parse_fill(raw: object, address: str) -> HlFill:
         crossed=need_bool(row, "crossed"),
         oid=need_int(row, "oid"),
         tid=need_int(row, "tid"),
-        hash=need_str(row, "hash"),
         liq_user=liq_user,
         liq_method=liq_method,
     )

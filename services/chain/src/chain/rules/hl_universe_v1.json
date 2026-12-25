@@ -1,5 +1,5 @@
 {
-  "rule_version": "hl-universe-rules-v1",
+  "rule_version": "hl-universe-rules-v2",
   "budget": {
     "server_limit_per_min": 1200,
     "target_share": 0.75,
@@ -57,6 +57,7 @@
     "agg_samples": 90,
     "tracked_trades": 8,
     "fills": 35,
+    "fills_mm_detail": 7,
     "cohorts_closed": 14,
     "liq_events": 180,
     "budget_minutes": 7

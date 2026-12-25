@@ -14,12 +14,14 @@ __all__ = ["open_store", "open_store_for_reading"]
 def open_store(db_url: str) -> ChainStore:
     """打开（必要时建库并逐级迁移）`chain.db`。
 
-    版本号用 `PRAGMA user_version`，只增不删；库的版本比代码新时拒绝打开。
+    版本号用 `PRAGMA user_version`；库的版本比代码新时拒绝打开。从第 2 版升到第 3 版要重写最大的一张
+    表，200 万行约 10 秒，期间要独占整个库（见 `chain.storage.fills_v3`）。
 
     Raises:
-        chain.errors.StorageError: 路径或库文件不可写、迁移失败、或版本过新。
+        chain.errors.StorageError: 路径或库文件不可写、版本过新、迁移失败，或不满足升级条件
+            （磁盘余量不够、别的进程正开着它；库没有改动）。
     """
-    return _migrated(open_db(db_url))
+    return _migrated(open_db(db_url), reclaim=True)
 
 
 def open_store_for_reading(db_url: str) -> ChainStore:
@@ -28,12 +30,12 @@ def open_store_for_reading(db_url: str) -> ChainStore:
     Raises:
         chain.errors.StorageError: 库打不开、版本过新，或版本落后而又写不进、升级不了。
     """
-    return _migrated(open_db(db_url, require_write=False))
+    return _migrated(open_db(db_url, require_write=False), reclaim=False)
 
 
-def _migrated(db: Db) -> ChainStore:
+def _migrated(db: Db, *, reclaim: bool) -> ChainStore:
     try:
-        migrate(db)
+        migrate(db, reclaim=reclaim)
     except Exception:
         db.dispose()  # 打开失败时不留连接
         raise

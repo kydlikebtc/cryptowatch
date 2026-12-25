@@ -1,8 +1,12 @@
-"""迁移：建新库、重复打开、补建缺表、逐级升级、中途失败整体回滚、拒绝降级与误指行情库。"""
+"""迁移：建新库、重复打开、补建缺表、逐级升级、失败的那一步回滚、拒绝降级与误指行情库。
+
+第 3 版要搬数据，单独在 `test_fills_v3.py`。
+"""
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -84,7 +88,7 @@ def test_version_1_database_gains_the_outcome_tables_and_keeps_its_rows(tmp_path
     db = open_db(_url(path))
     assert migrate(db) == 1
     db.dispose()
-    assert _version(path) == SCHEMA_VERSION == 2
+    assert _version(path) == SCHEMA_VERSION == 3
     assert _tables(path) >= OUTCOME_TABLES
     store = open_store(_url(path))
     assert store.sentinel_events(0, 2**62) == kept
@@ -116,14 +120,46 @@ def test_future_steps_apply_once_in_order(tmp_path: Path) -> None:
         assert raw.execute("SELECT * FROM kv_meta").fetchall() == [("k", "v", None)]
 
 
-def test_a_failing_step_rolls_everything_back(tmp_path: Path) -> None:
+def test_a_step_another_process_already_did_is_skipped(tmp_path: Path) -> None:
+    """看过版本、还没轮到自己时，别的进程把库升到了更新的版本：不能再做一遍，更不能把版本号改小。"""
+    path = tmp_path / "chain.db"
+    with closing(sqlite3.connect(path)) as raw:
+        raw.execute("PRAGMA user_version = 0")
+    db = open_db(_url(path))
+
+    def overtaken(_conn: Connection) -> None:
+        raise AssertionError("这一步已经有人做过了")
+
+    write = db.write
+
+    def racing[T](op: str, fn: Callable[[Connection], T]) -> T:
+        if op == "migrate_1":
+            open_store(_url(path)).close()
+        return write(op, fn)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(db, "write", racing)
+        steps = (Migration(1, "a", overtaken), Migration(2, "b", overtaken), MIGRATIONS[-1])
+        assert migrate(db, steps) == 0
+    db.dispose()
+    assert _version(path) == SCHEMA_VERSION
+
+
+def test_a_failing_step_leaves_nothing_behind(tmp_path: Path) -> None:
     path = tmp_path / "chain.db"
     open_store(_url(path)).close()
     db = open_db(_url(path))
+    steps = (
+        *MIGRATIONS,
+        Migration(SCHEMA_VERSION + 1, "fine", lambda _conn: None),
+        Migration(SCHEMA_VERSION + 2, "boom", _boom),
+    )
     with pytest.raises(RuntimeError):
-        migrate(db, (*MIGRATIONS, Migration(SCHEMA_VERSION + 1, "boom", _boom)))
+        migrate(db, steps)
+    assert _version(path) == SCHEMA_VERSION + 1, "一步一个事务：前面做完的留下，下次从断处接着做"
+    with closing(sqlite3.connect(path)) as raw, raw:
+        raw.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     db.dispose()
-    assert _version(path) == SCHEMA_VERSION
     with closing(sqlite3.connect(path)) as raw, raw:
         columns = [row[1] for row in raw.execute("PRAGMA table_info(kv_meta)")]
     assert columns == ["key", "value"], "加了一半的列必须跟着回滚"
