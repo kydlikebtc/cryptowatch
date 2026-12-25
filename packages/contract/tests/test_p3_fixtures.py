@@ -231,10 +231,10 @@ def test_chain_sentinels_refer_to_other_blocks() -> None:
     for event in SENTINELS.events:
         assert event.dedup_key.startswith(f"{event.rule_id}:")
         assert event.cat in {"positioning", "market", "system"}
-        assert event.context is None
         key = event.dedup_key.removeprefix(f"{event.rule_id}:")
         if event.rule_id in {"hl_smart_move", "hl_whale_liq", "cex_batch_new"}:
             assert key in known
+    assert {e.context is None for e in SENTINELS.events} == {True, False}, "上下文有与没有都要有"
     liq_est_text = [
         " ".join((e.title, *e.lines, *(v for _, v in e.kv)))
         for e in SENTINELS.events

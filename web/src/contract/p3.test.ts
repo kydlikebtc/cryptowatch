@@ -92,13 +92,14 @@ describe("P3 新块 · 夹具内容", () => {
     expect(payload.views[0]?.quad).toBeNull();
   });
 
-  it("chain_ladder / chain_sentinels：类别 id 不与 ladder 块重名，context 恒为 null", () => {
+  it("chain_ladder / chain_sentinels：类别 id 不与 ladder 块重名；上下文句可有可无", () => {
     const own = parseEnvelope("chain_ladder", rawFixture("chain_ladder")).payload.categories;
     const base = parseEnvelope("ladder", rawFixture("ladder")).payload.categories;
     const ids = new Set(base.map((c) => c.id));
     expect(own.filter((c) => ids.has(c.id))).toEqual([]);
     const { payload } = parseEnvelope("chain_sentinels", rawFixture("chain_sentinels"));
-    expect(payload.events.every((e) => e.context === null)).toBe(true);
+    const contexts = new Set(payload.events.map((e) => e.context === null));
+    expect([...contexts].sort()).toEqual([false, true]);
   });
 });
 

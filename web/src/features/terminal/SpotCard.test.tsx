@@ -23,6 +23,11 @@ function venue(name: string): HTMLElement {
   return screen.getByRole("region", { name: `${name} 现货` });
 }
 
+/** 一项指标：指标名与数值所在的那一格。 */
+function stat(region: HTMLElement, label: string): HTMLElement | null {
+  return within(region).getByText(label).closest("dt")?.parentElement ?? null;
+}
+
 const WALL = { side: "ask", price: 97_500, btc: 120, usd_m: 11.7, persistence: "stable" } as const;
 
 describe("现货卡 · 挂单墙范围", () => {
@@ -53,8 +58,8 @@ describe("现货卡 · Coinbase 买卖量", () => {
   it("有值就显示；还没补齐时显示积累中", async () => {
     await renderCard(withRow("coinbase", { net_24h_btc: 321, base_7d_btc: null }));
     const coinbase = venue("Coinbase");
-    expect(within(coinbase).getByText("24h 净买入").parentElement).toHaveTextContent("+321");
-    expect(within(coinbase).getByText("7 日基线").parentElement).toHaveTextContent("积累中");
+    expect(stat(coinbase, "24h 净买入")).toHaveTextContent("+321");
+    expect(stat(coinbase, "7 日基线")).toHaveTextContent("积累中");
   });
 
   it("说明里写断线会补回，不再说历史不可回补", async () => {

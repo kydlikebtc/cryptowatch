@@ -103,6 +103,11 @@ check "history-replay：带输出路径时成功" \
 check "history-replay：输出路径作为 --out 的单个参数传入（含空格也不拆开）" \
   args_are run python -m market history-replay --from 2026-11-01 --to 2026-12-01 --out "${OUT_PATH}"
 
+check "history-replay：带步长时成功" \
+  run_make history-replay HISTORY_FROM=2026-11-01 HISTORY_TO=2026-12-01 HISTORY_STEP_MIN=5
+check "history-replay：步长作为 --step-min 传入" \
+  args_are run python -m market history-replay --from 2026-11-01 --to 2026-12-01 --step-min 5
+
 check_not "history-replay：缺结束日期时失败" run_make history-replay HISTORY_FROM=2026-11-01
 check_not "history-replay：缺结束日期时不执行任何命令" uv_called
 check "history-replay：缺参数时给出用法" out_has "HISTORY_FROM=YYYY-MM-DD HISTORY_TO=YYYY-MM-DD"

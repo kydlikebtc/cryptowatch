@@ -28,6 +28,9 @@ CODE_COUNT ?= 1
 HISTORY_FROM ?=
 HISTORY_TO ?=
 HISTORY_OUT ?=
+# 每步多少分钟（可选；须整除 60 且不大于 15，不填为 15）。爆仓规则看最近 5 分钟，想看全它用 5：
+#   make history-replay HISTORY_FROM=2026-12-20 HISTORY_TO=2026-12-24 HISTORY_STEP_MIN=5
+HISTORY_STEP_MIN ?=
 # `make notify-test` 要自检的推送渠道（必填）：telegram、feishu 或 wecom。
 # 故意不叫 NOTIFY_CHANNEL：NOTIFY_* 留给 $(ENV_FILE) 里那几个服务读取的推送变量。
 CHANNEL ?=
@@ -203,10 +206,10 @@ market-run: $(ENV_FILE) ## 行情服务常驻：按周期发布九个块并推�
 # 计算器与哨兵引擎。不发布、不推送，不需要起中继；先用 `make market-backfill` 备好要回放的那段数据。
 history-replay: $(ENV_FILE) ## 历史回放：用本地行情库检验结构引擎与哨兵规则（不发布、不推送）
 	@test -n "$(HISTORY_FROM)" && test -n "$(HISTORY_TO)" || { \
-		echo "用法：make history-replay HISTORY_FROM=YYYY-MM-DD HISTORY_TO=YYYY-MM-DD [HISTORY_OUT=事件流输出路径.jsonl]（日期按 UTC）" >&2; \
+		echo "用法：make history-replay HISTORY_FROM=YYYY-MM-DD HISTORY_TO=YYYY-MM-DD [HISTORY_OUT=事件流输出路径.jsonl] [HISTORY_STEP_MIN=每步分钟数]（日期按 UTC）" >&2; \
 		exit 2; }
 	$(WITH_ENV) $(UV) run python -m market history-replay \
-		--from "$(HISTORY_FROM)" --to "$(HISTORY_TO)"$(if $(HISTORY_OUT), --out "$(HISTORY_OUT)")
+		--from "$(HISTORY_FROM)" --to "$(HISTORY_TO)"$(if $(HISTORY_OUT), --out "$(HISTORY_OUT)")$(if $(HISTORY_STEP_MIN), --step-min "$(HISTORY_STEP_MIN)")
 
 # notify-test：向 $(ENV_FILE) 里已配置的某个渠道发一条测试消息（会访问外网，对方群里会真的收到一条）。
 # 令牌与 webhook 只从 $(ENV_FILE) 读，不要写在命令行上。
@@ -282,7 +285,7 @@ schema: ## 重新导出 JSON Schema 与契约样例夹具
 # ---------------------------------------------------------------- 因子、评分与长历史研究（P4）
 # 参数一律写在命令行上：make research-panel P4_TO=2026-12-01 P4_PANEL=a1
 #   P4_SOURCE  回补来源名，默认 all        P4_FROM / P4_TO  起止时刻，UTC，YYYY-MM-DD（P4_FROM 不给取 RESEARCH_FROM）
-#   P4_PANEL   面板标识                    P4_VERSION       新评分规则的版本名，如 scorer_v1_0
+#   P4_PANEL   面板标识                    P4_VERSION       新评分规则的版本名，如 scorer_v1_1
 #   P4_STUDY   factors（默认）或 events    P4_WINDOWS       统计窗口小时数，逗号分隔，不给用命令自己的默认值
 #   P4_EVENTS  线上导出的事件文件          P4_SPLIT_BY      按哪个因子的三分位切分事件
 #   P4_BARS    `research export bars` 的导出目录            P4_OUT   输出目录或文件
@@ -344,7 +347,7 @@ else
 endif
 
 research-fit: $(ENV_FILE) ## 定权：由面板拟合出一份新的评分规则（P4_PANEL、P4_VERSION 必填）
-	$(call need,P4_PANEL P4_VERSION,make research-fit P4_PANEL=面板标识 P4_VERSION=scorer_v1_0)
+	$(call need,P4_PANEL P4_VERSION,make research-fit P4_PANEL=面板标识 P4_VERSION=scorer_v1_1)
 	$(RESEARCH) fit scorer --panel "$(P4_PANEL)" --version "$(P4_VERSION)"
 
 research-evidence: $(ENV_FILE) ## 把因子与评分的历史检验结论写成证据文件（P4_PANEL、P4_OUT 必填；只读开发区）
@@ -421,7 +424,7 @@ audit: ## 查前后端依赖的已知漏洞（会访问外网；工具装在临�
 # ---------------------------------------------------------------- 压测、重算与核对（P6）
 # 参数都用 ARGS 原样转给命令（按空格拆开，路径里不要带空格）；不知道有哪些参数时用 ARGS=--help。
 # 压测与长稳跑的目标不读 $(ENV_FILE)：它们自己起一套临时的，不能碰到本机正在用的库与中继。
-.PHONY: relay-loadtest market-soak market-coinbase-backfill structure-compare macro-release-probe \
+.PHONY: relay-loadtest market-soak structure-compare macro-release-probe \
 	chain-sentinel-replay squeeze-rescore squeeze-benchfill market-raw-replay
 
 relay-loadtest: ## 中继压测：自己起一个临时中继，压实时通道与登录（ARGS=…）
@@ -430,13 +433,10 @@ relay-loadtest: ## 中继压测：自己起一个临时中继，压实时通道�
 market-soak: ## 行情服务长时间稳定性测试，用假数据源，不连外网（ARGS=…）
 	$(UV) run python -m market.runtime.soak $(ARGS)
 
-market-coinbase-backfill: $(ENV_FILE) ## 补 Coinbase 成交缺失的分钟（会访问外网；可中断，重跑接着补；ARGS=…）
-	$(WITH_ENV) $(UV) run python -m market.runtime.coinbase_backfill $(ARGS)
-
 market-raw-replay: $(ENV_FILE) ## 从原始归档取回某一刻的期权链并重算期权块，只读（ARGS="--at 2026-12-25T03:00"，UTC）
 	$(WITH_ENV) $(UV) run python -m market.raw_replay $(ARGS)
 
-structure-compare: $(ENV_FILE) ## 用本地行情库对比两份结构规则的输出（ARGS=…）
+structure-compare: $(ENV_FILE) ## 四处结构口径开关逐档回放对照，不写库、不发布（ARGS="--bars 开发区导出目录 [--out 文件] [--no-recent]"）
 	$(WITH_ENV) $(UV) run python -m market.runtime.structure_compare $(ARGS)
 
 macro-release-probe: ## 实测官方宏观来源在公布后多久能取到新值（会访问外网；ARGS="--kind nfp --once"）
