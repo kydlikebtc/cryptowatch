@@ -448,5 +448,5 @@ chain-sentinel-replay: $(ENV_FILE) ## 用归档库与链上库的副本回放链
 squeeze-rescore: $(ENV_FILE) ## 用留存的打分输入重算妖币雷达的评分，对照新旧规则（ARGS=…）
 	$(WITH_ENV) $(UV) run python -m squeeze.rescore $(ARGS)
 
-squeeze-benchfill: $(ENV_FILE) ## 给缺同期基准的旧信号补算，只填空值（会访问外网；先用 ARGS=--dry-run 看缺多少）
+squeeze-benchfill: $(ENV_FILE) ## 给缺同期基准的信号补算，只填空值（会访问外网；先用 ARGS=--dry-run 看缺多少）
 	$(WITH_ENV) $(UV) run python -m squeeze.benchfill $(ARGS)

@@ -5,7 +5,8 @@
 - 取数：只用 15 分钟 K 线里 `open ≥ 触发后第一根完整 K 线的开盘` 且 `收盘时刻 ≤ T + W`、
   并且在 `now` 之前已收盘的那些；含触发时刻的那根（高低点混有触发前的价格）不用。
 - 结果（做多视角，百分数）：`ret = 末根收盘 / P − 1`，`mfe = 最高价 / P − 1`，
-  `mae = 最低价 / P − 1`。算出结果时一并记下同期基准（见 `squeeze.benchmarks`），取不到的留空。
+  `mae = 最低价 / P − 1`。算出结果时一并记下同期基准（见 `squeeze.benchmarks`），取不到的留空；
+  其中事后补得上的，每轮合成一条提示，这一轮中途被打断也照样提示。
 - 缺口：可用 K 线少于预期的 `min_kline_coverage_pct`，或缺窗口末那一根 → 不回填，下一轮再试；
   超过放弃期限后，取到了仍算不出来（或交易所答复没有这个合约）才放弃，记一条 warning 并落库
   （只记一次）。请求没成、没轮到的不算试过，下一轮再试，直到信号离开回看期。
@@ -24,7 +25,7 @@ from typing import Final
 from common.logging import get_logger
 from contract import SignalRules
 from netkit import DEFAULT_SYMBOL_ERROR_STATUSES, ExchangeApiError, HttpStatusError
-from squeeze.benchmarks import SnapshotBenchmarks
+from squeeze.benchmarks import SnapshotBenchmarks, warn_left_empty
 from squeeze.domain import ExchangeCollector, Kline
 from squeeze.storage import OutcomeValues, SqueezeRepo, StoredSignal
 from squeeze.windows import (
@@ -83,6 +84,8 @@ class BackfillReport:
     errors: tuple[str, ...] = ()
     given_up: int = 0
     """本轮新放弃的窗口数（过了期限，这次试过仍没有结果）。"""
+    benchmarks_left_empty: int = 0
+    """本轮写入了结果、同期基准却空着，要手动运行 `squeeze.benchfill` 才补得上的窗口数。"""
 
 
 @dataclass(slots=True)
@@ -93,6 +96,8 @@ class _Tally:
     skipped: int = 0
     given_up: int = 0
     errors: list[str] = field(default_factory=list)
+    left_empty_ends: list[int] = field(default_factory=list)
+    """基准空着、事后补得上的各窗口的终点。"""
 
 
 def _usable(klines: Sequence[Kline], start: int, end: int, now_ms: int) -> list[Kline]:
@@ -190,9 +195,12 @@ class _Filler:
             bars = {"used": calc.used, "expected": calc.expected}
             log = _log.bind(signal_id=signal.id, inst_id=signal.inst_id, window_h=window_h)
             if calc.values is not None:
-                bench = self.benchmarks.of(signal.exchange, signal.triggered_ms, window_h)
+                key = (signal.exchange, signal.triggered_ms, window_h)
+                bench = self.benchmarks.of(*key)
                 self.repo.save_outcome(signal.id, window_h, replace(calc.values, benchmark=bench))
                 tally.filled += 1
+                if self.benchmarks.can_benchfill(*key):
+                    tally.left_empty_ends.append(window_bounds(signal.triggered_ms, window_h)[1])
                 log.info(
                     "backfill_filled",
                     ret_pct=calc.values.ret_pct,
@@ -318,6 +326,7 @@ def _report(
         skipped=sum(t.skipped for t in tallies),
         errors=errors,
         given_up=given_up,
+        benchmarks_left_empty=sum(len(t.left_empty_ends) for t in tallies),
     )
 
 
@@ -361,7 +370,10 @@ async def backfill(
         jobs[exchange] = asyncio.create_task(
             _fill_exchange(filler, collector, items, tallies[exchange])
         )
-    timed_out = await _settle_jobs(jobs, cfg.budget_s)
+    try:
+        timed_out = await _settle_jobs(jobs, cfg.budget_s)
+    finally:  # 已写入的窗口下一轮不再处理：这一轮被打断或写库失败，也要当场提示
+        warn_left_empty([end_ms for t in tallies.values() for end_ms in t.left_empty_ends])
     report = _report(tallies.values(), orphan_errors, timed_out, cfg)
     _log.info(
         "backfill_done",
@@ -371,6 +383,7 @@ async def backfill(
         filled=report.filled,
         skipped=report.skipped,
         given_up=report.given_up,
+        benchmarks_left_empty=report.benchmarks_left_empty,
         timed_out=list(timed_out),
         errors=len(report.errors),
     )

@@ -382,7 +382,7 @@ def build_gentle_collectors() -> tuple[ExchangeCollector, ...]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m squeeze.benchfill", description="给旧信号补算同期 BTC 与同所等权收益"
+        prog="python -m squeeze.benchfill", description="给缺同期基准的信号补算 BTC 与同所等权收益"
     )
     parser.add_argument("--db", help="数据库地址，缺省取 SQUEEZE_DB_URL")
     parser.add_argument(
