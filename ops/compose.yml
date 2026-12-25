@@ -268,7 +268,8 @@ services:
       - ./rules:/rules:ro
       # 只读：market 不写链上库。总是挂着，读不读由 MARKET_CHAIN_DB_URL 决定。首次部署时 market 先于 chain 启动，
       # 这个卷由它建出来，所以镜像里 /chain 的属主要与 /data 一致，否则 chain 会写不进自己的卷。
-      # 容器里实测：chain 在运行时能读；chain 停着时库的 WAL 文件不在，只读挂载打不开，按「读不到」处理，起来后恢复。
+      # chain 停下时会保留 -wal 与 -shm（P6），所以停着也能从只读挂载读到停下前的数据；刚从备份恢复、
+      # chain 还没启动过的库没有这两个文件，打不开，按「读不到」处理，chain 起来后恢复。
       - chain_data:/chain:ro
       # 与 research 交换 JSON Lines 文件的目录（长历史导出、长回放产物、面板），两边都能读写。
       - p4_exchange:/exchange
@@ -301,7 +302,7 @@ services:
         required: false
     environment:
       CHAIN_DB_URL: sqlite:////data/chain.db
-      # 行情服务的库，经下面的只读挂载打开；库还没建好、行情服务没在跑时按「读不到」处理，恢复后自动接上。
+      # 行情服务的库，经下面的只读挂载打开；库还没建好时按「读不到」处理，建好后自动接上。
       CHAIN_MARKET_DB_URL: sqlite:////market/market.db
       CHAIN_SYMBOL: ${CHAIN_SYMBOL:-BTC}
       CHAIN_HTTP_PROXY: ${CHAIN_HTTP_PROXY:-}
@@ -350,7 +351,7 @@ services:
     volumes:
       - chain_data:/data
       - ./rules:/rules:ro
-      # 只读：chain 不写行情库。WAL 库的只读挂载只用文件权限在本机模拟验证过，容器里的行为见 README「P3 未核实项」。
+      # 只读：chain 不写行情库。market 停下时同样保留 -wal 与 -shm，规则同上。
       - market_data:/market:ro
     # 同 market：看状态文件里「上次成功采集」与「上次成功发布」的时刻。
     healthcheck:

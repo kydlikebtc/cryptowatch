@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import sqlite3
+import subprocess
+import sys
 import threading
 from contextlib import closing
 from pathlib import Path
@@ -26,6 +29,45 @@ def test_file_database_uses_wal_and_close_is_repeatable(tmp_path: Path) -> None:
     with closing(sqlite3.connect(path)) as raw, raw:
         assert raw.execute("PRAGMA journal_mode").fetchone() == ("wal",)
     store.close()
+    store.close()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受文件权限限制，测不出来")
+def test_a_closed_database_can_be_read_from_a_read_only_folder(tmp_path: Path) -> None:
+    """行情服务经只读挂载读 chain.db：链上服务停着时也得打得开，而且读到停下前的全部数据。"""
+    folder = tmp_path / "data"
+    path = folder / "chain.db"
+    store = open_store(f"sqlite:///{path}")
+    store.set_meta("k", "停下前写的")
+    store.close()
+    for item in folder.iterdir():
+        item.chmod(0o444)
+    folder.chmod(0o555)
+    try:
+        uri = f"file:{path}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as raw:
+            raw.execute("PRAGMA query_only = ON").close()
+            rows = raw.execute("SELECT value FROM kv_meta WHERE key = 'k'").fetchall()
+            assert rows == [("停下前写的",)]
+    finally:
+        folder.chmod(0o755)
+
+
+def test_opening_folds_the_wal_a_killed_process_left_behind(tmp_path: Path) -> None:
+    path = tmp_path / "chain.db"
+    open_store(f"sqlite:///{path}").close()
+    wal = path.with_name("chain.db-wal")
+    code = (
+        "import os, sys\nfrom chain.storage import open_store\n"
+        "store = open_store('sqlite:///' + sys.argv[1])\n"
+        "store.set_meta('k', 'v')\nos._exit(70)\n"
+    )
+    killed = subprocess.run([sys.executable, "-c", code, str(path)], check=False)  # noqa: S603
+    assert killed.returncode == 70
+    assert wal.stat().st_size > 0
+    store = open_store(f"sqlite:///{path}")
+    assert wal.stat().st_size == 0
+    assert store.get_meta("k") == "v"
     store.close()
 
 

@@ -7,8 +7,9 @@ chain 没有 HTTP 端口可探。它每轮结束都会把这两个时刻写进�
 不看库文件的修改时间：发布全部被拒（密钥配错、中继还没升级到认识新块的版本）时库照样每几秒写一次，
 那只能证明进程活着，证明不了「还在产出数据」。
 
-状态文件里的覆盖率与近一小时 Hyperliquid 权重只写进日志供排障，**不参与判定**：冷启动的头一两个小时
-覆盖率本来就低，Hyperliquid 停用时这两项是 null，都不是「该重启容器」的理由。
+状态文件里的覆盖率、近一小时 Hyperliquid 权重、内存占用与近一小时的发布成功 / 重试 / 放弃次数只写进
+日志供排障，**不参与判定**：冷启动的头一两个小时覆盖率本来就低，Hyperliquid 停用时前两项是 null，
+都不是「该重启容器」的理由。
 
 必填环境变量（没有默认值，缺失即按配置错误退出）：
   CHAIN_HEALTH_STATUS_PATH  状态文件路径，如 /data/chain.status.json
@@ -34,8 +35,17 @@ ENV_STATUS_PATH = "CHAIN_HEALTH_STATUS_PATH"
 ENV_MAX_AGE_S = "CHAIN_HEALTH_MAX_AGE_S"
 # 状态文件里要检查的时刻字段（UTC 毫秒）→ 日志里的名字。
 CHECKED_FIELDS = (("collected_ms", "collected"), ("published_ms", "published"))
-# 只写进日志、不参与判定的字段。
-REPORTED_FIELDS = ("coverage_pct", "hl_weight_1h")
+# 只写进日志、不参与判定的读数：覆盖率、权重、内存占用（MB）与近一小时的发布次数。
+# 旧版服务的文件里没有后几项，记 null。
+REPORTED_FIELDS = (
+    "coverage_pct",
+    "hl_weight_1h",
+    "rss_mb",
+    "rss_peak_mb",
+    "publish_ok_1h",
+    "publish_retry_1h",
+    "publish_gave_up_1h",
+)
 MS_PER_S = 1000.0
 
 EXIT_OK = 0

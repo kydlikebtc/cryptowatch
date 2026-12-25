@@ -7,6 +7,8 @@
 头 `X-Timestamp`（秒）与 `X-Signature`（`common.signing.sign`）。
 块发布遇到网络错误、5xx、429 会按指数退避重试；其余 4xx（签名 / 校验被拒）重试也没用，直接放弃。
 任何失败都只记日志并返回 False，不抛异常——发布失败不能影响下一轮计算。
+
+块的成功 / 重试 / 放弃次数另外累计在 `Publisher.counts`（近一小时滚动），各服务写进状态文件。
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from common.clock import Clock
 from common.logging import get_logger
 from common.signing import sign
 from contract import BlockEnvelope, PriceTick, canonical_json, dump_envelope
+from publish.counts import HourlyCounts
 
 __all__ = ["PRICE_BLOCK", "PRICE_PATH", "PublishConfig", "Publisher", "Sleep"]
 
@@ -100,6 +103,7 @@ class Publisher:
         self._cfg = cfg
         self._clock = clock
         self._sleep = sleep
+        self.counts = HourlyCounts(clock)
 
     def _url(self, path: str) -> str:
         return f"{self._cfg.base_url.rstrip('/')}{path}"
@@ -126,6 +130,15 @@ class Publisher:
 
     async def publish(self, envelope: BlockEnvelope[Any]) -> bool:
         """发布一个信封；成功返回 True，重试耗尽或被拒返回 False。不抛异常。"""
+        try:
+            ok = await self._publish(envelope)
+        except asyncio.CancelledError:  # 调用方到点取消：这个块同样没发出去
+            self.counts.add("gave_up")
+            raise
+        self.counts.add("ok" if ok else "gave_up")
+        return ok
+
+    async def _publish(self, envelope: BlockEnvelope[Any]) -> bool:
         block = envelope.block
         log = _log.bind(block=block, content_hash=envelope.content_hash)
         url = self._url(f"{_BLOCKS_PATH}/{block}")
@@ -152,6 +165,7 @@ class Publisher:
                 )
                 if not will_retry:
                     break
+                self.counts.add("retry")
                 await self._sleep(self._cfg.backoff_s * 2 ** (attempt - 1))
         except Exception:  # 发布器的任何故障都不许影响下一轮计算
             log.exception("publish_crashed")

@@ -113,11 +113,13 @@ db_bytes() {
 
 snapshot_db() {
   # snapshot_db <名称> <源库> <临时副本>：在线拷出一份并做完整性校验。
-  local name="$1" src="$2" tmp="$3" err="${TMP_DIR}/$1.err" check
+  local name="$1" src="$2" tmp="$3" err="${TMP_DIR}/$1.err" check keep=off
+  # 行情与链上服务停着时也留着 -wal 与 -shm，对方靠它们才能从只读挂载里打开库；这里若是最后一个关库的，默认会删掉。
+  if [ -e "${src}-wal" ]; then keep=on; fi
   # 先开一个读事务固定快照再拷：.backup 是逐段拷的，中途只要别的进程提交过就从头再来，
   # 拷一遍的时间长过写入间隔（链上服务每几秒落一次库）时永远拷不完。
-  if ! sqlite3 "${src}" ".timeout ${BACKUP_SQLITE_TIMEOUT_MS}" "BEGIN" "SELECT count(*) FROM sqlite_master" \
-    ".backup '${tmp}'" >/dev/null 2>"${err}"; then
+  if ! sqlite3 "${src}" ".timeout ${BACKUP_SQLITE_TIMEOUT_MS}" ".dbconfig no_ckpt_on_close ${keep}" \
+    "BEGIN" "SELECT count(*) FROM sqlite_master" ".backup '${tmp}'" >/dev/null 2>"${err}"; then
     log error "db.backup_failed" "name=${name}" "src=${src}" "stderr=$(read_err "${err}")"
     return 1
   fi

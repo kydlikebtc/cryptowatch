@@ -7,6 +7,8 @@ market 没有 HTTP 端口可探。它每轮结束都会把这两个时刻写进�
 不看库文件的修改时间：成交流任务即使全部断线也会每分钟落一个空桶，发布全部被拒（密钥配错、
 时钟偏差）或出站网络断开时库照样在被写——那只能证明事件循环活着，证明不了「还在产出数据」。
 
+状态文件里的内存占用与近一小时的发布成功 / 重试 / 放弃次数只写进日志供排障，**不参与判定**。
+
 必填环境变量（没有默认值，缺失即按配置错误退出）：
   MARKET_HEALTH_STATUS_PATH  状态文件路径，如 /data/market.status.json
   MARKET_HEALTH_MAX_AGE_S    上次成功采集 / 发布距今允许的最大秒数（正数）
@@ -31,13 +33,21 @@ ENV_STATUS_PATH = "MARKET_HEALTH_STATUS_PATH"
 ENV_MAX_AGE_S = "MARKET_HEALTH_MAX_AGE_S"
 # 状态文件里要检查的时刻字段（UTC 毫秒）→ 日志里的名字。
 CHECKED_FIELDS = (("collected_ms", "collected"), ("published_ms", "published"))
+# 只写进日志、不参与判定的读数：内存占用（MB）与近一小时的发布次数。旧版服务的文件里没有，记 null。
+REPORTED_FIELDS = (
+    "rss_mb",
+    "rss_peak_mb",
+    "publish_ok_1h",
+    "publish_retry_1h",
+    "publish_gave_up_1h",
+)
 MS_PER_S = 1000.0
 
 EXIT_OK = 0
 EXIT_UNHEALTHY = 1
 EXIT_CONFIG = 2
 
-LogValue = str | int | float
+LogValue = str | int | float | None
 
 
 class ConfigError(Exception):
@@ -51,6 +61,13 @@ class Config(NamedTuple):
 
 class StatusError(Exception):
     """状态文件读不到或内容不合法。"""
+
+
+class Status(NamedTuple):
+    """`moments` 是要检查的时刻（毫秒；还没成功过为 None），`reported` 是只写日志的读数。"""
+
+    moments: dict[str, float | None]
+    reported: dict[str, float | None]
 
 
 def log(level: str, event: str, **fields: LogValue) -> None:
@@ -80,8 +97,15 @@ def load_config(env: Mapping[str, str]) -> Config:
     return Config(status_path=status_path, max_age_s=max_age_s)
 
 
-def read_status(path: str) -> dict[str, float | None]:
-    """读状态文件里要检查的时刻（毫秒；还没成功过为 None）。读不到或格式不对抛 `StatusError`。"""
+def as_number(value: object) -> float | None:
+    """JSON 里的数字；其他类型（含布尔）为 None。"""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value
+
+
+def read_status(path: str) -> Status:
+    """读状态文件。读不到、格式不对、或时刻不是数字时抛 `StatusError`。"""
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
@@ -89,13 +113,14 @@ def read_status(path: str) -> dict[str, float | None]:
         raise StatusError(f"{type(exc).__name__}: {exc}") from None
     if not isinstance(data, dict):
         raise StatusError("状态文件不是 JSON 对象")
-    moments: dict[str, float | None] = {}
     for field, _name in CHECKED_FIELDS:
         value = data.get(field)
-        if value is not None and (isinstance(value, bool) or not isinstance(value, int | float)):
+        if value is not None and as_number(value) is None:
             raise StatusError(f"{field} 不是数字: {value!r}")
-        moments[field] = value
-    return moments
+    return Status(
+        moments={field: as_number(data.get(field)) for field, _name in CHECKED_FIELDS},
+        reported={field: as_number(data.get(field)) for field in REPORTED_FIELDS},
+    )
 
 
 def check(config: Config, now: float) -> int:
@@ -103,14 +128,18 @@ def check(config: Config, now: float) -> int:
         log("error", "health.status_missing", status_path=config.status_path)
         return EXIT_UNHEALTHY
     try:
-        moments = read_status(config.status_path)
+        status = read_status(config.status_path)
     except StatusError as exc:
         log("error", "health.status_unreadable", status_path=config.status_path, reason=str(exc))
         return EXIT_UNHEALTHY
     max_age: LogValue = int(config.max_age_s) if config.max_age_s.is_integer() else config.max_age_s
-    fields: dict[str, LogValue] = {"status_path": config.status_path, "max_age_s": max_age}
+    fields: dict[str, LogValue] = {
+        "status_path": config.status_path,
+        "max_age_s": max_age,
+        **status.reported,
+    }
     for field, name in CHECKED_FIELDS:
-        moment_ms = moments[field]
+        moment_ms = status.moments[field]
         if moment_ms is None:
             log("error", "health.never", what=name, **fields)
             return EXIT_UNHEALTHY

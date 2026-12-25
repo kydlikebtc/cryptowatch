@@ -13,8 +13,21 @@
 - `publish_price`：`POST {base_url}/ingest/price`，签名用的 block 名固定为 `PRICE_BLOCK`
   （"price"），只发一次不重试（下一秒就有更新的价格）。
 - 三个方法都不抛异常，失败只记日志并返回 False。
+- `read_vitals(publisher.counts)`：近一小时的发布次数与内存占用，写进各服务的状态文件。
 """
 
+from publish.counts import HourlyCounts, PublishTotals
 from publish.publisher import PRICE_BLOCK, PRICE_PATH, PublishConfig, Publisher, Sleep
+from publish.vitals import Vitals, read_vitals
 
-__all__ = ["PRICE_BLOCK", "PRICE_PATH", "PublishConfig", "Publisher", "Sleep"]
+__all__ = [
+    "PRICE_BLOCK",
+    "PRICE_PATH",
+    "HourlyCounts",
+    "PublishConfig",
+    "PublishTotals",
+    "Publisher",
+    "Sleep",
+    "Vitals",
+    "read_vitals",
+]

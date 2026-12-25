@@ -71,6 +71,28 @@ write_status "${STATUS}" 10 10 '"abc"' true
 expect_exit "覆盖率与权重的类型不对：不影响判定" 0 "${STATUS}" 300
 check "类型不对的取值按 null 记" grep -q '"coverage_pct":null,"hl_weight_1h":null' "${WORK}/log"
 
+# ---------------------------------------------------------------- 内存与发布次数
+# 只供排障，不参与判定；旧版服务写的文件里没有这几项，新脚本照样能用。
+check "旧版状态文件没有这几项：日志写 null" \
+  grep -q '"rss_mb":null,"rss_peak_mb":null,"publish_ok_1h":null,"publish_retry_1h":null,"publish_gave_up_1h":null' "${WORK}/log"
+write_vitals() {
+  # write_vitals <路径> <JSON 对象>：在一份新鲜的状态文件上加几项读数。
+  write_status "$1" 10 10
+  "${PYTHON}" -c '
+import json, sys
+path = sys.argv[1]
+status = {**json.load(open(path, encoding="utf-8")), **json.loads(sys.argv[2])}
+open(path, "w", encoding="utf-8").write(json.dumps(status))
+' "$1" "$2"
+}
+write_vitals "${STATUS}" '{"rss_mb":412.5,"rss_peak_mb":530.0,"publish_ok_1h":0,"publish_retry_1h":7,"publish_gave_up_1h":12}'
+expect_exit "放弃次数再多、内存再高也不影响判定" 0 "${STATUS}" 300
+check "日志带内存占用" grep -q '"rss_mb":412.5,"rss_peak_mb":530.0' "${WORK}/log"
+check "日志带近一小时的发布次数" grep -q '"publish_ok_1h":0,"publish_retry_1h":7,"publish_gave_up_1h":12' "${WORK}/log"
+write_vitals "${STATUS}" '{"rss_mb":"abc","publish_ok_1h":true,"publish_retry_1h":[1],"以后新增的":{"x":1}}'
+expect_exit "读数的类型不对、多出不认识的字段：不影响判定" 0 "${STATUS}" 300
+check "类型不对的读数按 null 记" grep -q '"rss_mb":null,"rss_peak_mb":null,"publish_ok_1h":null,"publish_retry_1h":null' "${WORK}/log"
+
 # ---------------------------------------------------------------- 过期
 write_status "${STATUS}" 10 1000 71.25 41200
 expect_exit "采集正常但发布长时间没成功（密钥配错、中继版本旧）：不健康" 1 "${STATUS}" 300
@@ -136,11 +158,14 @@ from pathlib import Path
 from chain.runtime.status import ChainStatus, write_status
 now_ms = int(time.time() * 1000)
 status = ChainStatus(cycle_ms=now_ms, collected_ms=now_ms, published_ms=now_ms,
-                     blocks=("hl_positions",), coverage_pct=66.5, hl_weight_1h=1234)
+                     blocks=("hl_positions",), coverage_pct=66.5, hl_weight_1h=1234,
+                     rss_mb=321.5, rss_peak_mb=400.0, publish_ok_1h=5, publish_retry_1h=2, publish_gave_up_1h=1)
 sys.exit(0 if write_status(Path(sys.argv[1]), status) else 1)
 ' "${REAL}"
   expect_exit "服务写出的状态文件：健康" 0 "${REAL}" 300
   check "读得到服务写的覆盖率与权重" grep -q '"coverage_pct":66.5,"hl_weight_1h":1234' "${WORK}/log"
+  check "读得到服务写的内存与发布次数" \
+    grep -q '"rss_mb":321.5,"rss_peak_mb":400.0,"publish_ok_1h":5,"publish_retry_1h":2,"publish_gave_up_1h":1' "${WORK}/log"
 else
   printf '跳过：没有 %s，未核对服务写出的状态文件\n' "${CHAIN_PYTHON}"
 fi

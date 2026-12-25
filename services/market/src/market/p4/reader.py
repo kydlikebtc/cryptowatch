@@ -6,6 +6,8 @@
 - 协议的窗口按可得时刻左开右闭 `(start_ms, end_ms]`，仓储按开盘 / 点时刻左闭右开，换算都在这里。
 - `now_ms` 之后才收盘的条、才可得的点一律不返回，哪怕窗口伸到了未来。
 - 只管「库里有什么」，不管「当时能不能知道」：因子一律在外面套 `AsOf(strict=True)` 再读。
+- 分钟级的未平仓量与强平按 UTC 日分块缓存：补算历史时一轮要看几十个相邻的时刻，每个都回看一个月，
+  逐个整窗读库会把主循环占住一分钟以上。
 
 **K 线来源**：由 1m 条聚合，桶里缺分钟照常输出，`coverage` 记实有分钟占比，用不用由因子的门槛定。
 1h 及以上的桶自有覆盖不足 `own_min_coverage` 时，改用场所的高周期 K 线（`bars_htf`，量价完整、
@@ -14,8 +16,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from itertools import groupby
 from typing import Final, cast, get_args
 
@@ -42,6 +45,8 @@ _ANY_COVERAGE: Final = 1 / _BASE_MINUTES
 _HTF_MAX_ROWS: Final = 100_000
 """`Store.bars_htf` 只有「最近 N 根」一种读法：给一个覆盖全部保留期的上限，再按窗口过滤。"""
 _PCT: Final = 100.0
+_CACHED_DAYS: Final = 100
+"""窗口跨的天数不超过它才按日分块；更长的整窗读一次，免得没有数据的年头也一天天去问库。"""
 
 type _SeriesKey = tuple[Venue, MarketKind]
 
@@ -117,6 +122,7 @@ class MarketReader:
         self._days: dict[tuple[_SeriesKey, int], tuple[Bar, ...]] = {}
         self._bounds: dict[_SeriesKey, tuple[int, int] | None] = {}
         self._htf: dict[tuple[_SeriesKey, str, Tf], tuple[Bar, ...]] = {}
+        self._minutes: dict[tuple[str, int], tuple[Point, ...]] = {}
         self._chain = chain
         self._chain_series: Mapping[str, tuple[Point, ...]] | None = None
 
@@ -212,8 +218,7 @@ class MarketReader:
             return ()
         match name:
             case "oi_base":
-                oi = self._store.oi_snaps(venue, self._symbol, start_ms + 1, end + 1)
-                return tuple(Point(s.ts_ms, s.ts_ms, s.oi_base, None) for s in oi)
+                return self._by_day(metric, start_ms, end, partial(self._oi, venue))
             case "funding_8h_pct":
                 rates = self._store.funding_snaps(venue, self._symbol, start_ms + 1, end + 1)
                 return tuple(Point(s.ts_ms, s.ts_ms, s.rate_8h_pct, None) for s in rates)
@@ -225,7 +230,7 @@ class MarketReader:
             case "stable_cap_usd":
                 return self._stable_caps(start_ms, end)
             case "liq_long_usd" | "liq_short_usd":
-                return self._liquidations(venue, name.removesuffix("_usd"), start_ms, end)
+                return self._by_day(metric, start_ms, end, self._liquidations)
             case "qqq_px":
                 bars = _in_window(self._htf_bars((venue, _PERP), QQQ_SYMBOL, "1h"), start_ms, end)
                 return tuple(Point(b.open_ms, b.close_ms, b.close, None) for b in bars)
@@ -262,14 +267,47 @@ class MarketReader:
         caps = self._store.stablecoin_caps(start_ms - lag_ms + 1, end_ms - lag_ms + 1)
         return tuple(Point(c.ts_ms, c.ts_ms + lag_ms, c.total_usd, None) for c in caps)
 
-    def _liquidations(
-        self, venue: Venue, side: str, start_ms: int, end_ms: int
-    ) -> tuple[Point, ...]:
-        """只含 `complete` 的分钟桶；真实的 0 照常给出（没有强平 ≠ 没有数据）。"""
+    # ------------------------------------------------------------ 分钟级的点，按日缓存
+    def _by_day(
+        self, metric: str, start_ms: int, end_ms: int,
+        load: Callable[[int, int], Mapping[str, tuple[Point, ...]]],
+    ) -> tuple[Point, ...]:  # fmt: skip
+        """`avail_ms ∈ (start_ms, end_ms]` 的点，由各 UTC 日的块拼成；中间的整日不用逐点比。
+
+        Args:
+            load: 读一段，左开右闭同上，返回「序列名 → 点」；一次能带出几条序列的，一并存下。
+        """
+        first, last = start_ms // DAY_MS, (end_ms - 1) // DAY_MS
+        if last - first > _CACHED_DAYS:
+            return load(start_ms, end_ms).get(metric, ())
+        out: list[Point] = []
+        for day in range(first, last + 1):
+            if (metric, day) not in self._minutes:
+                for name, found in load(day * DAY_MS, (day + 1) * DAY_MS).items():
+                    self._minutes.setdefault((name, day), found)
+                self._minutes.setdefault((metric, day), ())
+            points = self._minutes[(metric, day)]
+            if first < day < last:
+                out.extend(points)
+            else:
+                out.extend(p for p in points if start_ms < p.avail_ms <= end_ms)
+        return tuple(out)
+
+    def _oi(self, venue: Venue, start_ms: int, end_ms: int) -> Mapping[str, tuple[Point, ...]]:
+        """一所的未平仓量。"""
+        snaps = self._store.oi_snaps(venue, self._symbol, start_ms + 1, end_ms + 1)
+        points = tuple(Point(s.ts_ms, s.ts_ms, s.oi_base, None) for s in snaps)
+        return {f"oi_base:{venue}": points}
+
+    def _liquidations(self, start_ms: int, end_ms: int) -> Mapping[str, tuple[Point, ...]]:
+        """各所多空两侧，一次读齐。只含 `complete` 的分钟桶；真实的 0 照常给出（没有强平 ≠
+        没有数据）。"""
+        found: dict[str, list[Point]] = {}
         lo, hi = start_ms - MINUTE_MS + 1, end_ms - MINUTE_MS + 1
-        return tuple(
-            Point(b.open_ms, b.open_ms + MINUTE_MS,
-                  b.long_usd if side == "liq_long" else b.short_usd, None)
-            for b in self._store.liq_buckets(self._symbol, lo, hi)
-            if b.venue == venue and b.complete
-        )  # fmt: skip
+        for b in self._store.liq_buckets(self._symbol, lo, hi):
+            if not b.complete:
+                continue
+            for side, value in (("long", b.long_usd), ("short", b.short_usd)):
+                point = Point(b.open_ms, b.open_ms + MINUTE_MS, value, None)
+                found.setdefault(f"liq_{side}_usd:{b.venue}", []).append(point)
+        return {name: tuple(points) for name, points in found.items()}

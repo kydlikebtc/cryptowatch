@@ -26,8 +26,12 @@ async def run_every(
     interval_s: float,
     stop: asyncio.Event,
     monotonic: Callable[[], float] = time.monotonic,
+    beat: Callable[[], None] = lambda: None,
 ) -> int:
-    """每隔 `interval_s` 跑一次 `job` 直到 `stop` 置位，返回轮数；单轮失败只记日志。"""
+    """每隔 `interval_s` 跑一次 `job` 直到 `stop` 置位，返回轮数；单轮失败只记日志。
+
+    每走完一轮（成败都算）调用一次 `beat`，看门狗靠它知道循环还在走。
+    """
     rounds = 0
     while not stop.is_set():
         started_s = monotonic()
@@ -36,6 +40,7 @@ async def run_every(
             await job()
         except Exception:
             _log.exception("round_failed", loop=name, round=rounds)
+        beat()
         elapsed_s = monotonic() - started_s
         delay_s = next_delay_s(elapsed_s, interval_s)
         if elapsed_s > interval_s:

@@ -30,6 +30,7 @@ from typing import Any, Final
 
 from common.clock import Clock, SystemClock
 from common.logging import configure, get_logger
+from common.watchdog import service_watchdog
 from market.config import ConfigError, Settings, load_settings
 from market.p4.wiring import P4Inputs, P4Link, connect_p4
 from market.rules import MarketRules, RulesError, load_rules
@@ -255,8 +256,12 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
         TradeIngest(stream, rt.store, settings.symbol, tuning) for stream in sources.trade_streams
     ]
     liqs = [LiqIngest(stream, rt.store, settings.symbol, tuning) for stream in sources.liq_streams]
+    dog = service_watchdog(
+        settings.watchdog_stall_s, cycle_s=settings.interval_s, status_path=settings.status_path
+    )
+    service.mark = dog.mark
     scheduler = run_forever(
-        service.run_cycle, interval_s=settings.interval_s, clock=rt.clock, stop=stop
+        service.run_cycle, interval_s=settings.interval_s, clock=rt.clock, stop=stop, beat=dog.beat
     )
     background: list[asyncio.Future[Any]] = [
         watch(asyncio.ensure_future(pump.run()), "price_pump"),
@@ -272,7 +277,8 @@ async def _serve_forever(rt: _Runtime, stop: asyncio.Event) -> int:
         liq_streams=len(liqs), p2=rt.p2_rules is not None, notify=rt.notify is not None,
     )  # fmt: skip
     try:
-        await stop.wait()
+        with dog:  # 收到停止信号就解除：收尾慢不算卡死，超时由容器处理
+            await stop.wait()
     finally:
         # 停流（取消时各流任务会把内存里的桶落库），正在跑的一轮被取消（写库幂等）
         await _cancel_all(background)

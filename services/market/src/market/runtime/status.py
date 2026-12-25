@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from common.logging import get_logger
+from publish import Vitals
 
 __all__ = ["CycleStatus", "write_status"]
 
@@ -20,8 +21,8 @@ _TMP_SUFFIX = ".tmp"
 
 
 @dataclass(frozen=True, slots=True)
-class CycleStatus:
-    """一轮结束时的状态快照（时刻都是 UTC 毫秒）。
+class CycleStatus(Vitals):
+    """一轮结束时的状态快照（时刻都是 UTC 毫秒）；内存与发布次数见 `Vitals`。
 
     Attributes:
         cycle_ms: 最近一轮的开始时刻（只说明主循环还在转）。

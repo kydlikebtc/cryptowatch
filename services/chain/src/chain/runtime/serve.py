@@ -26,6 +26,8 @@ from chain.runtime.wiring import (
 from chain.storage import open_store
 from common.clock import Clock
 from common.logging import get_logger
+from common.watchdog import service_watchdog
+from publish import read_vitals
 
 __all__ = ["install_stop_handlers", "serve"]
 
@@ -77,11 +79,13 @@ async def serve(
         sources = sources or build_sources(settings, rules, clock)
         client = build_http_client(settings)
         try:
+            publisher = build_publisher(settings, client, clock)
             app = build_app(
                 settings, rules, outcome_rules=outcome_rules, tuning=tuning, clock=clock,
-                sources=sources, store=store, publisher=build_publisher(settings, client, clock),
+                sources=sources, store=store, publisher=publisher,
                 with_notify=forever, halted=halted.is_set, persist=forever,
             )  # fmt: skip
+            app.service.vitals = lambda: read_vitals(publisher.counts)
             if forever:
                 return await _run_forever(app, settings, _ready(stop), halted)
             return await _run_once(app)
@@ -177,11 +181,17 @@ async def _run_forever(
         for name, job in _background(app)
     ]
     pusher = None if app.notify is None else asyncio.create_task(app.notify.run(), name="notify")
+    dog = service_watchdog(
+        settings.watchdog_stall_s, cycle_s=settings.interval_s, status_path=settings.status_path
+    )
+    app.service.mark = dog.mark
     rounds = [
-        asyncio.create_task(run_every(job, name=name, interval_s=every_s, stop=stop), name=name)
-        for name, job, every_s in (
-            ("fast", app.service.fast_round, settings.interval_s),
-            ("stats", app.service.stats_round, app.service.cadence.stats_s),
+        asyncio.create_task(
+            run_every(job, name=name, interval_s=every_s, stop=stop, beat=beat), name=name
+        )
+        for name, job, every_s, beat in (  # 看门狗只看快车道：它每分钟都该走完一轮
+            ("fast", app.service.fast_round, settings.interval_s, dog.beat),
+            ("stats", app.service.stats_round, app.service.cadence.stats_s, lambda: None),
         )
     ]
     _log.info(
@@ -191,7 +201,8 @@ async def _run_forever(
         notify=pusher is not None,
     )  # fmt: skip
     try:
-        await stop.wait()
+        with dog:  # 收到停止信号就解除：收尾慢不算卡死，超时由容器处理
+            await stop.wait()
     finally:
         _log.info("service_stopping")
         halted.set()

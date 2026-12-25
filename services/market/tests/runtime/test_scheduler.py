@@ -57,6 +57,23 @@ async def test_failing_round_does_not_stop_the_loop(
     assert "round_failed" in caplog.text
 
 
+async def test_every_round_beats_failed_ones_included(clock: ManualClock) -> None:
+    """看门狗看的是「循环还在走」，不是「这一轮成功了没有」：断网时每一轮都失败，不该重启。"""
+    stop = asyncio.Event()
+    beats: list[int] = []
+
+    async def job() -> None:
+        if len(beats) == 2:
+            stop.set()
+        raise RuntimeError("断网")
+
+    await asyncio.wait_for(
+        run_forever(job, interval_s=0.01, clock=clock, stop=stop, beat=lambda: beats.append(1)),
+        timeout=2,
+    )
+    assert len(beats) == 3
+
+
 async def test_stop_set_before_start_runs_nothing(clock: ManualClock) -> None:
     stop = asyncio.Event()
     stop.set()

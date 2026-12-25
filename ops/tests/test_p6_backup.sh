@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ops/backup.sh 与 restore.sh 的 P6 部分：行情原始快照归档库的可选备份、备份之后的收尾命令。
+# ops/backup.sh 与 restore.sh 的 P6 部分：行情原始快照归档库的可选备份、备份之后的收尾命令、关库后留着的 -wal 与 -shm。
 # 不依赖 Docker，只需要 bash、sqlite3 与 python3。用法：bash ops/tests/test_p6_backup.sh
 set -euo pipefail
 
@@ -94,6 +94,59 @@ for day in 04 05 06; do run_raw "${B}" "2026-04-${day}" BACKUP_KEEP_DAYS=2; done
 check "唯一一份超出保留天数也不删" test -s "${B}/backups/2026-04-01/${RAW}.gz"
 run_backup "${B}" 2026-04-07 BACKUP_KEEP_DAYS=2
 check_not "关掉之后，旧的那份照常轮转" test -d "${B}/backups/2026-04-01"
+
+# ---------------------------------------------------------------- 服务停着、库旁边留着 -wal 与 -shm
+# 行情与链上服务关库时留下这两个文件，对方才能从只读挂载里打开；备份与恢复都不能弄丢它们里面的数据。
+keep_wal() {
+  # keep_wal <库> <SQL> [收尾的 SQL]：像服务那样写完就关，两个附属文件都留下。
+  sqlite3 "$1" ".dbconfig no_ckpt_on_close on" "PRAGMA journal_mode=WAL" "$2" "${3:-SELECT 1}" >/dev/null
+}
+
+side_files() {
+  # side_files <库>：旁边有哪些附属文件，空格相连。
+  local ext out=""
+  for ext in -wal -shm -journal; do
+    if [ -e "$1${ext}" ]; then out="${out:+${out} }${ext}"; fi
+  done
+  printf '%s' "${out}"
+}
+
+read_only_rows() {
+  # read_only_rows <库>：把所在目录改成只读再打开（等同于只读挂载），打印行数；读不了就是报错的原话。
+  local out
+  chmod a-w "$1"* "$(dirname "$1")"
+  out="$(sqlite3 "file:$1?mode=ro" "SELECT count(*) FROM t;" 2>&1 || true)"
+  chmod u+w "$(dirname "$1")" "$1"*
+  printf '%s' "${out}"
+}
+
+K="${WORK}/k"
+make_fixture "${K}"
+mkdir "${K}/market" "${K}/chain"
+mv "${K}/market.db" "${K}/market/market.db"
+mv "${K}/chain.db" "${K}/chain/chain.db"
+K_PATHS=("MARKET_DB_PATH=${K}/market/market.db" "CHAIN_DB_PATH=${K}/chain/chain.db")
+keep_wal "${K}/market/market.db" "INSERT INTO t VALUES('只在 -wal 里');"
+keep_wal "${K}/chain/chain.db" "INSERT INTO t VALUES('已经合并');" "PRAGMA wal_checkpoint(TRUNCATE)"
+check "前提：一个库的 -wal 里有数据，另一个是空的" \
+  sh -c "test -s '${K}/market/market.db-wal' && test -e '${K}/chain/chain.db-wal' && ! test -s '${K}/chain/chain.db-wal'"
+check "备份成功" run_backup "${K}" 2026-07-01 "${K_PATHS[@]}"
+for name in market chain; do
+  gzip -dc "${K}/backups/2026-07-01/${name}.db.gz" >"${K}/${name}.copy"
+  check "${name}：两行都进了备份" same "$(sqlite3 "${K}/${name}.copy" 'SELECT count(*) FROM t;')" 2
+  check "${name}：备份之后附属文件还在" same "$(side_files "${K}/${name}/${name}.db")" "-wal -shm"
+  if [ "$(id -u)" -ne 0 ]; then
+    check "${name}：只读目录里照样打得开" same "$(read_only_rows "${K}/${name}/${name}.db")" 2
+  fi
+done
+check "没有附属文件的库，备份之后也不会多出来" test -z "$(side_files "${K}/relay.db")"
+
+keep_wal "${K}/market/market.db" "INSERT INTO t VALUES('备份之后写的');"
+check "恢复：留着附属文件不算服务还在用" with_env "${K}" restore.sh "${K_PATHS[@]}" -- 2026-07-01 market chain
+check "日志写明是空闲的" logged "${K}" restore.idle '"name":"market"'
+check "恢复出来的是备份时的内容，旧的 -wal 没有被回放进去" same "$(sqlite3 "${K}/market/market.db" 'SELECT count(*) FROM t;')" 2
+saved="$(find "${K}/market" -name 'market.db.before-restore-*Z')"
+check "换下来的旧库数据完整" same "$(sqlite3 "${saved:-/nonexistent}" 'SELECT count(*) FROM t;' 2>&1)" 3
 
 # ---------------------------------------------------------------- 恢复
 C="${WORK}/c"

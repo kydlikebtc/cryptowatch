@@ -48,6 +48,48 @@ def test_file_database_uses_wal_and_survives_reopen(tmp_path: Path) -> None:
     second.close()
 
 
+def _side_files(path: Path) -> dict[str, int]:
+    return {
+        suffix: item.stat().st_size
+        for suffix in ("-wal", "-shm")
+        if (item := path.with_name(path.name + suffix)).exists()
+    }
+
+
+def test_closing_keeps_the_side_files_and_a_complete_main_file(tmp_path: Path) -> None:
+    """链上服务经只读挂载读这个库，要靠这两个文件；主文件单独拷走也得是完整的。"""
+    path = tmp_path / "market.db"
+    repo = open_repo(f"sqlite:///{path}")
+    repo.insert_oi([OiSnap("bybit", "BTC", T0, 1, 1)])
+    repo.close()
+    assert _side_files(path) == {"-wal": 0, "-shm": 32_768}
+    copy = tmp_path / "copy.db"
+    copy.write_bytes(path.read_bytes())
+    with closing(sqlite3.connect(copy)) as raw:
+        assert raw.execute("SELECT count(*) FROM oi_snaps").fetchone() == (1,)
+
+
+def test_opening_folds_the_wal_a_killed_process_left_behind(tmp_path: Path) -> None:
+    path = tmp_path / "market.db"
+    code = (
+        "import os, sys\nfrom market.domain import OiSnap\n"
+        "from market.storage.repo import open_repo\n"
+        "repo = open_repo('sqlite:///' + sys.argv[1])\n"
+        "repo.insert_oi([OiSnap('bybit', 'BTC', 1, 1, 1)])\nos._exit(70)\n"
+    )
+    killed = subprocess.run([sys.executable, "-c", code, str(path)], check=False)  # noqa: S603
+    assert killed.returncode == 70
+    assert _side_files(path)["-wal"] > 0
+    reader = create_db_engine(f"sqlite:///{path}", require_write=False)
+    reader.dispose()
+    assert _side_files(path)["-wal"] > 0, "只读不写的命令不碰文件"
+    engine = create_db_engine(f"sqlite:///{path}")
+    assert _side_files(path)["-wal"] == 0
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM oi_snaps")).scalar_one() == 1
+    engine.dispose()
+
+
 def test_bad_url_or_unwritable_path_raises_storage_error(tmp_path: Path) -> None:
     with pytest.raises(StorageError, match="数据库初始化失败"):
         create_db_engine("not a url")

@@ -38,6 +38,25 @@ async def test_loop_survives_failures_and_stops_on_event() -> None:
     assert calls == [0, 1, 2]
 
 
+async def test_every_finished_round_beats_failed_ones_included() -> None:
+    """看门狗看的是「循环还在走」，不是「这一轮成功了没有」。"""
+    stop = asyncio.Event()
+    beats: list[int] = []
+
+    async def job() -> None:
+        if len(beats) == 2:
+            stop.set()
+        raise RuntimeError("断网")
+
+    await asyncio.wait_for(
+        run_forever(
+            job, interval_s=0.01, clock=SystemClock(), stop=stop, beat=lambda: beats.append(1)
+        ),
+        timeout=5,
+    )
+    assert len(beats) == 3
+
+
 @pytest.mark.parametrize(
     ("retry_in_s", "interval_s", "expected"), [(0.01, 3600.0, 0.01), (60.0, 0.02, 0.02)]
 )
@@ -121,10 +140,17 @@ def _leftovers() -> set[asyncio.Task[Any]]:
 
 
 async def _run(
-    job: Callable[[], Awaitable[float | None]], stop: asyncio.Event, **extra: float
+    job: Callable[[], Awaitable[float | None]],
+    stop: asyncio.Event,
+    *,
+    cancel_grace_s: float = CANCEL_GRACE_S,
+    beat: Callable[[], None] = lambda: None,
 ) -> int:
     """间隔给得很长：能及时返回就说明没有等到下一轮。"""
-    return await run_forever(job, interval_s=3600, clock=SystemClock(), stop=stop, **extra)
+    return await run_forever(
+        job, interval_s=3600, clock=SystemClock(), stop=stop,
+        cancel_grace_s=cancel_grace_s, beat=beat,
+    )  # fmt: skip
 
 
 async def test_stop_cancels_the_round_in_flight_and_waits_for_its_cleanup(

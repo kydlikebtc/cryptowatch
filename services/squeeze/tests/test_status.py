@@ -19,10 +19,12 @@ from common.clock import FixedClock, SystemClock
 from contract import SqueezeRules
 from squeeze.app import App, run_cycle
 from squeeze.attribution import BackfillConfig
+from squeeze.config import load_settings
 from squeeze.publisher import PublishConfig, Publisher
 from squeeze.status import SqueezeStatus, StatusFile, write_status
 from squeeze.storage import SqueezeRepo, create_db_engine
 from squeeze.testing import FakeCollector, make_scenario
+from squeeze.wiring import build_app
 
 from .conftest import REPO_ROOT
 
@@ -31,9 +33,13 @@ RELAY = "http://relay.test"
 PROBE = REPO_ROOT / "ops" / "squeeze-healthcheck.py"
 
 
+MOMENTS = ("cycle_ms", "collected_ms", "published_ms")
+
+
 def _read(path: Path) -> dict[str, int | None]:
-    data: dict[str, int | None] = json.loads(path.read_text(encoding="utf-8"))
-    return data
+    """文件里的三个时刻；内存与发布次数另有用例。"""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {name: data[name] for name in MOMENTS}
 
 
 def test_last_success_is_remembered_across_rounds(tmp_path: Path) -> None:
@@ -114,6 +120,31 @@ async def test_one_working_exchange_counts_as_collected(
     async with httpx.AsyncClient() as client:
         await run_cycle(_app(repo, rules, client, path, (broken, okx)))
     assert _read(path) == {"cycle_ms": NOW, "collected_ms": NOW, "published_ms": NOW}
+
+
+async def test_file_carries_memory_and_publish_counts(
+    tmp_path: Path, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """装配出来的服务写的状态文件里带上内存与近一小时的发布次数。"""
+    respx_mock.post(url__startswith=RELAY).mock(
+        side_effect=[httpx.Response(503), httpx.Response(204), httpx.Response(401)]
+    )
+    monkeypatch.setenv("RELAY_INGEST_SECRET", "status-test-secret")
+    monkeypatch.setenv("RELAY_INGEST_URL", RELAY)
+    monkeypatch.setenv("SQUEEZE_DB_URL", f"sqlite:///{tmp_path / 'app.db'}")
+    monkeypatch.setenv("SQUEEZE_STATUS_PATH", str(tmp_path / "s.json"))
+    monkeypatch.setenv("SQUEEZE_PUBLISH_BACKOFF_S", "0")
+    async with httpx.AsyncClient() as client:
+        app = build_app(load_settings(), make_scenario(NOW), client, FixedClock(NOW))
+        try:
+            await run_cycle(app)
+        finally:
+            app.repo.close()
+    data = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
+    assert data["rss_mb"] > 0
+    assert data["rss_peak_mb"] >= data["rss_mb"] * 0.95
+    counts = [data[f"publish_{kind}_1h"] for kind in ("ok", "retry", "gave_up")]
+    assert counts == [1, 1, 1]
 
 
 @pytest.mark.parametrize("method", ["fetch_universe", "deep_is_empty"])

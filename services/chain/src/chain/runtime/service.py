@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
 
@@ -48,6 +48,7 @@ from contract import (
     LiqEstBlock,
     SentinelsBlock,
 )
+from publish import Vitals
 
 __all__ = ["Cadence", "Parts", "Service"]
 
@@ -83,7 +84,11 @@ class Parts:
 
 @dataclass(slots=True)
 class Service:
-    """见模块说明。`hl_enabled` 是配置里的开关（关掉时不发 `hl_positions`，也不为它报警）。"""
+    """见模块说明。`hl_enabled` 是配置里的开关（关掉时不发 `hl_positions`，也不为它报警）。
+
+    `vitals` 取写进状态文件的内存与发布次数；`mark` 每做完一步调用一次，看门狗报告卡死时用它
+    说明卡在哪一步之后。两个都由 `serve` 接上，缺省什么也不做。
+    """
 
     parts: Parts
     health: HealthBoard
@@ -95,6 +100,8 @@ class Service:
     hl_enabled: bool
     status_path: Path | None
     monotonic: Callable[[], float] = time.monotonic
+    vitals: Callable[[], Vitals] = Vitals
+    mark: Callable[[str], None] = lambda _stage: None
     _published_ms: int | None = None
 
     # ------------------------------------------------------------ 快车道
@@ -114,6 +121,7 @@ class Service:
             blocks, generated_ms=now_ms, cadence_s=self.cadence.fast_s,
             timeout_s=self._publish_timeout_s(began_s, self.cadence.fast_s),
         )  # fmt: skip
+        self.mark("publish")
         if sent and blocks:
             self._published_ms = self.clock.now_ms()
         await self._write_status(now_ms, view, tuple(blocks))
@@ -225,6 +233,7 @@ class Service:
                 elapsed_ms=self._elapsed_ms(began_s),
             )  # fmt: skip
             return None
+        self.mark(name)
         _log.info("stage_done", stage=name, elapsed_ms=self._elapsed_ms(began_s))
         return result
 
@@ -265,5 +274,6 @@ class Service:
             blocks=blocks,
             coverage_pct=None if hl is None else hl.value.coverage.pct,
             hl_weight_1h=None if budget is None else budget.used_1h(),
+            **asdict(self.vitals()),
         )
         await asyncio.to_thread(write_status, self.status_path, status)

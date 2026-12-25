@@ -281,8 +281,9 @@ async def test_status_file_records_last_successful_collect_and_publish(
     await svc.run_cycle()
     first_ms = clock.now_ms()
     status = json.loads(path.read_text(encoding="utf-8"))
-    assert status == {"cycle_ms": first_ms, "collected_ms": first_ms, "published_ms": first_ms,
-                      "blocks": SIX}  # fmt: skip
+    expected = {"cycle_ms": first_ms, "collected_ms": first_ms, "published_ms": first_ms,
+                "blocks": SIX}  # fmt: skip
+    assert {name: status[name] for name in expected} == expected
 
     relay.status = 401  # 密钥配错：发布全部被拒
     for venue in (venues.binance, venues.coinm, venues.bybit, venues.okx, venues.coinbase):

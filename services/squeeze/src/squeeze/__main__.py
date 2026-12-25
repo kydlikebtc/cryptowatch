@@ -16,11 +16,13 @@ import logging
 import signal
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Final
 
 from common.clock import Clock, SystemClock
 from common.logging import configure, get_logger
+from common.watchdog import service_watchdog
 from squeeze.app import run_cycle, run_round
 from squeeze.config import ConfigError, Settings, load_settings
 from squeeze.replay import ReplayError, load_fixture_envelopes, restamp
@@ -91,9 +93,15 @@ async def serve(
         stop_event = stop if stop is not None else asyncio.Event()
         _install_stop_handlers(stop_event)
         _log.info("scheduler_started", interval_s=settings.interval_s)
-        await run_forever(
-            lambda: run_round(app), interval_s=settings.interval_s, clock=clock, stop=stop_event
+        dog = service_watchdog(
+            settings.watchdog_stall_s, cycle_s=settings.interval_s, status_path=settings.status_path
         )
+        watched = replace(app, mark=dog.mark)
+        with dog:
+            await run_forever(
+                lambda: run_round(watched), interval_s=settings.interval_s, clock=clock,
+                stop=stop_event, beat=dog.beat,
+            )  # fmt: skip
         return EXIT_OK
     finally:
         await close_collectors(collectors)

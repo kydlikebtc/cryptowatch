@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# ops/market-healthcheck.py 的黑盒测试：只需要 bash 与 python3。
+# ops/market-healthcheck.py 的黑盒测试：只需要 bash 与 python3；仓库根有 .venv 时，
+# 另用服务自己的写状态文件函数核对一遍，保证两边的字段名没有漂移（没有则跳过）。
 # 用法：bash ops/tests/test_market_healthcheck.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HEALTHCHECK="${SCRIPT_DIR}/../market-healthcheck.py"
 PYTHON="${PYTHON:-python3}"
+SERVICE_PYTHON="${SERVICE_PYTHON:-${SCRIPT_DIR}/../../.venv/bin/python}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/market-health-test.XXXXXX")"
 trap 'rm -rf "${WORK}"' EXIT
 
@@ -54,6 +56,28 @@ expect_exit "刚成功采集并发布过：健康" 0 "${STATUS}" 300
 check "健康时日志事件为 health.ok" grep -q '"event":"health.ok"' "${WORK}/log"
 check "日志每行都是 JSON 对象" sh -c "! grep -v '^{.*}\$' '${WORK}/log' | grep -q ."
 check "日志带服务名" grep -q '"service":"market-healthcheck"' "${WORK}/log"
+
+# ---------------------------------------------------------------- 内存与发布次数
+# 只供排障，不参与判定；旧版服务写的文件里没有这几项，新脚本照样能用。
+check "旧版状态文件没有这几项：日志写 null" \
+  grep -q '"rss_mb":null,"rss_peak_mb":null,"publish_ok_1h":null,"publish_retry_1h":null,"publish_gave_up_1h":null' "${WORK}/log"
+write_vitals() {
+  # write_vitals <路径> <JSON 对象>：在一份新鲜的状态文件上加几项读数。
+  write_status "$1" 10 10
+  "${PYTHON}" -c '
+import json, sys
+path = sys.argv[1]
+status = {**json.load(open(path, encoding="utf-8")), **json.loads(sys.argv[2])}
+open(path, "w", encoding="utf-8").write(json.dumps(status))
+' "$1" "$2"
+}
+write_vitals "${STATUS}" '{"rss_mb":412.5,"rss_peak_mb":530.0,"publish_ok_1h":0,"publish_retry_1h":7,"publish_gave_up_1h":12}'
+expect_exit "放弃次数再多、内存再高也不影响判定" 0 "${STATUS}" 300
+check "日志带内存占用" grep -q '"rss_mb":412.5,"rss_peak_mb":530.0' "${WORK}/log"
+check "日志带近一小时的发布次数" grep -q '"publish_ok_1h":0,"publish_retry_1h":7,"publish_gave_up_1h":12' "${WORK}/log"
+write_vitals "${STATUS}" '{"rss_mb":"abc","publish_ok_1h":true,"publish_retry_1h":[1],"以后新增的":{"x":1}}'
+expect_exit "读数的类型不对、多出不认识的字段：不影响判定" 0 "${STATUS}" 300
+check "类型不对的读数按 null 记" grep -q '"rss_mb":null,"rss_peak_mb":null,"publish_ok_1h":null,"publish_retry_1h":null' "${WORK}/log"
 
 # ---------------------------------------------------------------- 过期
 write_status "${STATUS}" 10 1000
@@ -109,6 +133,25 @@ write_status "${ODD}" 10 10
 expect_exit "路径含双引号：照常工作" 0 "${ODD}" 300
 check "含双引号的路径在日志里仍是合法 JSON" \
   "${PYTHON}" -c 'import json, sys; [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]' "${WORK}/log"
+
+# ---------------------------------------------------------------- 与服务的写法对得上
+if [ -x "${SERVICE_PYTHON}" ]; then
+  REAL="${WORK}/real.market.status.json"
+  check "行情服务自己的函数能写出状态文件" "${SERVICE_PYTHON}" -c '
+import sys, time
+from pathlib import Path
+from market.runtime.status import CycleStatus, write_status
+now_ms = int(time.time() * 1000)
+status = CycleStatus(cycle_ms=now_ms, collected_ms=now_ms, published_ms=now_ms, blocks=("market",),
+                     rss_mb=321.5, rss_peak_mb=400.0, publish_ok_1h=5, publish_retry_1h=2, publish_gave_up_1h=1)
+sys.exit(0 if write_status(Path(sys.argv[1]), status) else 1)
+' "${REAL}"
+  expect_exit "服务写出的状态文件：健康" 0 "${REAL}" 300
+  check "读得到服务写的内存与发布次数" \
+    grep -q '"rss_mb":321.5,"rss_peak_mb":400.0,"publish_ok_1h":5,"publish_retry_1h":2,"publish_gave_up_1h":1' "${WORK}/log"
+else
+  printf '跳过：没有 %s，未核对服务写出的状态文件\n' "${SERVICE_PYTHON}"
+fi
 
 printf '\n通过 %d，失败 %d\n' "${passed}" "${failed}"
 test "${failed}" -eq 0

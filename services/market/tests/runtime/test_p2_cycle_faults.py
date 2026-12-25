@@ -11,6 +11,7 @@ from contract import samples
 from market.rules import MarketRules
 from market.rules.structure_model import StructureRules
 from market.runtime import compute
+from market.runtime.p2.service import P2Service
 from market.runtime.p2.states import load_states
 from market.runtime.testing import ManualClock
 from market.storage import StorageError
@@ -104,6 +105,24 @@ async def test_p2_is_skipped_when_the_round_is_out_of_time(
     report = await service.run_cycle()
     assert not {"range", "pivots", "sentinels"} & set(report.blocks)
     assert report.failed == ()
+
+
+async def test_waiting_for_a_long_rebuild_does_not_eat_the_round_budget(
+    make: Any, repo: MarketRepo, fake: FakeCalcs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`once` 要等状态重建完：库里历史一长就要几分钟，等完照样把每一块都算出来、发出去。"""
+    service, now_s = make(repo, fake, wait=True), [0.0]
+    service = replace(service, monotonic=lambda: now_s[0])
+    real = P2Service.prepare
+
+    async def slow(self: P2Service, now_ms: int, *, wait: bool) -> None:
+        await real(self, now_ms, wait=wait)
+        now_s[0] += 600.0
+
+    monkeypatch.setattr(P2Service, "prepare", slow)
+    report = await service.run_cycle()
+    assert report.ok
+    assert {"market", "derivatives", "structure", "range", "ladder"} <= set(report.blocks)
 
 
 async def test_state_save_failures_are_survived_and_retried(

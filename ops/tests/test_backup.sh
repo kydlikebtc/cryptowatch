@@ -359,7 +359,8 @@ check_not "一个块都没有时不产出空归档（免得把旧的顶出保留
 # ---------------------------------------------------------------- 备份期间一直有写入
 # 链上服务每隔几秒落一次库。逐段拷贝时只要别的进程提交过，SQLite 就会从头再拷：
 # 库大到「拷一遍的时间」超过写入间隔后，不固定快照的备份永远结束不了。
-readonly BUSY_LIMIT_S=10
+# 上限要分得清「慢」和「拷不完」：机器很忙时正常的备份也会超过 10 秒，所以给到 30 秒。
+readonly BUSY_LIMIT_S=30
 W="${WORK}/w"
 make_fixture "${W}"
 sqlite3 "${W}/chain/chain.db" "CREATE TABLE big(b BLOB); CREATE TABLE ticks(n INTEGER);

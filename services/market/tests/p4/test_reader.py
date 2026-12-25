@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -176,6 +177,59 @@ def test_liquidations_keep_real_zeros_and_drop_incomplete_minutes(
         (0, MIN, 0.0), (2 * MIN, 3 * MIN, 4.0),
     ]  # fmt: skip
     assert [p.value for p in reader.points("liq_short_usd:bybit", T0, T0 + DAY)] == [5.0]
+
+
+def test_minute_series_are_read_once_a_day_and_cut_exactly(
+    repo: MarketRepo, at: MakeReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """跨日窗口按日分块拼起来，与逐点按左开右闭筛出来的一致；同一天只问一次库。"""
+    day = T0 // DAY * DAY
+    minutes = [day + i * 7 * MIN for i in range(3 * DAY // (7 * MIN))] + [day + DAY, day + 2 * DAY]
+    repo.insert_oi([OiSnap("okx", SYMBOL, at_ms, at_ms / MIN, 1.0) for at_ms in minutes])
+    repo.upsert_liq_buckets(
+        [LiqBucket("bybit", SYMBOL, at_ms, 1.0, 2.0, 1, True, True) for at_ms in minutes]
+    )
+    asked: list[tuple[str, int]] = []
+    for name in ("oi_snaps", "liq_buckets"):
+        real = getattr(repo, name)
+
+        def counted(*args: object, name: str = name, real: Any = real) -> Any:
+            asked.append((name, int(args[-2])))  # type: ignore[call-overload]
+            return real(*args)
+
+        monkeypatch.setattr(repo, name, counted)
+    reader = at(day + 10 * DAY)
+    edges = (day, day + 1, day + MIN, day + DAY - MIN, day + DAY, day + DAY + 1, day + 3 * DAY)
+    for start in edges:
+        for end in edges:
+            oi = [p.ts_ms for p in reader.points("oi_base:okx", start, end)]
+            assert oi == sorted({ms for ms in minutes if start < ms <= end})
+            for side in ("long", "short"):
+                liq = reader.points(f"liq_{side}_usd:bybit", start, end)
+                assert [p.ts_ms for p in liq] == sorted(
+                    {m for m in minutes if start < m + MIN <= end}
+                )
+    assert len(asked) == len(set(asked)) == 2 * 3  # 两类各三天
+
+
+def test_a_window_reaching_back_for_years_is_read_whole(
+    repo: MarketRepo, at: MakeReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """窗口从很早开始时不一天天去问库，结果照旧。"""
+    repo.insert_oi([OiSnap("okx", SYMBOL, T0, 5.0, 1.0)])
+    calls: list[int] = []
+    real = repo.oi_snaps
+    monkeypatch.setattr(repo, "oi_snaps", lambda *args: calls.append(1) or real(*args))  # type: ignore[func-returns-value]
+    assert [p.value for p in at(T0 + DAY).points("oi_base:okx", 0, T0 + DAY)] == [5.0]
+    assert len(calls) == 1
+
+
+def test_a_cached_day_never_shows_what_comes_later(repo: MarketRepo, at: MakeReader) -> None:
+    """整天读进缓存，但「现在」与窗口右端之后的点照样不给。"""
+    repo.insert_oi([OiSnap("okx", SYMBOL, T0 + i * HOUR, float(i), 1.0) for i in range(4)])
+    reader = at(T0 + 2 * HOUR)
+    assert [p.value for p in reader.points("oi_base:okx", T0, T0 + DAY)] == [1.0, 2.0]
+    assert [p.value for p in reader.points("oi_base:okx", T0, T0 + HOUR)] == [1.0]
 
 
 def test_recorded_series_come_from_the_p4_table(store: P4Store, at: MakeReader) -> None:

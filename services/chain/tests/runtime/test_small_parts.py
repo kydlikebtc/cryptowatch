@@ -72,6 +72,7 @@ def test_status_file_is_atomic_json(tmp_path: Path) -> None:
     assert body["published_ms"] is None
     assert body["coverage_pct"] == 71.5
     assert [p.name for p in path.parent.iterdir()] == ["chain.status.json"]
+    assert body["publish_ok_1h"] is None, "没接上发布器时是「不知道」，不是 0"
 
 
 def test_status_file_failure_is_not_fatal(tmp_path: Path) -> None:

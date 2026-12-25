@@ -2,6 +2,9 @@
 
 事务由 SQLAlchemy 显式开始：标准库 sqlite3 的旧事务模式不会在 `CREATE TABLE` 之前开事务，建表语句
 各自立即生效，迁移做到一半被打断就留下半套表。这里关掉驱动的自动开始，改由 `begin` 事件发出。
+
+关库时留下 `-wal` 与 `-shm`（见 `common.sqlitewal`）：行情服务从只读挂载里读 `chain.db`，少了这两个
+文件，本服务一停它就打不开。
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from chain.errors import StorageError
 from chain.storage.db import BEGIN_OPTION, Db
 from common.dbaccess import access_context, access_note, probe_write
 from common.logging import get_logger
+from common.sqlitewal import checkpoint, keep_wal_files
 
 __all__ = ["open_db"]
 
@@ -83,12 +87,15 @@ def _refuse_market_db(engine: Engine) -> None:
 def _prepare(engine: Engine, *, in_memory: bool, require_write: bool) -> None:
     event.listen(engine, "connect", _on_connect)
     event.listen(engine, "begin", _on_begin)
+    if not in_memory:
+        keep_wal_files(engine, fold_on_close=require_write)
     try:
         _refuse_market_db(engine)
-        if require_write:  # 切到 WAL 也要写文件，只读的用途两步都不做
+        if require_write:  # 切到 WAL、检查点也要写文件，只读的用途都不做
             if not in_memory:
                 _enable_wal(engine)
             probe_write(engine)
+            checkpoint(engine, reason="startup")  # 上次被强杀、或关库时合并不完留下的，趁启动收一次
     except Exception:
         engine.dispose()  # 失败时不留打开着的连接
         raise

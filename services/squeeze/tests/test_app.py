@@ -179,11 +179,9 @@ async def test_outage_reports_the_sources_but_leaves_the_board_alone(
     assert core.generated_ms == later
     assert [h.ok for h in core.payload.data_health] == [False, False]
     assert repo.load_candidates() == board
-    assert json.loads(path.read_text("utf-8")) == {
-        "cycle_ms": later,
-        "collected_ms": NOW,
-        "published_ms": later,
-    }
+    expected = {"cycle_ms": later, "collected_ms": NOW, "published_ms": later}
+    written = json.loads(path.read_text("utf-8"))
+    assert {name: written[name] for name in expected} == expected
 
 
 async def test_one_working_exchange_keeps_the_usual_pace(

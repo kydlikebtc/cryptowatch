@@ -192,7 +192,24 @@ def test_no_byte_changes_when_nobody_else_is_writing(market: Market) -> None:
 
 @needs_permissions
 def test_read_only_directory_after_a_clean_shutdown(market: Market) -> None:
-    """market 正常退出会删掉 -wal / -shm，只读目录里建不出来：降级并说明，market 起来后自动恢复。"""
+    """market 正常退出后留着 -wal / -shm：只读目录里照样能读到最后一条，且一个字节都不动。"""
+    last_ms = market.start_writer().stop()["last_ms"]
+    assert {p.name for p in market.folder.iterdir()} == {
+        "market.db", "market.db-wal", "market.db-shm",
+    }  # fmt: skip
+    market.freeze()
+    before = market.fingerprint()
+    reader = _reader(market)
+    _assert_consistent(reader.bars_1m("binance", "perp", "BTC", 0, FOREVER))
+    assert reader.latest_bar_ms("binance", "perp", "BTC") == last_ms
+    assert reader.health().ok
+    reader.close()
+    assert market.fingerprint() == before
+
+
+@needs_permissions
+def test_read_only_directory_without_the_side_files(market: Market) -> None:
+    """只有主文件（刚从备份恢复、还没启动过 market）：降级并说明，market 起来后自动恢复。"""
     make_market_db(market.path, bars=[bar(T0 - MIN)])
     market.freeze()
     before = market.fingerprint()

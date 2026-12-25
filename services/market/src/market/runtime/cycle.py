@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -28,7 +28,7 @@ from market.runtime.sources import Sources
 from market.runtime.status import CycleStatus, write_status
 from market.runtime.tuning import DAY_MS, PRIMARY_VENUE, Tuning
 from market.storage import StorageError
-from publish import Publisher
+from publish import Publisher, read_vitals
 
 __all__ = ["Cadences", "CycleReport", "CycleState", "Service"]
 
@@ -115,6 +115,7 @@ class Service:
         p2_wait: True 时每轮都等状态重建做完再计算（`once` 模式：只跑一轮，等不到下一轮）。
         p4: P4 的唯一接入点；缺省不接 P4，行为与 P2 完全一致。
         archive: 每轮末尾调用一次，传本轮计算用的「现在」与算出的块名；不许阻塞、不许抛异常。
+        mark: 每做完一步调用一次，传这一步的名字；看门狗报告卡死时用它说明卡在哪一步之后。
     """
 
     sources: Sources
@@ -137,6 +138,7 @@ class Service:
     p2_wait: bool = False
     p4: P4Link = field(default_factory=P4Link)
     archive: Callable[[int, Collection[str]], None] = lambda _now_ms, _computed: None
+    mark: Callable[[str], None] = lambda _stage: None
     _bars: BarCache | None = None
     _htf_primed: bool = False
 
@@ -311,6 +313,7 @@ class Service:
             collected_ms=self.state.collected_ms,
             published_ms=self.state.published_ms,
             blocks=blocks,
+            **asdict(read_vitals(self.publisher.counts)),
         )
         write_status(self.status_path, status)
 
@@ -318,20 +321,27 @@ class Service:
         """跑一轮。采集 / 计算 / 发布各自的失败都不抛出，体现在 `CycleReport` 里。"""
         now_ms = self.clock.now_ms()
         started_s = self.monotonic()
-        deadline_s = started_s + self.cadences.main_s * self.tuning.cycle_budget_ratio
         plan = self._plan(now_ms)
         collected = await self.p4.alongside(
             collect_round(self.sources, self.store, self.clock, plan, self.tuning), now_ms
         )
+        self.mark("collect")
         if self.p2 is not None:
             self._htf_primed = self._htf_primed or not collected.failed(PRIMARY_VENUE)
             await self.p2.prepare(now_ms, wait=self.p2_wait)
+            self.mark("prepare")
+            if self.p2_wait:  # 重建可能要几分钟，不算进这一轮的预算：否则后面的块会被整个跳过
+                started_s = self.monotonic()
+        deadline_s = started_s + self.cadences.main_s * self.tuning.cycle_budget_ratio
         request = self._request(plan, collected, deadline_s)
         result = await asyncio.to_thread(compute_blocks, self._reader(now_ms), request)
+        self.mark("compute")
         if self.p2 is not None and result.p2 is not None:
             self.p2.notify(result.p2.new_events)  # 只入队，不等发送
         sent = await self.p4.augment(now_ms, self._to_publish(result, now_ms), result.p2)
+        self.mark("augment")
         published = await self._publish(self._envelopes(sent), started_s)
+        self.mark("publish")
         self.p4.after_publish(published)
         self.state = self._next_state(plan, collected, result, now_ms)
         if collected.any_ok:
@@ -339,6 +349,7 @@ class Service:
         self._after_publish(sent, published, now_ms)
         self.archive(now_ms, tuple(result.blocks))
         self._prune()
+        self.mark("prune")
         self._write_status(now_ms, tuple(sent))
         report = CycleReport(
             blocks=tuple(sent),

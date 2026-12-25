@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
 
 from common.logging import get_logger
+from publish import Vitals
 
 __all__ = ["SqueezeStatus", "StatusFile", "write_status"]
 
@@ -21,8 +23,10 @@ _TMP_SUFFIX: Final = ".tmp"
 
 
 @dataclass(frozen=True, slots=True)
-class SqueezeStatus:
+class SqueezeStatus(Vitals):
     """一轮结束时的状态（时刻都是 UTC 毫秒）。字段名与 market / chain 的状态文件相同。
+
+    内存与发布次数见 `Vitals`。
 
     Attributes:
         cycle_ms: 最近一轮结束的时刻（只说明主循环还在转）。
@@ -56,11 +60,12 @@ class StatusFile:
     """跨轮记住上次成功的时刻，每轮写一次文件；`path` 为 None 时不写。
 
     只记本进程见过的成功，不读旧文件：重启后若一直采不到或发不出去，应当很快被看出来，
-    而不是靠上一个进程的成绩再撑半小时。
+    而不是靠上一个进程的成绩再撑半小时。`vitals` 取写文件那一刻的内存与发布次数。
     """
 
-    def __init__(self, path: Path | None) -> None:
+    def __init__(self, path: Path | None, *, vitals: Callable[[], Vitals] = Vitals) -> None:
         self._path = path
+        self._vitals = vitals
         self._last: SqueezeStatus | None = None
 
     def record(self, *, now_ms: int, collected: bool, published: bool) -> SqueezeStatus:
@@ -70,6 +75,7 @@ class StatusFile:
             cycle_ms=now_ms,
             collected_ms=now_ms if collected else (last.collected_ms if last else None),
             published_ms=now_ms if published else (last.published_ms if last else None),
+            **asdict(self._vitals()),
         )
         self._last = status
         if self._path is not None:

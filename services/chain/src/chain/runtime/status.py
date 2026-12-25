@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Final
 
 from common.logging import get_logger
+from publish import Vitals
 
 __all__ = ["ChainStatus", "write_status"]
 
@@ -20,8 +21,10 @@ _TMP_SUFFIX: Final = ".tmp"
 
 
 @dataclass(frozen=True, slots=True)
-class ChainStatus:
+class ChainStatus(Vitals):
     """一轮结束时的状态（时刻都是 UTC 毫秒）。前四项的名字与 market 的状态文件相同。
+
+    内存与发布次数见 `Vitals`，三个服务共用同一组名字。
 
     Attributes:
         cycle_ms: 最近一轮的开始时刻（只说明主循环还在转）。

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -55,6 +56,8 @@ class App:
     """原始数据的留存；默认只留每轮价格、不清理。"""
     status: StatusFile = field(default_factory=lambda: StatusFile(None))
     """给容器探活看的状态文件；默认不写。"""
+    mark: Callable[[str], None] = lambda _stage: None
+    """每做完一步调用一次；看门狗报告卡死时用它说明卡在哪一步之后。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,8 +96,10 @@ async def run_cycle(app: App) -> CycleReport:
         )
     except SourcesDownError as down:
         return await _report_outage(app, down.core)
+    app.mark("scan")
     envelopes = build_envelopes(result, generated_ms=app.clock.now_ms(), cadence_s=app.cadence_s)
     published = await app.publisher.publish_all(envelopes)
+    app.mark("publish")
     report = CycleReport(
         run_id=result.squeeze.run.id,
         candidates=len(result.squeeze.candidates),
@@ -110,6 +115,7 @@ async def run_cycle(app: App) -> CycleReport:
         published=published,
     )
     _prune(app)
+    app.mark("prune")
     return report
 
 
@@ -122,6 +128,7 @@ async def _report_outage(app: App, core: CoreBlock) -> CycleReport:
     now_ms = app.clock.now_ms()
     envelope = build_core_envelope(core, generated_ms=now_ms, cadence_s=app.cadence_s)
     published = await app.publisher.publish(envelope)
+    app.mark("publish_core")
     status = app.status.record(now_ms=app.clock.now_ms(), collected=False, published=published)
     _log.warning(
         "cycle_without_data",

@@ -38,12 +38,14 @@ async def run_forever(
     clock: Clock,
     stop: asyncio.Event,
     cancel_grace_s: float = CANCEL_GRACE_S,
+    beat: Callable[[], None] = lambda: None,
 ) -> int:
     """循环执行 `job` 直到 `stop` 被置位；返回开始过的轮数（含被停机打断的那一轮）。
 
     `job` 返回秒数表示这一轮没成、想提前重试：从这一轮**结束**起等这么久，但不超过一个周期。
     返回 None 或抛异常都按周期来。
     `stop` 在一轮途中置位时取消这一轮，最多等它收尾 `cancel_grace_s` 秒，然后正常返回。
+    每走完一轮（成败都算）调用一次 `beat`，看门狗靠它知道循环还在走。
     """
     rounds = 0
     while not stop.is_set():
@@ -52,6 +54,7 @@ async def run_forever(
         finished, retry_in_s = await _run_round(job, rounds, stop, cancel_grace_s)
         if not finished:
             break
+        beat()
         if retry_in_s is None:
             delay_s = next_delay_s(started_ms, clock.now_ms(), interval_s)
         else:

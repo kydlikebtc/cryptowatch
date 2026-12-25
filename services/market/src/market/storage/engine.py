@@ -1,4 +1,8 @@
-"""建引擎：SQLite 文件库开 WAL、设忙等待；内存库用单连接池（测试用，可跨线程）。"""
+"""建引擎：SQLite 文件库开 WAL、设忙等待；内存库用单连接池（测试用，可跨线程）。
+
+关库时留下 `-wal` 与 `-shm`（见 `common.sqlitewal`）：链上服务从只读挂载里读行情库，这两个文件没了，
+行情服务一停它就打不开。全部写库的命令都从这里建引擎，所以只在这一处处理。
+"""
 
 from __future__ import annotations
 
@@ -15,6 +19,7 @@ from sqlalchemy.pool import StaticPool
 
 from common.dbaccess import access_context, access_note, probe_write
 from common.logging import get_logger
+from common.sqlitewal import checkpoint, keep_wal_files
 from market.storage import StorageError
 from market.storage.migrate import migrate
 
@@ -114,7 +119,10 @@ def create_db_engine(url: str, *, require_write: bool = True) -> Engine:
             if backend == "sqlite":
                 pragmas = _apply_file_pragmas if require_write else _apply_reader_pragmas
                 event.listen(engine, "connect", pragmas)
+                keep_wal_files(engine, fold_on_close=require_write)
         _prepare_or_dispose(engine, require_write=require_write)
+        if require_write:  # 上次被强杀、或关库时合并不完留下的，趁启动收一次
+            checkpoint(engine, reason="startup")
     except (SQLAlchemyError, ArgumentError, sqlite3.Error, OSError) as exc:
         kind = type(exc).__name__
         _log.exception("db_engine_failed", error=kind, **access_context(exc, url))

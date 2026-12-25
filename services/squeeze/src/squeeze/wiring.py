@@ -9,6 +9,7 @@ import httpx
 from common.clock import Clock
 from common.logging import get_logger
 from contract import SignalRules
+from publish import read_vitals
 from squeeze.app import App, ArchiveConfig
 from squeeze.attribution import BackfillConfig
 from squeeze.budget import check_scan_budget, check_stage_gap
@@ -70,12 +71,13 @@ def build_app(
     rules = load_rules(settings.rules_path)  # 先验规则与配置：失败时还没打开数据库，无需清理
     check_stage_gap(settings, rules.signals)
     check_scan_budget(collectors, settings, rules)
+    publisher = build_publisher(settings, client, clock)
     return App(
         collectors=collectors,
         repo=SqueezeRepo(create_db_engine(settings.db_url)),
         rules=rules,
         clock=clock,
-        publisher=build_publisher(settings, client, clock),
+        publisher=publisher,
         cadence_s=settings.interval_s,
         backfill=BackfillConfig(
             give_up_h=settings.backfill_give_up_h,
@@ -86,7 +88,7 @@ def build_app(
         scan_budget=ScanBudget(exchange_s=settings.interval_s * settings.scan_budget_ratio),
         retention_ms=retention_ms(settings, rules.signals),
         archive=archive_config(settings, rules.signals),
-        status=StatusFile(settings.status_path),
+        status=StatusFile(settings.status_path, vitals=lambda: read_vitals(publisher.counts)),
     )
 
 
