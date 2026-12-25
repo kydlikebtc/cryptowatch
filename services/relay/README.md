@@ -58,7 +58,7 @@ uv run python -m relay admin ops-test --channel telegram|feishu|wecom    # 给�
 | `RELAY_COOKIE_MAX_AGE_S` | `15552000`（180 天） | Cookie 寿命上限；会话是否有效始终由服务端判定 |
 | `RELAY_INGEST_WINDOW_S` / `RELAY_INGEST_MAX_BODY_BYTES` | `60` / `5242880` | 写入口时间窗与请求体上限 |
 | `RELAY_SSE_PING_S` / `RELAY_SSE_QUEUE_SIZE` / `RELAY_SSE_MAX_SUBSCRIBERS` | `20` / `32` / `2000` | SSE 心跳、每订阅者队列、订阅者上限 |
-| `RELAY_HSTS_MAX_AGE_S` / `RELAY_CSP` | `31536000` / 见 `config.py` | 安全头 |
+| `RELAY_HSTS_MAX_AGE_S` / `RELAY_CSP` | `31536000` / 见 `config.py` | 安全头。默认的 CSP 写明了 `worker-src 'self'` 与 `manifest-src 'self'`（通知脚本与主屏幕清单要用），自己改写时要带上 |
 | `RELAY_LOGIN_MAX_BODY_BYTES` / `RELAY_MAX_CODE_CHARS` | `4096` / `64` | 登录请求体与订阅码长度上限 |
 | `RELAY_SSE_MAX_PER_SESSION` | `4` | 同一会话最多几条 SSE；超出返回 429 `too_many_streams` |
 | `RELAY_AUDIT_RETENTION_DAYS` / `RELAY_AUDIT_PRUNE_INTERVAL_S` | `30` / `3600` | `login_audit` 保留天数与清理的最小间隔（登录时顺带清理） |
@@ -112,6 +112,7 @@ P6 新增（规格 `09` 第 6 节；`RELAY_LOGIN_RESERVED_LIMIT` 也是这一期
 
 `RELAY_CODE_PEPPER` / `RELAY_INGEST_SECRET` 为空、仍是 `CHANGE_ME…` 占位值或不足 32 个字符时启动即报错；
 `RELAY_ADMIN_TOKEN` 设了就按同样的标准检查。
+其余变量写了名字却留空（`FOO=`）等同没设，用默认值；只有 `RELAY_ADMIN_TOKEN` 例外，留空会报错。
 
 ## 规格之外的约定
 
@@ -138,7 +139,7 @@ P6 新增（规格 `09` 第 6 节；`RELAY_LOGIN_RESERVED_LIMIT` 也是这一期
 - **限速**只统计被放行的尝试（被 429 的请求不占名额）；IPv6 按 /64 归并；状态在内存里，重启清零。
   全局名额用满之后，近 30 天成功登录过的网段（IPv4 /24、IPv6 /48）改用 `RELAY_LOGIN_RESERVED_LIMIT` 这份单独的名额，
   其余来源照旧拒绝：换着 IP 刷登录的人刷不掉老用户，而一个窗口内的尝试总数仍以「全局 + 预留」为上限。
-  这份名额必须为正，不能关。网段名单从 `login_audit` 得来（所以不会早于 `RELAY_AUDIT_RETENTION_DAYS`），只在全局名额用满时才读，最多每分钟读一次；
+  设成 `0` 就是不预留。网段名单从 `login_audit` 得来（所以不会早于 `RELAY_AUDIT_RETENTION_DAYS`），只在全局名额用满时才读，最多每分钟读一次；
   日志与接口里都只有次数，没有网段。限制：攻击者与某个老用户同在一个网段时，也能用掉预留名额。
 - **写入口的日志**：一次收块只留一条 `ingest_accepted`，带字节数、送达的连接数与耗时；落盘与广播各自的明细
   （`block_stored`、`block_broadcast`）降为 debug。拒绝、落盘失败、踢掉跟不上的连接照旧各打各的。
@@ -264,4 +265,4 @@ uv run pytest                     # 全仓，不算覆盖率
 
 `test_serve.py` 与 `test_serve_process.py` 里各有一个真的绑定本地端口的用例；环境不允许监听端口时会自动跳过。
 后者起一个真实进程（用 127.0.0.1 的 20000–20099 端口），验证带着打开的事件流收到 SIGTERM 时归档照样落完，
-以及写入口成功的请求不打访问日志、失败的照打。`loadtest/test_loadtest_run.py` 同样会起真实进程（随机端口），只跑几条连接。
+以及写入口与读块成功的请求不打访问日志、失败的照打。`loadtest/test_loadtest_run.py` 同样会起真实进程（随机端口），只跑几条连接。
