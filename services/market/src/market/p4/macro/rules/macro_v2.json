@@ -15,7 +15,7 @@
     "pctile_min_days": 45
   },
   "qqq": {
-    "title": "纳斯达克指数",
+    "title": "纳指 100 代理（QQQ）",
     "note": "{venue} QQQUSDT 永续，非纳斯达克官方行情；周末与休市时段的读数来自永续盘口",
     "bars_1h": 200,
     "bars_1d": 30,

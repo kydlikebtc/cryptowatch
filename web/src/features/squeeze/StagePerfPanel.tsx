@@ -89,7 +89,7 @@ function Row({ row: { stage, perf }, windows, periodD, current }: RowProps) {
       </th>
       {perf === null ? (
         <td className="tbl__td tbl__td--left tone-na" colSpan={windows.length + 1}>
-          {periodText(periodD)}没有信号
+          规则 {current} {periodText(periodD)}没有信号
         </td>
       ) : (
         <>

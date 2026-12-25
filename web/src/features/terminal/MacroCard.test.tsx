@@ -68,7 +68,7 @@ describe("宏观卡 · 已接入的条目", () => {
 
   it("纳指代理：美元价、7 日变化、写明不是官方行情", async () => {
     await renderCard();
-    const nasdaq = entry("纳斯达克指数");
+    const nasdaq = entry("纳指 100 代理（QQQ）");
     expect(nasdaq).toHaveTextContent("$612.35");
     expect(nasdaq).toHaveTextContent("7 日 +1.27%");
     expect(nasdaq).toHaveTextContent("非纳斯达克官方行情");
@@ -84,7 +84,7 @@ describe("宏观卡 · 已接入的条目", () => {
     await renderCard(
       withItem("nasdaq", { available: false, value: null, change_7d_pct: null, reason: "网络请求失败", note: null }),
     );
-    expect(entry("纳斯达克指数")).toHaveTextContent("暂不可用—网络请求失败");
+    expect(entry("纳指 100 代理（QQQ）")).toHaveTextContent("暂不可用—网络请求失败");
     expect(entry("链上净实现盈亏")).toHaveTextContent("+$684.0M");
   });
 

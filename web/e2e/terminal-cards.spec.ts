@@ -29,6 +29,8 @@ const MINUTE = 60_000;
 /** 停推 10 秒后算价格延迟，标记每秒重算一次，再留余量。 */
 const PRICE_STALE_TIMEOUT_MS = 30_000;
 const HTTP_OK = 200;
+/** 挂单墙一行约 26 像素高，折成两行在 45 像素以上。 */
+const MAX_ONE_LINE_PX = 36;
 
 const { code, env } = stackFromEnv();
 
@@ -62,6 +64,20 @@ test("合计行点名缺了哪家，同一时段的现货与合约并排，小�
   await expect(card(page, "永续基差")).toContainText("取较低的一档");
   await spot.screenshot({ path: testInfo.outputPath("spot-card.png") });
   await card(page, "全所 OI").screenshot({ path: testInfo.outputPath("oi-card.png") });
+  await logout(page);
+});
+
+test("窄屏（375px）：挂单墙每条占一行，「持续 / 新」不会竖着折成两行", async ({ page }, testInfo) => {
+  await replayMarket(env, { prices: 1 });
+  await openTerminal(page, code);
+  await page.setViewportSize(NARROW_VIEWPORT);
+  const rows = card(page, "现货主动净买卖").locator(".spot__list--walls .spot__row");
+  await expect(rows.first()).toBeVisible();
+  for (const row of await rows.all()) {
+    expect((await row.boundingBox())?.height ?? Infinity).toBeLessThan(MAX_ONE_LINE_PX);
+  }
+  await expectNoSideScroll(page);
+  await card(page, "现货主动净买卖").screenshot({ path: testInfo.outputPath("spot-card-375.png") });
   await logout(page);
 });
 

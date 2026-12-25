@@ -63,7 +63,7 @@ function WallRange({ walls, coveredPct }: { readonly walls: readonly Wall[]; rea
 
 function WallList({ walls, coveredPct }: { readonly walls: readonly Wall[]; readonly coveredPct: number | null }) {
   return (
-    <div className="spot__list">
+    <div className="spot__list spot__list--walls">
       <h4 className="spot__h">
         挂单墙
         <WallRange walls={walls} coveredPct={coveredPct} />

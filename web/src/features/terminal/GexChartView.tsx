@@ -8,6 +8,15 @@ const BOX = { width: 640, height: 196, padX: 8, padY: 28 };
 const AXIS_Y = BOX.height + 14;
 const VIEW_H = BOX.height + 22;
 
+/** 刻度文字居中时向两侧各占的宽度（「250K」一类四五个字符）。 */
+const TICK_HALF_WIDTH = 16;
+
+/** 贴着画布边缘的刻度改成朝图内对齐，否则半个字会被切掉。 */
+function tickAnchor(cx: number): "start" | "middle" | "end" {
+  if (cx < TICK_HALF_WIDTH) return "start";
+  return cx > BOX.width - TICK_HALF_WIDTH ? "end" : "middle";
+}
+
 function strikeLabel(strike: number): string {
   return strike >= 1000 ? `${Math.round(strike / 100) / 10}K` : String(strike);
 }
@@ -75,7 +84,7 @@ export function GexChartView({ profile, gammaFlip, price }: GexChartViewProps) {
           const bar = chart.bars[index];
           if (!bar) return null;
           return (
-            <text key={bar.strike} className="gex__tick" x={bar.cx} y={AXIS_Y} textAnchor="middle">
+            <text key={bar.strike} className="gex__tick" x={bar.cx} y={AXIS_Y} textAnchor={tickAnchor(bar.cx)}>
               {strikeLabel(bar.strike)}
             </text>
           );

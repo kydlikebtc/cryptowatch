@@ -41,6 +41,9 @@ def test_defaults_match_the_spec(rules: MacroV2Rules) -> None:
     assert "CC BY 4.0" in rules.onchain.attribution
     assert "Bitview" in rules.onchain.attribution
     assert "非纳斯达克官方行情" in rules.qqq.note
+    # 数值是 QQQ 的价格（几百美元），标题不能写成指数本身（两万多点）。
+    assert "QQQ" in rules.qqq.title
+    assert "指数" not in rules.qqq.title
     assert {k.kind for k in rules.calendar.kinds} == set(get_args(MacroEventKind))
     assert {u.id: u.reason for u in rules.unconnected} == {
         "etf_flow": "未接入：没有可向订阅用户展示的免费来源",

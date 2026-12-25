@@ -129,11 +129,13 @@
   margin-left: auto;
 }
 .wall__tag {
+  flex: none;
   padding: 0 0.35em;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   color: var(--text-2);
   font-size: 0.76rem;
+  white-space: nowrap;
 }
 .wall__tag--new {
   border-color: var(--accent);
@@ -364,5 +366,9 @@
   }
   .macro__title {
     flex-wrap: wrap;
+  }
+  /* 挂单墙一行有方向、价格、数量、标签四样：窄屏独占整行，半宽放不下会竖着折行 */
+  .spot__list--walls {
+    grid-column: 1 / -1;
   }
 }

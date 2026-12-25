@@ -55,7 +55,7 @@ def _connected() -> dict[str, MacroItem]:
             source="美国经济分析局", kv=(("事件", _EVENTS[0].title),), note="部分日程未校验",
         ),
         MacroItem(
-            id="nasdaq", title="纳斯达克指数", available=True, reason=None, value=612.35,
+            id="nasdaq", title="纳指 100 代理（QQQ）", available=True, reason=None, value=612.35,
             unit="usd", change_7d_pct=1.27, as_of_ms=GENERATED_MS, source="币安",
             note="币安 QQQUSDT 永续，非纳斯达克官方行情；周末与休市时段的读数来自永续盘口",
         ),

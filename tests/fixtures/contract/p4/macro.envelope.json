@@ -1,7 +1,7 @@
 {
   "block": "macro",
   "cadence_s": 3600,
-  "content_hash": "ef57706a166591b973852e13a7adcf224f53b2617044c622c55d6814c9bbbafe",
+  "content_hash": "2c90c0a305c28d6bd98f243b9b0875fbd97d93b168d437c1d8edae7f6331c7e1",
   "generated_ms": 1797674400000,
   "payload": {
     "events": [
@@ -164,7 +164,7 @@
         "reason": null,
         "source": "币安",
         "stale": false,
-        "title": "纳斯达克指数",
+        "title": "纳指 100 代理（QQQ）",
         "unit": "usd",
         "value": 612.35
       }

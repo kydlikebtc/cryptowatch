@@ -178,9 +178,9 @@ describe("阶段事后表现", () => {
     expect(rows[0]).not.toHaveTextContent("v0.3");
   });
 
-  it("周期里没有信号的阶段写明没有信号", () => {
+  it("周期里没有信号的阶段写明是哪版规则没有信号：升级后下方仍会列出旧规则的信号", () => {
     show({ ...block, stage_perf: block.stage_perf.filter((row) => row.stage_code !== "WASHOUT") });
-    expect(within(table(90)).getByRole("row", { name: /洗盘观察/ })).toHaveTextContent("近 90 日没有信号");
+    expect(within(table(90)).getByRole("row", { name: /洗盘观察/ })).toHaveTextContent("规则 v0.3 近 90 日没有信号");
   });
 
   it("旧快照：只有当时的 24 小时统计，信号照常列出；样本不足同样只写次数，不写百分数", () => {
