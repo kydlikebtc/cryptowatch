@@ -160,7 +160,10 @@ class BreakoutTrack:
         extreme_px: 破位后顺向到过的最远价（向上取各根最高、向下取各根最低），含破位那根。
         tp1_hit_ms / tp2_hit_ms: 首次触及目标位的那根 K 线的收盘时刻；未命中为 None。
         failed_ms: 首次收盘回到箱内（[low, high]）的那根 K 线的收盘时刻；未失败为 None。
-        ended_ms: 跟踪结束时刻（新箱体成立，或超过规则 `breakout.track_h`）；跟踪中为 None。
+        ended_ms: 跟踪结束时刻（新箱体成立，或超过规则 `breakout.track_h`；开关
+            `breakout.track_with_new_box` 打开时新箱体成立不算）；跟踪中为 None。
+        tp1_on_break_bar: 破位那根 K 线自己就越过了 TP1。与 `tp1_hit_ms` 分开记：开关
+            `breakout.count_from_next_bar` 打开时那一下不算命中，但事实照样要写明。
     """
 
     timeframe: RangeTimeframe
@@ -180,6 +183,7 @@ class BreakoutTrack:
     tp2_hit_ms: int | None = None
     failed_ms: int | None = None
     ended_ms: int | None = None
+    tp1_on_break_bar: bool = False
 
 
 @dataclass(frozen=True, slots=True)

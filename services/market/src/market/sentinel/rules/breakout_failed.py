@@ -16,7 +16,12 @@ RULE_ID = "breakout_failed"
 def _reached(brk: Breakout) -> str:
     if brk.tp2_hit:
         return "失败前曾触及 TP2"
-    return "失败前曾触及 TP1" if brk.tp1_hit else "失败前未触及任何目标位"
+    if brk.tp1_hit:
+        return "失败前曾触及 TP1"
+    if brk.tp1_on_break_bar:
+        # 只在「破位那根不算到达目标」的口径下会走到：不算命中，但也不能说从没碰过
+        return "失败前只在破位那根 K 线内越过 TP1"
+    return "失败前未触及任何目标位"
 
 
 def _candidate(item: BrokenBox, snapshot: Snapshot, rule_cfg: RuleCfg) -> Candidate:

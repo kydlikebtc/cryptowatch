@@ -132,6 +132,30 @@ def test_outside_bar_can_diverge_both_ways() -> None:
     assert [(d.first_ms, d.first_cvd) for d in found] == [(ms(1), 10.0), (ms(2), -20.0)]
 
 
+# ---------------------------------------------------------------- 两个极值之间的最小根数
+@pytest.mark.parametrize(
+    ("gap", "found_count"), [(1, 1), (2, 1), (3, 1), (4, 0)]
+)  # BEARISH / BULLISH 的两个极值是第 1、4 根：相隔 3 根
+def test_extremes_closer_than_the_minimum_gap_are_ignored(gap: int, found_count: int) -> None:
+    rules = with_rules(
+        "divergence", lookback=4, confirm_bars=3, vol_base_days=1, vol_min_bars=4, min_gap_bars=gap
+    )
+    for bars in (BEARISH, BULLISH):
+        _, found = divergence.rebuild(bars, rules)
+        assert len(found) == found_count, gap  # 刚好等于门槛算通过
+
+
+def test_too_close_an_extreme_is_dropped_not_replaced_by_an_older_one() -> None:
+    """最近的前高太近就不判，不会退回去找更早、更低的高点凑一个背离。"""
+    bars = [b(0, 108, 10), b(1, 100, 10), b(2, 100, -5), b(3, 110, -5), b(4, 112, -5)]
+    _, (div,) = run(bars)
+    assert (div.first_ms, div.second_ms) == (ms(3), ms(4))
+    rules = with_rules(
+        "divergence", lookback=4, confirm_bars=3, vol_base_days=1, vol_min_bars=4, min_gap_bars=2
+    )
+    assert divergence.rebuild(bars, rules)[1] == ()
+
+
 # ---------------------------------------------------------------- tentative / pending
 @pytest.mark.parametrize(("vol", "verdict"), [(100.0, "pending"), (99.0, "tentative")])
 def test_low_volume_second_extreme_is_tentative(vol: float, verdict: str) -> None:
@@ -264,6 +288,16 @@ def test_incremental_equals_rebuild_and_covers_every_verdict() -> None:
             assert dump_state(state) == dump_state(fresh)
             assert found == fresh_found
     assert seen == {"tentative", "pending", "confirmed", "expired"}
+
+
+def test_a_minimum_gap_only_removes_divergences() -> None:
+    bars = random_bars(420, seed=21)
+    part = WALK.divergence.model_copy(update={"min_gap_bars": 5, "keep_h": 10_000.0})
+    loose = part.model_copy(update={"min_gap_bars": 1})
+    _, strict = divergence.rebuild(bars, WALK.model_copy(update={"divergence": part}))
+    _, every = divergence.rebuild(bars, WALK.model_copy(update={"divergence": loose}))
+    assert strict == tuple(d for d in every if d.second_ms - d.first_ms >= 5 * H)
+    assert 0 < len(strict) < len(every)
 
 
 def test_chunked_and_restored_state_match_one_shot() -> None:

@@ -2,7 +2,7 @@ import { act, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Breakout, PriceTick, RangeInfo } from "../../../contract/index.ts";
-import { blockFixture } from "../../../test/fixtures.ts";
+import { blockFixture, p6Fixture } from "../../../test/fixtures.ts";
 import { FIXTURE_NOW_MS } from "../../../test/render.tsx";
 import { panel, renderTerminal } from "../../../test/terminal.tsx";
 
@@ -167,6 +167,65 @@ describe("终端页 · 1H 动态箱体（无箱体）", () => {
     expect(card).toHaveTextContent("当前没有 1H 箱体");
     expect(card).toHaveTextContent("还没有出现过可以参考的前箱体");
     expect(within(card).queryByRole("group", { name: "1H 破位跟踪" })).not.toBeInTheDocument();
+  });
+});
+
+describe("终端页 · 动态箱体 · 新箱体与仍在跟踪的旧破位并存", () => {
+  const withPrior = p6Fixture("range");
+
+  it("箱体照常显示，旧破位另起一组，写明是前次、出自哪个箱体", async () => {
+    await renderTerminal({ range: withPrior, price: TICK });
+    const card = panel("1H 动态箱体");
+    expect(card).toHaveTextContent("96,725 – 97,500");
+    expect(within(card).getByRole("table", { name: "1H 箱体五价位" })).toBeInTheDocument();
+    const prior = within(card).getByRole("group", { name: "1H 前次破位跟踪" });
+    expect(prior).toHaveTextContent("前次向下破位");
+    expect(prior).toHaveTextContent("黄金窗口内");
+    expect(prior).toHaveTextContent("14 小时前");
+    expect(prior).toHaveTextContent("原箱体97,560 – 98,330");
+    expect(prior).toHaveTextContent("确认位97,367.5");
+    expect(prior).toHaveTextContent(/TP196,982.5.*已到/);
+    expect(prior).toHaveTextContent("最大延伸1.30 倍箱宽");
+    expect(prior).toHaveClass("brk--down");
+    // 箱体进行中没有「当前破位」，两组不会混在一起。
+    expect(within(card).queryByRole("group", { name: "1H 破位跟踪" })).not.toBeInTheDocument();
+  });
+
+  it("没有旧破位时不留空行；另一个周期不受影响", async () => {
+    await renderTerminal({ range: withPrior, price: TICK });
+    expect(within(panel("4H 动态箱体")).queryByRole("group", { name: /破位跟踪/ })).not.toBeInTheDocument();
+  });
+
+  it("旧破位收盘回到箱内：标成破位失败", async () => {
+    const info = withPrior.payload.range_1h;
+    const tracked = info.prior_breakout!;
+    const failed = { ...tracked, breakout: { ...tracked.breakout, failed: true, in_golden_window: false } };
+    await renderTerminal({
+      range: { ...withPrior, payload: { ...withPrior.payload, range_1h: { ...info, prior_breakout: failed } } },
+    });
+    const prior = within(panel("1H 动态箱体")).getByRole("group", { name: "1H 前次破位跟踪" });
+    expect(prior).toHaveTextContent("破位失败");
+    expect(prior).toHaveClass("brk--failed");
+  });
+});
+
+describe("终端页 · 破位那根 K 线越过 TP1", () => {
+  const NOTE = "破位那根越过，未计入";
+
+  it("口径不把那一根计入时说明原因，免得和最大延伸对不上", async () => {
+    await renderTerminal({ range: with1hBreakout({ tp1_hit: false, tp1_on_break_bar: true, ext_w: 1.2 }) });
+    const brk = within(panel("1H 动态箱体")).getByRole("group", { name: "1H 破位跟踪" });
+    expect(brk).toHaveTextContent(`未到（${NOTE}）`);
+    expect(brk).toHaveTextContent("最大延伸1.20 倍箱宽");
+  });
+
+  it.each([
+    ["已计入", { tp1_hit: true, tp1_on_break_bar: true }],
+    ["没有越过", { tp1_hit: false, tp1_on_break_bar: false }],
+    ["旧快照没有这一项", { tp1_hit: false, tp1_on_break_bar: null }],
+  ])("%s时不加说明", async (_name, patch) => {
+    await renderTerminal({ range: with1hBreakout(patch) });
+    expect(panel("1H 动态箱体")).not.toHaveTextContent(NOTE);
   });
 });
 

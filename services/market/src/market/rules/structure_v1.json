@@ -14,13 +14,15 @@
         "min_bars": 6,
         "min_width_atr": 1.0,
         "max_width_atr": 3.5,
-        "profile_bin_usd": 25
+        "profile_bin_usd": 25,
+        "max_drift_ratio": null
       },
       "1h": {
         "min_bars": 12,
         "min_width_atr": 1.0,
         "max_width_atr": 3.5,
-        "profile_bin_usd": 10
+        "profile_bin_usd": 10,
+        "max_drift_ratio": null
       }
     },
     "tol_w": 0.25,
@@ -54,7 +56,9 @@
     "golden_from_h": 8,
     "golden_to_h": 24,
     "track_h": 48,
-    "history_max": 60
+    "history_max": 60,
+    "track_with_new_box": false,
+    "count_from_next_bar": false
   },
   "wave": {
     "breakout_h": 8,
@@ -141,7 +145,8 @@
     "confirm_vol": 1.8,
     "vol_base_days": 30,
     "vol_min_bars": 360,
-    "keep_h": 72
+    "keep_h": 72,
+    "min_gap_bars": 1
   },
   "traps": {
     "timeframe": "4h",

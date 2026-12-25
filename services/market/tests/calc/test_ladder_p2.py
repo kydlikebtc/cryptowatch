@@ -6,7 +6,14 @@ from dataclasses import replace
 
 import pytest
 
-from contract import LadderBlock, LadderItem, PivotsBlock, RangeBlock
+from contract import (
+    LadderBlock,
+    LadderItem,
+    PivotsBlock,
+    PrevRange,
+    RangeBlock,
+    TrackedBreakout,
+)
 from contract.samples import build_ladder_block as build_sample_ladder
 from contract.samples import build_pivots_block, build_range_block
 from market.calc.ladder import build_ladder_block
@@ -234,6 +241,46 @@ def test_failed_breakout_has_no_pending_targets() -> None:
     assert not [
         i for i in p2_items(PRICE, _extras(range_block=failed)).upcoming if i.label.startswith("1H")
     ]
+
+
+def _with_prior(**changes: object) -> RangeBlock:
+    """4H 在箱内，旁边还有一次仍在跟踪的旧破位（上破 90,000 – 92,000）。"""
+    brk = RANGE.range_1h.breakout
+    assert brk is not None
+    old = brk.model_copy(
+        update={
+            "dir": 1, "brk_px": 92_500.0, "tp1": 93_500.0, "tp2": 94_300.0,
+            "tp1_hit": False, "tp2_hit": False, "failed": False, **changes,
+        }
+    )  # fmt: skip
+    box = PrevRange(
+        start_ms=old.brk_ms - 40 * HOUR_MS, end_ms=old.brk_ms, high=92_000.0, low=90_000.0,
+        mid=91_000.0, width_usd=2_000.0, duration_h=40.0, exit_dir=1,
+    )  # fmt: skip
+    tracked = TrackedBreakout(range=box, breakout=old)
+    four = RANGE.range_4h.model_copy(update={"prior_breakout": tracked})
+    return RANGE.model_copy(update={"range_4h": four})
+
+
+def test_targets_of_a_break_still_tracked_beside_the_new_box_are_listed_apart() -> None:
+    plain = p2_items(PRICE, _extras(range_block=RANGE)).upcoming
+    ours = _by_label(p2_items(PRICE, _extras(range_block=_with_prior())).upcoming)
+    assert set(ours) - {i.label for i in plain} == {"4H 前次上破 TP1", "4H 前次上破 TP2"}
+    tp1 = ours["4H 前次上破 TP1"]
+    assert (tp1.price, tp1.priority) == (93_500.0, P2.range_priority["tp1"])
+    assert ("箱体", "90,000 – 92,000") in tp1.kv  # 与当前箱体自己的目标位分得开
+    assert ours["4H 上破 TP1"].price != tp1.price
+
+
+@pytest.mark.parametrize(
+    ("changes", "labels"),
+    [({"tp1_hit": True}, {"4H 前次上破 TP2"}), ({"failed": True}, set())],
+)
+def test_prior_targets_already_hit_or_failed_are_left_out(
+    changes: dict[str, object], labels: set[str]
+) -> None:
+    items = p2_items(PRICE, _extras(range_block=_with_prior(**changes))).upcoming
+    assert {i.label for i in items if "前次" in i.label} == labels
 
 
 def test_side_is_neutral_without_price_or_at_the_same_level() -> None:

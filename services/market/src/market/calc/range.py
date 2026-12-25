@@ -35,7 +35,7 @@ from market.calc.types_p2 import RangeCtx
 from market.domain_p2 import TIMEFRAME_MS, BarAgg
 from market.rules.structure_model import RangeTfRules, StructureRules
 
-__all__ = ["attach_profile", "init_state", "rebuild", "step"]
+__all__ = ["attach_profile", "init_state", "rebuild", "step", "to_prev_range"]
 
 _log = get_logger(__name__)
 
@@ -150,7 +150,8 @@ def _advance(
     return replace(base, active=None, closed=history)
 
 
-def _prev_range(box: ClosedBox) -> PrevRange:
+def to_prev_range(box: ClosedBox) -> PrevRange:
+    """把一个已被破位的箱体换成契约 `PrevRange`。"""
     return PrevRange(
         start_ms=box.start_ms,
         end_ms=box.end_ms,
@@ -176,7 +177,7 @@ def _view(state: RangeState, ctx: RangeCtx, rules: StructureRules) -> RangeInfo:
     prev = state.closed[-1] if state.closed else None
     cur_h = None if box is None else hours_between(box.start_ms, ctx.now_ms)
     stats = duration_stats(state.closed, cur_h, rules.range)
-    prev_range = None if prev is None else _prev_range(prev)
+    prev_range = None if prev is None else to_prev_range(prev)
     if box is None:
         return RangeInfo(
             in_range=False, start_ms=None, age_h=None,

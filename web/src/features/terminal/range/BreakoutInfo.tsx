@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Pct } from "../../../components/Num.tsx";
-import type { Breakout } from "../../../contract/index.ts";
+import type { Breakout, PrevRange } from "../../../contract/index.ts";
 import { fmtDateTime, fmtRatio } from "../../../lib/format.ts";
 import { ACCUMULATING, distPct, fmtLevel } from "../../../lib/formatMarket.ts";
 import { dirText } from "../dir.ts";
@@ -34,14 +34,31 @@ function Volume({ breakout }: { readonly breakout: Breakout }) {
   );
 }
 
-function Target({ px, hit, price }: { readonly px: number; readonly hit: boolean; readonly price: number | null }) {
+interface TargetProps {
+  readonly px: number;
+  readonly hit: boolean;
+  readonly price: number | null;
+  /** 「未到」的补充说明；没有不写。 */
+  readonly note?: string | null;
+}
+
+function Target({ px, hit, price, note = null }: TargetProps) {
   return (
     <>
       <span className="num">{fmtLevel(px)}</span>
       <Pct value={distPct(px, price)} />
-      <span className={hit ? "brk__hit brk__hit--yes" : "brk__hit"}>{hit ? "已到" : "未到"}</span>
+      <span className={hit ? "brk__hit brk__hit--yes" : "brk__hit"}>
+        {hit ? "已到" : `未到${note === null ? "" : `（${note}）`}`}
+      </span>
     </>
   );
+}
+
+/**
+ * 结构规则可以只从破位的下一根 K 线起数目标命中，而最大延伸始终含破位那根；两个读数看着对不上时说明原因。
+ */
+function tp1Note({ tp1_hit: hit, tp1_on_break_bar: onBreakBar }: Breakout): string | null {
+  return onBreakBar === true && !hit ? "破位那根越过，未计入" : null;
 }
 
 function StatusTag({ breakout }: { readonly breakout: Breakout }) {
@@ -77,15 +94,19 @@ export interface BreakoutInfoProps {
   readonly frame: string;
   /** 实时价，用来算目标位距现价；没有为 null。 */
   readonly price: number | null;
+  /** 给出时表示新箱体已经成立、这是仍在跟踪的前一次破位：标题加「前次」，并写出它破的是哪个箱体。 */
+  readonly priorBox?: PrevRange | null;
 }
 
 /** 一次破位及其后续跟踪：确认位、量能、两个目标位、最大延伸、黄金窗口 / 失败。 */
-export function BreakoutInfo({ breakout, frame, price }: BreakoutInfoProps) {
+export function BreakoutInfo({ breakout, frame, price, priorBox = null }: BreakoutInfoProps) {
+  const which = priorBox === null ? "" : "前次";
   return (
-    <div className={`brk brk--${tone(breakout)}`} role="group" aria-label={`${frame} 破位跟踪`}>
+    <div className={`brk brk--${tone(breakout)}`} role="group" aria-label={`${frame} ${which}破位跟踪`}>
       <div className="brk__head">
         <strong className="brk__title">
-          <DirMark dir={breakout.dir} /> {dirText(breakout.dir, "move")}破位
+          <DirMark dir={breakout.dir} /> {which}
+          {dirText(breakout.dir, "move")}破位
         </strong>
         <StatusTag breakout={breakout} />
         <span className="brk__when">
@@ -93,6 +114,13 @@ export function BreakoutInfo({ breakout, frame, price }: BreakoutInfoProps) {
         </span>
       </div>
       <dl className="brk__kv">
+        {priorBox === null ? null : (
+          <Row label="原箱体">
+            <span className="num">
+              {fmtLevel(priorBox.low)} – {fmtLevel(priorBox.high)}
+            </span>
+          </Row>
+        )}
         <Row label="确认位">
           <span className="num">{fmtLevel(breakout.brk_px)}</span>
         </Row>
@@ -100,7 +128,7 @@ export function BreakoutInfo({ breakout, frame, price }: BreakoutInfoProps) {
           <Volume breakout={breakout} />
         </Row>
         <Row label="TP1">
-          <Target px={breakout.tp1} hit={breakout.tp1_hit} price={price} />
+          <Target px={breakout.tp1} hit={breakout.tp1_hit} price={price} note={tp1Note(breakout)} />
         </Row>
         <Row label="TP2">
           <Target px={breakout.tp2} hit={breakout.tp2_hit} price={price} />

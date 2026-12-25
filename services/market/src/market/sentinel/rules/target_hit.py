@@ -72,11 +72,18 @@ def target_hit(
 
     上一轮还没有这次破位也算由 false 变 true：破位那根 K 线自己的影线参与命中判定，所以首次
     出现就已命中的，触及发生在那根 K 线之内、早于收盘确认——文案与明细的「触及时点」照实写明。
+    例外是 `tp1_on_break_bar` 明确为 false：那根 K 线没碰到 TP1，命中来自它之后的 K 线。
     方向取破位方向。
     dedup_key：`target_hit:{4h|1h}:{被破位箱体 start_ms}:{tp1|tp2}`。
     """
     return [
-        _candidate(item, target, snapshot, rule_cfg, within_bar=before is None)
+        _candidate(
+            item,
+            target,
+            snapshot,
+            rule_cfg,
+            within_bar=before is None and item.brk.tp1_on_break_bar is not False,
+        )
         for item, before in paired_breakouts(snapshot, prev_snapshot)
         for target in _newly_hit(item, before)
     ]

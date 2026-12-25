@@ -12,10 +12,11 @@ from dataclasses import dataclass, replace
 
 from common.logging import get_logger
 from contract import PIVOT_LEVELS, Booster, PivotsBlock, RangeBlock, RangeInfo, WaveInfo
+from market.calc import breakout as breakout_calc
 from market.calc._bars import pending_bars
 from market.calc.ended import EndedBreakout, newly_ended
 from market.calc.states import TrapState
-from market.calc.structure import BoxCtx
+from market.calc.structure import BoxCtx, BoxStates
 from market.calc.types_p2 import BoosterInputs, TrapCtx
 from market.domain import MarketKind, Venue
 from market.domain_p2 import TIMEFRAME_MS, BarAgg, Divergence, Timeframe, Trap
@@ -49,8 +50,8 @@ class StepOutput:
 
     Attributes:
         now_ms / price: 这一步的时刻与现价。
-        range_4h / range_1h: 箱体视图，`breakout` 已填，**不含**箱内成交量分布（`poc/vah/val`
-            为 None，由 `profile.with_profile` 另补）。
+        range_4h / range_1h: 箱体视图，`breakout` 与 `prior_breakout` 已填，**不含**箱内成交量分布
+            （`poc/vah/val` 为 None，由 `profile.with_profile` 另补）。
         wave: 波段视图。
         ended_breakouts: 这一步里结束的破位跟踪（4H 在前、1H 在后）及其最终视图；哨兵用它
             报出结束那根 K 线上才记下的 TP 命中 / 破位失败。
@@ -185,6 +186,11 @@ class Stepper:
         )
         return boosters
 
+    def _with_prior(self, info: RangeInfo, box: BoxStates, now_ms: int) -> RangeInfo:
+        """新箱体旁边还有旧破位在跟踪时补上 `prior_breakout`；没有（或开关没开）原样返回。"""
+        prior = breakout_calc.prior_breakout(box.breakout, box.range, now_ms, self._rules)
+        return info if prior is None else info.model_copy(update={"prior_breakout": prior})
+
     def _structure(
         self, states: P2States, frame: Frame, out: StepOutput
     ) -> tuple[P2States, StepOutput]:
@@ -202,14 +208,16 @@ class Stepper:
             BoxCtx(frame.now_ms, frame.price),
             rules,
         )
+        range_4h = self._with_prior(out_4h.range_info, box_4h, frame.now_ms)
+        range_1h = self._with_prior(out_1h.range_info, box_1h, frame.now_ms)
         ended = (
             *newly_ended(states.box_4h.breakout, box_4h.breakout, rules),
             *newly_ended(states.box_1h.breakout, box_1h.breakout, rules),
         )
         out = replace(
             out,
-            range_4h=out_4h.range_info,
-            range_1h=out_1h.range_info,
+            range_4h=range_4h,
+            range_1h=range_1h,
             wave=out_4h.wave,
             ended_breakouts=ended,
         )

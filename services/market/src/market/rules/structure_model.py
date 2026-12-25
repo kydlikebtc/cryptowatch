@@ -2,13 +2,19 @@
 
 三个已验证的系数（破位确认 0.25、TP1 0.75、TP2 1.15 倍箱宽）也放在这里，但加载时校验它们
 必须等于规格值——它们不是可调的自定基线。其余都是自定基线：换规则 = 换文件并改 `rule_version`。
+
+四处**口径开关**例外，不用手改版本：`breakout.track_with_new_box`、`breakout.count_from_next_bar`、
+`range.timeframes.*.max_drift_ratio`、`divergence.min_gap_bars`。只要有一处不是默认值，加载时就在
+`rule_version` 后面补上「+…」后缀（见 `StructureRules`）。库里的计算器状态、历史快照与事件都认这个
+版本：版本变了旧状态作废、启动时从零重建，不会出现「口径换了、状态还是旧的」。
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+import re
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from contract import (
     BoosterId,
@@ -42,6 +48,11 @@ __all__ = [
 
 Coverage = Annotated[float, Field(gt=0, le=1)]
 Pct = Annotated[float, Field(gt=0, le=100)]
+
+_SWITCH_SUFFIX: Final = re.compile(
+    r"(?:\+(?:new_box|next_bar|drift_(?:4h|1h)_[0-9.e-]+|gap_[0-9]+))+$"
+)
+"""由口径开关生成的版本后缀：只认自己生成的写法，人工起的版本名里带「+」不受影响。"""
 
 
 class PrimarySeries(RuleModel):
@@ -107,6 +118,20 @@ class BreakoutRules(RuleModel):
     golden_to_h: Pos
     track_h: Pos = Field(description="破位后流程的最长跟踪小时数（自定基线）；超过即结束跟踪")
     history_max: PosInt
+    track_with_new_box: bool = Field(
+        default=False,
+        description=(
+            "口径开关。false：新箱体一成立，旧破位就结束跟踪（现状）；"
+            "true：继续跟踪，跟满 track_h 或被新的破位顶替才结束"
+        ),
+    )
+    count_from_next_bar: bool = Field(
+        default=False,
+        description=(
+            "口径开关。false：破位那根 K 线自己的影线也能算到达 TP1 / TP2（现状）；"
+            "true：到达目标只统计破位确认之后的 K 线"
+        ),
+    )
 
 
 class PhaseText(RuleModel):
@@ -167,6 +192,19 @@ class DivergenceRules(RuleModel):
     vol_base_days: Pos
     vol_min_bars: PosInt
     keep_h: Pos = Field(description="改判后的背离在状态与输出里保留的小时数")
+    min_gap_bars: PosInt = Field(
+        default=1,
+        description=(
+            "口径开关。两个极值之间的最小根数：后一个极值那根与前一个极值那根的开盘时刻相隔不到"
+            "这么多根就不判；1 即不设限（现状，紧挨着的两根也算）"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _gap_fits_the_lookback(self) -> Self:
+        if self.min_gap_bars > self.lookback:
+            raise ValueError("min_gap_bars 不能大于 lookback：前一个极值只在回看窗口里找")
+        return self
 
 
 class TrapRules(RuleModel):
@@ -213,7 +251,12 @@ class LadderP2Rules(RuleModel):
 
 
 class StructureRules(RuleModel):
-    """P2 结构引擎的全部规则。"""
+    """P2 结构引擎的全部规则。
+
+    `rule_version` 是**生效版本**：文件里写的名字，加上由口径开关生成的后缀。开关全是默认值时
+    与文件里写的一字不差；动了哪几处、动成多少，从版本名就能看出来，例如
+    `structure-rules-v1+new_box+gap_4`。后缀每次加载都重新生成，重复加载不会叠加。
+    """
 
     rule_version: str = Field(min_length=1)
     primary: PrimarySeries
@@ -226,3 +269,27 @@ class StructureRules(RuleModel):
     divergence: DivergenceRules
     traps: TrapRules
     ladder: LadderP2Rules
+
+    @model_validator(mode="after")
+    def _version_names_the_switches(self) -> Self:
+        base = _SWITCH_SUFFIX.sub("", self.rule_version)
+        version = "+".join((base, *self._switch_tags()))
+        if version != self.rule_version:
+            # 模型是冻结的；这里仍在构造过程中，只有这一处会改自己的字段
+            object.__setattr__(self, "rule_version", version)
+        return self
+
+    def _switch_tags(self) -> tuple[str, ...]:
+        """不是默认值的口径开关，顺序固定。"""
+        tags: list[str] = []
+        if self.breakout.track_with_new_box:
+            tags.append("new_box")
+        if self.breakout.count_from_next_bar:
+            tags.append("next_bar")
+        for name in ("4h", "1h"):
+            frame = self.range.timeframes.get(name)
+            if frame is not None and frame.max_drift_ratio is not None:
+                tags.append(f"drift_{name}_{frame.max_drift_ratio!r}")
+        if self.divergence.min_gap_bars != 1:
+            tags.append(f"gap_{self.divergence.min_gap_bars}")
+        return tuple(tags)

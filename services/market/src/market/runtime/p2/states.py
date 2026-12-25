@@ -46,7 +46,7 @@ _log = get_logger(__name__)
 META_KEY = "runtime:meta"
 """运行时自己的记录（不是计算器状态）：状态是从哪一刻的历史开始算出来的。"""
 
-CALC_REVISION: Final = "r4"
+CALC_REVISION: Final = "r5"
 """计算口径的修订号，和规则版本一起盖在每份落库的状态上。
 
 规则文件没变、但计算器的算法或输入口径变了时递增：库里旧修订的状态与新口径对不上，读出来按
@@ -56,6 +56,10 @@ CALC_REVISION: Final = "r4"
   OI 历史（`storage.migrate` 版本 3）对不上。
 - r4：未平仓量有了历史回补。套单只在 4H 收盘那一步看 OI，之前因为缺 OI 而跳过的 K 线不会再看，
   要用补好的历史从零认一遍。
+- r5：破位跟踪多记了「破位那根自己就越过了 TP1」（`BreakoutTrack.tp1_on_break_bar`）。旧状态里没有
+  这一项，补不出来：之后的 K 线已经改写了延伸幅度，看不出破位那根走到过哪里。
+
+口径开关（`rules.structure_model`）不用动这里：它们会改规则版本，效果相同。
 """
 
 

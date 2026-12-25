@@ -76,7 +76,7 @@ def test_track_starts_on_the_break_bar() -> None:
     assert view == Breakout(
         dir=1, brk_px=10_250.0, brk_ms=UP_BREAKER.close_ms, tp1=10_350.0, tp2=10_430.0,
         vol_rel=1.8, vol_tag="warm", age_h=0.0, in_golden_window=False, ext_w=0.5,
-        tp1_hit=False, tp2_hit=False, failed=False,
+        tp1_hit=False, tp2_hit=False, failed=False, tp1_on_break_bar=False,
     )  # fmt: skip
 
 

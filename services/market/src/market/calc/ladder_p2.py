@@ -5,6 +5,8 @@
 口径（自定基线，优先级与保留时长都在规则 `ladder` 里）：
 - 未发生 `range`：箱内的周期出上沿 / 箱内 VAH / POC / VAL / 下沿、上下两个破位确认位、两个方向的
   TP1 / TP2；破位后（未失败）的周期只出还没命中的 TP1 / TP2。价位 ≤ 0 的不出。
+  新箱体旁边还有旧破位在跟踪（`RangeInfo.prior_breakout`）时，它没命中的目标位以「前次」另列，
+  并写明是哪个箱体的，免得与新箱体自己的 TP1 / TP2 混在一起。
 - 已发生 `breakout`：每次破位的确认位（时刻 = 破位那根收盘），以及已命中的 TP1 / TP2
   （时刻 = 命中那根收盘）；方向取破位方向。
 - 已发生 `pivot`：三级已确认拐点，时刻 = 确认时刻；高点方向 -1、低点 +1；同价位只留最大一级。
@@ -27,6 +29,7 @@ from contract import (
     LadderItem,
     LadderSide,
     PivotsBlock,
+    PrevRange,
     RangeInfo,
     RangeTimeframe,
 )
@@ -171,21 +174,27 @@ def _box_items(
 
 
 def _pending_targets(
-    maker: _Maker, timeframe: RangeTimeframe, brk: Breakout | None
+    maker: _Maker, timeframe: RangeTimeframe, brk: Breakout | None, box: PrevRange | None = None
 ) -> tuple[LadderItem, ...]:
-    """破位后流程里还没命中的目标位；破位已失败则不出。"""
+    """破位后流程里还没命中的目标位；破位已失败则不出。
+
+    `box` 只给「新箱体旁边仍在跟踪的旧破位」用：它原来的箱体，写进标签（前次）与明细。
+    """
     if brk is None or brk.failed:
         return ()
     tf, prio, penalty = TF_LABELS[timeframe], maker.rules.range_priority, maker.penalty(timeframe)
+    word = _BREAK_WORD[brk.dir] if box is None else f"前次{_BREAK_WORD[brk.dir]}"
+    origin: Kv = () if box is None else (("箱体", f"{fmt_usd(box.low)} – {fmt_usd(box.high)}"),)
     kv: Kv = (
         ("周期", tf),
+        *origin,
         ("破位确认位", fmt_usd(brk.brk_px)),
         ("已延伸", f"{fmt_mult(brk.ext_w)}箱宽"),
     )
     rows = ((brk.tp1, "TP1", brk.tp1_hit, prio["tp1"]), (brk.tp2, "TP2", brk.tp2_hit, prio["tp2"]))
     return tuple(
         maker.make(
-            level, _CAT_RANGE, f"{tf} {_BREAK_WORD[brk.dir]} {name}", "破位目标位（未命中）",
+            level, _CAT_RANGE, f"{tf} {word} {name}", "破位目标位（未命中）",
             priority - penalty, kv,
         )
         for level, name, hit, priority in rows
@@ -201,6 +210,9 @@ def _upcoming(maker: _Maker, extras: LadderExtras) -> tuple[LadderItem, ...]:
     for timeframe, info in zip(_TIMEFRAMES, (block.range_4h, block.range_1h), strict=True):
         items += _box_items(maker, timeframe, info, extras.breakout)
         items += _pending_targets(maker, timeframe, info.breakout)
+        prior = info.prior_breakout
+        if prior is not None:
+            items += _pending_targets(maker, timeframe, prior.breakout, prior.range)
     return items
 
 

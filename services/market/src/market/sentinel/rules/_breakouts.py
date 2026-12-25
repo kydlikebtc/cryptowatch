@@ -8,6 +8,10 @@
 跟踪结束那一轮，发布的块里这次破位已经不在（有箱体时 `breakout` 为 null），但结束那根 K 线上
 记下的命中 / 失败同样是新事实：`Snapshot.ended_breakouts` 带着这些跟踪的最终视图，这里把它们
 当作本轮仍可见的破位一起配对（评审 L-03）。
+
+口径开关 `breakout.track_with_new_box` 打开时，旧破位可以在新箱体旁边继续被跟踪，这时它在
+`prior_breakout` 里。对三条规则来说它与 `breakout` 是同一次破位（身份不变），所以从一处挪到另一处
+不会被当成新破位，之后的命中 / 失败也照样报。
 """
 
 from __future__ import annotations
@@ -54,6 +58,10 @@ class BrokenBox:
 
 
 def _broken(timeframe: RangeTimeframe, info: RangeInfo, ts_ms: int) -> BrokenBox | None:
+    prior = info.prior_breakout
+    if prior is not None:  # 契约保证它与 `breakout` 不同时有值
+        old = prior.range
+        return BrokenBox(timeframe, old.start_ms, old.high, old.low, prior.breakout)
     if info.breakout is None:
         return None
     if info.prev_range is None:

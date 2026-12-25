@@ -94,6 +94,7 @@ function InBox(props: {
   const { info, box, frame, price, delayed } = props;
   const position = boxPosition(info, box, price);
   const label = FRAME_LABEL[frame];
+  const prior = info.prior_breakout;
   return (
     <div className="rbox">
       <div className="rbox__head">
@@ -109,6 +110,9 @@ function InBox(props: {
       <PositionLine position={position} frame={frame} delayed={delayed} />
       <Levels box={box} price={price} frame={label} />
       {info.breakout === null ? null : <BreakoutInfo breakout={info.breakout} frame={label} price={price} />}
+      {prior === null ? null : (
+        <BreakoutInfo breakout={prior.breakout} frame={label} price={price} priorBox={prior.range} />
+      )}
       <DurationCompare stats={info.duration_stats} />
     </div>
   );

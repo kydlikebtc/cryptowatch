@@ -19,10 +19,12 @@
    "attach_profile": "(info: 'RangeInfo', levels: 'VpLevels | None', price: 'float | None') -> 'RangeInfo'",
    "init_state": "(timeframe: 'RangeTimeframe', rules: 'StructureRules') -> 'RangeState'",
    "rebuild": "(timeframe: 'RangeTimeframe', bars: 'Sequence[BarAgg]', ctx: 'RangeCtx', rules: 'StructureRules') -> 'tuple[RangeState, RangeInfo]'",
-   "step": "(state: 'RangeState', bars: 'Sequence[BarAgg]', ctx: 'RangeCtx', rules: 'StructureRules') -> 'tuple[RangeState, RangeInfo]'"
+   "step": "(state: 'RangeState', bars: 'Sequence[BarAgg]', ctx: 'RangeCtx', rules: 'StructureRules') -> 'tuple[RangeState, RangeInfo]'",
+   "to_prev_range": "(box: 'ClosedBox') -> 'PrevRange'"
   },
   "market.calc.breakout": {
    "init_state": "(timeframe: 'RangeTimeframe') -> 'BreakoutState'",
+   "prior_breakout": "(state: 'BreakoutState', range_state: 'RangeState', now_ms: 'int', rules: 'StructureRules') -> 'TrackedBreakout | None'",
    "step": "(state: 'BreakoutState', bars: 'Sequence[BarAgg]', ctx: 'BreakoutCtx', rules: 'StructureRules') -> 'tuple[BreakoutState, Breakout | None]'",
    "to_contract": "(track: 'BreakoutTrack', now_ms: 'int', rules: 'StructureRules') -> 'Breakout'"
   },
@@ -257,7 +259,8 @@
      "tp1_hit_ms: int | None = None",
      "tp2_hit_ms: int | None = None",
      "failed_ms: int | None = None",
-     "ended_ms: int | None = None"
+     "ended_ms: int | None = None",
+     "tp1_on_break_bar: bool = False"
     ],
     "methods": {}
    },
@@ -667,7 +670,9 @@
      "golden_from_h",
      "golden_to_h",
      "track_h",
-     "history_max"
+     "history_max",
+     "track_with_new_box?",
+     "count_from_next_bar?"
     ]
    },
    "DivergenceRules": {
@@ -679,7 +684,8 @@
      "confirm_vol",
      "vol_base_days",
      "vol_min_bars",
-     "keep_h"
+     "keep_h",
+     "min_gap_bars?"
     ]
    },
    "LadderP2Category": {

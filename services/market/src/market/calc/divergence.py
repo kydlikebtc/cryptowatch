@@ -17,6 +17,9 @@
   收盘时刻到达或越过 `expires_ms` 仍没有 → `expired`（中间缺条时由到期后的第一根触发，
   `verdict_ms` 取那根的收盘时刻）。十字星（收盘 = 开盘）不算顺向。
 - 保留：`closed` 里的背离在 `K 线收盘时刻 − verdict_ms > keep_h` 小时后移除。
+- 口径开关 `min_gap_bars`：两个极值相隔（开盘时刻之差 ÷ 周期）不到这么多根就不判，刚好等于算够；
+  默认 1，即紧挨着的两根也算（现状）。太近时直接放弃这一根，**不**退回去找更早、更低的高点来凑：
+  那样比的就不是「前一个价格高点」了。所以调大它只会去掉一部分背离，不会多出新的。
 """
 
 from __future__ import annotations
@@ -69,6 +72,11 @@ def _reference(kind: DivergenceKind, win: Sequence[BarAgg]) -> BarAgg:
     return min(win, key=lambda b: (b.low, -b.open_ms))
 
 
+def _too_close(ref: BarAgg, bar: BarAgg, cfg: DivergenceRules) -> bool:
+    """两个极值相隔的根数是否不到 `min_gap_bars`（窗口已保证连续，所以按时间差数根数）。"""
+    return bar.open_ms - ref.open_ms < cfg.min_gap_bars * TIMEFRAME_MS[cfg.timeframe]
+
+
 def _found(
     kind: DivergenceKind, win: Sequence[BarAgg], bar: BarAgg, cvd: float
 ) -> tuple[BarAgg, float] | None:
@@ -96,6 +104,10 @@ def _detect(
         if hit is None:
             continue
         ref, ref_cvd = hit
+        if _too_close(ref, bar, cfg):
+            _log.debug("divergence_too_close", kind=kind, first_ms=ref.open_ms,
+                       second_ms=bar.open_ms, min_gap_bars=cfg.min_gap_bars)  # fmt: skip
+            continue
         verdict: DivergenceVerdict = (
             "tentative" if rel is None or rel < cfg.tentative_vol else "pending"
         )
