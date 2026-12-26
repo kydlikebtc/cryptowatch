@@ -80,6 +80,8 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "tests/**" = ["S101", "S105", "S106"]
 # 仓库自己的命令行脚本：结果就是打印出来给人看的；子进程只调 git，参数不经 shell。
 "scripts/**" = ["T201", "S603", "S607"]
+# 同上；子进程只调系统自带的 launchctl 与 ps。
+"ops/services.py" = ["T201", "S603", "S607"]
 
 [tool.ruff.lint.isort]
 known-first-party = [

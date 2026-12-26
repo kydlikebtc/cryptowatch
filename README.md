@@ -98,9 +98,36 @@ make dev-web
 - `make dev`：一条命令同时起中继与前端，Ctrl-C 一并停止。
 - `make dev-mock`：前端用内置假数据运行，不需要中继，适合只改界面时用。
 
+### 本机自动运行（macOS）
+
+让四个服务登录 Mac 后自己起来、退出后自己拉起，不用开着终端：
+
+```bash
+make build-web build-admin   # 页面由中继提供，先构建一次
+make services-install
+```
+
+| 命令 | 作用 |
+| ---- | ---- |
+| `make services-status` | 进程号、启动过几次、上次退出码；有没在运行的就返回失败 |
+| `make services-restart` | 重启，换上当前代码与 `.env.dev`；只动其中几个加 `SERVICE="market chain"`，下面两个也一样 |
+| `make services-stop` / `make services-start` | 停（等收尾完才返回）/ 起。停了以后下次登录还会自动起 |
+| `make services-uninstall` | 停掉并取消自动运行，`data/` 里的数据与日志都留着 |
+
+- **代理**：自动起的程序读不到终端里的 `HTTPS_PROXY`。要走代理就在 `.env.dev` 里填 `MARKET_HTTP_PROXY`、`CHAIN_HTTP_PROXY`、
+  `SQUEEZE_HTTP_PROXY`；安装时发现终端有代理而这里没填会提醒。代理软件比服务晚起来也没关系，服务会一直重试。
+- **登录之后才起**：开机停在登录界面时不会运行。电脑休眠时照样停，见下一节。
+- **日志**在 `data/<服务>.log`，每次启动有一条 `service_launch`，写着用的是哪一版代码。每天 04:10 把超过 20 MB 的压缩到
+  `data/logs/`，每个服务留最近 14 份。
+- **不要再手动起同名服务**：两个进程会写同一个库。安装、启动、重启发现有手动起的会拒绝，也不会动正在跑的；反过来没有东西拦，
+  要用 `make dev` 或 `make *-run` 调试时，先 `make services-stop`。
+- 服务直接用这份仓库里的代码。改代码请用另一个 git 工作区，免得改到一半时某个服务恰好重启，用上半成品。
+  在另一个工作区里装会被拒绝：那边的库是空的、密钥也不同，换过去等于停了采集。
+- 任务定义在 `~/Library/LaunchAgents/crypto-desk.*.plist`，里面只有路径，没有密钥。挪动仓库目录后要重新 `make services-install`。
+
 ### 本机常驻：升级与休眠
 
-不用 Docker、用 `make *-run` 常驻的，升级这样做：
+不用 Docker 常驻的，升级这样做（自动运行的，第 1 步用 `make services-stop`，第 4 步用 `make services-start`）：
 
 0. 先看磁盘余量。升级会改库结构时，对应那一期的升级须知写着要多少；这一期是链上库要（见「[P6 升级须知](#p6-升级须知)」）。
    第 1 步的留底也占地方，和库在同一块盘上时要一起算。
@@ -115,7 +142,7 @@ make dev-web
    P6 起另有一个原始快照归档库 `data/market_raw.db`，丢了不影响页面，要留底就把 `market_raw` 也加进循环。
 
 2. `git pull --ff-only`，再 `make setup` 更新依赖，`make build-web build-admin` 重新构建页面。
-   中继只有在 `.env.dev` 里设了 `RELAY_STATIC_DIR=web/dist`、`RELAY_ADMIN_STATIC_DIR=web/dist-admin` 时才提供这两份页面；
+   手动起的中继只有在 `.env.dev` 里设了 `RELAY_STATIC_DIR=web/dist`、`RELAY_ADMIN_STATIC_DIR=web/dist-admin` 时才提供这两份页面；
    页面一直用 `make dev-web` 看的，可以不构建。
 3. 核对 `.env.dev` 里有 `CHAIN_MARKET_DB_URL`，没有的话链上服务读不到行情库，交易所估算、清算估算与全景图都会没有数据。
 4. 先起中继，再起 `make market-run`、`make chain-run`、`make squeeze-run`。四个服务要用同一版代码：中继按版本号整块校验，
@@ -2623,13 +2650,14 @@ make chain-sentinel-replay ARGS="--archive $tmp/archive.db --chain-db $tmp/chain
 
 ### 自恢复与只读打开
 
-**看门狗**：行情、链上、妖币三个服务各有一个。主循环超过 `*_WATCHDOG_STALL_S` 秒没走完一轮，就记一条带现场的错误日志，以退出码 70 退出，由容器重启。
+**看门狗**：行情、链上、妖币三个服务各有一个。主循环超过 `*_WATCHDOG_STALL_S` 秒没走完一轮，就记一条带现场的错误日志，以退出码 70 退出，由容器或 launchd（`make services-install`）重启。
 
 - 门槛至少是三个主周期；启动后走完第一轮之前放宽到半小时。
 - 断网不算卡死：取不到数据的那一轮照样走得完。电脑休眠后会重新计时。
 - 一小时最多退出 3 次，次数记在状态文件旁的 `.watchdog` 文件里；超过后只记错误，不再退出，免得反复重启。没有配置状态文件时只报告、不退出。
 - 链上服务只看每分钟一轮的快车道，慢车道与统计车道卡住不会触发。
-- **不用容器、直接在本机运行时，退出后没有东西会自动拉起服务**。要么把三个变量设为 `0`，要么这样启动（只有看门狗退出才会再拉起，正常停下就结束）：
+- 本机用 `make services-install` 自动运行的不用管，退出后会被拉起。**手动起的退出后没有东西会拉起**：要么把三个变量设为 `0`，
+  要么这样启动（只有看门狗退出才会再拉起，正常停下就结束；自动运行的那份要先停，否则两个进程写同一个库）：
 
   ```bash
   set -a; . ./.env.dev; set +a; while .venv/bin/python -m market run; [ $? -eq 70 ]; do sleep 5; done

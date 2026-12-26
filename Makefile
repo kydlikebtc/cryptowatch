@@ -88,6 +88,7 @@ test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_p6_backup.sh
 	bash ops/tests/test_p6_compose.sh
 	bash ops/tests/test_p6_makefile.sh
+	bash ops/tests/test_services.sh
 
 # ---------------------------------------------------------------- 静态检查
 lint: lint-py lint-web lint-ops ## 跑全部静态检查
@@ -128,6 +129,8 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/tests/test_p6_backup.sh
 	bash -n ops/tests/test_p6_compose.sh
 	bash -n ops/tests/test_p6_makefile.sh
+	bash -n ops/tests/test_services.sh
+	bash -n ops/run-service.sh
 	bash -n scripts/job-lib.sh
 	bash -n scripts/verify.sh
 	bash -n scripts/e2e.sh
@@ -146,8 +149,11 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	$(UV) run ruff check ops/squeeze-healthcheck.py
 	$(UV) run ruff format --check ops/squeeze-healthcheck.py
 	$(UV) run mypy --strict ops/squeeze-healthcheck.py
+	$(UV) run ruff check ops/services.py
+	$(UV) run ruff format --check ops/services.py
+	$(UV) run mypy --strict ops/services.py
 	@if command -v shellcheck >/dev/null 2>&1; then \
-		shellcheck --severity=warning ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/tests/*.sh \
+		shellcheck --severity=warning ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/run-service.sh ops/tests/*.sh \
 			scripts/*.sh scripts/hooks/pre-push; \
 	else \
 		echo "未安装 shellcheck，已跳过（只做了 bash -n 语法检查）" >&2; \
@@ -450,3 +456,29 @@ squeeze-rescore: $(ENV_FILE) ## 用留存的打分输入重算妖币雷达的评
 
 squeeze-benchfill: $(ENV_FILE) ## 给缺同期基准的信号补算，只填空值（会访问外网；先用 ARGS=--dry-run 看缺多少）
 	$(WITH_ENV) $(UV) run python -m squeeze.benchfill $(ARGS)
+
+# ---------------------------------------------------------------- 自动运行（macOS）
+# 四个服务登录后自动运行、退出后自动拉起，日志在 data/<服务>.log。start、stop、restart 默认作用于全部，
+# 只动其中几个用 SERVICE="market chain"。--no-sync：看状态、停服务时不该顺带改动正在用的依赖。
+SERVICE ?=
+SERVICES_CLI = $(UV) run --no-sync python ops/services.py
+
+.PHONY: services-install services-uninstall services-start services-stop services-restart services-status
+
+services-install: $(ENV_FILE) ## 让四个服务登录后自动运行并立刻起来（macOS；重复执行 = 按当前定义重装）
+	$(SERVICES_CLI) install
+
+services-uninstall: ## 停掉四个服务并取消自动运行（数据与日志都留着）
+	$(SERVICES_CLI) uninstall
+
+services-start: ## 起已安装的服务（SERVICE="market chain" 只起其中几个）
+	$(SERVICES_CLI) start $(SERVICE)
+
+services-stop: ## 停下来，等收尾完才返回；下次登录还会自动起（SERVICE=… 同上）
+	$(SERVICES_CLI) stop $(SERVICE)
+
+services-restart: ## 重启，换上当前代码与 .env.dev（SERVICE=… 同上）
+	$(SERVICES_CLI) restart $(SERVICE)
+
+services-status: ## 四个服务的进程号、启动次数与上次退出码；有没在运行的就返回失败
+	@$(SERVICES_CLI) status
