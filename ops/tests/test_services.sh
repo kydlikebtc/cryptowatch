@@ -270,15 +270,15 @@ exec 9>>"${REPO}/data/market.log" # 模拟还开着文件的服务
 check "轮换" svc rotate-logs
 printf 'after\n' >&9
 exec 9>&-
-archives() { ls "${REPO}/data/logs" | grep -E '^market-[0-9]+-[0-9]+\.log\.gz$'; }
-check "压缩后的内容完整" same "$(gzip -dc "${REPO}/data/logs/$(archives | tail -n 1)" | wc -c | tr -d ' ')" "21000000"
+archives() { find "${REPO}/data/logs" -type f -name "$1" -exec basename {} \; | LC_ALL=C sort; }
+check "压缩后的内容完整" same "$(gzip -dc "${REPO}/data/logs/$(archives 'market-*.log.gz' | tail -n 1)" | wc -c | tr -d ' ')" "21000000"
 check "服务接着往清空后的文件写" same "$(cat "${REPO}/data/market.log")" "after"
-check "每个服务的都轮换" same "$(ls "${REPO}/data/logs" | grep -c '^relay-')" "1"
-check "只留最近 14 份" same "$(archives | wc -l | tr -d ' ')" "14"
+check "每个服务的都轮换" same "$(archives 'relay-*.log.gz' | wc -l | tr -d ' ')" "1"
+check "只留最近 14 份" same "$(archives 'market-*.log.gz' | wc -l | tr -d ' ')" "14"
 check "删的是最旧的" test ! -e "${REPO}/data/logs/market-20260101-041000.log.gz"
 check "不认识的文件不动" test -e "${REPO}/data/logs/market-notes.txt"
 check "小日志不动" same "$(wc -c <"${REPO}/data/chain.log" | tr -d ' ')" "1000"
-check "没有残留的临时文件" same "$(ls "${REPO}/data/logs" | grep -c tmp || true)" "0"
+check "没有残留的临时文件" same "$(archives '*tmp*' | wc -l | tr -d ' ')" "0"
 
 # ---------------------------------------------------------------- Makefile
 MAKE_BIN="${MAKE_BIN:-make}"
