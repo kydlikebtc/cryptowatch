@@ -5,13 +5,15 @@
   ops/services.py install | uninstall | status | rotate-logs
   ops/services.py start | stop | restart [relay|market|chain|squeeze …]
 
-每个服务一个任务 `crypto-desk.<服务>`，由 ops/run-service.sh 启动；
-另有 `crypto-desk.logs` 每天轮换一次日志。任务定义写在 ~/Library/LaunchAgents，里面只有路径，
-密钥与配置仍只在 .env.dev。`stop` 之后下次登录还会起，不想再自动运行用 `uninstall`。
+每个服务一个任务 `crypto-desk.<服务>`，由 ops/run-service.sh 启动；另有两个每天跑一次的：
+`crypto-desk.logs` 轮换日志，`crypto-desk.backup` 备份各个库（ops/local-data.sh）。
+任务定义写在 ~/Library/LaunchAgents，里面只有路径，密钥与配置仍只在 .env.dev。
+`stop` 之后下次登录还会起，不想再自动运行用 `uninstall`。
 
 动手之前先检查，不通过就一个服务都不动：有手动起的同名服务（两个进程写同一个库会互相打架）、
 任务是从另一份仓库装的（任务名全机唯一，装过来会把那边正在跑的换到这边的库上），都拒绝。
-退出码：0 成功；1 没做成（原因在标准错误），或 status 时有服务没在运行；2 用法不对。只依赖标准库。
+退出码：0 成功；1 没做成（原因在标准错误），或 status 时有服务没在运行、数据不新鲜、备份没按时做成；
+2 用法不对。只依赖标准库。
 """
 
 from __future__ import annotations
@@ -29,13 +31,17 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Final, NamedTuple
+from xml.parsers.expat import ExpatError
+
+import service_health
 
 ROOT: Final = Path(__file__).resolve().parent.parent
 PREFIX: Final = "crypto-desk"
 # 启动顺序：别的服务都往中继发，中继最先起、最后停。
 SERVICES: Final = ("relay", "market", "chain", "squeeze")
 LOGS_JOB: Final = "logs"
-JOBS: Final = (*SERVICES, LOGS_JOB)
+BACKUP_JOB: Final = "backup"
+JOBS: Final = (*SERVICES, LOGS_JOB, BACKUP_JOB)
 
 # 收到停止信号后最多等多久才强制结束：链上服务收尾最慢，容器里给的是 45 秒。
 EXIT_TIMEOUT_S: Final = 60
@@ -43,7 +49,9 @@ EXIT_TIMEOUT_S: Final = 60
 THROTTLE_S: Final = 15
 # launchd 默认只给 256 个文件句柄，几十条连接加上数据库文件不够宽裕。
 MAX_FILES: Final = 8192
+# 每天一次的任务：到点时电脑睡着就等醒来补跑，关着机的那天就没有。
 ROTATE_AT: Final = {"Hour": 4, "Minute": 10}
+BACKUP_AT: Final = {"Hour": 4, "Minute": 30}
 ROTATE_MIN_BYTES: Final = 20 * 1024 * 1024
 KEEP_ARCHIVES: Final = 14
 LOAD_TRIES: Final = 3
@@ -122,22 +130,13 @@ def _describe_exit(fields: Mapping[str, str]) -> str:
 
 def _definition(name: str) -> dict[str, object]:
     """任务定义。不放环境变量：配置只有 .env.dev 一处，这个文件别的程序也读得到。"""
-    label = f"{PREFIX}.{name}"
     if name == LOGS_JOB:
-        output = str(ROOT / "data" / "services.log")
-        return {
-            "Label": label,
-            "ProgramArguments": [
-                str(ROOT / ".venv/bin/python"),
-                str(ROOT / "ops/services.py"),
-                "rotate-logs",
-            ],
-            "StartCalendarInterval": dict(ROTATE_AT),
-            "StandardOutPath": output,
-            "StandardErrorPath": output,
-        }
+        python, script = str(ROOT / ".venv/bin/python"), str(ROOT / "ops/services.py")
+        return _daily(name, [python, script, "rotate-logs"], ROTATE_AT)
+    if name == BACKUP_JOB:
+        return _daily(name, [str(ROOT / "ops/local-data.sh"), "backup"], BACKUP_AT)
     return {
-        "Label": label,
+        "Label": f"{PREFIX}.{name}",
         "ProgramArguments": [str(ROOT / "ops/run-service.sh"), name],
         "RunAtLoad": True,
         "KeepAlive": True,
@@ -146,6 +145,20 @@ def _definition(name: str) -> dict[str, object]:
         # 不写这一项，系统会限制处理器与磁盘用量，实时价和算得久的那几步都会变慢。
         "ProcessType": "Interactive",
         "SoftResourceLimits": {"NumberOfFiles": MAX_FILES},
+    }
+
+
+def _daily(name: str, command: Sequence[str], at: Mapping[str, int]) -> dict[str, object]:
+    """每天跑一次、跑完就退出的任务；输出都接在 data/services.log 后面。"""
+    output = str(ROOT / "data" / "services.log")
+    return {
+        "Label": f"{PREFIX}.{name}",
+        "ProgramArguments": list(command),
+        "StartCalendarInterval": dict(at),
+        # 正做着时被重装或卸载打断：给它时间做完手头这一步、写下「没有成功」。
+        "ExitTimeOut": EXIT_TIMEOUT_S,
+        "StandardOutPath": output,
+        "StandardErrorPath": output,
     }
 
 
@@ -256,13 +269,23 @@ def _refuse_unmanaged(names: Sequence[str]) -> None:
         )
 
 
+def _installed_program(path: Path) -> Path | None:
+    """任务定义里写的程序；文件坏了、认不出来的为 None：重装会盖掉它，卸载会删掉它。"""
+    try:
+        return Path(plistlib.loads(path.read_bytes())["ProgramArguments"][0])
+    except (ValueError, ExpatError, LookupError, TypeError):
+        return None
+
+
 def _refuse_other_checkout() -> None:
     """任务是从另一份还在的仓库装的就拒绝；那份仓库已经挪走或删掉的，可以在这里重装。"""
     for name in SERVICES:
         path = _plist_path(name)
         if not path.exists():
             continue
-        program = Path(plistlib.loads(path.read_bytes())["ProgramArguments"][0])
+        program = _installed_program(path)
+        if program is None:
+            continue
         if program.exists() and program.resolve() != ROOT / "ops/run-service.sh":
             owner = program.parent.parent
             raise ServicesError(
@@ -315,7 +338,8 @@ def install() -> None:
     _load_all(JOBS)
     _confirm_running(SERVICES)
     print(
-        f"已安装：登录后自动运行 {ROOT} 里的四个服务，退出后自动拉起。看状态用 make services-status"
+        f"已安装：登录后自动运行 {ROOT} 里的四个服务，退出后自动拉起；"
+        "每天 04:30 备份一次。看状态用 make services-status"
     )
 
 
@@ -347,20 +371,33 @@ def stop(names: Sequence[str]) -> None:
 
 
 def status() -> int:
-    """逐个打印现状；四个服务都有进程才算 0。"""
-    healthy = True
-    for name in SERVICES:
-        job = _job(name)
-        healthy = healthy and job.pid is not None
-        if job.pid is not None:
-            text = f"运行中  pid {job.pid}"
-        elif job.loaded:
-            text = f"反复退出，等着再拉起（看 data/{name}.log）"
-        else:
-            text = "已停" if _plist_path(name).exists() else "没有安装"
-        history = f"  启动过 {job.runs} 次  {job.last_exit}".rstrip() if job.loaded else ""
-        print(f"{name:<8}{text}{history}")
-    return 0 if healthy else 1
+    """逐个打印现状；四个服务都在运行而且数据新鲜、备份按时做成才算 0。"""
+    env = service_health.read_env(ROOT)
+    readings = {name: _service_reading(name, env) for name in SERVICES}
+    readings[BACKUP_JOB] = _backup_reading(env)
+    for name, reading in readings.items():
+        print(f"{name:<8}{reading.text}")
+    return 0 if all(reading.ok for reading in readings.values()) else 1
+
+
+def _service_reading(name: str, env: Mapping[str, str] | None) -> service_health.Reading:
+    job = _job(name)
+    if not job.loaded:
+        absent = "已停" if _plist_path(name).exists() else "没有安装"
+        return service_health.Reading(False, absent)
+    history = f"  启动过 {job.runs} 次  {job.last_exit}".rstrip()
+    if job.pid is None:
+        text = f"反复退出，等着再拉起（看 data/{name}.log）{history}"
+        return service_health.Reading(False, text)
+    working = service_health.service(name, ROOT, env or {})
+    return service_health.Reading(working.ok, f"运行中  pid {job.pid}{history}  {working.text}")
+
+
+def _backup_reading(env: Mapping[str, str] | None) -> service_health.Reading:
+    if not _job(BACKUP_JOB).loaded or not _plist_path(BACKUP_JOB).exists():
+        hint = "没有安装，不会自动备份；重跑一次 make services-install 就装上"
+        return service_health.Reading(False, hint)
+    return service_health.backup(ROOT, env, _plist_path(BACKUP_JOB).stat().st_mtime)
 
 
 def rotate_logs() -> None:
@@ -406,13 +443,14 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
 
 
 def _run(command: str, names: Sequence[str]) -> int:
-    if command == "status":
-        return status()
     if command == "rotate-logs":
         rotate_logs()
         return 0
+    # 状态也一样：进程是那边的，数据却会照这边的 .env.dev 去找，看着像全坏了。
     _refuse_other_checkout()
     match command:
+        case "status":
+            return status()
         case "install":
             install()
         case "uninstall":

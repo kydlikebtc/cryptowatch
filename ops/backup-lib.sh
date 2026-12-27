@@ -17,6 +17,30 @@ readonly PEPPER_FILE="pepper.fingerprint"
 readonly SPACE_RESERVE_BYTES=268435456
 readonly STALE_TMP_MINUTES=720
 readonly RUN_TOOL="docker compose -f ops/compose.yml --profile tools run --rm"
+# 提示里给人照抄的命令：容器部署的要套一层 docker compose；本机的（ops/local-data.sh 会设 BACKUP_LOCAL=1）直接执行。
+# shellcheck disable=SC2034 # 引用方用
+if [ "${BACKUP_LOCAL:-0}" = 1 ]; then
+  readonly IN_TOOL=""
+  readonly RESTORE_COMMAND="ops/local-data.sh restore"
+  readonly RESTORE_LISTED="${RESTORE_COMMAND}"
+  readonly RESTORE_FORCED="RESTORE_FORCE=1 ops/local-data.sh restore"
+  readonly STOP_COMMAND="make services-stop"
+  readonly START_COMMAND="make services-start"
+  readonly CONFIG_NAME=".env.dev"
+  OWNER_UID="$(id -u)"
+  readonly ROLLBACK_HINT="照 README「本机常驻：升级与休眠」的回滚切到旧代码再启动"
+else
+  readonly IN_TOOL="${RUN_TOOL} backup "
+  readonly RESTORE_COMMAND="${IN_TOOL}restore.sh"
+  readonly RESTORE_LISTED="restore.sh" # 清单末行：刚用过前面那一长串，不重复
+  readonly RESTORE_FORCED="${RUN_TOOL} -e RESTORE_FORCE=1 backup restore.sh"
+  readonly STOP_COMMAND="docker compose -f ops/compose.yml stop relay squeeze market chain"
+  readonly START_COMMAND="docker compose -f ops/compose.yml up -d --no-build"
+  readonly CONFIG_NAME="ops/.env"
+  OWNER_UID=10001 # 容器里各服务的运行用户
+  readonly ROLLBACK_HINT="接着做 README「更新版本」回滚的第 2 步"
+fi
+readonly OWNER_UID
 # shellcheck disable=SC2034 # 引用方用
 readonly EXIT_FAILED=1
 readonly EXIT_CONFIG=2
@@ -125,10 +149,15 @@ fix_access_command() {
   if [ -O "${path}" ]; then
     # 属主没错，缺的是权限位（如 0444）：改属主没有用，属主自己 chmod 就行。
     if [ -d "${path}" ]; then
-      printf '%s' "${RUN_TOOL} backup chmod -R u+rwX '${path}'"
+      printf '%s' "${IN_TOOL}chmod -R u+rwX '${path}'"
     else
-      printf '%s' "${RUN_TOOL} backup sh -c 'chmod u+rw ${path}*'"
+      printf '%s' "${IN_TOOL}sh -c 'chmod u+rw ${path}*'"
     fi
+    return 0
+  fi
+  if [ -z "${IN_TOOL}" ]; then
+    # 本机：多半是用 sudo 跑过一次，留下了属主是 root 的文件。
+    printf '%s' "sudo chown -R ${OWNER_UID} '${path}'"
     return 0
   fi
   # 容器平时丢掉了全部能力，改属主要单独加回来。目录可能只有原属主进得去（备份目录就是 0700），
@@ -151,7 +180,7 @@ require_access() {
   if [ "${need}" = w ] && [ ! -w "${path}" ]; then denied="${denied:-写不了}"; fi
   if [ -z "${denied}" ]; then return 0; fi
   log error "permission.denied" "path=${path}" "uid=$(id -u)" "denied=${denied}" \
-    "hint=这是权限问题：属主应为 10001，且属主要能读写。改回来：$(fix_access_command "${path}")"
+    "hint=这是权限问题：属主应为 ${OWNER_UID}，且属主要能读写。改回来：$(fix_access_command "${path}")"
   return 1
 }
 
@@ -260,7 +289,7 @@ warn_shrunk() {
   elif [ "${day}" = "${BACKUP_DAY}" ]; then
     hint="当天早些时候的那份大小正常，没有用这次的替换它；要留下现在的样子，请另做一份命名备份"
   else
-    hint="${day} 那份会一直保留。确认是正常变小的，执行这条认可新的大小：${RUN_TOOL} backup rm -f '${DAY_DIR}/${kind}.shrunk'"
+    hint="${day} 那份会一直保留。确认是正常变小的，执行这条认可新的大小：${IN_TOOL}rm -f '${DAY_DIR}/${kind}.shrunk'"
   fi
   log warning "db.shrunk" "name=${kind}" "bytes=${bytes}" "previous_day=${day}" "previous_bytes=${last}" \
     "reason=先查源库是不是被清空或换过" "hint=${hint}"
@@ -323,7 +352,7 @@ list_backups() {
   print_labels "定时备份（文件名=字节数）：" "（空）" ${days} || rc=1
   # shellcheck disable=SC2086
   print_labels "命名备份（文件名=字节数）：" "" ${names} || rc=1
-  printf '恢复：restore.sh <日期或名字> [relay|squeeze|market|chain|blocks|%s …]\n' "${OPTIONAL_DBS// /|}"
+  printf '恢复：%s <日期或名字> [relay|squeeze|market|chain|blocks|%s …]\n' "${RESTORE_LISTED}" "${OPTIONAL_DBS// /|}"
   return "${rc}"
 }
 

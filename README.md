@@ -109,16 +109,27 @@ make services-install
 
 | 命令 | 作用 |
 | ---- | ---- |
-| `make services-status` | 进程号、启动过几次、上次退出码；有没在运行的就返回失败 |
+| `make services-status` | 在不在运行、启动过几次、上次退出码、数据多久前更新、上次备份是什么时候；有一项不对就返回失败 |
 | `make services-restart` | 重启，换上当前代码与 `.env.dev`；只动其中几个加 `SERVICE="market chain"`，下面两个也一样 |
 | `make services-stop` / `make services-start` | 停（等收尾完才返回）/ 起。停了以后下次登录还会自动起 |
 | `make services-uninstall` | 停掉并取消自动运行，`data/` 里的数据与日志都留着 |
+| `make services-backup` | 现在就备份一次；加 `BACKUP=pre-upgrade` 另存成这个名字，不会被自动清理 |
+| `make services-restore` | 列出有哪些备份；加 `BACKUP=2026-01-05` 恢复那一份，见下 |
 
 - **代理**：自动起的程序读不到终端里的 `HTTPS_PROXY`。要走代理就在 `.env.dev` 里填 `MARKET_HTTP_PROXY`、`CHAIN_HTTP_PROXY`、
   `SQUEEZE_HTTP_PROXY`；安装时发现终端有代理而这里没填会提醒。代理软件比服务晚起来也没关系，服务会一直重试。
 - **登录之后才起**：开机停在登录界面时不会运行。电脑休眠时照样停，见下一节。
 - **日志**在 `data/<服务>.log`，每次启动有一条 `service_launch`，写着用的是哪一版代码。每天 04:10 把超过 20 MB 的压缩到
   `data/logs/`，每个服务留最近 14 份。
+- **数据新不新**：有进程不等于在干活，断网或密钥配错时进程照样活着。`services-status` 用的是容器探活那几个脚本和同样的阈值
+  （行情、链上 5 分钟，妖币 30 分钟，用 `<服务>_HEALTH_MAX_AGE_S` 改）；刚启动的要等首轮跑完才有数。
+- **每天 04:30 备份**四个库与块文件到 `data/backup/<日期>/`，留最近 7 天（`BACKUP_KEEP_DAYS`）；到点时电脑睡着就醒来补，关着机的那天没有。
+  日期按 UTC，所以 04:30 那次记在前一天。日志在 `data/services.log`，超过两天没有备份成功 `services-status` 会报。
+  **备份和数据在同一块盘上，防得了误删和升级出错，防不了硬盘坏**：要么把 `BACKUP_DIR` 指到别的盘，要么另外同步出去。
+  `.env.dev` 不在备份里，要单独存一份：里面的胡椒丢了，恢复出来的订阅码全部作废。可用的变量见 `ops/local-data.sh` 开头。
+- **恢复**：`make services-stop` → `make services-restore BACKUP=<日期或名字>`（只恢复几个加 `SERVICE="market chain"`）→ `make services-start`。
+  原来的库改名留在 `data/`，确认没问题后按最后打印的命令删。
+- **从没有备份任务的旧版升级上来的**，要重跑一次 `make services-install` 才会装上。
 - **不要再手动起同名服务**：两个进程会写同一个库。安装、启动、重启发现有手动起的会拒绝，也不会动正在跑的；反过来没有东西拦，
   要用 `make dev` 或 `make *-run` 调试时，先 `make services-stop`。
 - 服务直接用这份仓库里的代码。改代码请用另一个 git 工作区，免得改到一半时某个服务恰好重启，用上半成品。
@@ -132,14 +143,20 @@ make services-install
 0. 先看磁盘余量。升级会改库结构时，对应那一期的升级须知写着要多少；这一期是链上库要（见「[P6 升级须知](#p6-升级须知)」）。
    第 1 步的留底也占地方，和库在同一块盘上时要一起算。
 1. 停掉全部服务：按 Ctrl-C 或发 SIGTERM，等约 10 秒、日志里出现停下的那一条再往下做，不要立刻强制结束
-   （行情与链上是 `service_stopped`，中继 `serve_stopped`，妖币雷达 `scheduler_stopped`）。然后给四个库留底（先停再备：链上库每几秒写一次，边写边备会反复重来）：
+   （行情与链上是 `service_stopped`，中继 `serve_stopped`，妖币雷达 `scheduler_stopped`）。然后给四个库留底：
+
+   ```bash
+   make services-backup BACKUP="pre-upgrade-$(date +%Y%m%d-%H%M)"
+   ```
+
+   名字带时刻：升级没成、重来一遍时，不会和旧版的留底撞名（重名会被拒绝）。它压缩过，写在 `data/backup/` 里，不会自动清理，用完手工删。
+   报 `No rule to make target` 的是还没有这条命令的旧版，这一次改用：
 
    ```bash
    stamp=$(date +%Y%m%d-%H%M); for name in relay squeeze market chain; do sqlite3 "data/$name.db" ".backup 'data/$name.before-$stamp.db'"; done
    ```
 
-   文件名带时刻：升级没成、重来一遍时，不会用已经升级过的库盖掉旧版的留底。
-   P6 起另有一个原始快照归档库 `data/market_raw.db`，丢了不影响页面，要留底就把 `market_raw` 也加进循环。
+   原始快照归档库 `data/market_raw.db` 丢了不影响页面，要一起留底就在 `.env.dev` 里设 `BACKUP_MARKET_RAW=1`。
 
 2. `git pull --ff-only`，再 `make setup` 更新依赖，`make build-web build-admin` 重新构建页面。
    手动起的中继只有在 `.env.dev` 里设了 `RELAY_STATIC_DIR=web/dist`、`RELAY_ADMIN_STATIC_DIR=web/dist-admin` 时才提供这两份页面；
@@ -148,7 +165,10 @@ make services-install
 4. 先起中继，再起 `make market-run`、`make chain-run`、`make squeeze-run`。四个服务要用同一版代码：中继按版本号整块校验，
    只升一边时，版本对不上的块会被拒收。
 
-回滚：停掉服务，把报「版本更新、拒绝降级运行」的那个库连同它的 `-wal`、`-shm` 移走，放回留底的那份，再用旧代码启动。
+回滚：旧代码启动时报「版本更新、拒绝降级运行」的库，是升级改过结构的，要恢复成升级前的（从 P6 退回 P5 是 `market squeeze chain`）。
+先停掉服务（自动运行的用 `make services-uninstall`，旧版卸不掉每天的备份任务），**趁还在新版本上**执行 `make services-restore BACKUP=<留底的名字> SERVICE="<这几个库>"`，不要漏写库名：不写会把 `relay` 也退回去。
+恢复完先不要启动，`git checkout <旧提交>`、`make setup`、`make build-web build-admin` 之后再启动：旧版有 `make services-install` 的重新装上，没有的按第 4 步手动起。
+留底是 `data/*.before-*.db` 的，把现在的库连同它的 `-wal`、`-shm` 移走，再把留底改回原名。
 
 **电脑休眠**时采集全部停下。醒来后箱体、拐点与哨兵照常每轮更新；K 线与持仓量自动回补（多空比也补，最多往回约 41 小时），补齐后在后台从睡前那一刻逐步补算，
 把错过的整点值补上，再换掉线上那份状态（日志 `p2_ledger_frozen`、`p2_ledger_due`、`p2_states_adopted`，通常要两三分钟）。断网超过 5 分钟也这样处理。
@@ -164,9 +184,11 @@ make services-install
 - 费率与价格快照、挂单墙、期权链；
 - Hyperliquid 的成交与大户持仓，以及链上各项小时读数。
 
-不会自动补、但可以手动补的：妖币信号的某个窗口在睡着或停机时到期（离最近一轮扫描超过 15 分钟），收益照常回填，
-「比 BTC」「比同所」会留空。事后跑一次 `make squeeze-benchfill`（会访问外网，只填空值，可以重复跑），最好在 10 天内，再晚同所名单多半只能近似重建。
-写入这样的窗口时，妖币服务的日志会出一条 `benchmark_left_empty`（warning），写明有几个、最早和最晚的窗口终点。同一批只提示一次，页面和告警都不会提示；想知道现在还缺多少，加 `ARGS=--dry-run` 跑。
+妖币信号的某个窗口在睡着或停机时到期（离最近一轮扫描超过 15 分钟），收益照常回填，「比 BTC」「比同所」先留空，日志记一条 `benchmark_left_empty`，
+写明有几个、最早和最晚的窗口终点。妖币服务启动 15 分钟后看一次，之后每 6 小时看一次（睡着的时间也算，睡过了点的醒来几分钟内就看），有空着的就从历史 K 线补算
+（日志 `autofill_started`、`benchfill_done`；间隔用 `SQUEEZE_BENCHFILL_INTERVAL_S` 改，`0` 关掉）。
+只补每轮价格还留着的（默认最近 10 天内触发的信号），再早的同所名单多半只能近似重建；试过三次还补不上的不再试（`autofill_gave_up`），重启后重新计数。
+想看现在还缺多少，跑 `make squeeze-benchfill ARGS=--dry-run`；去掉 `ARGS` 就立刻补，不限 10 天。
 
 要连续的数据就别让它睡：接着电源跑 `caffeinate -is`（合上盖子仍会休眠），或者部署到服务器。
 
@@ -2397,7 +2419,7 @@ dc exec chain ls -lh /data/chain.db; dc exec chain df -h /data   # Docker
 - **大户强平的门槛改了**（`hl-calc-rules-v2`，从减少 50% 降到 19%，之前分步强平全都漏报）。升级后约 25 小时里，
   因子 `P_hl_smart_chg` 与 `P_hl_whale_chg` 没有数：它们要和 24 小时前比，而换版后的小时读数从零开始攒。
   其余几个链上因子（`P_cex_lots_skew`、`P_hl_magnet` 等）每次换规则版本后约 1–2 小时也会显示「暂无读数」，等到新版本的第一个整点读数为止。这些因子权重都是 0，不影响分数。
-- 升级后给旧的妖币信号补同期基准（可选，会访问外网；中断了可以重跑）。升级时还没走完的窗口，到期后同样会缺，约 3 天后再跑一次：
+- 最近 10 天里妖币信号缺的同期基准，妖币服务会自己补。更早的要手动补一次（可选，会访问外网；中断了可以重跑）：
 
   ```bash
   make squeeze-benchfill ARGS=--dry-run     # 只数还缺多少，不联网、不写库
@@ -2414,7 +2436,7 @@ dc exec chain ls -lh /data/chain.db; dc exec chain df -h /data   # Docker
 | 命令 | 作用 |
 | --- | --- |
 | `make squeeze-rescore [ARGS="--rules <文件> --days 30"]` | 用留存的打分输入离线重算，与线上逐值核对；给 `--rules` 就看换一套规则后的变化。只读，服务运行时可用 |
-| `make squeeze-benchfill [ARGS=--dry-run]` | 给缺同期基准的信号补上，只填空值。要先用新版服务启动过一次 |
+| `make squeeze-benchfill [ARGS=--dry-run]` | 给缺同期基准的信号补上，只填空值；最近 10 天的服务会自己补。要先用新版服务启动过一次 |
 | `make market-raw-replay ARGS="--at 2026-12-25T03:00"` | 从原始归档取回某一刻的期权链，重算期权块；加 `--book binance` 或 `--book coinbase` 改看订单簿。只读，时刻按 UTC |
 | `make history-replay … [HISTORY_STEP_MIN=5]` | 历史回放多了步长参数，见「[历史回放](#历史回放)」 |
 | `make structure-compare ARGS="--bars <目录>"` | 四处结构口径开关逐档回放对照，见「[结构口径开关与对照](#结构口径开关与对照)」。不写库 |
@@ -2442,6 +2464,7 @@ dc exec chain ls -lh /data/chain.db; dc exec chain df -h /data   # Docker
 | `CHAIN_CONTEXT_MAX_AGE_S` | `600` | 链上哨兵附带的箱体状态最多允许旧多少秒；必须为正 |
 | `SQUEEZE_INPUTS_INTERVAL_S` | `3600` | 打分输入多久留存一份；`0` 不留 |
 | `SQUEEZE_INPUTS_DAYS` | `180` | 打分输入保留多少天 |
+| `SQUEEZE_BENCHFILL_INTERVAL_S` | `21600` | 多久补算一次信号缺的同期基准，没有缺的就不联网；`0` 关闭 |
 | `MARKET_BACKFILL_DAYS` | `98`（原来 63） | 回补多少天的 1 分钟 K 线；compose 现在会传 |
 | `MARKET_COINBASE_BACKFILL_DAYS` | `30` | Coinbase 缺的分钟最多往回补多少天；`0` 关闭 |
 | `MARKET_RAW_ARCHIVE_DB_URL` | `sqlite:///data/market_raw.db`，容器里 `sqlite:////data/market_raw.db` | 原始归档写到哪个库；留空不归档 |
@@ -2852,7 +2875,8 @@ E2E_ALL_BROWSERS=1 E2E_PROJECT=firefox scripts/e2e.sh 2    # 换成 webkit、mob
   `SQUEEZE_BACKFILL_MAX_CONSECUTIVE_FAILURES`（3，同一所连续这么多条回填失败就跳过本轮其余的；交易所答复没有这个合约的不算）、
   `SQUEEZE_RETENTION_DAYS`（90，也是下限）、`SQUEEZE_STATUS_PATH`（`data/squeeze.status.json`，记上次成功采集与发布的时刻，留空不写）、
   `SQUEEZE_SCAN_BUDGET_MARGIN`（0.2，启动时检查扫描时间预算，余量低于它只告警）、
-  `SQUEEZE_INPUTS_INTERVAL_S`（3600，打分输入多久留存一份，0 不留）、`SQUEEZE_INPUTS_DAYS`（180，留多少天）。
+  `SQUEEZE_INPUTS_INTERVAL_S`（3600，打分输入多久留存一份，0 不留）、`SQUEEZE_INPUTS_DAYS`（180，留多少天）、
+  `SQUEEZE_BENCHFILL_INTERVAL_S`（21600，多久补算一次信号缺的同期基准，0 不自动补）。
   `SQUEEZE_HEALTH_MAX_AGE_S`（1800）只在 `ops/` 里用，建议不小于扫描间隔的 3 倍。
 - 中继加固：`RELAY_SSE_MAX_PER_SESSION`（4）、`RELAY_AUDIT_RETENTION_DAYS`（30）、`RELAY_AUDIT_PRUNE_INTERVAL_S`（3600）、
   `RELAY_AUDIT_RATE_LIMITED_MAX_IPS`（100）、`RELAY_INGEST_REPLAY_CACHE_SIZE`（1024）、

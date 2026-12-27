@@ -6,7 +6,15 @@ set -euo pipefail
 # shellcheck source=ops/tests/p4_lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/p4_lib.sh"
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/services-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "${WORK:?}"' EXIT
+HTTP_PID="" # 冒充中继 /healthz 的小服务
+cleanup() {
+  if [ -n "${HTTP_PID}" ]; then
+    kill "${HTTP_PID}" 2>/dev/null || true
+    wait "${HTTP_PID}" 2>/dev/null || true
+  fi
+  rm -rf "${WORK:?}"
+}
+trap cleanup EXIT
 readonly REPO="${WORK}/repo & co" # 路径里带空格与 &：plist 是 XML，要转义对
 readonly AGENTS="${WORK}/user/Library/LaunchAgents"
 readonly STATE="${WORK}/state"
@@ -17,7 +25,7 @@ PY="${P4_PYTHON}"
 if [ ! -x "${PY}" ]; then PY="$(command -v python3)"; fi
 
 mkdir -p "${REPO}/ops" "${REPO}/.venv/bin" "${REPO}/web/dist" "${REPO}/data" "${WORK}/bin" "${WORK}/user" "${STATE}"
-cp "${OPS_DIR}/services.py" "${OPS_DIR}/run-service.sh" "${REPO}/ops/"
+cp "${OPS_DIR}/services.py" "${OPS_DIR}/service_health.py" "${OPS_DIR}/run-service.sh" "${OPS_DIR}/"*-healthcheck.py "${REPO}/ops/"
 printf '<html></html>\n' >"${REPO}/web/dist/index.html"
 
 # 假的服务进程：把参数与关心的变量写到标准输出（run-service.sh 会把它接到日志里）。
@@ -64,7 +72,46 @@ printf '%s\n' "  1 /sbin/launchd" " 77 grep -m market run x" "${FAKE_PS:-}"
 STUB
 chmod +x "${WORK}/bin/"* "${REPO}/.venv/bin/python"
 
-write_env() { printf '%s\n' 'MARKER="从 env 来"' 'CHAIN_MARKET_DB_URL=sqlite:///data/market.db' "$@" >"${REPO}/.env.dev"; }
+"${PY}" - "${WORK}/port" >/dev/null 2>&1 <<'PY' &
+import http.server, pathlib, sys
+class Healthz(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/healthz" else 404)
+        self.end_headers()
+server = http.server.HTTPServer(("127.0.0.1", 0), Healthz)
+pathlib.Path(sys.argv[1] + ".tmp").write_text(str(server.server_port))
+pathlib.Path(sys.argv[1] + ".tmp").rename(sys.argv[1])
+server.serve_forever()
+PY
+HTTP_PID=$!
+for _ in $(seq 100); do if [ -e "${WORK}/port" ]; then break; fi; sleep 0.1; done
+if [ ! -e "${WORK}/port" ]; then
+  printf '没能在 127.0.0.1 上起测试用的小服务（沙箱里不让监听端口？）\n' >&2
+  exit 1
+fi
+PORT="$(cat "${WORK}/port")"
+readonly PORT
+
+write_env() {
+  printf '%s\n' 'MARKER="从 env 来"' 'CHAIN_MARKET_DB_URL=sqlite:///data/market.db' "RELAY_PUBLIC_PORT=${PORT}" \
+    'RELAY_DATA_DIR=data/relay' "$@" >"${REPO}/.env.dev"
+}
+ms_ago() { printf '%s000' "$(($(date +%s) - $1))"; }
+produced() {
+  # produced <服务> <采集在几秒前> <发布在几秒前>：写它的运行状态文件。
+  printf '{"collected_ms":%s,"published_ms":%s}' "$(ms_ago "$2")" "$(ms_ago "$3")" >"${REPO}/data/$1.status.json"
+}
+backed_up() {
+  # backed_up <true|false> <上次成功在几秒前> [变小的库]：写备份结果。
+  mkdir -p "${REPO}/data/relay"
+  printf '{"finished_ms":%s,"ok":%s,"failures":0,"shrunk":[%s],"last_ok_ms":%s}' "$(ms_ago 7200)" "$1" "${3:+\"$3\"}" \
+    "$(ms_ago "$2")" >"${REPO}/data/relay/backup.status.json"
+}
+all_fresh() {
+  local name
+  for name in market chain squeeze; do produced "${name}" 20 10; done
+  backed_up true 18000
+}
 svc() {
   # svc <子命令…>：输出落到 ${WORK}/out；不继承本机的代理变量，要试时用 PROXY_FOR_TEST 给。
   : >"${CALLS}"
@@ -112,8 +159,8 @@ check "没有动后台任务" none_loaded
 # ---------------------------------------------------------------- 安装
 check "安装成功" svc install
 # shellcheck disable=SC2086 # 按空格拆成多个名字
-check "四个服务与日志任务都已加载" loaded ${NAMES} logs
-check "中继最先起" same "$(order_of bootstrap)" "relay market chain squeeze logs "
+check "四个服务与两个每天的任务都已加载" loaded ${NAMES} logs backup
+check "中继最先起" same "$(order_of bootstrap)" "relay market chain squeeze logs backup "
 check_not "没有代理时不提代理" out_has "代理"
 for name in ${NAMES}; do
   check "${name}：由 run-service.sh 启动" plist "${name}" "p['ProgramArguments'] == [root + '/ops/run-service.sh', '${name}']"
@@ -124,17 +171,20 @@ for name in ${NAMES}; do
 done
 check "日志任务每天一次、不常驻" plist logs "'KeepAlive' not in p and set(p['StartCalendarInterval']) == {'Hour', 'Minute'}"
 check "日志任务跑的是 rotate-logs，出错能查到" plist logs "p['ProgramArguments'] == [root + '/.venv/bin/python', root + '/ops/services.py', 'rotate-logs'] and p['StandardErrorPath'] == root + '/data/services.log'"
+check "备份任务每天一次、不常驻、不随登录跑" plist backup "'KeepAlive' not in p and 'RunAtLoad' not in p and set(p['StartCalendarInterval']) == {'Hour', 'Minute'}"
+check "备份任务跑的是 local-data.sh，出错能查到" plist backup "p['ProgramArguments'] == [root + '/ops/local-data.sh', 'backup'] and p['StandardErrorPath'] == root + '/data/services.log'"
+check "备份被打断时有时间写下结果" plist backup "p['ExitTimeOut'] == 60"
 check "说明装的是哪一份仓库" out_has "${REPO}"
 check "重装：先停再起" svc install
 # shellcheck disable=SC2086
-check "重装后都在" loaded ${NAMES} logs
-check "重装停的是原来的五个" same "$(order_of bootout | wc -w | tr -d ' ')" "5"
+check "重装后都在" loaded ${NAMES} logs backup
+check "重装停的是原来的六个" same "$(order_of bootout | wc -w | tr -d ' ')" "6"
 
 check_not "一个加载不了时报错" with REFUSED=relay svc install
 check "其余的照样起来" loaded market chain squeeze logs
 check "带上 launchctl 的原话" out_has "Bootstrap failed: 5"
 check_not "一个停不下来时不往下装" with STUCK=chain svc install
-check "已经停掉的起回来了" loaded chain squeeze logs
+check "已经停掉的起回来了" loaded chain squeeze logs backup
 check "再装一次就齐了" svc install
 check "偶尔被拒绝会再试" with FLAKY=market svc install
 # shellcheck disable=SC2086
@@ -144,7 +194,7 @@ check "再试之后都在" loaded ${NAMES} logs
 readonly OTHER="${WORK}/other"
 mkdir -p "${OTHER}"
 cp -R "${REPO}/ops" "${REPO}/.venv" "${REPO}/web" "${REPO}/.env.dev" "${OTHER}/"
-for command in install uninstall stop restart; do
+for command in install uninstall stop restart status; do
   check_not "从另一份仓库 ${command} 会被拒绝" with "FROM=${OTHER}" svc "${command}"
   check "${command}：说出是从哪装的" out_has "${REPO}"
   check "${command}：没有动后台任务" test -z "$(order_of bootout)$(order_of bootstrap)"
@@ -166,7 +216,8 @@ check "点名缺的变量" out_has "CHAIN_MARKET_DB_URL"
 write_env
 
 # ---------------------------------------------------------------- 状态、停、起
-check "都在跑时 status 成功" svc status
+all_fresh
+check "都在跑、数据新鲜时 status 成功" svc status
 check "status 给出进程号" out_has "pid 4242"
 check "status 给出上次退出码" out_has "70"
 check_not "不把嵌套字段当成进程号" out_has "999999"
@@ -183,7 +234,7 @@ check_not "有停着的服务时 status 失败" svc status
 check "status 说明没在运行" out_has "已停"
 check "停全部" svc stop
 check "停的时候中继最后" same "$(order_of bootout)" "squeeze chain relay "
-check "日志任务不跟着停" loaded logs
+check "每天的任务不跟着停" loaded logs backup
 check "没在跑时再停一次也成功" svc stop
 check "起全部" svc start
 # shellcheck disable=SC2086
@@ -214,6 +265,102 @@ mv "${REPO}/env.moved" "${REPO}/.env.dev"
 check_not "重启时一个加载不了" with REFUSED=market svc restart
 check "其余的照样起来" loaded relay chain squeeze
 check "补起来" svc start
+
+# ---------------------------------------------------------------- 数据新不新、备份做成没有
+all_fresh
+check "都正常" svc status
+check "说出数据是多久前的" out_has "数据 2"
+check "中继看的是接口" out_has "接口正常"
+check "说出上次备份" out_has "上次成功是 5 小时前"
+check "终端里的代理不影响查中继" with "PROXY_FOR_TEST=http://127.0.0.1:9" svc status
+stale() {
+  # stale <描述> <应当看到的话>：status 要失败，并说出是什么问题；然后恢复正常。
+  check_not "$1：status 失败" svc status
+  check "$1：说清楚" out_has "$2"
+  all_fresh
+}
+produced market 600 10
+stale "行情 10 分钟没采到" "已经 10 分钟没有采到新数据"
+produced chain 10 7200
+stale "链上 2 小时没发布成功" "已经 2 小时没有发布成功"
+produced squeeze 1000 1000
+check "妖币一轮要几分钟，17 分钟不算旧" svc status
+produced squeeze 2000 2000
+stale "妖币超过半小时" "已经 33 分钟没有采到新数据"
+printf '{"collected_ms":1,"published_ms":null}' >"${REPO}/data/chain.status.json"
+stale "链上停在很久以前" "天没有采到新数据"
+printf '{"collected_ms":null,"published_ms":null}' >"${REPO}/data/market.status.json"
+stale "刚起来还没采到" "还没有采集成功过"
+rm "${REPO}/data/market.status.json"
+stale "还没写过状态" "还没有写过运行状态"
+printf 'not json' >"${REPO}/data/market.status.json"
+stale "状态文件坏了" "没能检查数据新不新"
+produced market 600 600
+write_env 'MARKET_HEALTH_MAX_AGE_S="900" # 引号与注释按 shell 的写法'
+check "阈值照 .env.dev 里的" svc status
+write_env "MARKET_STATUS_PATH='data/else where.json'"
+stale "状态文件换了地方" "还没有写过运行状态"
+cp "${REPO}/data/market.status.json" "${WORK}/user/market.json"
+rm "${REPO}/data/market.status.json"
+write_env 'MARKET_STATUS_PATH="$HOME/market.json"'
+check "路径里可以用 \$HOME" svc status
+all_fresh
+write_env MARKET_STATUS_PATH=
+check "留空 = 不写状态文件，不算问题" svc status
+check "但要说一声" out_has "MARKET_STATUS_PATH 留空了"
+write_env RELAY_PUBLIC_PORT=1
+stale "中继接口不通" "接口没有响应"
+write_env RELAY_PUBLIC_PORT=8080x
+stale "端口写错了" "接口没有响应"
+write_env "RELAY_PUBLIC_HOST='127.0.0.1 '"
+stale "地址里多了空格" "接口没有响应"
+write_env RELAY_PUBLIC_HOST=::
+stale "只听 IPv6 的查 IPv6 回环" "http://[::1]:${PORT}/healthz"
+write_env RELAY_PUBLIC_HOST=0.0.0.0
+check "对外监听的，从本机查回环地址" svc status
+write_env
+
+backed_up false 200000
+stale "上次备份失败" "最近一次没有成功（2 小时前），上次成功是 2 天前"
+backed_up true 260000
+stale "三天没备份" "上次成功是 3 天前"
+backed_up true 60 market
+check "库突然变小：不算失败" svc status
+check "但要说一声是哪个" out_has "market 比之前小了一半以上"
+printf '[]' >"${REPO}/data/relay/backup.status.json"
+stale "备份结果读不懂" "读不了备份结果"
+rm "${REPO}/data/relay/backup.status.json"
+check "刚装上、还没轮到第一次：不算问题" svc status
+check "说明什么时候备份" out_has "每天 04:30 一次"
+touch -t 202601010000 "${AGENTS}/crypto-desk.backup.plist"
+stale "装了很久还没有备份过" "还没有备份过"
+mv "${AGENTS}/crypto-desk.backup.plist" "${WORK}/backup.plist"
+check_not "任务还在、定义被手工删了：status 失败" svc status
+check "四个服务的状态照样看得到" out_has "接口正常"
+check "说明怎么装回来" out_has "make services-install"
+mv "${WORK}/backup.plist" "${AGENTS}/crypto-desk.backup.plist"
+rm "${STATE}/crypto-desk.backup"
+stale "旧版装的、没有备份任务" "重跑一次 make services-install"
+check "重装补上" svc install
+check "备份任务有了" loaded backup
+for broken in 'if then' 'A="x' 'if \326\320 then'; do # 最后一种带 GBK 字节，bash 会把那行原样写进报错
+  # shellcheck disable=SC2059 # 要的就是把 \326 这样的写法变成字节
+  printf "${broken}\n" >"${REPO}/.env.dev"
+  check_not ".env.dev 写坏了（${broken}）：status 失败" svc status
+  check "也看得到进程" out_has "pid 4242"
+  check "说出是 .env.dev 坏了" out_has ".env.dev 读不了或有语法错误"
+  check_not "不把那一行带出来" out_has "${broken}"
+done
+write_env
+
+# 任务定义坏了：认不出归属，但不能让每个命令都打不开。
+cp "${AGENTS}/crypto-desk.chain.plist" "${WORK}/chain.plist"
+for broken in '' '<plist><dict>' '<plist version="1.0"><dict></dict></plist>'; do
+  printf '%s' "${broken}" >"${AGENTS}/crypto-desk.chain.plist"
+  check "任务定义坏了（${broken:-空文件}）也能看状态" svc status
+done
+check "重装会换成好的" svc install
+check "换好了" cmp "${WORK}/chain.plist" "${AGENTS}/crypto-desk.chain.plist"
 
 # ---------------------------------------------------------------- 卸载
 touch "${AGENTS}/com.example.other.plist"

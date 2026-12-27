@@ -34,7 +34,7 @@ fi
 
 readonly DEFAULT_NAMES="relay squeeze market chain blocks"
 readonly STAGE_PREFIX=".restore-tmp"
-readonly STOP_HINT="先停服务：docker compose -f ops/compose.yml stop relay squeeze market chain"
+readonly STOP_HINT="先停服务：${STOP_COMMAND}"
 
 NAMES=()
 STAGED=()     # 与 NAMES 一一对应：校验好、等着换上的文件或目录
@@ -98,7 +98,7 @@ check_sources() {
   if ! require_access "${BACKUP_DIR}" || ! require_access "${SOURCE_DIR}"; then return 1; fi
   if [ ! -d "${SOURCE_DIR}" ]; then
     log error "restore.label_missing" "label=${LABEL}" "backup_dir=${BACKUP_DIR}" \
-      "hint=先看有哪些备份：${RUN_TOOL} backup restore.sh"
+      "hint=先看有哪些备份：${RESTORE_COMMAND}"
     return 1
   fi
   for name in "${NAMES[@]}"; do
@@ -125,7 +125,7 @@ check_pepper() {
   local file expected actual
   if ! wants relay; then return 0; fi
   if ! file="$(artifact_path "${SOURCE_DIR}" pepper)"; then
-    log warning "restore.pepper_unchecked" "reason=备份里没有胡椒指纹，请自行确认 ops/.env 里的 RELAY_CODE_PEPPER 与备份时相同"
+    log warning "restore.pepper_unchecked" "reason=备份里没有胡椒指纹，请自行确认 ${CONFIG_NAME} 里的 RELAY_CODE_PEPPER 与备份时相同"
     return 0
   fi
   if [ -z "${RELAY_CODE_PEPPER:-}" ]; then
@@ -140,7 +140,7 @@ check_pepper() {
   fi
   if [ "${actual}" != "${expected}" ]; then
     log error "restore.pepper_mismatch" "backup_fingerprint=${expected}" "current_fingerprint=${actual}" \
-      "reason=胡椒与备份时不同，恢复后所有订阅码都会失效，请先放回原来的 ops/.env"
+      "reason=胡椒与备份时不同，恢复后所有订阅码都会失效，请先放回原来的 ${CONFIG_NAME}"
     return 1
   fi
   log info "restore.pepper_ok" "fingerprint=${actual}"
@@ -190,7 +190,7 @@ check_idle() {
       *locked*) log error "restore.in_use" "name=${name}" "db=${db}" "stderr=${out}" "hint=${STOP_HINT}" ;;
       *)
         log error "restore.in_use_unknown" "name=${name}" "db=${db}" "stderr=${out}" \
-          "hint=线上的库打不开（可能已损坏），判断不了是否有服务在用。${STOP_HINT} ；确认都停下后执行：${RUN_TOOL} -e RESTORE_FORCE=1 backup restore.sh ${RERUN_ARGS}"
+          "hint=线上的库打不开（可能已损坏），判断不了是否有服务在用。${STOP_HINT} ；确认都停下后执行：${RESTORE_FORCED} ${RERUN_ARGS}"
         ;;
     esac
   done
@@ -332,7 +332,7 @@ report_done() {
   for name in "${NAMES[@]}"; do
     saved="$(target_path "${name}").before-restore-${STAMP}"
     if [ ! -e "${saved}" ]; then continue; fi
-    command="${RUN_TOOL} backup sh -c \"rm -rf '${saved}'*\""
+    command="${IN_TOOL}sh -c \"rm -rf '${saved}'*\""
     log info "restore.old_kept" "name=${name}" "path=${saved}" "hint=确认恢复无误后删除旧的：${command}"
     # 日志是 JSON，里面的双引号带着反斜杠，照抄会坏：标准输出再给一份原样的。
     printf '确认恢复无误后，删除保留的旧 %s：\n%s\n' "${name}" "${command}"
@@ -342,7 +342,7 @@ report_done() {
       "hint=中继库回到了 ${LABEL} 这份备份的状态：此后做过的吊销、延期、踢人与新发的订阅码都已回退，需要的请重新操作"
   fi
   log info "restore.done" "label=${LABEL}" "names=${NAMES[*]}" \
-    "hint=平时恢复：现在可以启动服务 docker compose -f ops/compose.yml up -d --no-build；正在回滚版本：先别启动，接着做 README「更新版本」回滚的第 2 步，否则新版会把刚恢复的库再升级一遍"
+    "hint=平时恢复：现在可以启动服务 ${START_COMMAND}；正在回滚版本：先别启动，${ROLLBACK_HINT}，否则新版会把刚恢复的库再升级一遍"
 }
 
 fail() {

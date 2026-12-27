@@ -82,6 +82,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "scripts/**" = ["T201", "S603", "S607"]
 # 同上；子进程只调系统自带的 launchctl 与 ps。
 "ops/services.py" = ["T201", "S603", "S607"]
+"ops/service_health.py" = ["S603"]
 
 [tool.ruff.lint.isort]
 known-first-party = [

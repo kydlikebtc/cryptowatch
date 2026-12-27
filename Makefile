@@ -89,6 +89,7 @@ test-ops: ## 运维脚本的黑盒测试
 	bash ops/tests/test_p6_compose.sh
 	bash ops/tests/test_p6_makefile.sh
 	bash ops/tests/test_services.sh
+	bash ops/tests/test_local_data.sh
 
 # ---------------------------------------------------------------- 静态检查
 lint: lint-py lint-web lint-ops ## 跑全部静态检查
@@ -130,7 +131,9 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	bash -n ops/tests/test_p6_compose.sh
 	bash -n ops/tests/test_p6_makefile.sh
 	bash -n ops/tests/test_services.sh
+	bash -n ops/tests/test_local_data.sh
 	bash -n ops/run-service.sh
+	bash -n ops/local-data.sh
 	bash -n scripts/job-lib.sh
 	bash -n scripts/verify.sh
 	bash -n scripts/e2e.sh
@@ -149,11 +152,11 @@ lint-ops: ## shell 语法检查（装了 shellcheck 则一并运行）
 	$(UV) run ruff check ops/squeeze-healthcheck.py
 	$(UV) run ruff format --check ops/squeeze-healthcheck.py
 	$(UV) run mypy --strict ops/squeeze-healthcheck.py
-	$(UV) run ruff check ops/services.py
-	$(UV) run ruff format --check ops/services.py
-	$(UV) run mypy --strict ops/services.py
+	$(UV) run ruff check ops/services.py ops/service_health.py
+	$(UV) run ruff format --check ops/services.py ops/service_health.py
+	MYPYPATH=ops $(UV) run mypy --strict ops/services.py ops/service_health.py
 	@if command -v shellcheck >/dev/null 2>&1; then \
-		shellcheck --severity=warning ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/run-service.sh ops/tests/*.sh \
+		shellcheck --severity=warning ops/backup.sh ops/restore.sh ops/backup-lib.sh ops/gen-dev-env.sh ops/run-service.sh ops/local-data.sh ops/tests/*.sh \
 			scripts/*.sh scripts/hooks/pre-push; \
 	else \
 		echo "未安装 shellcheck，已跳过（只做了 bash -n 语法检查）" >&2; \
@@ -454,7 +457,7 @@ chain-sentinel-replay: $(ENV_FILE) ## 用归档库与链上库的副本回放链
 squeeze-rescore: $(ENV_FILE) ## 用留存的打分输入重算妖币雷达的评分，对照新旧规则（ARGS=…）
 	$(WITH_ENV) $(UV) run python -m squeeze.rescore $(ARGS)
 
-squeeze-benchfill: $(ENV_FILE) ## 给缺同期基准的信号补算，只填空值（会访问外网；先用 ARGS=--dry-run 看缺多少）
+squeeze-benchfill: $(ENV_FILE) ## 给缺同期基准的信号补算，只填空值（会访问外网；最近 10 天的服务会自己补；ARGS=--dry-run 只看缺多少）
 	$(WITH_ENV) $(UV) run python -m squeeze.benchfill $(ARGS)
 
 # ---------------------------------------------------------------- 自动运行（macOS）
@@ -463,7 +466,8 @@ squeeze-benchfill: $(ENV_FILE) ## 给缺同期基准的信号补算，只填空�
 SERVICE ?=
 SERVICES_CLI = $(UV) run --no-sync python ops/services.py
 
-.PHONY: services-install services-uninstall services-start services-stop services-restart services-status
+.PHONY: services-install services-uninstall services-start services-stop services-restart services-status \
+	services-backup services-restore
 
 services-install: $(ENV_FILE) ## 让四个服务登录后自动运行并立刻起来（macOS；重复执行 = 按当前定义重装）
 	$(SERVICES_CLI) install
@@ -480,5 +484,13 @@ services-stop: ## 停下来，等收尾完才返回；下次登录还会自动�
 services-restart: ## 重启，换上当前代码与 .env.dev（SERVICE=… 同上）
 	$(SERVICES_CLI) restart $(SERVICE)
 
-services-status: ## 四个服务的进程号、启动次数与上次退出码；有没在运行的就返回失败
+services-status: ## 四个服务在不在运行、数据新不新、备份做成没有；有一项不对就返回失败
 	@$(SERVICES_CLI) status
+
+# 不用装自动运行也能跑；装了的每天 04:30 自己备份一次。
+BACKUP ?=
+services-backup: $(ENV_FILE) ## 现在就备份本机的库（BACKUP=pre-upgrade 另存成这个名字，不参与轮转）
+	ops/local-data.sh backup $(BACKUP)
+
+services-restore: $(ENV_FILE) ## 列出备份；BACKUP=2026-01-05 恢复那一份（先 make services-stop；只恢复几个加 SERVICE="market chain"）
+	ops/local-data.sh restore $(if $(BACKUP),$(BACKUP) $(SERVICE))
