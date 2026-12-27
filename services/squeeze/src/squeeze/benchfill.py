@@ -2,8 +2,9 @@
 
     python -m squeeze.benchfill [--db sqlite:///路径] [--dry-run]
 
-常驻服务用自己留存的每轮价格算基准，只有两种情况要补：加这项功能之前的旧信号，以及停机跨过窗口末端的
-信号。这里改用两所公开的 15 分钟 K 线，口径同 `squeeze.benchmarks`，差别只在：
+常驻服务用自己留存的每轮价格算基准，只有两种情况要补：加这项功能之前的旧信号，以及停机或断网跨过窗口末端
+的信号。常驻服务自己会定时补最近十天的（`squeeze.autofill`），这条命令用来补更早的，或关掉自动补时用。
+这里改用两所公开的 15 分钟 K 线，口径同 `squeeze.benchmarks`，差别只在：
 
 - 触发时刻落在一根 K 线中间时，起点价按开盘与收盘线性插值；终点价是窗口最后一根的收盘价。
 - 触发那一轮的扫描名单没留存时，用 K 线重算当时的 24 小时成交额与涨跌幅，再按现行粗筛条件重新
@@ -18,7 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -326,18 +327,36 @@ def _merge(a: FillReport, b: FillReport) -> FillReport:
     )
 
 
+async def _all_or_stop(jobs: Sequence[Coroutine[Any, Any, FillReport]]) -> list[FillReport]:
+    """同时跑；有一个抛异常就把其余的也停掉再抛，不留在后台接着用已经关掉的连接。"""
+    tasks = [asyncio.create_task(job) for job in jobs]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def benchfill(
     repo: SqueezeRepo,
     collectors: Sequence[ExchangeCollector],
     prefilter: PrefilterRules,
     *,
+    gaps: Sequence[BenchmarkGap] | None = None,
     sleep: Sleep = asyncio.sleep,
 ) -> FillReport:
-    """补全部缺口；一个交易所失败不影响另一个。"""
-    gaps = repo.archive.benchmark_gaps()
+    """补缺口；一个交易所失败不影响另一个。
+
+    `gaps` 是要补的缺口，按触发时刻升序；不给就补库里全部的。
+
+    Raises:
+        StorageError: 写库失败；另一所也随之停下。
+    """
+    wanted = repo.archive.benchmark_gaps() if gaps is None else tuple(gaps)
 
     async def one(collector: ExchangeCollector) -> FillReport:
-        mine = [g for g in gaps if g.exchange == collector.name]
+        mine = [g for g in wanted if g.exchange == collector.name]
         if not mine:
             return FillReport()
         try:
@@ -350,7 +369,7 @@ async def benchfill(
             return FillReport(gaps=len(mine), failed_exchanges=(collector.name,))
 
     report = FillReport()
-    for part in await asyncio.gather(*(one(c) for c in collectors)):
+    for part in await _all_or_stop([one(c) for c in collectors]):
         report = _merge(report, part)
     _log.info(
         "benchfill_done",

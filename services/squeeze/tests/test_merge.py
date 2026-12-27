@@ -145,7 +145,7 @@ def init_gap() -> dict[str, Any]:
 def test_init_is_not_called_a_dual_resonance(
     rules: SqueezeRules, init_gap: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.WARNING)
+    caplog.set_level(logging.INFO)
     merged = _pair(rules, init_gap["binance"]["last"], init_gap["okx"]["last"], "INIT")
     assert merged.dual == ()
     for c in merged.candidates:
@@ -159,8 +159,9 @@ def test_init_is_not_called_a_dual_resonance(
     (row,) = merged.unpaired
     assert (row.sym, row.price_diff_pct) == ("INIT", pytest.approx(30.959, abs=1e-3))
     assert (row.binance.inst_id, row.okx.inst_id) == ("INITUSDT", "INIT-USDT-SWAP")
-    (event,) = [vars(r)["ctx"] for r in caplog.records if r.getMessage() == "dual_price_mismatch"]
-    assert event["rows"][0]["okx"] == "INIT-USDT-SWAP@0.21768"
+    (event,) = [r for r in caplog.records if r.getMessage() == "dual_price_mismatch"]
+    assert vars(event)["ctx"]["rows"][0]["okx"] == "INIT-USDT-SWAP@0.21768"
+    assert event.levelname == "INFO"  # 每轮都会记，不能淹没真正的警告
 
 
 def test_init_was_the_same_coin_until_transfers_stopped(

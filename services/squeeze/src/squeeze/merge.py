@@ -144,9 +144,10 @@ def _unpaired_row(binance: SqueezeCandidate, okx: SqueezeCandidate, rule: DualRu
 
 
 def _log_unpaired(rows: Sequence[UnpairedRow], rule: DualRules) -> None:
+    """不是故障，页面上也列着；一个币停了充提能这样好几天，每轮都会记一条，所以只用 info。"""
     if not rows:
         return
-    _log.warning(
+    _log.info(
         "dual_price_mismatch",
         count=len(rows),
         max_price_diff_pct=rule.max_price_diff_pct,

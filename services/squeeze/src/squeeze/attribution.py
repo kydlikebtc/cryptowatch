@@ -25,7 +25,7 @@ from typing import Final
 from common.logging import get_logger
 from contract import SignalRules
 from netkit import DEFAULT_SYMBOL_ERROR_STATUSES, ExchangeApiError, HttpStatusError
-from squeeze.benchmarks import SnapshotBenchmarks, warn_left_empty
+from squeeze.benchmarks import SnapshotBenchmarks, log_left_empty
 from squeeze.domain import ExchangeCollector, Kline
 from squeeze.storage import OutcomeValues, SqueezeRepo, StoredSignal
 from squeeze.windows import (
@@ -373,7 +373,7 @@ async def backfill(
     try:
         timed_out = await _settle_jobs(jobs, cfg.budget_s)
     finally:  # 已写入的窗口下一轮不再处理：这一轮被打断或写库失败，也要当场提示
-        warn_left_empty([end_ms for t in tallies.values() for end_ms in t.left_empty_ends])
+        log_left_empty([end_ms for t in tallies.values() for end_ms in t.left_empty_ends])
     report = _report(tallies.values(), orphan_errors, timed_out, cfg)
     _log.info(
         "backfill_done",

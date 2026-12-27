@@ -3,7 +3,7 @@
 采集器自己的限流 / 重试参数在 `squeeze.collectors.config`，不在这里。
 
 P6 规格第 1.10 节新增：`SQUEEZE_WATCHDOG_STALL_S, SQUEEZE_INPUTS_INTERVAL_S,
-SQUEEZE_INPUTS_DAYS`。
+SQUEEZE_INPUTS_DAYS, SQUEEZE_BENCHFILL_INTERVAL_S`。
 
 变量留空（`FOO=`）等同没设，用默认值；空值另有含义的列在 `_BLANK_HAS_MEANING`。
 """
@@ -103,6 +103,11 @@ class Settings(BaseSettings):
     inputs_days: Annotated[int, Field(gt=0)] = Field(
         180, validation_alias="SQUEEZE_INPUTS_DAYS", description="打分输入的保留天数"
     )
+    benchfill_interval_s: Annotated[int, Field(ge=0)] = Field(
+        21_600,
+        validation_alias="SQUEEZE_BENCHFILL_INTERVAL_S",
+        description="每隔多久给空着的同期基准补算一次（有得补才联网）；0 = 不自动补",
+    )
     watchdog_stall_s: Annotated[int, Field(ge=0)] = Field(
         3600,
         validation_alias="SQUEEZE_WATCHDOG_STALL_S",
@@ -161,6 +166,7 @@ def load_settings() -> Settings:
         retention_days=settings.retention_days,
         inputs_interval_s=settings.inputs_interval_s,
         inputs_days=settings.inputs_days,
+        benchfill_interval_s=settings.benchfill_interval_s,
         watchdog_stall_s=settings.watchdog_stall_s,
     )
     return settings

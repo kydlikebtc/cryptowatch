@@ -24,6 +24,7 @@ from common.clock import Clock, SystemClock
 from common.logging import configure, get_logger
 from common.watchdog import service_watchdog
 from squeeze.app import run_cycle, run_round
+from squeeze.autofill import build_auto_filler, running_alongside
 from squeeze.config import ConfigError, Settings, load_settings
 from squeeze.replay import ReplayError, load_fixture_envelopes, restamp
 from squeeze.rules import RulesError
@@ -97,11 +98,16 @@ async def serve(
             settings.watchdog_stall_s, cycle_s=settings.interval_s, status_path=settings.status_path
         )
         watched = replace(app, mark=dog.mark)
+        filler = build_auto_filler(
+            app.repo, app.rules.prefilter, clock,
+            max_age_ms=app.archive.prices_keep_ms, interval_s=settings.benchfill_interval_s,
+        )  # fmt: skip
         with dog:
-            await run_forever(
-                lambda: run_round(watched), interval_s=settings.interval_s, clock=clock,
-                stop=stop_event, beat=dog.beat,
-            )  # fmt: skip
+            async with running_alongside(filler):
+                await run_forever(
+                    lambda: run_round(watched), interval_s=settings.interval_s, clock=clock,
+                    stop=stop_event, beat=dog.beat,
+                )  # fmt: skip
         return EXIT_OK
     finally:
         await close_collectors(collectors)

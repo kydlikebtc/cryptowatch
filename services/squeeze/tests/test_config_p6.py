@@ -25,21 +25,25 @@ def test_defaults_match_the_spec() -> None:
     s = load_settings()
     assert s.watchdog_stall_s == 3600
     assert (s.inputs_interval_s, s.inputs_days) == (3600, 180)
+    assert s.benchfill_interval_s == 21_600
 
 
 def test_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SQUEEZE_WATCHDOG_STALL_S", "7200")
     monkeypatch.setenv("SQUEEZE_INPUTS_INTERVAL_S", "1800")
     monkeypatch.setenv("SQUEEZE_INPUTS_DAYS", "30")
+    monkeypatch.setenv("SQUEEZE_BENCHFILL_INTERVAL_S", "86400")
     s = load_settings()
     assert (s.watchdog_stall_s, s.inputs_interval_s, s.inputs_days) == (7200, 1800, 30)
+    assert s.benchfill_interval_s == 86_400
 
 
-def test_zero_turns_the_watchdog_and_input_archive_off(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_zero_turns_the_optional_parts_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SQUEEZE_WATCHDOG_STALL_S", "0")
     monkeypatch.setenv("SQUEEZE_INPUTS_INTERVAL_S", "0")
+    monkeypatch.setenv("SQUEEZE_BENCHFILL_INTERVAL_S", "0")
     s = load_settings()
-    assert (s.watchdog_stall_s, s.inputs_interval_s) == (0, 0)
+    assert (s.watchdog_stall_s, s.inputs_interval_s, s.benchfill_interval_s) == (0, 0, 0)
 
 
 @pytest.mark.parametrize(
@@ -50,6 +54,7 @@ def test_zero_turns_the_watchdog_and_input_archive_off(monkeypatch: pytest.Monke
         ("SQUEEZE_INPUTS_INTERVAL_S", "-1"),
         ("SQUEEZE_INPUTS_DAYS", "0"),
         ("SQUEEZE_INPUTS_DAYS", "inf"),
+        ("SQUEEZE_BENCHFILL_INTERVAL_S", "-1"),
     ],
 )
 def test_invalid_values_name_the_variable(

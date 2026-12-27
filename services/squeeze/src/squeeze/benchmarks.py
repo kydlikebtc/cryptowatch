@@ -8,8 +8,9 @@
 - 取不到就是 None，不写 0。等权收益的成员太少，或到终点只剩下不多的几个（下架、改名）时也不给：
   剩下的那些往往正是涨得好的。
 
-常驻服务只用留存的价格，不为基准多发请求；停机跨过窗口末端而缺的，用 `python -m squeeze.benchfill`
-从历史 K 线补。有这样的窗口时每轮合成一条 `benchmark_left_empty` 提示人去补。
+回填时只用留存的价格，不为基准多发请求；停机或断网跨过窗口末端而缺的，之后由 `squeeze.autofill`
+从历史 K 线补，或手动跑 `python -m squeeze.benchfill`。有这样的窗口时每轮合成一条
+`benchmark_left_empty`。
 """
 
 from __future__ import annotations
@@ -90,16 +91,16 @@ def can_benchfill(
     return btc or peers
 
 
-def warn_left_empty(ends_ms: Collection[int]) -> None:
-    """一轮里基准空着、补得上的窗口合成一条提示；入参是这些窗口的终点，没有就不提示。"""
+def log_left_empty(ends_ms: Collection[int]) -> None:
+    """一轮里基准空着、补得上的窗口合成一条记录；入参是这些窗口的终点，没有就不记。"""
     if not ends_ms:
         return
-    _log.warning(
+    _log.info(
         "benchmark_left_empty",
         count=len(ends_ms),
         first_end_ms=min(ends_ms),
         last_end_ms=max(ends_ms),
-        hint="常驻服务不会自己补，运行 make squeeze-benchfill 补",
+        hint="会自动补；设了 SQUEEZE_BENCHFILL_INTERVAL_S=0 就运行 make squeeze-benchfill",
     )
 
 

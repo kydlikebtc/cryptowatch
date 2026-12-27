@@ -116,12 +116,12 @@ async def test_windows_that_ended_while_the_service_was_down_are_counted(
     now = second + 24 * HOUR_MS + M15  # 三条信号的 4h 与 24h 都到期；只有第一条的 24h 有终点
     report = await _backfill(repo, rules, now, _collector(), _collector("okx"))
     assert (report.filled, report.benchmarks_left_empty, report.errors) == (6, 5, ())
-    (warning,) = _logged(caplog, "benchmark_left_empty")
-    assert warning["level"] == "WARNING"
-    assert warning["count"] == 5
-    assert warning["first_end_ms"] == T0 + 4 * HOUR_MS
-    assert warning["last_end_ms"] == T0 + 24 * HOUR_MS + 45 * 60_000
-    assert "make squeeze-benchfill" in warning["hint"]
+    (note,) = _logged(caplog, "benchmark_left_empty")
+    assert note["level"] == "INFO"  # 之后会自动补，不用人管
+    assert note["count"] == 5
+    assert note["first_end_ms"] == T0 + 4 * HOUR_MS
+    assert note["last_end_ms"] == T0 + 24 * HOUR_MS + 45 * 60_000
+    assert "SQUEEZE_BENCHFILL_INTERVAL_S" in note["hint"]
     (done,) = _logged(caplog, "backfill_done")
     assert done["benchmarks_left_empty"] == 5
     assert {e["level"] for e in _logged(caplog, "benchmark_snapshot_missing")} == {"INFO"}
@@ -155,6 +155,7 @@ async def test_an_interrupted_round_still_tells_what_it_left_empty(
     stopped: bool,
 ) -> None:
     """已写入的窗口下一轮不再处理：停服务或写库失败打断这一轮时，也要当场提示。"""
+    caplog.set_level(logging.INFO)
     _signal(repo)
     _signal(repo, "okx")
     _keep(repo, T0)
@@ -176,9 +177,9 @@ async def test_an_interrupted_round_still_tells_what_it_left_empty(
         await running
     gaps = repo.archive.benchmark_gaps()
     assert {(g.exchange, g.window_h) for g in gaps} == {("binance", w) for w in (4, 24, 48)}
-    (warning,) = _logged(caplog, "benchmark_left_empty")
-    assert warning["count"] == len(gaps)
-    assert warning["last_end_ms"] == T0 + 48 * HOUR_MS
+    (note,) = _logged(caplog, "benchmark_left_empty")
+    assert note["count"] == len(gaps)
+    assert note["last_end_ms"] == T0 + 48 * HOUR_MS
 
 
 async def test_nothing_is_said_when_every_benchmark_was_found(
